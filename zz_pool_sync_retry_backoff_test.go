@@ -6,6 +6,40 @@ import (
 	"time"
 )
 
+func TestSettleAuthEmptyAllowsClose(t *testing.T) {
+	auth := errors.New("settle outbox HTTP 403: forbidden")
+	if !settleAuthEmptyAllowsClose(auth, 0, nil) {
+		t.Fatal("empty admin count must allow close")
+	}
+	if settleAuthEmptyAllowsClose(auth, 3, nil) {
+		t.Fatal("pending rows must refuse close")
+	}
+	if settleAuthEmptyAllowsClose(auth, 0, errors.New("no admin token")) {
+		t.Fatal("unknown count must refuse close")
+	}
+	if settleAuthEmptyAllowsClose(nil, 0, nil) {
+		t.Fatal("a successful pull is not this path")
+	}
+}
+
+func TestPoolSyncShouldReregisterOnlyWhenConfirmedMissing(t *testing.T) {
+	if poolSyncShouldReregister(false, errors.New("coordinator progress HTTP 403: forbidden")) {
+		t.Fatal("auth failure must not re-register")
+	}
+	if poolSyncShouldReregister(false, errors.New("coordinator progress HTTP 429: publish_rate_limited")) {
+		t.Fatal("rate limit must not re-register")
+	}
+	if poolSyncShouldReregister(false, errors.New("coordinator progress HTTP 502: bad gateway")) {
+		t.Fatal("transport failure must not re-register")
+	}
+	if !poolSyncShouldReregister(false, nil) {
+		t.Fatal("confirmed absence must re-register")
+	}
+	if poolSyncShouldReregister(true, nil) {
+		t.Fatal("readable progress must not re-register")
+	}
+}
+
 func TestPoolSyncRetryBackoffSecGrowsAndCaps(t *testing.T) {
 	if got := poolSyncRetryBackoffSec(0); got != 180 {
 		t.Fatalf("streak 0 = %d, want 180", got)

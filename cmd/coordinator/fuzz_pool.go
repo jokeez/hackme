@@ -1021,7 +1021,18 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			} else {
 				req.Status = "running"
 			}
-			if !publishRateAllow(r) {
+			exists, st := false, ""
+			if pf != nil {
+				var serr error
+				exists, st, serr = pf.CampaignPublishState(r.Context(), req.ID)
+				if serr != nil {
+					http.Error(w, "campaign lookup failed", http.StatusInternalServerError)
+					return
+				}
+			}
+			// A retry of a live order must not spend a new-order slot. Missing
+			// and non-live rows still do: that is what the catalog budget is for.
+			if publishRateConsumed(exists, st) && !publishRateAllow(r) {
 				// JSON through CF/nginx — clients parse code, not HTML/plain 429 bodies.
 				writeHarnessUploadAPIError(w, http.StatusTooManyRequests, "publish_rate_limited",
 					"orders publish rate limit exceeded")

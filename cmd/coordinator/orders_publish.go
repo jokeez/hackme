@@ -408,6 +408,23 @@ func publishRateAllow(r *http.Request) bool {
 	return globalPublishRate.allow(clientIPKey(r), time.Now(), publishMaxPerHour(), publishMaxPerDay())
 }
 
+// publishRateConsumed reports whether this publish spends a new-order slot.
+// Republishing a campaign that is already planned or running is a retry of a
+// live order and must not burn the budget the catalog and customers share.
+// A missing row, or a paused, cancelled, or completed row, still spends a slot:
+// creating or reviving work is a new publish.
+func publishRateConsumed(exists bool, status string) bool {
+	if !exists {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "planned", "running":
+		return false
+	default:
+		return true
+	}
+}
+
 func settleRateAllow(r *http.Request) bool {
 	return globalSettleRate.allow(clientIPKey(r), time.Now(), settleMaxPerHour(), settleMaxPerDay())
 }

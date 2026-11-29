@@ -94,6 +94,29 @@ func FetchSettleOutboxForCampaign(ctx context.Context, campaignID string, limit 
 	return fetchSettleOutboxQuery(ctx, limit, campaignID)
 }
 
+// CountPendingSettleOutboxAdmin counts with the coordinator admin token.
+// The publish token 403s on legacy rows that have no owner secret, which used
+// to refuse close even after the outbox was already empty.
+func CountPendingSettleOutboxAdmin(ctx context.Context, campaignID string) (int64, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" {
+		return 0, fmt.Errorf("settle outbox: campaign_id required")
+	}
+	token := CoordinatorAdminToken()
+	if token == "" {
+		return 0, fmt.Errorf("settle outbox: coordinator admin token required")
+	}
+	coordURL := ResolveCoordinatorURL()
+	if coordURL == "" {
+		return 0, fmt.Errorf("settle outbox: coordinator URL not configured")
+	}
+	q := url.Values{}
+	q.Set("campaign_id", campaignID)
+	q.Set("count", "1")
+	reqURL := coordURL + "/api/fuzz/pool/settle/outbox?" + q.Encode()
+	return countSettleOutboxOnce(ctx, reqURL, token, campaignID)
+}
+
 // CountPendingSettleOutbox returns the exact pending count for campaignID.
 // Close/finalize must use this — not the fair FetchSettleOutbox window.
 func CountPendingSettleOutbox(ctx context.Context, campaignID string) (int64, error) {

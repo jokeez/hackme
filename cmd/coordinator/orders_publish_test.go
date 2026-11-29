@@ -21,6 +21,20 @@ import (
 	"hackme/internal/store"
 )
 
+func TestPublishRateConsumedSkipsLiveRetry(t *testing.T) {
+	if !publishRateConsumed(false, "") {
+		t.Fatal("a new campaign spends a slot")
+	}
+	if publishRateConsumed(true, "running") || publishRateConsumed(true, "planned") {
+		t.Fatal("a live order retry must be free")
+	}
+	for _, st := range []string{"paused", "cancelled", "completed", "rollback_failed", ""} {
+		if !publishRateConsumed(true, st) {
+			t.Fatalf("status %q must still spend a slot", st)
+		}
+	}
+}
+
 func ordersPublishMux(t *testing.T) *http.ServeMux {
 	t.Helper()
 	// Fresh limiters per test: publish/settle rate allow are process-global and
