@@ -5,6 +5,9 @@
 #   bash /opt/hackme-bootstrap/scripts/bootstrap_customer/bootstrap_bot.sh
 #   BOOTSTRAP_DRY_RUN=1 bash ...  # wallet check only
 set -euo pipefail
+
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 INSTALL="${BOOTSTRAP_INSTALL:-/opt/hackme-bootstrap}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="${BASE:-http://127.0.0.1:8080}"
@@ -54,7 +57,7 @@ p.write_text(json.dumps(st, indent=2) + '\n')
 fi
 
 ADMIN="$(grep -m1 '^HACKME_ADMIN_TOKEN=' "$INSTALL/.env" | cut -d= -f2- | tr -d '\r\n')"
-wallet_json="$(curl -fsS --max-time 20 -H "X-Hackme-Admin-Token: $ADMIN" "$BASE/api/wallet")"
+wallet_json="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 20 "$BASE/api/wallet")"
 # jq `//` does NOT fall through on 0 — prepaid spendable can be 0 while on-chain
 # wallet still funds Dig/Hunt Start. Prefer prepaid when >0, else on-chain HMC.
 bal="$(python3 -c "import json,sys; d=json.load(sys.stdin); p=float(d.get('balance_orders_spendable_hmc') or 0); w=float(d.get('balance_hmc') or 0); print(p if p>0 else w)" <<<"$wallet_json")"
@@ -116,7 +119,7 @@ log "place_exit=$rc"
 # Best-effort: capture last campaign id from order log / state
 LAST_CID="$(grep -Eo 'campaign-bootstrap-[a-z0-9]+-[0-9a-z]+' "$LOG" | tail -1 || true)"
 
-wallet_json2="$(curl -fsS --max-time 20 -H "X-Hackme-Admin-Token: $ADMIN" "$BASE/api/wallet" || echo '{}')"
+wallet_json2="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 20 "$BASE/api/wallet" || echo '{}')"
 bal2="$(jq -r '.balance_orders_spendable_hmc // .balance_hmc // 0' <<<"$wallet_json2")"
 bal_total2="$(jq -r '.balance_hmc // 0' <<<"$wallet_json2")"
 

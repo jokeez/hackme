@@ -19,6 +19,9 @@
 #   EPOCH_LIMIT                — max epochs when scanning (default 50)
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
     echo "[settle-hms] missing command: $1" >&2
@@ -97,11 +100,10 @@ if [[ "$DRY_RUN" != "1" && -z "$ADMIN_TOKEN" ]]; then
 fi
 
 if [[ "$DRY_RUN" != "1" ]]; then
-  curl -fsS -X POST "${CHAIN_BASE}/api/hms/genesis" \
-    -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d '{}' >/dev/null 2>&1 || \
-    echo "[settle-hms] WARN: hms genesis call failed (may already be initialized)" >&2
+  hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -fsS -X POST "${CHAIN_BASE}/api/hms/genesis" \
+ -H "Content-Type: application/json" \
+ -d '{}' >/dev/null 2>&1 || \
+ echo "[settle-hms] WARN: hms genesis call failed (may already be initialized)" >&2
 fi
 
 minted_any=0
@@ -201,11 +203,10 @@ PY
       '.epochs[$e].workers[$w].pending_mint = {delta_units:$units,payout_address:$addr,started_unix:$ts}' \
       "$STATE_FILE" >"$tmp" && mv "$tmp" "$STATE_FILE"
 
-    resp="$(curl -sS -X POST "${CHAIN_BASE}/api/hms/mint" \
-      -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-      -H "Content-Type: application/json" \
-      -d "$(jq -nc --arg to "$to_addr" --argjson units "$delta_units" --arg memo "$memo" \
-        '{to:$to, amount_units: ($units|tonumber), memo:$memo}')")"
+    resp="$(hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -sS -X POST "${CHAIN_BASE}/api/hms/mint" \
+ -H "Content-Type: application/json" \
+ -d "$(jq -nc --arg to "$to_addr" --argjson units "$delta_units" --arg memo "$memo" \
+ '{to:$to, amount_units: ($units|tonumber), memo:$memo}')")"
     ok="$(jq -r '.ok // false' <<<"$resp")"
     if [[ "$ok" != "true" ]]; then
       echo "[settle-hms] ERROR ${worker_id} epoch=${epoch_id}: $resp" >&2

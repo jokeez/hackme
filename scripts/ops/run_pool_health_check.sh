@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Full pool health: unit tests, coordinator API, worker processes, difficulty samples.
 set -euo pipefail
+
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 COORD_TOKEN="${HACKME_POOL_COORDINATOR_TOKEN:-$(tr -d '\r\n' <"$ROOT/.secrets/hackme_coordinator_admin_token" 2>/dev/null || true)}"
@@ -24,8 +27,8 @@ else
 fi
 
 log "--- coordinator API ---"
-if curl -fsS --max-time 15 -H "X-Hackme-Admin-Token: $COORD_TOKEN" \
-  "$COORD/api/work/stats?details=1" >"$REPORT/pool.json"; then
+if hackme_curl_token "X-Hackme-Admin-Token" "$COORD_TOKEN" -fsS --max-time 15 \
+ "$COORD/api/work/stats?details=1" >"$REPORT/pool.json"; then
   ok "coordinator reachable"
   python3 - "$REPORT/pool.json" <<'PY' | tee -a "$REPORT/summary.log"
 import json, sys, time
@@ -57,8 +60,8 @@ log "--- difficulty samples (3x25s) ---"
 : >"$REPORT/difficulty.tsv"
 echo -e "sample\ttarget_mod\tpool_gh" >>"$REPORT/difficulty.tsv"
 for i in 1 2 3; do
-  if curl -fsS --max-time 12 -H "X-Hackme-Admin-Token: $COORD_TOKEN" \
-    "$COORD/api/work/stats" 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('target_mod',0), round(d.get('pool_hashrate_gh_s',0),4))" \
+  if hackme_curl_token "X-Hackme-Admin-Token" "$COORD_TOKEN" -fsS --max-time 12 \
+ "$COORD/api/work/stats" 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('target_mod',0), round(d.get('pool_hashrate_gh_s',0),4))" \
     >>"$REPORT/difficulty.tsv" 2>/dev/null; then
     echo -e "\t$i" >>"$REPORT/difficulty.tsv"
   fi

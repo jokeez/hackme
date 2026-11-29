@@ -2,6 +2,9 @@
 # Bootstrap Hunt bot — places 1 Hunt campaign per tick alongside Dig bot.
 # Cadence: same timer as Dig (06/14/22 UTC) via hackme-bootstrap-hunt.timer
 set -euo pipefail
+
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 INSTALL="${BOOTSTRAP_INSTALL:-/opt/hackme-bootstrap}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE="${BASE:-http://127.0.0.1:8080}"
@@ -62,7 +65,7 @@ p.write_text(json.dumps(st, indent=2) + '\n')
 fi
 
 ADMIN="$(grep -m1 '^HACKME_ADMIN_TOKEN=' "$INSTALL/.env" | cut -d= -f2- | tr -d '\r\n')"
-wallet_json="$(curl -fsS --max-time 20 -H "X-Hackme-Admin-Token: $ADMIN" "$BASE/api/wallet")"
+wallet_json="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 20 "$BASE/api/wallet")"
 # jq `//` does not fall through on 0 prepaid spendable — use on-chain when needed.
 bal="$(python3 -c "import json,sys; d=json.load(sys.stdin); p=float(d.get('balance_orders_spendable_hmc') or 0); w=float(d.get('balance_hmc') or 0); print(p if p>0 else w)" <<<"$wallet_json")"
 MIN_BAL="${MIN_BALANCE_HMC:-8}"

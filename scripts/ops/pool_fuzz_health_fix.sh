@@ -5,6 +5,9 @@
 #   DRY_RUN=1 NODE_SSH=hackme-vps bash scripts/ops/pool_fuzz_health_fix.sh
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
@@ -90,8 +93,7 @@ if [[ -z "$COORD_ADMIN" ]]; then
 else
   for i in $(seq 1 "$REPAIR_ROUNDS"); do
     out="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$NODE_SSH" \
-      "curl -fsS -X POST 'http://127.0.0.1:18081/api/fuzz/pool/campaigns/repair-zombies?limit=${REPAIR_LIMIT}' \
-        -H 'X-Hackme-Admin-Token: ${COORD_ADMIN}'" 2>/dev/null || echo '{"ok":false}')"
+      "hackme_curl_token "X-Hackme-Admin-Token" "${COORD_ADMIN}" -fsS -X POST 'http://127.0.0.1:18081/api/fuzz/pool/campaigns/repair-zombies?limit=${REPAIR_LIMIT}'" 2>/dev/null || echo '{"ok":false}')"
     log "repair round $i: $out"
     repaired="$(printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("repaired",0))' 2>/dev/null || echo 0)"
     [[ "${repaired:-0}" == "0" ]] && break

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 # settlement_healthcheck.sh
 # Verifies payout settlement loop is healthy and sync assumptions hold.
 #
@@ -65,24 +68,19 @@ if [[ -z "$ADMIN_TOKEN" ]]; then
   exit 1
 fi
 
-tx_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
-  "${CHAIN_BASE}/api/tx/send" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-  -d '{"tx_type":"transfer_v1","from":"HMC-probe","to":"HMC-probe","amount_units":1,"fee_units":1000,"nonce":0,"timestamp_unix":1}' 2>/dev/null || echo 000)"
+tx_code="$(hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -sS -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+ "${CHAIN_BASE}/api/tx/send" \
+ -H "Content-Type: application/json" \
+ -d '{"tx_type":"transfer_v1","from":"HMC-probe","to":"HMC-probe","amount_units":1,"fee_units":1000,"nonce":0,"timestamp_unix":1}' 2>/dev/null || echo 000)"
 if [[ "$tx_code" == "401" ]]; then
   echo "[settlement-health] ERROR: CHAIN_BASE tx/send returned 401 — run sync_settlement_admin_token.sh" >&2
   exit 7
 fi
 
-stats="$(curl -fsS --max-time 15 -H "X-Hackme-Admin-Token: ${COORD_ADMIN_TOKEN}" "${COORD_URL}/api/work/stats?details=1")"
+stats="$(hackme_curl_token "X-Hackme-Admin-Token" "${COORD_ADMIN_TOKEN}" -fsS --max-time 15 "${COORD_URL}/api/work/stats?details=1")"
 hybrid="$(printf '%s' "$stats" | jq -r '.hybrid_signer_enabled // false')"
 
-wallet_hdr=()
-if [[ -n "$ADMIN_TOKEN" ]]; then
-  wallet_hdr=(-H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}")
-fi
-wallet_src="$(curl -fsS --max-time 15 "${wallet_hdr[@]}" "${LOCAL_BASE}/api/wallet" | jq -r '.wallet_source // ""' || true)"
+wallet_src="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN_TOKEN" -fsS --max-time 15 "${LOCAL_BASE}/api/wallet" | jq -r '.wallet_source // ""' || true)"
 wallet_ok=0
 IFS=',' read -r -a expected_sources <<<"$EXPECTED_WALLET_SOURCES"
 for src in "${expected_sources[@]}"; do
