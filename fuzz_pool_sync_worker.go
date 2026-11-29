@@ -137,16 +137,23 @@ func (a *app) reconcilePoolSyncCampaigns() {
 			continue
 		}
 		progCtx, progCancel := context.WithTimeout(ctx, 6*time.Second)
-		_, ok := a.fetchCoordinatorPoolCampaignProgress(progCtx, id)
+		_, ok, perr := a.fetchCoordinatorPoolCampaignProgressErr(progCtx, id)
 		progCancel()
-		if ok {
-			a.poolSyncMarkOK(id)
-			a.persistPoolRegisterStatus(ctx, id, "ok", "")
-			syncCtx, syncCancel := context.WithTimeout(ctx, 20*time.Second)
-			if err := a.syncPoolCampaignProgressFromCoordinator(syncCtx, id); err != nil {
-				log.Printf("pool sync reconcile: %s progress: %v", logsafe.ID(id), err)
+		// 403/429/5xx is not "missing". Re-registering on those burned the shared
+		// publish budget (Nov 20 rows: progress unreadable, register every tick, catalog 429).
+		if !poolSyncShouldReregister(ok, perr) {
+			if perr != nil {
+				log.Printf("pool sync reconcile: %s progress unreadable, not re-registering: %v", logsafe.ID(id), perr)
 			}
-			syncCancel()
+			if ok {
+				a.poolSyncMarkOK(id)
+				a.persistPoolRegisterStatus(ctx, id, "ok", "")
+				syncCtx, syncCancel := context.WithTimeout(ctx, 20*time.Second)
+				if err := a.syncPoolCampaignProgressFromCoordinator(syncCtx, id); err != nil {
+					log.Printf("pool sync reconcile: %s progress: %v", logsafe.ID(id), err)
+				}
+				syncCancel()
+			}
 			continue
 		}
 		// A paid pool order's mirror (customer node) is registered by the hub, never from here:
@@ -547,6 +554,16 @@ func (a *app) syncPoolFuzzCampaignSync(ctx context.Context, c fuzzAutoCampaign, 
 // (restored harness artifact, minted prepaid ticket) is picked up within this window
 // without a node restart.
 const poolSyncRetryBackoffCapSec = int64(6 * 3600)
+
+// poolSyncShouldReregister is true only when the coordinator confirms the campaign
+// is absent (HTTP 404). Auth, rate-limit, and transport errors must not look like
+// a missing row: that path re-publishes and spends the shared new-order budget.
+func poolSyncShouldReregister(progressOK bool, progressErr error) bool {
+	if progressErr != nil {
+		return false
+	}
+	return !progressOK
+}
 
 // poolSyncRetryBackoffSec grows 3m, 6m, 12m, ... from the reconcile tick up to the cap.
 func poolSyncRetryBackoffSec(streak int) int64 {

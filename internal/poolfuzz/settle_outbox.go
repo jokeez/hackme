@@ -531,6 +531,26 @@ func (s *Service) StampCampaignOwnerRefIfEmpty(ctx context.Context, campaignID, 
 	return err
 }
 
+// CampaignPublishState returns whether the row exists and its stored status.
+// The publish rate limiter uses this so a retry of a live order is free.
+func (s *Service) CampaignPublishState(ctx context.Context, campaignID string) (exists bool, status string, err error) {
+	if s == nil || s.DB == nil {
+		return false, "", fmt.Errorf("poolfuzz: no database")
+	}
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" {
+		return false, "", nil
+	}
+	err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&status)
+	if err == sql.ErrNoRows {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	return true, strings.TrimSpace(status), nil
+}
+
 // CampaignExists reports whether a pool campaign row exists.
 func (s *Service) CampaignExists(ctx context.Context, campaignID string) (bool, error) {
 	if s == nil || s.DB == nil {

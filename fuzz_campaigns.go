@@ -1319,6 +1319,15 @@ func hubPoolCampaign(cfg map[string]any) bool {
 	return false
 }
 
+// settleAuthEmptyAllowsClose is true when the publish-token pull was rejected
+// and the admin count proves this campaign has no pending settle rows.
+func settleAuthEmptyAllowsClose(pullErr error, adminPending int64, adminErr error) bool {
+	if pullErr == nil || !poolsync.SettleOutboxErrAuth(pullErr) || adminErr != nil {
+		return false
+	}
+	return adminPending == 0
+}
+
 // drainFuzzSettleBeforeClose pulls coordinator outbox with retries so a fast
 // pool campaign cannot finalize while settle rows are still in flight (yyjson
 // race: empty pull → close → 96 run rows land → stuck forever / block head).
@@ -1345,12 +1354,23 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 		scoped := poolsync.OrdersPublishToken() != "" || strings.TrimSpace(campaignID) != ""
 		err := a.pullFuzzSettleOutboxWindow(ctx, campaignID, scoped)
 		if err != nil && !errors.Is(err, errSettleOutboxUndrainableHead) {
-			log.Printf("fuzz escrow: refuse %s %s: settle pull failed: %s",
-				logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
-			// Auth failures (403/401) must not retry-storm close drains.
+			// Publish-token 403 on a legacy row is not proof that miners are unpaid.
+			// An admin count of zero means the outbox is empty and close can refund.
 			if poolsync.SettleOutboxErrAuth(err) {
+				n, nerr := poolsync.CountPendingSettleOutboxAdmin(ctx, campaignID)
+				if settleAuthEmptyAllowsClose(err, n, nerr) {
+					emptyStreak++
+					if emptyStreak < 2 {
+						continue
+					}
+					return true
+				}
+				log.Printf("fuzz escrow: refuse %s %s: settle pull unauthorized and outbox not proven empty: %s",
+					logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
 				return false
 			}
+			log.Printf("fuzz escrow: refuse %s %s: settle pull failed: %s",
+				logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
 			// Transient edge noise — keep trying within the window.
 			if poolsync.SettleOutboxErrTransient(err) && attempt+1 < maxAttempts {
 				emptyStreak = 0
