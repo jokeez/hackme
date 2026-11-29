@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -14,9 +14,9 @@
     "note": "Pre-fork hardening month: the November cap was raised from 200 to 1000 HMC to close findings before Economics v2 (block 550,000)."
   },
   "stats": {
-    "total_paid_hmc": 2513,
+    "total_paid_hmc": 2528,
     "researchers": 9,
-    "reports_accepted": 79
+    "reports_accepted": 80
   },
   "researchers": [
     {
@@ -634,8 +634,19 @@
       "id": "valax",
       "name": "Valax",
       "handle": "valax.eth",
-      "total_paid_hmc": 191,
+      "total_paid_hmc": 206,
       "findings": [
+        {
+          "title": "Admin tokens visible in curl argv of settlement ops scripts",
+          "severity": "medium",
+          "paid_hmc": 15,
+          "date": "2026-11-29",
+          "reported": "2026-11-28",
+          "commit": "aa352d53",
+          "txid": "c786591ac09438153e9ceba78a27d971a11ef793fc6a9b95b3df828d9747fdbb",
+          "payout_address": "HMC-ec43d8087aae11c5",
+          "note": "Medium: settlement healthcheck and other ops scripts passed the chain and coordinator admin tokens as curl -H arguments, visible in process cmdline on each timer tick. Fixed: secret headers go to curl on stdin. Paid 15 HMC → tx c786591a… @588915."
+        },
         {
           "title": "Hunt corpus_delta: crash-preserving mutation re-earns full PayRun (95761fde bypass)",
           "severity": "high",
