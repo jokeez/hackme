@@ -2,6 +2,9 @@
 # settle_worker_sup.sh — mint coordinator SUP accrual to on-chain SUP balances (admin / treasury emission).
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
     echo "[settle-sup] missing command: $1" >&2
@@ -126,10 +129,9 @@ fi
 # hammering it every settle tick.)
 sup_live="$(jq -r '.economics.mint_enabled // false' <<<"$sup_econ" 2>/dev/null || echo false)"
 if [[ "$sup_live" != "true" ]]; then
-  curl -fsS -X POST "${CHAIN_BASE}/api/sup/genesis" \
-    -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d '{}' >/dev/null 2>&1 || {
+  hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -fsS -X POST "${CHAIN_BASE}/api/sup/genesis" \
+ -H "Content-Type: application/json" \
+ -d '{}' >/dev/null 2>&1 || {
     echo "[settle-sup] WARN: sup genesis call failed (chain may already be initialized)" >&2
   }
 fi
@@ -145,7 +147,7 @@ if ! flock -n 9; then
   exit 0
 fi
 
-stats_json="$(curl -fsS -H "X-Hackme-Admin-Token: ${COORD_ADMIN_TOKEN}" "${COORD_URL}/api/work/stats?details=1")"
+stats_json="$(hackme_curl_token "X-Hackme-Admin-Token" "${COORD_ADMIN_TOKEN}" -fsS "${COORD_URL}/api/work/stats?details=1")"
 workers_json="$(echo "$stats_json" | jq -c '.workers // {}')"
 
 map_json='{}'
@@ -277,11 +279,10 @@ PY
   curl_fail=0
   for attempt in 1 2 3 4 5; do
     set +e
-    resp="$(curl -sS --max-time "$CURL_MAX_TIME" -X POST "${CHAIN_BASE}/api/sup/mint" \
-      -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-      -H "Content-Type: application/json" \
-      -d "$(jq -nc --arg to "$to_addr" --argjson amt "$delta_sup" --arg memo "$memo" \
-        '{to:$to, amount_sup: ($amt|tonumber), memo:$memo}')" 2>/dev/null)"
+    resp="$(hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -sS --max-time "$CURL_MAX_TIME" -X POST "${CHAIN_BASE}/api/sup/mint" \
+ -H "Content-Type: application/json" \
+ -d "$(jq -nc --arg to "$to_addr" --argjson amt "$delta_sup" --arg memo "$memo" \
+ '{to:$to, amount_sup: ($amt|tonumber), memo:$memo}')" 2>/dev/null)"
     curl_rc=$?
     set -e
     if [[ "$curl_rc" -ne 0 ]]; then

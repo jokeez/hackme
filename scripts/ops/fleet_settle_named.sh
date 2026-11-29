@@ -4,6 +4,9 @@
 #   bash scripts/ops/fleet_settle_named.sh           # live settle (allowlisted)
 #   bash scripts/ops/fleet_settle_named.sh --dry-run # print accrued only
 set -euo pipefail
+
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
 export PATH=/usr/bin:/bin:/usr/local/bin:${PATH:-}
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -43,8 +46,8 @@ fi
 [[ -n "$TOKEN" ]] || { echo "[fleet-settle] missing coordinator admin/worker token" >&2; exit 1; }
 
 # Snapshot accrued for fleet (dry or pre-flight)
-curl -fsS --max-time 25 -H "X-Hackme-Admin-Token: $TOKEN" \
-  "${COORD_URL}/api/work/stats?details=1" -o /tmp/fleet-settle-stats.json || {
+hackme_curl_token "X-Hackme-Admin-Token" "$TOKEN" -fsS --max-time 25 \
+ "${COORD_URL}/api/work/stats?details=1" -o /tmp/fleet-settle-stats.json || {
   echo "[fleet-settle] WARN: details=1 failed, trying public stats" >&2
   curl -fsS --max-time 20 -A 'Mozilla/5.0' \
     'https://hackme.tech/pool/coordinator/api/work/stats' -o /tmp/fleet-settle-stats.json

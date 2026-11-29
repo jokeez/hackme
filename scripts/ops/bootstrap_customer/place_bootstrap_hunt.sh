@@ -9,6 +9,9 @@
 #   COORD              default https://hackme.tech/pool/coordinator
 #   STAMP              optional id stamp
 set -euo pipefail
+
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 INSTALL="${BOOTSTRAP_INSTALL:-/opt/hackme-bootstrap}"
 BASE="${BASE:-http://127.0.0.1:8080}"
 COORD="${COORD:-https://hackme.tech/pool/coordinator}"
@@ -58,10 +61,9 @@ payload="$(jq -nc \
     hunt_engine: $eng
   } + (if ($lease|tonumber? // 0) > 0 then {engine_lease_sec: ($lease|tonumber)} else {} end)
     + (if ($shards|tonumber? // 0) > 0 then {budget_shards: ($shards|tonumber)} else {} end)')"
-resp="$(curl -sS --max-time 900 -X POST "$BASE/api/hunt/campaigns" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: $ADMIN" \
-  -d "$payload")"
+resp="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS --max-time 900 -X POST "$BASE/api/hunt/campaigns" \
+ -H "Content-Type: application/json" \
+ -d "$payload")"
 echo "$resp" | tee "$LOG_DIR/${CID}.json" >/dev/null
 echo "$resp" | jq -c '{ok,id:(.campaign.id//.id),pool_sync,err:(.error//.code//.message)}' || echo "$resp" | head -c 800
 
@@ -81,7 +83,7 @@ if [[ "$POOL_SYNC" == "queued" || -z "$POOL_SYNC" ]]; then
   fi
 fi
 for i in 1 2 3; do
-  prog="$(curl -fsS --max-time 15 -H "X-Hackme-Admin-Token: ${COORD_POLL_TOKEN}" "$COORD/api/fuzz/pool/campaigns/progress?id=${cid_out}" 2>/dev/null || echo '{}')"
+  prog="$(hackme_curl_token "X-Hackme-Admin-Token" "${COORD_POLL_TOKEN}" -fsS --max-time 15 "$COORD/api/fuzz/pool/campaigns/progress?id=${cid_out}" 2>/dev/null || echo '{}')"
   if echo "$prog" | jq -e '.ok==true' >/dev/null 2>&1; then
     echo "$prog" | jq -c '{ok,id,status,runs_done,budget_runs,title}'
     exit 0

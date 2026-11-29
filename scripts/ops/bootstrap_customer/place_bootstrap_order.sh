@@ -3,6 +3,9 @@
 # create_poh_order=true with pool_distributed=true does NOT escrow PoH on the customer
 # node — coordinator attaches the PoH order on ORDERS_URL so workerpoh fleets auto-switch.
 set -euo pipefail
+
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 INSTALL="${BOOTSTRAP_INSTALL:-/opt/hackme-bootstrap}"
 BASE="${BASE:-http://127.0.0.1:8080}"
@@ -71,38 +74,37 @@ export CAMPAIGN_ID=""
 bash "$(dirname "$0")/bootstrap_snapshot.sh" "$STAMP" "pre-${TARGET}" >>"$LOG_DIR/${STAMP}.log" 2>&1 || true
 
 log "POST security-audit target=$TARGET budget_hmc=$BUDGET_HMC runs=$BUDGET_RUNS poh_reward=$REWARD_HMC solves=$TARGET_SOLVES"
-http_code="$(curl -sS --max-time 120 -o "$LOG_DIR/${STAMP}-audit.raw.json" -w '%{http_code}' -X POST "$BASE/api/security-audit" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: $ADMIN" \
-  -d "$(jq -nc \
-    --arg title "$TITLE" \
-    --arg payer "${PAYER_REF:-HMC-23336d92da342724}" \
-    --arg oid "$OID" \
-    --arg cid "$CID" \
-    --arg hex "$WASM_HEX" \
-    --arg target "$TARGET" \
-    --argjson budget "$BUDGET_HMC" \
-    --argjson runs "$BUDGET_RUNS" \
-    --argjson reward "$REWARD_HMC" \
-    --argjson solves "$TARGET_SOLVES" \
-    '{
-      title: $title,
-      payer_ref: $payer,
-      order_id: $oid,
-      campaign_id: $cid,
-      wasm_check_hex: $hex,
-      budget_hmc: $budget,
-      budget_runs: $runs,
-      budget_seconds: 28800,
-      depth_tier: "bytes_corpus",
-      guard_name: ("upstream_" + $target),
-      create_poh_order: true,
-      reward_hmc: $reward,
-      target_solves: $solves,
-      difficulty_score: 10,
-      pool_distributed: true,
-      use_sup_discount: false
-    }')")"
+http_code="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS --max-time 120 -o "$LOG_DIR/${STAMP}-audit.raw.json" -w '%{http_code}' -X POST "$BASE/api/security-audit" \
+ -H "Content-Type: application/json" \
+ -d "$(jq -nc \
+ --arg title "$TITLE" \
+ --arg payer "${PAYER_REF:-HMC-23336d92da342724}" \
+ --arg oid "$OID" \
+ --arg cid "$CID" \
+ --arg hex "$WASM_HEX" \
+ --arg target "$TARGET" \
+ --argjson budget "$BUDGET_HMC" \
+ --argjson runs "$BUDGET_RUNS" \
+ --argjson reward "$REWARD_HMC" \
+ --argjson solves "$TARGET_SOLVES" \
+ '{
+ title: $title,
+ payer_ref: $payer,
+ order_id: $oid,
+ campaign_id: $cid,
+ wasm_check_hex: $hex,
+ budget_hmc: $budget,
+ budget_runs: $runs,
+ budget_seconds: 28800,
+ depth_tier: "bytes_corpus",
+ guard_name: ("upstream_" + $target),
+ create_poh_order: true,
+ reward_hmc: $reward,
+ target_solves: $solves,
+ difficulty_score: 10,
+ pool_distributed: true,
+ use_sup_discount: false
+ }')")"
 resp="$(cat "$LOG_DIR/${STAMP}-audit.raw.json")"
 echo "$resp" | jq . >"$LOG_DIR/${STAMP}-audit.json" 2>/dev/null || cp "$LOG_DIR/${STAMP}-audit.raw.json" "$LOG_DIR/${STAMP}-audit.json"
 if [[ "$http_code" != "200" ]]; then
@@ -163,7 +165,7 @@ if [[ -z "$COORD_POLL_TOKEN" ]]; then
 fi
 while [[ $(date +%s) -lt $deadline ]]; do
   sleep "$POLL_SEC"
-  prog="$(curl -fsS --max-time 30 -H "X-Hackme-Admin-Token: ${COORD_POLL_TOKEN}" "$COORD/api/fuzz/pool/campaigns/progress?id=${CID_OUT}" 2>/dev/null || echo '{}')"
+  prog="$(hackme_curl_token "X-Hackme-Admin-Token" "${COORD_POLL_TOKEN}" -fsS --max-time 30 "$COORD/api/fuzz/pool/campaigns/progress?id=${CID_OUT}" 2>/dev/null || echo '{}')"
   runs_done="$(jq -r '.runs_done // 0' <<<"$prog")"
   status="$(jq -r '.status // ""' <<<"$prog")"
   # Kick local node sync (pulse) so report/escrow see the same runs_done as the pool.
@@ -195,8 +197,8 @@ if [[ -n "$TOK" ]]; then
   curl -fsS --max-time 60 "$BASE/api/fuzz/campaigns/${CID_OUT}/report?format=json&limit=30" \
     -H "X-Hackme-Report-Token: $TOK" | jq . >"$LOG_DIR/${STAMP}-report.json" || true
 fi
-curl -fsS --max-time 30 -H "X-Hackme-Admin-Token: $ADMIN" \
-  "$BASE/api/fuzz/campaigns/${CID_OUT}/escrow" | jq . >"$LOG_DIR/${STAMP}-escrow.json" || true
+hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 30 \
+ "$BASE/api/fuzz/campaigns/${CID_OUT}/escrow" | jq . >"$LOG_DIR/${STAMP}-escrow.json" || true
 
 export CAMPAIGN_ID="$CID_OUT"
 bash "$(dirname "$0")/bootstrap_snapshot.sh" "$STAMP" "final-${TARGET}" >>"$LOG_DIR/${STAMP}.log" 2>&1 || true

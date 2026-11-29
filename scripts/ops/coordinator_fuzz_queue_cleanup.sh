@@ -8,6 +8,9 @@
 #   NODE_SSH=hackme-vps bash scripts/ops/coordinator_fuzz_queue_cleanup.sh
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
@@ -45,8 +48,6 @@ fi
   exit 1
 }
 
-hdr=(-H "X-Hackme-Admin-Token: ${COORD_ADMIN}" -H "Content-Type: application/json")
-
 log() { echo "[fuzz-queue-cleanup] $*"; }
 
 run_remote_sql() {
@@ -63,10 +64,12 @@ run_remote_sql() {
 run_coord_post() {
   local path="$1"
   if [[ -n "${NODE_SSH:-}" ]]; then
-    ssh -o BatchMode=yes "$NODE_SSH" \
-      "curl -fsS -X POST http://127.0.0.1:18081${path} -H 'X-Hackme-Admin-Token: ${COORD_ADMIN}' -H 'Content-Type: application/json'"
+    local esc="${COORD_ADMIN//\\/\\\\}"
+    esc="${esc//\"/\\\"}"
+    printf 'header = "X-Hackme-Admin-Token: %s"\n' "$esc" | ssh -o BatchMode=yes "$NODE_SSH" \
+      "curl --config - -fsS -X POST http://127.0.0.1:18081${path} -H 'Content-Type: application/json'"
   else
-    curl -fsS -X POST "${COORD_URL}${path}" "${hdr[@]}"
+    hackme_curl_token "X-Hackme-Admin-Token" "$COORD_ADMIN" -fsS -X POST "${COORD_URL}${path}" -H "Content-Type: application/json"
   fi
 }
 

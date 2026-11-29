@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 # Final release gate for fuzz campaign stack.
 # Requires running node and ADMIN_TOKEN.
 # Does not run manifest/WASM static checks; for an isolated gate run those first, e.g.
@@ -46,8 +49,7 @@ echo "${status_resp}" | jq -e '.sandbox_policy.block_quarantined == true' >/dev/
 
 echo "[2/13] campaign listing + pulse endpoint availability"
 list_resp="$(curl_retry_fsS -x "" -sS \
-  -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-  "${BASE}/api/fuzz/campaigns?limit=5")"
+ "${BASE}/api/fuzz/campaigns?limit=5")"
 # Admin list may omit top-level ok; require a campaigns array (optional ok=true when present).
 echo "${list_resp}" | jq -e '
   (.campaigns | type) == "array" and
@@ -70,16 +72,14 @@ echo "[6/13] p2p sync contract"
 sync_resp="$(curl_retry_fsS -x "" -sS "${BASE}/api/p2p/sync?depth_limit=8")"
 echo "${sync_resp}" | jq -e '(.enabled == false) or (has("sync_blocked") and has("sync_blocked_code") and has("sync_action"))' >/dev/null
 sync_run_resp="$(curl_retry_fsS -x "" -sS -X POST \
-  -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-  "${BASE}/api/p2p/sync/run?depth_limit=8&max_apply=8")"
+ "${BASE}/api/p2p/sync/run?depth_limit=8&max_apply=8")"
 echo "${sync_run_resp}" | jq -e '(.code // "") == "sync_apply_disabled_no_state_replay_v1" or (.code // "") == "fork_detected_no_reorg_v1" or (.code // "") == "plan_not_ready" or (.code // "") == "p2p_disabled" or (.apply.reason // "") == "ok" or (.apply.reason // "") == "empty_stage"' >/dev/null
 
 echo "[7/13] artifact cleanup endpoint availability"
 artifacts_resp="$(curl_retry_fsS -x "" -sS -X POST \
-  -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{}' \
-  "${BASE}/api/fuzz/artifacts/cleanup")"
+ -H "Content-Type: application/json" \
+ -d '{}' \
+ "${BASE}/api/fuzz/artifacts/cleanup")"
 echo "${artifacts_resp}" | jq -e '.ok == true and (.artifacts | type) == "object"' >/dev/null
 
 echo "[8/13] language from_code matrix"

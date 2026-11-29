@@ -4,6 +4,9 @@
 #   DAY=1 bash scripts/ops/run_bitcoin30_day.sh
 #   DAY=2 CHECK_SEMANTICS=pow_gate bash scripts/ops/run_bitcoin30_day.sh
 set -euo pipefail
+
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 # shellcheck source=scripts/tests/common.sh
@@ -211,8 +214,8 @@ OID="order-btc30-d${DAY}-${STAMP}"
 log "module: $TITLE"
 log "wasm: $WASM ($(wc -c <"$WASM") bytes)"
 
-curl -fsS --max-time 20 -H "X-Hackme-Admin-Token: $ADMIN" "${BASE}/api/wallet" \
-  | jq '{address,balance_hmc}' | tee "$OUT/wallet_before.json"
+hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 20 "${BASE}/api/wallet" \
+ | jq '{address,balance_hmc}' | tee "$OUT/wallet_before.json"
 
 log "POST /api/security-audit ($CHECK_SEMANTICS depth_tier=${DEPTH_TIER:-wasm_only})"
 AUDIT_JSON="$(jq -nc \
@@ -244,16 +247,14 @@ AUDIT_JSON="$(jq -nc \
   }
   | if ($tier | length) > 0 then . + {depth_tier: $tier} else . end
   | if ($gname | length) > 0 then . + {guard_name: $gname} else . end')"
-curl -fsS --max-time 120 -X POST "${BASE}/api/security-audit" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: $ADMIN" \
-  -d "$AUDIT_JSON" | tee "$OUT/audit_create.json" || {
+hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 120 -X POST "${BASE}/api/security-audit" \
+ -H "Content-Type: application/json" \
+ -d "$AUDIT_JSON" | tee "$OUT/audit_create.json" || {
   log "audit POST failed — retry after 5s (SQLITE_BUSY)"
   sleep 5
-  curl -fsS --max-time 120 -X POST "${BASE}/api/security-audit" \
-    -H "Content-Type: application/json" \
-    -H "X-Hackme-Admin-Token: $ADMIN" \
-    -d "$AUDIT_JSON" | tee "$OUT/audit_create.json"
+  hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 120 -X POST "${BASE}/api/security-audit" \
+ -H "Content-Type: application/json" \
+ -d "$AUDIT_JSON" | tee "$OUT/audit_create.json"
 }
 
 REPORT_TOKEN="$(jq -r '.customer_report_token // empty' "$OUT/audit_create.json")"
@@ -262,8 +263,8 @@ echo "$REPORT_TOKEN" >"$OUT/report_token.txt"
 
 log "poll campaign (max 180s)"
 for i in $(seq 1 90); do
-  curl -fsS --max-time 15 -H "X-Hackme-Admin-Token: $ADMIN" \
-    "${BASE}/api/fuzz/campaigns/${CID}" >"$OUT/campaign_poll.json"
+  hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 15 \
+ "${BASE}/api/fuzz/campaigns/${CID}" >"$OUT/campaign_poll.json"
   st="$(jq -r '.campaign.status // "?"' "$OUT/campaign_poll.json")"
   done_n="$(jq -r '.campaign.summary.runs_done // 0' "$OUT/campaign_poll.json")"
   bud="$(jq -r '.campaign.budget_runs // 0' "$OUT/campaign_poll.json")"
@@ -280,8 +281,8 @@ curl -fsS --max-time 30 -H "X-Hackme-Report-Token: $REPORT_TOKEN" \
   "${BASE}/api/fuzz/campaigns/${CID}/report.html?limit=80" \
   -o "$OUT/report.html"
 
-curl -fsS --max-time 20 -H "X-Hackme-Admin-Token: $ADMIN" "${BASE}/api/wallet" \
-  | jq '{address,balance_hmc}' | tee "$OUT/wallet_after.json"
+hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 20 "${BASE}/api/wallet" \
+ | jq '{address,balance_hmc}' | tee "$OUT/wallet_after.json"
 
 python3 - "$OUT" "$DAY" "$GUARD" "$TITLE" "$CORE_REF" "$SRC" "$CID" "$OID" "$CHECK_SEMANTICS" <<'PY'
 import json, pathlib, sys

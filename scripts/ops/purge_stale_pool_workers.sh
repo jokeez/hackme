@@ -18,6 +18,9 @@
 
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COORD_URL="${COORD_URL:-https://hackme.tech/pool/coordinator}"
 ADMIN_TOKEN="${ADMIN_TOKEN:-${HACKME_COORDINATOR_ADMIN_TOKEN:-}}"
@@ -49,8 +52,7 @@ PY
 )"
 
 echo "[purge-workers] coord=${COORD_URL} prefix=${PREFIX:-<all>} stale=${STALE_SEC}s max_payout=${MAX_PAYOUT} ignore_payout=${IGNORE_PAYOUT} dry=${DRY_RUN}"
-resp="$(curl -fsS -X POST "${COORD_URL%/}/api/work/admin/prune-workers" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-  -d "$body")"
+resp="$(hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -fsS -X POST "${COORD_URL%/}/api/work/admin/prune-workers" \
+ -H "Content-Type: application/json" \
+ -d "$body")"
 echo "$resp" | python3 -m json.tool 2>/dev/null || echo "$resp"

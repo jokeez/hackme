@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Capture coordinator + wallet + campaign distribution snapshot (bootstrap audit bot).
 set -euo pipefail
+
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 INSTALL="${BOOTSTRAP_INSTALL:-/opt/hackme-bootstrap}"
 BASE="${BASE:-http://127.0.0.1:8080}"
@@ -21,20 +24,20 @@ log() { echo "[snapshot] $*" | tee -a "$OUT/run.log"; }
 log "stamp=$STAMP label=$LABEL out=$OUT"
 
 curl -fsS --max-time 20 "$BASE/api/status?lite=1" 2>/dev/null | jq . >"$OUT/node_status.json" || echo '{}' >"$OUT/node_status.json"
-curl -fsS --max-time 20 -H "X-Hackme-Admin-Token: $ADMIN" "$BASE/api/wallet" 2>/dev/null | jq . >"$OUT/wallet.json" || echo '{}' >"$OUT/wallet.json"
+hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 20 "$BASE/api/wallet" 2>/dev/null | jq . >"$OUT/wallet.json" || echo '{}' >"$OUT/wallet.json"
 curl -fsS --max-time 30 "$COORD/api/fuzz/pool/stats" 2>/dev/null | jq . >"$OUT/pool_fuzz_stats.json" || echo '{}' >"$OUT/pool_fuzz_stats.json"
 
 if [[ -n "$COORD_ADMIN" ]]; then
-  curl -fsS --max-time 30 -H "X-Hackme-Admin-Token: $COORD_ADMIN" \
-    "$COORD/api/work/stats?details=1" 2>/dev/null | jq . >"$OUT/coordinator_workers.json" || true
+  hackme_curl_token "X-Hackme-Admin-Token" "$COORD_ADMIN" -fsS --max-time 30 \
+ "$COORD/api/work/stats?details=1" 2>/dev/null | jq . >"$OUT/coordinator_workers.json" || true
 fi
 
 if [[ -n "${CAMPAIGN_ID:-}" ]]; then
-  curl -fsS --max-time 30 -H "X-Hackme-Admin-Token: ${COORD_ADMIN}" \
-    "$COORD/api/fuzz/pool/campaigns/progress?id=${CAMPAIGN_ID}" 2>/dev/null \
-    | jq . >"$OUT/campaign_progress.json" || true
-  curl -fsS --max-time 30 -H "X-Hackme-Admin-Token: $ADMIN" \
-    "$BASE/api/fuzz/campaigns/${CAMPAIGN_ID}/escrow" 2>/dev/null | jq . >"$OUT/campaign_escrow.json" || true
+  hackme_curl_token "X-Hackme-Admin-Token" "${COORD_ADMIN}" -fsS --max-time 30 \
+ "$COORD/api/fuzz/pool/campaigns/progress?id=${CAMPAIGN_ID}" 2>/dev/null \
+ | jq . >"$OUT/campaign_progress.json" || true
+  hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS --max-time 30 \
+ "$BASE/api/fuzz/campaigns/${CAMPAIGN_ID}/escrow" 2>/dev/null | jq . >"$OUT/campaign_escrow.json" || true
 fi
 
 python3 - "$OUT" <<'PY'
