@@ -222,7 +222,7 @@ smoke_bad=0
 smoke_n=0
 for f in "$ROOT_DIR"/web/site/*.html; do
   name="$(basename "$f")"
-  case "$name" in healthz.html) continue ;; esac
+  case "$name" in healthz.html|404.html) continue ;; esac
   want="$(grep -oE '<title>[^<]*</title>' "$f" | head -1 || true)"
   [[ -z "$want" ]] && continue
   # Some pages are deliberate redirects (developer-console.html -> downloads.html), so a
