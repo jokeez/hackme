@@ -14,7 +14,7 @@
     "note": "Pre-fork hardening month: the November cap was raised from 200 to 1000 HMC to close findings before Economics v2 (block 550,000)."
   },
   "stats": {
-    "total_paid_hmc": 2528,
+    "total_paid_hmc": 2535,
     "researchers": 10,
     "reports_accepted": 82
   },
@@ -942,25 +942,29 @@
       "id": "maris-hamjah",
       "name": "Maris Hamjah",
       "handle": "Maris Hamjah",
-      "total_paid_hmc": 0,
+      "total_paid_hmc": 7,
       "findings": [
         {
           "title": "Unknown site URLs returned the homepage with HTTP 200",
           "severity": "low",
-          "paid_hmc": 0,
+          "paid_hmc": 5,
           "date": "2026-11-30",
           "reported": "2026-11-30",
           "commit": "7ba24e51",
-          "note": "Low UI/UX. nginx try_files fell back to index.html, so a missing path looked like a successful visit. Fixed: unknown paths return 404 and a not-found page. Reward 5 HMC is waiting on the HMC address (offered on request)."
+          "txid": "225f9e8d50489c093044c5526aef4ef1cc842154bd9b3ad628775ebfb5c6c42d",
+          "payout_address": "HMC-e2de742cba95b080c4721e75a1dfe62945de52293a5743bda01a18f318206c77",
+          "note": "Low UI/UX. nginx try_files fell back to index.html, so a missing path looked like a successful visit. Fixed: unknown paths return 404 and a not-found page. Paid 5 HMC → tx 225f9e8d… @592643."
         },
         {
           "title": "Listing and roadmap date labels were older than the page content",
           "severity": "low",
-          "paid_hmc": 0,
+          "paid_hmc": 2,
           "date": "2026-11-30",
           "reported": "2026-11-30",
           "commit": "7ba24e51",
-          "note": "Low UI/UX. Listing said Live evidence (2026-11-03) and tip ≥#523k while describing the 17 Nov rc20 release; the roadmap footer said 6 Nov while the page is the 18 Nov revision. Labels updated. Reward 2 HMC is waiting on the same address."
+          "txid": "1e5abfec09893ffecd3b108918e75fedce13d09fe47e4b7e69a932decb19db34",
+          "payout_address": "HMC-e2de742cba95b080c4721e75a1dfe62945de52293a5743bda01a18f318206c77",
+          "note": "Low UI/UX. Listing said Live evidence (2026-11-03) and tip ≥#523k while describing the 17 Nov rc20 release; the roadmap footer said 6 Nov while the page is the 18 Nov revision. Labels updated. Paid 2 HMC → tx 1e5abfec… @592644."
         }
       ]
     }
