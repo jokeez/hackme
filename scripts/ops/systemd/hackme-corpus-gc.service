@@ -1,0 +1,21 @@
+[Unit]
+Description=HackMe corpus object collector (deletes unreferenced fuzz corpus objects)
+After=network-online.target hackme-coordinator.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Runs as root: the object store and the databases are owned by hackme, but the sweep
+# also reads /var/lib/hackme state and must not fail on a permission corner.
+User=root
+WorkingDirectory=/opt/hackme
+Environment=CORPUS_GC_BIN=/opt/hackme/bin/corpus-gc
+Environment=CORPUS_GC_DATA_DIR=/opt/hackme/data
+Environment=CORPUS_GC_MIN_AGE=48h
+ExecStart=/bin/bash /opt/hackme/scripts/ops/corpus_gc_sweep.sh
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target
