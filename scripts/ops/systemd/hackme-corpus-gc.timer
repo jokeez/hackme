@@ -1,0 +1,13 @@
+[Unit]
+Description=HackMe corpus object collector (daily)
+
+[Timer]
+# The store grows about a gigabyte a day, so a daily sweep keeps it flat instead of
+# letting it climb until the disk is the thing that notices.
+OnBootSec=30min
+OnCalendar=*-*-* 04:20:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target
