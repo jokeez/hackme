@@ -213,11 +213,8 @@ else
   echo "[deploy-hackme-site] WARN: unexpected HTTP ${code:-error}" >&2
 fi
 
-# Status codes cannot detect a missing page here: nginx ends in "try_files $uri $uri/
-# /index.html", so a deleted page answers 200 with the home page. A deploy run from a
-# branch that lacked a page once removed it from the server (rsync --delete) and every
-# HTTP check still passed. Compare titles instead — a page serving the home page's title
-# is a page that is gone.
+# A deleted page used to answer 200 with the home page (try_files fell back to
+# index.html), so a title check stays. Unknown paths must now be a real 404.
 echo "[deploy-hackme-site] content smoke (title match, catches try_files fallback)"
 home_title="$(curl -fsS --max-time 15 "https://hackme.tech/" 2>/dev/null \
   | grep -oE '<title>[^<]*</title>' | head -1 || true)"
@@ -225,7 +222,7 @@ smoke_bad=0
 smoke_n=0
 for f in "$ROOT_DIR"/web/site/*.html; do
   name="$(basename "$f")"
-  case "$name" in healthz.html) continue ;; esac
+  case "$name" in healthz.html|404.html) continue ;; esac
   want="$(grep -oE '<title>[^<]*</title>' "$f" | head -1 || true)"
   [[ -z "$want" ]] && continue
   # Some pages are deliberate redirects (developer-console.html -> downloads.html), so a
@@ -256,6 +253,27 @@ if [[ "$smoke_bad" -gt 0 ]]; then
   exit 1
 fi
 echo "[deploy-hackme-site] content smoke PASS (${smoke_n} pages)"
+
+miss_body="$(mktemp)"
+miss_code="$(curl -sS -A "Mozilla/5.0" --max-time 15 -o "$miss_body" -w "%{http_code}" \
+  "https://hackme.tech/this-page-does-not-exist.html" || true)"
+if [[ "$miss_code" != "404" ]]; then
+  echo "[deploy-hackme-site] FAIL missing page returned HTTP ${miss_code:-error}, want 404" >&2
+  rm -f "$miss_body"
+  exit 1
+fi
+if grep -q "Your computer finds real security bugs" "$miss_body"; then
+  echo "[deploy-hackme-site] FAIL missing page still serves the homepage" >&2
+  rm -f "$miss_body"
+  exit 1
+fi
+if ! grep -q "This page is not on the site" "$miss_body"; then
+  echo "[deploy-hackme-site] FAIL missing page did not serve the not-found page" >&2
+  rm -f "$miss_body"
+  exit 1
+fi
+rm -f "$miss_body"
+echo "[deploy-hackme-site] missing-page smoke PASS (HTTP 404)"
 
 if command -v jq >/dev/null 2>&1; then
   wcode="$(curl -fsS --max-time 15 -o /dev/null -w "%{http_code}" "https://hackme.tech/api/wallet" || true)"

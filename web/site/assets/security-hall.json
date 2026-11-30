@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -15,8 +15,8 @@
   },
   "stats": {
     "total_paid_hmc": 2528,
-    "researchers": 9,
-    "reports_accepted": 80
+    "researchers": 10,
+    "reports_accepted": 82
   },
   "researchers": [
     {
@@ -935,6 +935,32 @@
           "date": "2026-10-02",
           "reported": "2026-09-25",
           "note": "Findings classified out of scope: pool.miner.token is the intentional public join credential; :18083 cleartext is the documented low-latency miner path. Small Low/Info thank-you for careful private PDF, read-only ethics, and 90-day hold. Payout HMC-89ed3dd8df9e2376"
+        }
+      ]
+    },
+    {
+      "id": "maris-hamjah",
+      "name": "Maris Hamjah",
+      "handle": "Maris Hamjah",
+      "total_paid_hmc": 0,
+      "findings": [
+        {
+          "title": "Unknown site URLs returned the homepage with HTTP 200",
+          "severity": "low",
+          "paid_hmc": 0,
+          "date": "2026-11-30",
+          "reported": "2026-11-30",
+          "commit": "7ba24e51",
+          "note": "Low UI/UX. nginx try_files fell back to index.html, so a missing path looked like a successful visit. Fixed: unknown paths return 404 and a not-found page. Reward 5 HMC is waiting on the HMC address (offered on request)."
+        },
+        {
+          "title": "Listing and roadmap date labels were older than the page content",
+          "severity": "low",
+          "paid_hmc": 0,
+          "date": "2026-11-30",
+          "reported": "2026-11-30",
+          "commit": "7ba24e51",
+          "note": "Low UI/UX. Listing said Live evidence (2026-11-03) and tip ≥#523k while describing the 17 Nov rc20 release; the roadmap footer said 6 Nov while the page is the 18 Nov revision. Labels updated. Reward 2 HMC is waiting on the same address."
         }
       ]
     }
