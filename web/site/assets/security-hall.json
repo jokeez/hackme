@@ -950,6 +950,7 @@
           "paid_hmc": 0,
           "date": "2026-11-30",
           "reported": "2026-11-30",
+          "commit": "7ba24e51",
           "note": "Low UI/UX. nginx try_files fell back to index.html, so a missing path looked like a successful visit. Fixed: unknown paths return 404 and a not-found page. Reward 5 HMC is waiting on the HMC address (offered on request)."
         },
         {
@@ -958,6 +959,7 @@
           "paid_hmc": 0,
           "date": "2026-11-30",
           "reported": "2026-11-30",
+          "commit": "7ba24e51",
           "note": "Low UI/UX. Listing said Live evidence (2026-11-03) and tip ≥#523k while describing the 17 Nov rc20 release; the roadmap footer said 6 Nov while the page is the 18 Nov revision. Labels updated. Reward 2 HMC is waiting on the same address."
         }
       ]
