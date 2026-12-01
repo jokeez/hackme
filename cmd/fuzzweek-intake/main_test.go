@@ -326,11 +326,18 @@ func TestNotifierDisabledWithoutTokenOrChat(t *testing.T) {
 	}
 }
 
-func TestClientIPPrefersRealIP(t *testing.T) {
+func TestClientIPPrefersRealIPFromLoopbackOnly(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
 	req.Header.Set("X-Real-IP", "203.0.113.7")
 	if got := clientIP(req); got != "203.0.113.7" {
 		t.Fatalf("want the nginx-provided address, got %q", got)
+	}
+	forged := httptest.NewRequest(http.MethodPost, "/", nil)
+	forged.RemoteAddr = "198.51.100.9:1234"
+	forged.Header.Set("X-Real-IP", "203.0.113.7")
+	if got := clientIP(forged); got != "198.51.100.9" {
+		t.Fatalf("a non-loopback peer must not choose its rate-limit key, got %q", got)
 	}
 	plain := httptest.NewRequest(http.MethodPost, "/", nil)
 	plain.RemoteAddr = "198.51.100.4:1234"

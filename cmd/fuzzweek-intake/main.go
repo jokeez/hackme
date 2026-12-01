@@ -33,6 +33,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"hackme/internal/logsafe"
 	"strconv"
 	"strings"
 	"sync"
@@ -331,7 +333,7 @@ var errDayFull = errors.New("day_full")
 // append writes the record durably. It reports errDuplicate for a repository already
 // on file and errDayFull once the global daily cap is reached, so neither case turns
 // into operator spam.
-func (s *store) append(rec Submission) error {
+func (s *store) append(rec Submission) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.seen[rec.Repo] {
@@ -352,7 +354,11 @@ func (s *store) append(rec Submission) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() {
+		if cerr := f.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		return err
 	}
@@ -423,17 +429,24 @@ func (n *notifier) send(text string) error {
 	return nil
 }
 
-// clientIP trusts X-Real-IP because the service listens on loopback and nginx, the
-// only possible client, sets it.
+// clientIP trusts X-Real-IP only when the TCP peer is loopback. nginx on this
+// host is that peer. A request that reached the process from anywhere else
+// must not pick its own rate-limit key.
 func clientIP(r *http.Request) string {
-	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
-		return v
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	host = strings.TrimSpace(host)
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+			return logsafe.ID(v)
+		}
+	}
+	if host == "" {
+		return "-"
+	}
+	return logsafe.ID(host)
 }
 
 type server struct {
@@ -530,8 +543,11 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	if honeypot != "" {
 		// Answer exactly as a success looks, but write nothing: these records are never
 		// notified and never read, so storing attacker-controlled lines would only hand
-		// out an unbounded disk write per request.
-		log.Printf("[fuzzweek] honeypot submission dropped ip=%s", ip)
+		// out an unbounded disk write per request. Over the rate limit, stay silent
+		// too — the trap must not be an unmetered log line.
+		if withinLimit {
+			log.Printf("[fuzzweek] honeypot submission dropped ip=%s", logsafe.ID(ip))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "received"})
 		return
 	}
@@ -561,7 +577,7 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	case err != nil:
-		log.Printf("[fuzzweek] store append failed: %v", err)
+		log.Printf("[fuzzweek] store append failed: %s", logsafe.Err(err))
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"ok": false, "error": "could not record the submission — please retry",
 		})
@@ -572,11 +588,11 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	// outage never delays or fails the visitor's response.
 	go func() {
 		if err := s.notify.send(telegramText(rec)); err != nil {
-			log.Printf("[fuzzweek] operator notify failed (submission is stored): %v", err)
+			log.Printf("[fuzzweek] operator notify failed (submission is stored): %s", logsafe.Err(err))
 		}
 	}()
 
-	log.Printf("[fuzzweek] accepted repo=%s known_forge=%v", rec.Repo, rec.KnownForge)
+	log.Printf("[fuzzweek] accepted repo=%s known_forge=%v", logsafe.ID(rec.Repo), rec.KnownForge)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "status": "received",
 		"message": "Got it. We review every submission by hand and will reply to your contact.",
