@@ -390,7 +390,8 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				return
 			}
 			if !pub {
-				http.Error(w, "forbidden", http.StatusForbidden)
+				// Missing id and a non-publish campaign look the same. 403 confirmed the id.
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 			okOwner, err := loadPublishOwnerGate(r, pf, campaignID)
@@ -399,7 +400,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				return
 			}
 			if !okOwner {
-				http.Error(w, "forbidden", http.StatusForbidden)
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 		}
@@ -492,7 +493,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				return
 			}
 			if !okOwner {
-				http.Error(w, "forbidden", http.StatusForbidden)
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 			// Separate from publish/harness hourly caps — settle must drain after CLEAN.
@@ -544,7 +545,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 					return
 				}
 				if !okOwner {
-					http.Error(w, "forbidden: owner-signed settle receipts required", http.StatusForbidden)
+					http.Error(w, "not found", http.StatusNotFound)
 					return
 				}
 			}
@@ -570,7 +571,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		if err != nil {
 			msg := err.Error()
 			if strings.Contains(msg, "not orders_publish") || strings.Contains(msg, "campaign_id required") {
-				http.Error(w, msg, http.StatusForbidden)
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 			http.Error(w, msg, http.StatusInternalServerError)

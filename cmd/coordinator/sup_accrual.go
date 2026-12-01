@@ -1,10 +1,13 @@
 package main
 
 import (
+	"database/sql"
+	"log"
 	"math"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -74,6 +77,86 @@ func supPolicyFromEnv() supPolicy {
 		}
 	}
 	return p
+}
+
+const supAccrualDayTable = `
+CREATE TABLE IF NOT EXISTS sup_accrual_day (
+  day_id INTEGER PRIMARY KEY,
+  sup_accrued REAL NOT NULL DEFAULT 0,
+  hmc_accrued REAL NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+)`
+
+var supDayWriteMu sync.Mutex
+
+func ensureSupAccrualDayTable(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	if _, err := db.Exec(supAccrualDayTable); err != nil {
+		log.Printf("sup_accrual_day schema: %v", err)
+	}
+}
+
+// loadSupAccrualDay restores today's cap counters. A restart used to zero them
+// and lift the daily SUP cap for the rest of the UTC day.
+func (m *workManager) loadSupAccrualDay() {
+	if m == nil || m.dedupDB == nil {
+		return
+	}
+	ensureSupAccrualDayTable(m.dedupDB)
+	day := utcDayID(time.Now().Unix())
+	var sup, hmc float64
+	err := m.dedupDB.QueryRow(`SELECT sup_accrued, hmc_accrued FROM sup_accrual_day WHERE day_id=?`, day).Scan(&sup, &hmc)
+	if err == sql.ErrNoRows {
+		return
+	}
+	if err != nil {
+		log.Printf("sup_accrual_day load: %v", err)
+		return
+	}
+	if m.supDayID == 0 || m.supDayID == day {
+		if sup > m.supAccruedDay {
+			m.supAccruedDay = sup
+		}
+		if hmc > m.hmcAccruedDay {
+			m.hmcAccruedDay = hmc
+		}
+		m.supDayID = day
+	}
+}
+
+// persistSupAccrualDayLocked snapshots the day counters. Caller holds m.mu.
+// Writes take the greater value so an older goroutine cannot lower the cap.
+func (m *workManager) persistSupAccrualDayLocked(now int64) {
+	if m == nil || m.dedupDB == nil {
+		return
+	}
+	day := m.supDayID
+	if day == 0 {
+		day = utcDayID(now)
+	}
+	sup, hmc := m.supAccruedDay, m.hmcAccruedDay
+	db := m.dedupDB
+	if m.poolPayPersistWG == nil {
+		m.poolPayPersistWG = &sync.WaitGroup{}
+	}
+	m.poolPayPersistWG.Add(1)
+	go func() {
+		defer m.poolPayPersistWG.Done()
+		supDayWriteMu.Lock()
+		defer supDayWriteMu.Unlock()
+		ensureSupAccrualDayTable(db)
+		_, err := db.Exec(`
+INSERT INTO sup_accrual_day (day_id, sup_accrued, hmc_accrued, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT(day_id) DO UPDATE SET
+  sup_accrued=CASE WHEN excluded.sup_accrued > sup_accrual_day.sup_accrued THEN excluded.sup_accrued ELSE sup_accrual_day.sup_accrued END,
+  hmc_accrued=CASE WHEN excluded.hmc_accrued > sup_accrual_day.hmc_accrued THEN excluded.hmc_accrued ELSE sup_accrual_day.hmc_accrued END,
+  updated_at=excluded.updated_at`, day, sup, hmc, now)
+		if err != nil {
+			log.Printf("sup_accrual_day persist: %v", err)
+		}
+	}()
 }
 
 func utcDayID(unix int64) int64 {
@@ -188,6 +271,7 @@ func (m *workManager) computeSUPAccrual(workerID string, workHMC float64, hybrid
 	if capRatio > 0 && m.hmcAccruedDay > 0 {
 		cap := m.hmcAccruedDay * capRatio
 		if m.supAccruedDay >= cap {
+			m.persistSupAccrualDayLocked(now)
 			return 0
 		}
 		if m.supAccruedDay+sup > cap {
@@ -195,9 +279,11 @@ func (m *workManager) computeSUPAccrual(workerID string, workHMC float64, hybrid
 		}
 	}
 	if sup <= 0 {
+		m.persistSupAccrualDayLocked(now)
 		return 0
 	}
 	m.supAccruedDay += sup
+	m.persistSupAccrualDayLocked(now)
 	meta := m.supMeta[workerID]
 	meta.RollingAccepts++
 	if meta.CleanSinceUnix == 0 {

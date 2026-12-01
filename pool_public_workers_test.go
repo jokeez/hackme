@@ -170,3 +170,25 @@ func TestRedactPublicWorkStatsActiveRigs(t *testing.T) {
 		t.Fatalf("ip must be stripped: %v", row)
 	}
 }
+
+func TestRedactPublicByWallet(t *testing.T) {
+	out := map[string]any{
+		"ok": true,
+		"workers": map[string]any{
+			"worker-a": map[string]any{"payout_hmc": 1.5, "last_client_ip": "203.0.113.9"},
+		},
+	}
+	redactPublicByWallet(out)
+	workers := out["workers"].(map[string]any)
+	if _, ok := workers["worker-a"]; ok {
+		t.Fatal("raw worker id leaked")
+	}
+	key := publicWorkerPseudoKey("worker-a")
+	row, ok := workers[key].(map[string]any)
+	if !ok {
+		t.Fatalf("missing pseudonym %s in %#v", key, workers)
+	}
+	if _, ok := row["last_client_ip"]; ok {
+		t.Fatal("ip leaked")
+	}
+}

@@ -801,9 +801,19 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 				return err
 			}
 			// Keep the record (renamed, status reverted) so the same campaign id can pay a fee again.
-			if _, err := tx.ExecContext(ctx, `UPDATE sup_tx_history SET status='reverted', tx_hash=tx_hash||':reverted:'||rowid WHERE tx_hash=?`,
-				supFeeRefKey(SUPFeeProductHMCOrder, walletAddr, "campaign:"+campaignID)); err != nil {
+			// rowid is unique per history row; a wall-clock second is not, so two rollbacks
+			// in the same second used to abort the refund and strand the escrow.
+			res, err := tx.ExecContext(ctx, `UPDATE sup_tx_history SET status='reverted', tx_hash=tx_hash||':reverted:'||rowid WHERE tx_hash=?`,
+				supFeeRefKey(SUPFeeProductHMCOrder, walletAddr, "campaign:"+campaignID))
+			if err != nil {
 				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return fmt.Errorf("chain: sup fee ref missing for %s", campaignID)
 			}
 		}
 	}

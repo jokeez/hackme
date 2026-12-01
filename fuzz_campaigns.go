@@ -1086,6 +1086,16 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		}
 	}
 	now := time.Now().Unix()
+	var prevSummary string
+	if err := a.db.QueryRowContext(r.Context(), `SELECT COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&prevSummary); err != nil {
+		if err == sql.ErrNoRows {
+			writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
+			return
+		}
+		writeAPIError(w, http.StatusInternalServerError, "campaign_load_failed", "campaign load failed", nil)
+		return
+	}
+	summary := mergeCampaignStatusSummary(parseMapJSON(prevSummary), req.Summary, status)
 	res, err := a.db.ExecContext(r.Context(),
 		`UPDATE fuzz_campaigns
 		 SET status=?,
@@ -1093,7 +1103,7 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		     started_at=CASE WHEN ?='running' AND started_at=0 THEN ? ELSE started_at END,
 		     completed_at=CASE WHEN ? IN ('completed','cancelled') THEN ? ELSE completed_at END
 		 WHERE id=?`,
-		status, marshalMapJSON(req.Summary), status, now, status, now, campaignID)
+		status, marshalMapJSON(summary), status, now, status, now, campaignID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "status_update_failed", "status update failed", nil)
 		return
@@ -1121,6 +1131,34 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "campaign": c})
+}
+
+// mergeCampaignStatusSummary keeps runtime counters (runs_done) when a running,
+// planned, or paused campaign is updated. A full replace used to drop them.
+// Completed and cancelled may replace the summary; cancelled stays reopenable.
+func mergeCampaignStatusSummary(prev, incoming map[string]any, status string) map[string]any {
+	switch status {
+	case "running", "planned", "paused":
+		if prev == nil {
+			prev = map[string]any{}
+		}
+		out := make(map[string]any, len(prev)+len(incoming))
+		for k, v := range prev {
+			out[k] = v
+		}
+		for k, v := range incoming {
+			if k == "runs_done" && v == nil {
+				continue
+			}
+			out[k] = v
+		}
+		return out
+	default:
+		if incoming == nil {
+			return prev
+		}
+		return incoming
+	}
 }
 
 func (a *app) fullCrashClassSeverityCounts(ctx context.Context, campaignID string) (critical, high, medium, low, info int, err error) {
