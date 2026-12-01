@@ -46,10 +46,10 @@
           "commit": "291dada1",
           "txid": "3f19c2d8a8a3610c8ba88f77d73a413793fa605df4e24ea69f0f14e920200bd1",
           "payout_address": "HMC-e55dff78252ef2f6e20c841d43d39e04e9479ed86f0ff17107f0b7e2df0f50d3",
-          "note": "Low: /api/work/claim returned payout_address_locked:locked=<address>, including a stale pre-rebind lock that the public stats row no longer shows. Fixed: the client reason is the constant payout_address_locked. Paid 5 HMC \u2192 tx 3f19c2d8\u2026 @586268."
+          "note": "Low: /api/work/claim returned payout_address_locked:locked=<address>, including a stale pre-rebind lock that the public stats row no longer shows. Fixed: the client reason is the constant payout_address_locked. Paid 5 HMC → tx 3f19c2d8… @586268."
         },
         {
-          "title": "CLEAR_PENDING_HMC_FORCE parsed but never read \u2014 stranded pending stuck",
+          "title": "CLEAR_PENDING_HMC_FORCE parsed but never read — stranded pending stuck",
           "severity": "medium",
           "paid_hmc": 20,
           "date": "2026-11-18",
@@ -57,7 +57,7 @@
           "commit": "5272b1fb",
           "txid": "02db4a8d60aeb277fd60a80e655e4972650d553898722c225fd4ec7f01d7b958",
           "payout_address": "HMC-e55dff78252ef2f6e20c841d43d39e04e9479ed86f0ff17107f0b7e2df0f50d3",
-          "note": "Medium: Config.ClearPendingForce / CLEAR_PENDING_HMC_FORCE was loaded but no stranded path consulted it, so unresolvable empty-hash intents could strand accrual below MIN_SETTLE with no supported remedy. Fixed: HMC + SUP stranded keepers honor ClearPendingForce and ledger the escape hatch. Paid 20 HMC \u2192 long addr tx 02db4a8d\u2026 @558450."
+          "note": "Medium: Config.ClearPendingForce / CLEAR_PENDING_HMC_FORCE was loaded but no stranded path consulted it, so unresolvable empty-hash intents could strand accrual below MIN_SETTLE with no supported remedy. Fixed: HMC + SUP stranded keepers honor ClearPendingForce and ledger the escape hatch. Paid 20 HMC → long addr tx 02db4a8d… @558450."
         },
         {
           "title": "SUP mempool attach attributes one pool transfer to two workers",
@@ -68,7 +68,7 @@
           "commit": "5272b1fb",
           "txid": "3a6f8301f5fe3847d9c226255807e67915ead091a22588a8d056364305e27559",
           "payout_address": "HMC-e55dff78252ef2f6e20c841d43d39e04e9479ed86f0ff17107f0b7e2df0f50d3",
-          "note": "Medium residual (after Valax empty-hash nonce fix): findSUPInflight attach still lacked SUPTxHashKnown, so two workers sharing payout+amount could both adopt one mempool transfer. Fixed: refuse AttachSUPTxHash when hash already recorded. Paid 25 HMC \u2192 tx 3a6f8301\u2026 @558451. Finding 1 (nonce-alone settle) declined as duplicate of Valax Medium already fixed in 20d0d1be."
+          "note": "Medium residual (after Valax empty-hash nonce fix): findSUPInflight attach still lacked SUPTxHashKnown, so two workers sharing payout+amount could both adopt one mempool transfer. Fixed: refuse AttachSUPTxHash when hash already recorded. Paid 25 HMC → tx 3a6f8301… @558451. Finding 1 (nonce-alone settle) declined as duplicate of Valax Medium already fixed in 20d0d1be."
         },
         {
           "title": "Fuzz work lease release requires no proof of possession",
@@ -79,7 +79,7 @@
           "commit": "5272b1fb",
           "txid": "597f3296300638b40fd324702eb1090adaeff2d07dee7a6de1c9a1b645f35aa5",
           "payout_address": "HMC-e55dff78252ef2f6e20c841d43d39e04e9479ed86f0ff17107f0b7e2df0f50d3",
-          "note": "Low/hardening after reporter caveat: unsigned miner_pubkey alone could call /api/fuzz/work/release under shared worker token. Fixed: hybrid-strict requires ed25519 CanonicalReleaseBytes + release_nonce (separate nonce lane); workerfuzzloop signs releases. Paid 8 HMC \u2192 tx 597f3296\u2026 @558452."
+          "note": "Low/hardening after reporter caveat: unsigned miner_pubkey alone could call /api/fuzz/work/release under shared worker token. Fixed: hybrid-strict requires ed25519 CanonicalReleaseBytes + release_nonce (separate nonce lane); workerfuzzloop signs releases. Paid 8 HMC → tx 597f3296… @558452."
         }
       ]
     },
@@ -90,7 +90,7 @@
       "total_paid_hmc": 280,
       "findings": [
         {
-          "title": "SUP settlement clears pending on empty response + unchanged nonce + empty mempool \u2192 double pay",
+          "title": "SUP settlement clears pending on empty response + unchanged nonce + empty mempool → double pay",
           "severity": "high",
           "paid_hmc": 80,
           "date": "2026-11-15",
@@ -98,7 +98,7 @@
           "commit": "6a1bd87d",
           "txid": "a86af14662741a008d58cee1f3db4acb0544fab0c51462022e4f34633afb1c58",
           "payout_address": "HMC-e74c34f14d0960bd",
-          "note": "High: RunSUP ClearPendingSUP when send body empty/lost, payer nonce unmoved, and mempool lookup empty. That triple is not proof the transfer never happened; next tick re-accrues and pays again. HMC settler already kept intent on the same class. Fixed: keep pending; recover empty-hash when nonce advances. Paid 80 HMC \u2192 HMC-e74c34f14d0960bd tx a86af146\u2026 @549578. Active payout lane at Economics v2 height 550000."
+          "note": "High: RunSUP ClearPendingSUP when send body empty/lost, payer nonce unmoved, and mempool lookup empty. That triple is not proof the transfer never happened; next tick re-accrues and pays again. HMC settler already kept intent on the same class. Fixed: keep pending; recover empty-hash when nonce advances. Paid 80 HMC → HMC-e74c34f14d0960bd tx a86af146… @549578. Active payout lane at Economics v2 height 550000."
         },
         {
           "title": "Pool-fuzz deferred bounty flush + recomputeProgress ignore admin cancel",
@@ -109,10 +109,10 @@
           "commit": "6a1bd87d",
           "txid": "2e61e73c268ef9d825f95adb2fca1ed6dcd80ff60c1c9b66c0650ccebca30ea0",
           "payout_address": "HMC-e74c34f14d0960bd",
-          "note": "High: flushDeferredBounties paid repro-passed findings without campaignAcceptsSettle; recomputeProgress resurrected cancelled\u2192completed on late worker retry, re-opening the settle gate and draining prepaid escrow. Fixed: gate deferred flush; preserve cancelled in recomputeProgress. Paid 60 HMC \u2192 HMC-e74c34f14d0960bd tx 2e61e73c\u2026 @549579."
+          "note": "High: flushDeferredBounties paid repro-passed findings without campaignAcceptsSettle; recomputeProgress resurrected cancelled→completed on late worker retry, re-opening the settle gate and draining prepaid escrow. Fixed: gate deferred flush; preserve cancelled in recomputeProgress. Paid 60 HMC → HMC-e74c34f14d0960bd tx 2e61e73c… @549579."
         },
         {
-          "title": "Economics v2 Dig/Hunt create stamps full price as budget_hmc vs post-fee escrow \u2192 pool sync strands escrow",
+          "title": "Economics v2 Dig/Hunt create stamps full price as budget_hmc vs post-fee escrow → pool sync strands escrow",
           "severity": "high",
           "paid_hmc": 80,
           "date": "2026-11-15",
@@ -120,10 +120,10 @@
           "commit": "6a1bd87d",
           "txid": "427f10545ee9538b4acc8ad01a7ec543997b0e450b35f12f4cc77c840d7d9eac",
           "payout_address": "HMC-e74c34f14d0960bd",
-          "note": "High: OpenFuzzEscrowWithFee books post-fee budget (e.g. 18 HMC of 20); Dig/Hunt create wrote customer price into config budget_hmc; async pool sync refuses \"escrow budget/runs below publish claim\" with no rollback/refund. Arms at compiled activation height 550000. Fixed: stampEscrowBudgetClaim writes escrow.BudgetHMC as budget_hmc and keeps budget_hmc_price. Paid 80 HMC \u2192 HMC-e74c34f14d0960bd tx 427f1054\u2026 @549580. Hub deploy after fork."
+          "note": "High: OpenFuzzEscrowWithFee books post-fee budget (e.g. 18 HMC of 20); Dig/Hunt create wrote customer price into config budget_hmc; async pool sync refuses \"escrow budget/runs below publish claim\" with no rollback/refund. Arms at compiled activation height 550000. Fixed: stampEscrowBudgetClaim writes escrow.BudgetHMC as budget_hmc and keeps budget_hmc_price. Paid 80 HMC → HMC-e74c34f14d0960bd tx 427f1054… @549580. Hub deploy after fork."
         },
         {
-          "title": "Hunt coverage-engine re-harvests stale crash artifacts \u2192 CLEAN shards get full PayRun",
+          "title": "Hunt coverage-engine re-harvests stale crash artifacts → CLEAN shards get full PayRun",
           "severity": "high",
           "paid_hmc": 60,
           "date": "2026-11-15",
@@ -131,7 +131,7 @@
           "commit": "95761fde",
           "txid": "936e93229cbb36d9b8d6925b599bd621da664bbd47da372a99572d6b55f5ace1",
           "payout_address": "HMC-e74c34f14d0960bd",
-          "note": "High: .hunt-run/crashes never cleared between LF walls; collectCrashArtifacts listed all files; collectEngineDelta deduped seeds only. Coordinator ASAN-replay credited hunt_proven_crashes on the current lease \u2192 DecideHuntEnginePay full PayRun (10\u00d7 floor). Honest worker flow + deliberate re-upload. Fixed: resetHuntSessionCrashDir per wall, crash content-dedupe, campaign-novel crash pay credit only (PR #94). Paid 60 HMC \u2192 HMC-e74c34f14d0960bd tx 936e9322\u2026 @549581. Hub deploy after Economics v2 fork."
+          "note": "High: .hunt-run/crashes never cleared between LF walls; collectCrashArtifacts listed all files; collectEngineDelta deduped seeds only. Coordinator ASAN-replay credited hunt_proven_crashes on the current lease → DecideHuntEnginePay full PayRun (10× floor). Honest worker flow + deliberate re-upload. Fixed: resetHuntSessionCrashDir per wall, crash content-dedupe, campaign-novel crash pay credit only (PR #94). Paid 60 HMC → HMC-e74c34f14d0960bd tx 936e9322… @549581. Hub deploy after Economics v2 fork."
         }
       ]
     },
@@ -142,13 +142,13 @@
       "total_paid_hmc": 10,
       "findings": [
         {
-          "title": "rc19 block-height filters: uint64 high-bit \u2192 SQLite bind HTTP 500",
+          "title": "rc19 block-height filters: uint64 high-bit → SQLite bind HTTP 500",
           "severity": "low",
           "paid_hmc": 10,
           "date": "2026-11-07",
           "reported": "2026-11-07",
           "commit": "f7c0df93",
-          "note": "Low functional: ParseUint full uint64 then database/sql reject \u22652^63. Fixed CheckSQLiteBlockHeight \u2192 HTTP 400 on /api/chain and /api/reports/blocks. Paid 10 HMC \u2192 HMC-1a56bc6fc5f3aced tx b9960a1f\u2026",
+          "note": "Low functional: ParseUint full uint64 then database/sql reject ≥2^63. Fixed CheckSQLiteBlockHeight → HTTP 400 on /api/chain and /api/reports/blocks. Paid 10 HMC → HMC-1a56bc6fc5f3aced tx b9960a1f…",
           "txid": "b9960a1f9126243b91aac242e34ec13563074152cb4381151b635421e3f9c1ab",
           "payout_address": "HMC-1a56bc6fc5f3aced"
         }
@@ -180,7 +180,7 @@
           "commit": "921911fd",
           "txid": "7698bca945bea2359648392ba73258cb362cf48397d4fd88b72a579e13f2dba5",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: title, owner, and summary cells could start a spreadsheet formula. Already escaped on main (921911fd) when reported. Paid 5 HMC \u2192 tx 7698bca9\u2026 @594834."
+          "note": "Low: title, owner, and summary cells could start a spreadsheet formula. Already escaped on main (921911fd) when reported. Paid 5 HMC → tx 7698bca9… @594834."
         },
         {
           "title": "br_table decode could pin a multi-gigabyte retained heap",
@@ -191,7 +191,7 @@
           "commit": "921911fd",
           "txid": "0af1f946cf7ac1b9485f9e7ad22ac04673e8775b6bb3b808dc8cb1e321d68c52",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low, authenticated amplification: the retained-heap charge is input times 40 with a 256 MiB cache, so a decode no longer pins multiple gigabytes. The opcode is still accepted. Paid 5 HMC \u2192 tx 0af1f946\u2026 @594835."
+          "note": "Low, authenticated amplification: the retained-heap charge is input times 40 with a 256 MiB cache, so a decode no longer pins multiple gigabytes. The opcode is still accepted. Paid 5 HMC → tx 0af1f946… @594835."
         },
         {
           "title": "Failed escrow rollback still deleted the campaign row (HACKME-2026-ROLLBACK-01)",
@@ -202,7 +202,7 @@
           "commit": "",
           "txid": "a85807b33e1611a4b60f5d73562f4e0d4e56c7a68da4bbe881bf6c9eabe7f272",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High, bottom of the band: a failed unstarted undo still deleted the campaign row, so the open escrow had no join key. Funds were stranded, not stolen. Fixed: detached context, delete only after the undo commits, retry the failed rows. Paid 40 HMC \u2192 HMC-a6d09759a4c12019 tx a85807b3\u2026 @584662."
+          "note": "High, bottom of the band: a failed unstarted undo still deleted the campaign row, so the open escrow had no join key. Funds were stranded, not stolen. Fixed: detached context, delete only after the undo commits, retry the failed rows. Paid 40 HMC → HMC-a6d09759a4c12019 tx a85807b3… @584662."
         },
         {
           "title": "Withdrawal TOTP looks like an off-by-one right after enrolment (HACKME-2026-TOTP-01)",
@@ -213,7 +213,7 @@
           "commit": "",
           "txid": "43262d53a5db5e80eeeff64046f735c9141f63a7204dd064c17a52bc6e854c3c",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Info/low: confirm and withdraw share one TOTP step, so the code that just enabled 2FA is rejected until the app rolls. Not a counter off-by-one and not a bypass. No code change. Paid 10 HMC \u2192 HMC-a6d09759a4c12019 tx 43262d53\u2026 @572151."
+          "note": "Info/low: confirm and withdraw share one TOTP step, so the code that just enabled 2FA is rejected until the app rolls. Not a counter off-by-one and not a bypass. No code change. Paid 10 HMC → HMC-a6d09759a4c12019 tx 43262d53… @572151."
         },
         {
           "title": "Unauthenticated relay amplification on GET /api/status (no allowRate; incomplete bf9d8a8 / c38a810 / f18285a parent miss)",
@@ -224,7 +224,7 @@
           "commit": "4ad9e949",
           "txid": "cce99580a7e3b6c954aa25784a40190f74bc3e5f9f7176138ab27c509db1dde5",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: handleStatus fans out to canonical peer + HMS with no allowRate; measured 10 anon requests \u2192 30 outbound dials. Same class as wallet_get / global_metrics. Fixed allowRate(status_get). Paid 20 HMC \u2192 tx cce99580\u2026 @565670."
+          "note": "Medium: handleStatus fans out to canonical peer + HMS with no allowRate; measured 10 anon requests → 30 outbound dials. Same class as wallet_get / global_metrics. Fixed allowRate(status_get). Paid 20 HMC → tx cce99580… @565670."
         },
         {
           "title": "Missing handler-level allowRate on public HTML GET / and GET /explorer",
@@ -235,7 +235,7 @@
           "commit": "4ad9e949",
           "txid": "1d8d2e311d054813a7c452cf4a9b9c51de08e73820f0e46df34183992b1e7aa3",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: large embedded dashboard (~885KB) and explorer HTML lacked app-level allowRate under burst. Fixed light per-IP caps (index_html / explorer_html). Paid 8 HMC \u2192 tx 1d8d2e31\u2026 @565671."
+          "note": "Low: large embedded dashboard (~885KB) and explorer HTML lacked app-level allowRate under burst. Fixed light per-IP caps (index_html / explorer_html). Paid 8 HMC → tx 1d8d2e31… @565671."
         },
         {
           "title": "Unauthenticated relay amplification on GET /api/wallet (no allowRate; incomplete 1d98e1a/f18285a/c38a810 parent miss)",
@@ -246,7 +246,7 @@
           "commit": "bf9d8a8a",
           "txid": "16dc982fe1ab028a72b3eef2f053b23f45a84e311e86b6ac218170c2a5613540",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: handleWallet fans out to canonical peer + SUP + hub prepaid with no allowRate; ?fresh=1 forces per-request outbound dials. Siblings already gated. Fixed allowRate(wallet_get). Paid 20 HMC \u2192 tx 16dc982f\u2026 @564461. Same commit also throttled related public GETs (SUP earnings/by-hash, HMS economics/market proxy, /api/address)."
+          "note": "Medium: handleWallet fans out to canonical peer + SUP + hub prepaid with no allowRate; ?fresh=1 forces per-request outbound dials. Siblings already gated. Fixed allowRate(wallet_get). Paid 20 HMC → tx 16dc982f… @564461. Same commit also throttled related public GETs (SUP earnings/by-hash, HMS economics/market proxy, /api/address)."
         },
         {
           "title": "P2P discovered-peer SSRF: learn-time-only guard, DNS rebinding TOCTOU to loopback (incomplete H12 mirror)",
@@ -257,7 +257,7 @@
           "commit": "bf9d8a8a",
           "txid": "eeac00274a994c163a8f41d984522dfd0d194df143ebc070212206e2b809044d",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium blind SSRF: validateDiscoveredPeerURL checked at learn time only; stock http.Client re-resolved hostname at dial with no connect-time blocklist (HMS egress already had H12). Fixed discovered-peer DialContext re-check + pinned IP; static/LAN peers keep allow-private dialer. Paid 20 HMC \u2192 tx eeac0027\u2026 @564462."
+          "note": "Medium blind SSRF: validateDiscoveredPeerURL checked at learn time only; stock http.Client re-resolved hostname at dial with no connect-time blocklist (HMS egress already had H12). Fixed discovered-peer DialContext re-check + pinned IP; static/LAN peers keep allow-private dialer. Paid 20 HMC → tx eeac0027… @564462."
         },
         {
           "title": "Missing per-IP allowRate on public GET /api/sup/economics (incomplete-fix sibling)",
@@ -268,7 +268,7 @@
           "commit": "bf9d8a8a",
           "txid": "360f9c28694358b6a91c24d5b778b434e2af8d40fca658316c3e8ce8d8b6e5d9",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: handleSUPEconomics lacked allowRate. Fixed. Paid 8 HMC \u2192 tx 360f9c28\u2026 @564463."
+          "note": "Low: handleSUPEconomics lacked allowRate. Fixed. Paid 8 HMC → tx 360f9c28… @564463."
         },
         {
           "title": "Missing per-IP allowRate on public GET /api/sup/tx/pool (incomplete-fix sibling)",
@@ -279,7 +279,7 @@
           "commit": "bf9d8a8a",
           "txid": "8053432380dc3b161015b896b43cf48b7f19bd10e0cba663206d2e92a197ec88",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: handleSUPTransferPool lacked allowRate (up to 500 rows). Fixed. Paid 8 HMC \u2192 tx 80534323\u2026 @564464."
+          "note": "Low: handleSUPTransferPool lacked allowRate (up to 500 rows). Fixed. Paid 8 HMC → tx 80534323… @564464."
         },
         {
           "title": "Unauthenticated DoS amplification on /api/reports/blocks?source=canonical and /api/chain (no allowRate; sibling of f18285a)",
@@ -290,7 +290,7 @@
           "commit": "c38a810a",
           "txid": "31f4b3dae52bdbb4343cdd57f8af536111459569b7fc86080bfbd027d94c42a3",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: f18285a gated global/metrics but reports/blocks + chain (+ wallet activity/earnings, SUP activity, tx pool/by-hash, worker status, miner notices) still lacked allowRate under fan-out / large SQLite pages. Fixed per-IP allowRate on those handlers. Paid 20 HMC \u2192 tx 31f4b3da\u2026 @561316."
+          "note": "Medium: f18285a gated global/metrics but reports/blocks + chain (+ wallet activity/earnings, SUP activity, tx pool/by-hash, worker status, miner notices) still lacked allowRate under fan-out / large SQLite pages. Fixed per-IP allowRate on those handlers. Paid 20 HMC → tx 31f4b3da… @561316."
         },
         {
           "title": "HMC inflight-attach lacks TxHashKnown dedup (incomplete 5272b1f / stranded sibling)",
@@ -301,7 +301,7 @@
           "commit": "c38a810a",
           "txid": "852f8d34cd437a9e2494bf8944c0b68f3ef1b36cf9e0c01b573a780a827f97d4",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low / defense-in-depth: stranded-resolve gated TxHashKnown but in-flight AttachTxHash did not (nonce binding makes reachability rare). Gated inflight path + AttachTxHash/AttachSUPTxHash reject foreign-worker hash under BEGIN IMMEDIATE. Paid 8 HMC \u2192 tx 852f8d34\u2026 @561317."
+          "note": "Low / defense-in-depth: stranded-resolve gated TxHashKnown but in-flight AttachTxHash did not (nonce binding makes reachability rare). Gated inflight path + AttachTxHash/AttachSUPTxHash reject foreign-worker hash under BEGIN IMMEDIATE. Paid 8 HMC → tx 852f8d34… @561317."
         },
         {
           "title": "Unauthenticated relay amplification on /api/global/metrics (no allowRate; incomplete 1d98e1a)",
@@ -312,7 +312,7 @@
           "commit": "f18285a9",
           "txid": "1b53c3c64ce9f28917f00cf408d0d18e287a67408c69407a06a53df6a5fb9130",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: 1d98e1a rate-limited sibling relays but missed handleGlobalMetrics, which fans out to coordinator on non-lite GETs with no allowRate. Fixed per-IP allowRate(20). Paid 20 HMC \u2192 tx 1b53c3c6\u2026 @558613. Duplicate mail of the same report ignored."
+          "note": "Medium: 1d98e1a rate-limited sibling relays but missed handleGlobalMetrics, which fans out to coordinator on non-lite GETs with no allowRate. Fixed per-IP allowRate(20). Paid 20 HMC → tx 1b53c3c6… @558613. Duplicate mail of the same report ignored."
         },
         {
           "title": "SUP Send-to-exchange falls back to HMC deposit when SUP address fetch fails (incomplete 931c241)",
@@ -323,7 +323,7 @@
           "commit": "f18285a9",
           "txid": "e14f3cf5c16ccf0d97ef76440ca97c62444f4e6bbe236901a6640626230e95d6",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: dashboard wxDepositSUP || wxDeposit reintroduced cross-asset mis-route on SUP deposit fetch failure. Fixed: asset-strict dest only + error note, no fallback. Paid 20 HMC \u2192 tx e14f3cf5\u2026 @558614."
+          "note": "Medium: dashboard wxDepositSUP || wxDeposit reintroduced cross-asset mis-route on SUP deposit fetch failure. Fixed: asset-strict dest only + error note, no fallback. Paid 20 HMC → tx e14f3cf5… @558614."
         },
         {
           "title": "macOS worker stop still global pkill -x (incomplete 938e385 ownedByWorkerIDs allow-all)",
@@ -334,7 +334,7 @@
           "commit": "f18285a9",
           "txid": "86ac0220c3672572d71db3c37c4d22d0d10e4338c4b948521b49eda2ede5a573",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: Linux scoped kills; macOS kept machine-wide pkill -x + allow-all. Fixed: no-op kill / nil ownedByWorkerIDs on !linux&&!windows (prefer orphans over cross-rig). Paid 8 HMC \u2192 tx 86ac0220\u2026 @558616."
+          "note": "Low: Linux scoped kills; macOS kept machine-wide pkill -x + allow-all. Fixed: no-op kill / nil ownedByWorkerIDs on !linux&&!windows (prefer orphans over cross-rig). Paid 8 HMC → tx 86ac0220… @558616."
         },
         {
           "title": "handleWorkerStart / fleet still pass COORD_TOKEN on workerpoh argv (CWE-214 incomplete-fix sibling)",
@@ -345,7 +345,7 @@
           "commit": "057f9380",
           "txid": "80e944e93014125443decbe572d37a49302dcc404ec4f0fdb7fa6f248e44e0b3",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: after hybrid_fuzz.go moved token to COORD_TOKEN env, POST /api/worker/start still spawned workerpoh with -token on Linux direct-spawn, Windows, and GPU fleet paths \u2014 world-readable /proc cmdline. Fixed in 057f9380: argv omits -token; COORD_TOKEN/COORD_ADMIN_TOKEN via env only. Paid 8 HMC \u2192 HMC-a6d09759a4c12019 tx 80e944e9\u2026 @554834."
+          "note": "Low: after hybrid_fuzz.go moved token to COORD_TOKEN env, POST /api/worker/start still spawned workerpoh with -token on Linux direct-spawn, Windows, and GPU fleet paths — world-readable /proc cmdline. Fixed in 057f9380: argv omits -token; COORD_TOKEN/COORD_ADMIN_TOKEN via env only. Paid 8 HMC → HMC-a6d09759a4c12019 tx 80e944e9… @554834."
         },
         {
           "title": "Fund Orders / worker start: empty-Origin curl still authorized when HACKME_ADMIN_TOKEN unset (incomplete 2982f51)",
@@ -356,7 +356,7 @@
           "commit": "20d0d1be",
           "txid": "23d69b785ded42b6270fd2e335042d4d92e0bf4101666795bf36e62d99bad464",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High: requireAdminAuthOrDesktopLoopback used desktopMutatingOriginOK which allows empty Origin when the admin token is unset \u2014 bare curl reached POST /api/orders/fund (node-wallet signing) and /api/worker/start. Fixed: require desktopLocalAuthBrowserDocumentOK on the unset-token loopback path. Paid 60 HMC \u2192 HMC-a6d09759a4c12019 tx 23d69b78\u2026 @552211."
+          "note": "High: requireAdminAuthOrDesktopLoopback used desktopMutatingOriginOK which allows empty Origin when the admin token is unset — bare curl reached POST /api/orders/fund (node-wallet signing) and /api/worker/start. Fixed: require desktopLocalAuthBrowserDocumentOK on the unset-token loopback path. Paid 60 HMC → HMC-a6d09759a4c12019 tx 23d69b78… @552211."
         },
         {
           "title": "GET /api/tasks fail-open when HACKME_ADMIN_TOKEN unset (manifest_json + payer_ref leak)",
@@ -367,7 +367,7 @@
           "commit": "a441b08f",
           "txid": "b696fa52da752d8e7d33ffda45fdd9fc28eb8e7b884bc160ec0e8a7643d4cd33",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High: tasksListShowsDetails used fail-open adminRequestAuthed \u2014 sibling of HACKME-2026-ADMIN-FAILOPEN-01 on /api/tasks. Fixed fail-closed (adminAuthEnabled + explicit secret / integrator token) in a441b08f. Paid 50 HMC \u2192 HMC-a6d09759a4c12019 tx b696fa52\u2026 @552212."
+          "note": "High: tasksListShowsDetails used fail-open adminRequestAuthed — sibling of HACKME-2026-ADMIN-FAILOPEN-01 on /api/tasks. Fixed fail-closed (adminAuthEnabled + explicit secret / integrator token) in a441b08f. Paid 50 HMC → HMC-a6d09759a4c12019 tx b696fa52… @552212."
         },
         {
           "title": "Unauthenticated relay amplification on /api/work/by-wallet and /api/fuzz/marketplace (no rate limit)",
@@ -378,7 +378,7 @@
           "commit": "20d0d1be",
           "txid": "178ecb559067a68d039fcad2407f417c3124d39dc40251ca42fe59936a01373c",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: public GETs forwarded to the coordinator with no allowRate \u2014 cheap inbound GETs opened outbound dials (marketplace ?refresh=1 bypassed cache). Fixed per-IP allowRate (tighter on refresh). Paid 20 HMC \u2192 HMC-a6d09759a4c12019 tx 178ecb55\u2026 @552213."
+          "note": "Medium: public GETs forwarded to the coordinator with no allowRate — cheap inbound GETs opened outbound dials (marketplace ?refresh=1 bypassed cache). Fixed per-IP allowRate (tighter on refresh). Paid 20 HMC → HMC-a6d09759a4c12019 tx 178ecb55… @552213."
         },
         {
           "title": "workerpoh hybrid fuzz passes COORD_TOKEN on child argv (CWE-214 /proc cmdline)",
@@ -389,7 +389,7 @@
           "commit": "20d0d1be",
           "txid": "43fc5b11c77211ed35b07a957e1ca46de066a00981e31fa66383f00e7514a710",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: superviseHybridFuzzProcess put -token in argv (world-readable /proc/<pid>/cmdline on shared hosts). Fixed: COORD_TOKEN/COORD_URL/WORKER_ID via env only. Paid 8 HMC \u2192 HMC-a6d09759a4c12019 tx 43fc5b11\u2026 @552214."
+          "note": "Low: superviseHybridFuzzProcess put -token in argv (world-readable /proc/<pid>/cmdline on shared hosts). Fixed: COORD_TOKEN/COORD_URL/WORKER_ID via env only. Paid 8 HMC → HMC-a6d09759a4c12019 tx 43fc5b11… @552214."
         },
         {
           "title": "Economics v2 prepaid coverage gates compare post-fee escrow vs pre-fee price (mint-ticket + admin-register)",
@@ -400,7 +400,7 @@
           "commit": "e8707bbd",
           "txid": "fad3e1d0e173bd3ceebd40908ddbdcffc1a8292ee1de0d86647c429b44e746e8",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High: 6a1bd87 stamped config for pool-sync but mint-ticket MatchOpenHubEscrowForPrepaid and admin-register still compared row.BudgetHMC (post-fee) against the customer price claim \u2192 DoS + fee-gap stranding at block 550000. Fixed EscrowBudgetCoveringClaim / MatchOpenHubEscrowForPrepaidAt (need = OrderFeeV2 rem) + admin gate. Paid 70 HMC \u2192 HMC-a6d09759a4c12019 tx fad3e1d0\u2026 @549620. PR #96 / e8707bbd."
+          "note": "High: 6a1bd87 stamped config for pool-sync but mint-ticket MatchOpenHubEscrowForPrepaid and admin-register still compared row.BudgetHMC (post-fee) against the customer price claim → DoS + fee-gap stranding at block 550000. Fixed EscrowBudgetCoveringClaim / MatchOpenHubEscrowForPrepaidAt (need = OrderFeeV2 rem) + admin gate. Paid 70 HMC → HMC-a6d09759a4c12019 tx fad3e1d0… @549620. PR #96 / e8707bbd."
         },
         {
           "title": "network/stats redacts only when adminRequestAuthed (fail-open if HACKME_ADMIN_TOKEN unset)",
@@ -411,7 +411,7 @@
           "commit": "e8707bbd",
           "txid": "e42bca644406c0b4d0f6eb3ab29db77568092f8c26e28a608a6d292faaf9e370",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: handleNetworkStats used !adminRequestAuthed alone; when token unset adminRequestAuthed is true so TopMiners/IPs were not redacted (HACKME-2026-ADMIN-FAILOPEN-01). Fixed: redact unless adminAuthEnabled() && adminRequestAuthed(r). Paid 8 HMC \u2192 HMC-a6d09759a4c12019 tx e42bca64\u2026 @549621. PR #96 / e8707bbd."
+          "note": "Low: handleNetworkStats used !adminRequestAuthed alone; when token unset adminRequestAuthed is true so TopMiners/IPs were not redacted (HACKME-2026-ADMIN-FAILOPEN-01). Fixed: redact unless adminAuthEnabled() && adminRequestAuthed(r). Paid 8 HMC → HMC-a6d09759a4c12019 tx e42bca64… @549621. PR #96 / e8707bbd."
         },
         {
           "title": "WASM pre-parser skips memory min-pages (HACKME-2026-WASM-MEM-01)",
@@ -422,7 +422,7 @@
           "commit": "df8d9e82",
           "txid": "4738f8ec160200771decc0bb4a2dec80869f06f931114710a687e849a2ba8be1",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low defence-in-depth: rejectWasmHostileSections checked memory vector count only; min\u22482^32 pages (~3 TiB) passed the pre-parser and was rejected later by wazero in the RLIMIT_AS child (WithMemoryLimitPages). Not a bypass under current deploy; gap becomes live if HACKME_WASM_VALIDATE_CHILD=0. Fixed rejectWasmMemorySection with maxWasmMemoryLimitPages=1024 (mirrors table min check). Paid 8 HMC \u2192 HMC-a6d09759a4c12019 tx 4738f8ec\u2026."
+          "note": "Low defence-in-depth: rejectWasmHostileSections checked memory vector count only; min≈2^32 pages (~3 TiB) passed the pre-parser and was rejected later by wazero in the RLIMIT_AS child (WithMemoryLimitPages). Not a bypass under current deploy; gap becomes live if HACKME_WASM_VALIDATE_CHILD=0. Fixed rejectWasmMemorySection with maxWasmMemoryLimitPages=1024 (mirrors table min check). Paid 8 HMC → HMC-a6d09759a4c12019 tx 4738f8ec…."
         },
         {
           "title": "workersettle still derives a second ledger when STATE_DB unset (binary + SUP wrapper)",
@@ -433,7 +433,7 @@
           "commit": "d82656b4",
           "txid": "8ec594f51ffe49d00d8f7625a9ff634cda87892b8595f6e9fd9c03da5e902625",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: 23f2224a only guarded the HMC bash wrapper; ResolveStateDB still derived <STATE_FILE>.db and settle_worker_sup.sh kept the same derivation \u2014 a run without absolute STATE_DB/from another cwd opened a zero-watermark second ledger. Hub prod (.env.settlement absolute paths) was not hit; no new on-chain double-pay after 2026-11-12. Fixed: never derive; refuse empty/relative STATE_DB/STATE_FILE for HMC and SUP; SUP script passes STATE_DB. Paid 20 HMC \u2192 HMC-a6d09759a4c12019 tx 8ec594f5\u2026 @543914."
+          "note": "Medium: 23f2224a only guarded the HMC bash wrapper; ResolveStateDB still derived <STATE_FILE>.db and settle_worker_sup.sh kept the same derivation — a run without absolute STATE_DB/from another cwd opened a zero-watermark second ledger. Hub prod (.env.settlement absolute paths) was not hit; no new on-chain double-pay after 2026-11-12. Fixed: never derive; refuse empty/relative STATE_DB/STATE_FILE for HMC and SUP; SUP script passes STATE_DB. Paid 20 HMC → HMC-a6d09759a4c12019 tx 8ec594f5… @543914."
         },
         {
           "title": "Admin pool campaign register accepts dust hub escrow for large budget_runs (incomplete 361e2a2)",
@@ -444,7 +444,7 @@
           "commit": "60285360",
           "txid": "ae573fc9da7d747ba809b479bc2f5bb8259226777073411e4cab1e2765ce2113",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low functional: 361e2a2 required an open hub escrow on the admin POST /api/fuzz/pool/campaigns path but did not match BudgetHMC/BudgetRuns, so a dust escrow could register thousands of unpaid shards. Needs admin/publish credentials on both hub escrow open and coordinator register \u2014 not miner-reachable. Fixed: refuse 409 when hub escrow covers less than claimed budget/runs. Paid 8 HMC \u2192 HMC-a6d09759a4c12019 tx ae573fc9\u2026 @543767."
+          "note": "Low functional: 361e2a2 required an open hub escrow on the admin POST /api/fuzz/pool/campaigns path but did not match BudgetHMC/BudgetRuns, so a dust escrow could register thousands of unpaid shards. Needs admin/publish credentials on both hub escrow open and coordinator register — not miner-reachable. Fixed: refuse 409 when hub escrow covers less than claimed budget/runs. Paid 8 HMC → HMC-a6d09759a4c12019 tx ae573fc9… @543767."
         },
         {
           "title": "Hunt worker host writes follow harness-planted symlinks (merge_stats.json, session.stderr, dicts, seeds)",
@@ -488,7 +488,7 @@
           "commit": "60b53dd3",
           "txid": "2d6eb1a0cfad56ac698340ca6d1cc1e55a7778a5b5d90acade4a1cdd94ebf983",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High: CorpusPersistNamespace preferred guard_pack\u2192pack:<id> before owner_ref; FinalizeDig auto-enabled corpus_persist; importNamespaceCorpus had no owner check \u2014 tenant B on same Dig pack imported A's seeds. Fixed: tenant-scoped owner:<ref>:pack:<id>, refuse pack-only ns, import/export ownership gate, strip corpus_persist_key on publish. Paid 120 HMC (60+60 incl. duplicate-send goodwill) txs 2d6eb1a0\u2026 + d52d5737\u2026. Deployed 60b53dd3."
+          "note": "High: CorpusPersistNamespace preferred guard_pack→pack:<id> before owner_ref; FinalizeDig auto-enabled corpus_persist; importNamespaceCorpus had no owner check — tenant B on same Dig pack imported A's seeds. Fixed: tenant-scoped owner:<ref>:pack:<id>, refuse pack-only ns, import/export ownership gate, strip corpus_persist_key on publish. Paid 120 HMC (60+60 incl. duplicate-send goodwill) txs 2d6eb1a0… + d52d5737…. Deployed 60b53dd3."
         },
         {
           "title": "Fleet-fold reverse-order still double-pays (bare base before -gpuN)",
@@ -499,7 +499,7 @@
           "commit": "97b11680",
           "txid": "22b71cf7fe17230a7dbe0d8accdffbb741218f2f9d087fd2700747c9752980fa",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High follow-up: a5923b02 refused decoy only when -gpuN already present; reverse order (bare base first) still ejected via folded-addr branch. Closed in 97b11680 (unpaid required on folded eject) + reverse-order regression in 60b53dd3. Paid 60 HMC \u2192 tx 22b71cf7\u2026."
+          "note": "High follow-up: a5923b02 refused decoy only when -gpuN already present; reverse order (bare base first) still ejected via folded-addr branch. Closed in 97b11680 (unpaid required on folded eject) + reverse-order regression in 60b53dd3. Paid 60 HMC → tx 22b71cf7…."
         },
         {
           "title": "Admin settle ACK accepts caller-computed receipt MAC (SETTLE-01 bypass)",
@@ -510,7 +510,7 @@
           "commit": "60b53dd3",
           "txid": "3b67359d1d3d8cf077115b29a2858c5483ab11fb27bbbb381172248385ddddb7",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium: admin fallback ACK branch verified MAC with caller-supplied owner secret without orders_owner_secret_hash gate (hub_applied correctly refused). Fixed loadPublishOwnerGate on admin receipt path. Paid 30 HMC \u2192 tx 3b67359d\u2026."
+          "note": "Medium: admin fallback ACK branch verified MAC with caller-supplied owner secret without orders_owner_secret_hash gate (hub_applied correctly refused). Fixed loadPublishOwnerGate on admin receipt path. Paid 30 HMC → tx 3b67359d…."
         },
         {
           "title": "Sandbox prefix filter equality-only (ancestor /usr exposes INSTALL_DIR)",
@@ -521,7 +521,7 @@
           "commit": "60b53dd3",
           "txid": "fef932951242a22e02b6660dfdd9ba911c572494a5a8c3ef518dd4662434cf63",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low/hardening: filterSecretPrefixRoots matched prefix equality only; INSTALL_DIR under /usr left .env.vps inside static /usr RO bind. Fixed ancestor containment + narrower /usr leaf binds when prefix under /usr. Default /opt/hackme was already covered. Paid 10 HMC \u2192 tx fef93295\u2026."
+          "note": "Low/hardening: filterSecretPrefixRoots matched prefix equality only; INSTALL_DIR under /usr left .env.vps inside static /usr RO bind. Fixed ancestor containment + narrower /usr leaf binds when prefix under /usr. Default /opt/hackme was already covered. Paid 10 HMC → tx fef93295…."
         },
         {
           "title": "Fleet-fold settlement key churn double-pays accrual (bare-base decoy claim)",
@@ -532,7 +532,7 @@
           "commit": "a5923b02",
           "txid": "1f5ae034d93fcd57a1b550de5f479dc1cc6dda05a89dff372482d761ec30fd38",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High: claim on bare fleet base id with a second address planted a 0-accrual decoy that flipped -gpuN export out of the fold; settler watermark is per exported wid so SettledUnits=0 repaid lifetime accrual. Fixed: refuse decoy bare-base when fleet members exist; ignore 0-accrual base addr for separate export; drop decoy addr on merge. Paid 60 HMC \u2192 HMC-a6d09759a4c12019 tx 1f5ae034\u2026 Deployed a5923b02."
+          "note": "High: claim on bare fleet base id with a second address planted a 0-accrual decoy that flipped -gpuN export out of the fold; settler watermark is per exported wid so SettledUnits=0 repaid lifetime accrual. Fixed: refuse decoy bare-base when fleet members exist; ignore 0-accrual base addr for separate export; drop decoy addr on merge. Paid 60 HMC → HMC-a6d09759a4c12019 tx 1f5ae034… Deployed a5923b02."
         },
         {
           "title": "Hunt corpus readers follow symlinks (incomplete cdb092e catalog-only fix)",
@@ -543,7 +543,7 @@
           "commit": "a5923b02",
           "txid": "89981a72c1c6d319e404713397b8dd2a9e7490c2774b8bfb61407500c6dfcd22",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High: cdb092e Lstat-hardened fuzzupstream catalog corpus only; Hunt copyCorpusFiles/placeCorpusFile/collectEngineDelta still followed harness-planted symlinks in RW persist bind \u2192 host .env.vps exfil via corpus delta upload. Fixed ReadRegularCorpusFile (Lstat+regular) on Hunt copy/collect/seed/merge + workerfuzzloop. Secondary: fuzz_pool blank-address adopt now matches PoH unpaid guard. Paid 60 HMC \u2192 HMC-a6d09759a4c12019 tx 89981a72\u2026 Deployed a5923b02."
+          "note": "High: cdb092e Lstat-hardened fuzzupstream catalog corpus only; Hunt copyCorpusFiles/placeCorpusFile/collectEngineDelta still followed harness-planted symlinks in RW persist bind → host .env.vps exfil via corpus delta upload. Fixed ReadRegularCorpusFile (Lstat+regular) on Hunt copy/collect/seed/merge + workerfuzzloop. Secondary: fuzz_pool blank-address adopt now matches PoH unpaid guard. Paid 60 HMC → HMC-a6d09759a4c12019 tx 89981a72… Deployed a5923b02."
         },
         {
           "title": "Hunt RunBuildIsolated RO-binds whole /opt/hackme (build.rs reads .env.vps)",
@@ -554,7 +554,7 @@
           "commit": "e72f730a",
           "txid": "c1c6a9e3f47415faf05e4b5b96fad01d7828be381948d8736462b46df3242870",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "High: from_code task_codegen_sandbox already decomposed HACKME_PREFIX into toolchain subdirs, but Hunt buildToolchainRoBinds() still RO-bound /opt/hackme (+ prefix) into RunBuildIsolated \u2014 attacker build.rs can read .env.vps (HACKME_ADMIN_TOKEN) and print via cargo:warning into publisher-visible stderr. Fixed: toolchain subdirs only + filterSecretPrefixRoots; regression tests. Paid 60 HMC \u2192 HMC-a6d09759a4c12019 tx c1c6a9e3f47415fa\u2026 @537709. Deployed e72f730a."
+          "note": "High: from_code task_codegen_sandbox already decomposed HACKME_PREFIX into toolchain subdirs, but Hunt buildToolchainRoBinds() still RO-bound /opt/hackme (+ prefix) into RunBuildIsolated — attacker build.rs can read .env.vps (HACKME_ADMIN_TOKEN) and print via cargo:warning into publisher-visible stderr. Fixed: toolchain subdirs only + filterSecretPrefixRoots; regression tests. Paid 60 HMC → HMC-a6d09759a4c12019 tx c1c6a9e3f47415fa… @537709. Deployed e72f730a."
         },
         {
           "title": "hackme-fuzzing CLI follows redirects with X-Hackme-* tokens (apiDo/apiDoAdmin/fetchJSONAuth)",
@@ -565,10 +565,10 @@
           "commit": "0dd8ac60",
           "txid": "29be7ea391752e2a0031b13301fe5a5ba889bf95a4a3377022df94d553b27d62",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low: cmd/fuzzingclient token clients used plain http.Client and followed 3xx while re-sending X-Hackme-Developer/Admin/Report-Token (wizard fetchGatePass already DenyRedirect). Fixed HTTPClientNoRedirect on apiDo/apiDoAdmin/fetchJSONAuth + local-auth probe; redirect-leak regression tests. Paid 10 HMC \u2192 HMC-a6d09759a4c12019. (HMS stored-reopen mail same day already fixed in 40a1b472 \u2014 no second payout.) tx 29be7ea391752e2a\u2026."
+          "note": "Low: cmd/fuzzingclient token clients used plain http.Client and followed 3xx while re-sending X-Hackme-Developer/Admin/Report-Token (wizard fetchGatePass already DenyRedirect). Fixed HTTPClientNoRedirect on apiDo/apiDoAdmin/fetchJSONAuth + local-auth probe; redirect-leak regression tests. Paid 10 HMC → HMC-a6d09759a4c12019. (HMS stored-reopen mail same day already fixed in 40a1b472 — no second payout.) tx 29be7ea391752e2a…."
         },
         {
-          "title": "HMS UploadOrderChunk reopens stored orders (status\u2192uploading + chunk rewrite)",
+          "title": "HMS UploadOrderChunk reopens stored orders (status→uploading + chunk rewrite)",
           "severity": "low",
           "paid_hmc": 0,
           "date": "2026-11-10",
@@ -578,7 +578,7 @@
           "note": "Accepted / no payout: HMS storage lane is still prelaunch (not live on hub). UploadOrderChunk rejected only cancelled/failed; complete left upload_token intact, so a token holder could reupload after stored, rewrite ON CONFLICT chunks, and regress status to uploading. Fixed reject stored + UPDATE NOT IN (stored,cancelled,failed); restore download still uses token. Hall credit only."
         },
         {
-          "title": "found_audit flag transition async \u2014 H2 wipe on crash after e129d193",
+          "title": "found_audit flag transition async — H2 wipe on crash after e129d193",
           "severity": "low",
           "paid_hmc": 10,
           "date": "2026-11-10",
@@ -586,7 +586,7 @@
           "commit": "4c33e34f",
           "txid": "21deb772c3225f1f66e491c7ec14805011c9894448367cf9ae7e4f004f6711ee",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low durability regression of audit H2: e129d193 moved found_audit writes off m.mu via go func(); force flag transitions were async and only waited on graceful shutdown, so SIGKILL/OOM/deploy kill could drop withhold evidence (TestFoundAuditPersistsAcrossRestart was later masked by wait). Fixed sync force persist (brief m.mu release for SQLite only); crash test no longer waits. Paid 10 HMC \u2192 HMC-a6d09759a4c12019 tx 21deb772c3225f1f\u2026 @534173."
+          "note": "Low durability regression of audit H2: e129d193 moved found_audit writes off m.mu via go func(); force flag transitions were async and only waited on graceful shutdown, so SIGKILL/OOM/deploy kill could drop withhold evidence (TestFoundAuditPersistsAcrossRestart was later masked by wait). Fixed sync force persist (brief m.mu release for SQLite only); crash test no longer waits. Paid 10 HMC → HMC-a6d09759a4c12019 tx 21deb772c3225f1f… @534173."
         },
         {
           "title": "Fuzz escrow per-run integer division strands runs-pool dust (ComputeSplitUnitsShare)",
@@ -596,7 +596,7 @@
           "reported": "2026-11-09",
           "commit": "12589aa3",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Informational / hall credit only: runsUnits%budgetRuns truncation left \u2264budgetRuns-1 units in runs_pool that PayFuzzRun could never distribute. Not a platform fee \u2014 Finalize/Cancel already refunded that dust to the campaign wallet (units are 1e8/HMC, so max shortfall \u226a 1e-6 HMC; report's \u201c20 units HMC \u2248 $40\u201d conflates ledger units with HMC). Fixed Dig+Hunt: RunsPoolUnits=perRun*runs, remainder \u2192 bounty pool; conservation tests. No payout (rounding hygiene, no fund-loss path)."
+          "note": "Informational / hall credit only: runsUnits%budgetRuns truncation left ≤budgetRuns-1 units in runs_pool that PayFuzzRun could never distribute. Not a platform fee — Finalize/Cancel already refunded that dust to the campaign wallet (units are 1e8/HMC, so max shortfall ≪ 1e-6 HMC; report's “20 units HMC ≈ $40” conflates ledger units with HMC). Fixed Dig+Hunt: RunsPoolUnits=perRun*runs, remainder → bounty pool; conservation tests. No payout (rounding hygiene, no fund-loss path)."
         },
         {
           "title": "HMS pilot- payment_id inflates epochPrepaidUnits / seal bonus (M2)",
@@ -606,7 +606,7 @@
           "reported": "2026-11-09",
           "commit": "fd1172a6",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Accepted / no payout: HMS storage lane is still prelaunch (not live on hub). Insecure pilot CreateStorageOrder stamps payment_id=pilot-<hex>, so epochPrepaidUnits TRIM<>'' counted unbacked prepaid into SealEpochBudgetFromPrepaidUnits. Fixed NOT LIKE 'pilot-%' + regression. Hall credit only \u2014 lane not production-exposed (needs SKIP_PAYMENT+ALLOW_INSECURE+loopback)."
+          "note": "Accepted / no payout: HMS storage lane is still prelaunch (not live on hub). Insecure pilot CreateStorageOrder stamps payment_id=pilot-<hex>, so epochPrepaidUnits TRIM<>'' counted unbacked prepaid into SealEpochBudgetFromPrepaidUnits. Fixed NOT LIKE 'pilot-%' + regression. Hall credit only — lane not production-exposed (needs SKIP_PAYMENT+ALLOW_INSECURE+loopback)."
         },
         {
           "title": "Admin forfeit_unpaid unbind does not durable-zero worker_accrual (resurrects on restart)",
@@ -617,10 +617,10 @@
           "commit": "a0f13d1a",
           "txid": "90a78637dfc51d2644755a101226056f4efa2e9fcd90634e8e44edb949dda3a2",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Medium fund-integrity: clearPayoutLockWith forfeit zeroed RAM then persistWorkerAccrual monotonic WHERE (excluded.payout_units >= row) silently skipped UPDATE; loadWorkerAccruals restored unpaid+address after restart into settle path. Fixed direct UPDATE worker_accrual on forfeit + resurrection test. Paid 30 HMC \u2192 HMC-a6d09759a4c12019."
+          "note": "Medium fund-integrity: clearPayoutLockWith forfeit zeroed RAM then persistWorkerAccrual monotonic WHERE (excluded.payout_units >= row) silently skipped UPDATE; loadWorkerAccruals restored unpaid+address after restart into settle path. Fixed direct UPDATE worker_accrual on forfeit + resurrection test. Paid 30 HMC → HMC-a6d09759a4c12019."
         },
         {
-          "title": "GET /api/tx/by-nonce HTTP 500 on nonce \u2265 2^63 (SQLite uint64 bind)",
+          "title": "GET /api/tx/by-nonce HTTP 500 on nonce ≥ 2^63 (SQLite uint64 bind)",
           "severity": "low",
           "paid_hmc": 10,
           "date": "2026-11-09",
@@ -628,7 +628,7 @@
           "commit": "c1e4ea6f",
           "txid": "6b9e64c6f6a780c3f725325810bb37efc288b65d678ea3e33cd4b0a9055d8103",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low functional follow-up to StartupComplianceKit height bind: by-nonce ParseUint accepted \u22652^63 then database/sql 500. Fixed handler\u2192400 + TransfersByFromNonce guard; also HMC/SUP/HMS transfer shape + RejectStaleLocalPending. Paid 10 HMC \u2192 HMC-a6d09759a4c12019 @531638."
+          "note": "Low functional follow-up to StartupComplianceKit height bind: by-nonce ParseUint accepted ≥2^63 then database/sql 500. Fixed handler→400 + TransfersByFromNonce guard; also HMC/SUP/HMS transfer shape + RejectStaleLocalPending. Paid 10 HMC → HMC-a6d09759a4c12019 @531638."
         },
         {
           "title": "SUP ValidateSupTransferShape prefix-only vs HMS IsValidAddress asymmetry",
@@ -638,7 +638,7 @@
           "reported": "2026-11-09",
           "commit": "18da5290",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low defence-in-depth / hygiene: exported SUP shape gate accepted malformed HMC- (15-hex, uppercase, junk) while HMS used IsValidAddress; consensus checkAddressRulesForIndex already blocked credit. Reporter requested no payout. Fixed ValidateSupTransferShape \u2192 IsValidAddress + SUP/HMS parity test."
+          "note": "Low defence-in-depth / hygiene: exported SUP shape gate accepted malformed HMC- (15-hex, uppercase, junk) while HMS used IsValidAddress; consensus checkAddressRulesForIndex already blocked credit. Reporter requested no payout. Fixed ValidateSupTransferShape → IsValidAddress + SUP/HMS parity test."
         },
         {
           "title": "Economics v2 test env Once cache pollution (order-dependent suite fail)",
@@ -649,7 +649,7 @@
           "commit": "63b3746d",
           "txid": "e4cc1a90785d87910faaa912bd7cc7c5530716459781f131c628d1fb2e34d277",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low quality: address_format_test Cleanup flipped v2CompiledDefaultsOff=false so sync.Once cached height 550000 + DefaultAuthorityPubKey into later tests; full go test ./internal/chain/ failed 6 cases / flaky under -shuffle. Fixed setV2HeightForTest helper + CI -shuffle=on; paid 10 HMC \u2192 HMC-a6d09759a4c12019 @531078. Not a production economics bug."
+          "note": "Low quality: address_format_test Cleanup flipped v2CompiledDefaultsOff=false so sync.Once cached height 550000 + DefaultAuthorityPubKey into later tests; full go test ./internal/chain/ failed 6 cases / flaky under -shuffle. Fixed setV2HeightForTest helper + CI -shuffle=on; paid 10 HMC → HMC-a6d09759a4c12019 @531078. Not a production economics bug."
         },
         {
           "title": "OrderFeeV2ForEscrow Mul64/Div64 panic on oversized escrow",
@@ -660,10 +660,10 @@
           "commit": "18819293",
           "txid": "9b8e5bb7c19ae5394717bf4e4aac93749c04955ba0e50a3ae683fcb454a08432",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Low defence-in-depth: bits.Div64 panics when hi\u2265divisor; unreachable from unauth POST /api/tasks without ~157B HMC node wallet + developer token. Fixed OrderFeeV2ForEscrow \u2192 (OrderFeeV2,error) + NormalizeFeeAsset; fuzz kept. First credit 10 HMC \u2192 stranded HMC-dd2d1608462c378c (reporter key mismatch); goodwill reissue of full 70 HMC (10+60) \u2192 HMC-a6d09759a4c12019 tx b8e684cf\u2026 after pubkey\u2192address verify."
+          "note": "Low defence-in-depth: bits.Div64 panics when hi≥divisor; unreachable from unauth POST /api/tasks without ~157B HMC node wallet + developer token. Fixed OrderFeeV2ForEscrow → (OrderFeeV2,error) + NormalizeFeeAsset; fuzz kept. First credit 10 HMC → stranded HMC-dd2d1608462c378c (reporter key mismatch); goodwill reissue of full 70 HMC (10+60) → HMC-a6d09759a4c12019 tx b8e684cf… after pubkey→address verify."
         },
         {
-          "title": "Orphan multi-GPU fleet payout freeze (M4 bypass) \u2014 unauth claim on sibling -gpuN",
+          "title": "Orphan multi-GPU fleet payout freeze (M4 bypass) — unauth claim on sibling -gpuN",
           "severity": "high",
           "paid_hmc": 60,
           "date": "2026-11-07",
@@ -671,7 +671,7 @@
           "commit": "66774935",
           "txid": "b8e684cf060c035abc6a2ed1546d756fec9fc0f77ac816183e54f20d56f66497",
           "payout_address": "HMC-a6d09759a4c12019",
-          "note": "Not a duplicate of #17: CUDA fleets never register bare base id; M4 only guarded m.worker[base]. Fix: shouldExportFleetMemberSeparately + deterministic fold. Live freeze unblocked on coordinator restart. Path: 60\u219215-hex typo, then 60\u2192HMC-dd2d1608462c378c (key mismatch / unspendable for reporter), then goodwill reissue 70 HMC (High 60 + Low 10) \u2192 HMC-a6d09759a4c12019 tx b8e684cf\u2026@529565. Stranded prior credits left on-chain."
+          "note": "Not a duplicate of #17: CUDA fleets never register bare base id; M4 only guarded m.worker[base]. Fix: shouldExportFleetMemberSeparately + deterministic fold. Live freeze unblocked on coordinator restart. Path: 60→15-hex typo, then 60→HMC-dd2d1608462c378c (key mismatch / unspendable for reporter), then goodwill reissue 70 HMC (High 60 + Low 10) → HMC-a6d09759a4c12019 tx b8e684cf…@529565. Stranded prior credits left on-chain."
         }
       ]
     },
@@ -690,7 +690,7 @@
           "commit": "aa352d53",
           "txid": "c786591ac09438153e9ceba78a27d971a11ef793fc6a9b95b3df828d9747fdbb",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Medium: settlement healthcheck and other ops scripts passed the chain and coordinator admin tokens as curl -H arguments, visible in process cmdline on each timer tick. Fixed: secret headers go to curl on stdin. Paid 15 HMC \u2192 tx c786591a\u2026 @588915."
+          "note": "Medium: settlement healthcheck and other ops scripts passed the chain and coordinator admin tokens as curl -H arguments, visible in process cmdline on each timer tick. Fixed: secret headers go to curl on stdin. Paid 15 HMC → tx c786591a… @588915."
         },
         {
           "title": "Hunt corpus_delta: crash-preserving mutation re-earns full PayRun (95761fde bypass)",
@@ -701,7 +701,7 @@
           "commit": "20d0d1be",
           "txid": "8094bf1c7f3814303b8d2f518c70e6473af4402f8786ce60a25180fa72dda37e",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Accepted High, 70 of the 191 batch. Exact-byte stale-crash dedupe missed same-trap 1-byte mutants. Fixed in 20d0d1be. Paid with the other six reserved findings \u2192 HMC-ec43d8087aae11c5 tx 8094bf1c\u2026 @584066."
+          "note": "Accepted High, 70 of the 191 batch. Exact-byte stale-crash dedupe missed same-trap 1-byte mutants. Fixed in 20d0d1be. Paid with the other six reserved findings → HMC-ec43d8087aae11c5 tx 8094bf1c… @584066."
         },
         {
           "title": "SUP empty-hash recovery settles on payer nonce movement alone",
@@ -712,7 +712,7 @@
           "commit": "20d0d1be",
           "txid": "8094bf1c7f3814303b8d2f518c70e6473af4402f8786ce60a25180fa72dda37e",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Accepted Medium, 30 of the 191 batch. Same tx 8094bf1c\u2026 @584066."
+          "note": "Accepted Medium, 30 of the 191 batch. Same tx 8094bf1c… @584066."
         },
         {
           "title": "Cancelled campaign resurrected by app recomputeCampaignProgress; cancel mid deferred-bounty flush still pays",
@@ -723,7 +723,7 @@
           "commit": "20d0d1be",
           "txid": "8094bf1c7f3814303b8d2f518c70e6473af4402f8786ce60a25180fa72dda37e",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Accepted Medium, 30 of the 191 batch. Same tx 8094bf1c\u2026 @584066."
+          "note": "Accepted Medium, 30 of the 191 batch. Same tx 8094bf1c… @584066."
         },
         {
           "title": "serveSecurityAudit missing stampEscrowBudgetClaim (Dig pool register sibling)",
@@ -734,7 +734,7 @@
           "commit": "20d0d1be",
           "txid": "8094bf1c7f3814303b8d2f518c70e6473af4402f8786ce60a25180fa72dda37e",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Accepted Medium, 25 of the 191 batch. Same tx 8094bf1c\u2026 @584066."
+          "note": "Accepted Medium, 25 of the 191 batch. Same tx 8094bf1c… @584066."
         },
         {
           "title": "Concurrent corpus_delta leases double-credit same crash family (Finding 1 race sibling)",
@@ -745,7 +745,7 @@
           "commit": "20d0d1be",
           "txid": "8094bf1c7f3814303b8d2f518c70e6473af4402f8786ce60a25180fa72dda37e",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Accepted Medium, 20 of the 191 batch. Same tx 8094bf1c\u2026 @584066."
+          "note": "Accepted Medium, 20 of the 191 batch. Same tx 8094bf1c… @584066."
         },
         {
           "title": "finalizeLocalCampaignEscrow refuses bounty_paid rows (stranded unpaid runs)",
@@ -756,7 +756,7 @@
           "commit": "20d0d1be",
           "txid": "8094bf1c7f3814303b8d2f518c70e6473af4402f8786ce60a25180fa72dda37e",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Accepted Low, 8 of the 191 batch. Same tx 8094bf1c\u2026 @584066."
+          "note": "Accepted Low, 8 of the 191 batch. Same tx 8094bf1c… @584066."
         },
         {
           "title": "defaultPoolWorkerID uses only 24 bits of wallet entropy (hostname collision lockout)",
@@ -767,7 +767,7 @@
           "commit": "20d0d1be",
           "txid": "8094bf1c7f3814303b8d2f518c70e6473af4402f8786ce60a25180fa72dda37e",
           "payout_address": "HMC-ec43d8087aae11c5",
-          "note": "Accepted Low, 8 of the 191 batch. Same tx 8094bf1c\u2026 @584066."
+          "note": "Accepted Low, 8 of the 191 batch. Same tx 8094bf1c… @584066."
         }
       ]
     },
@@ -779,23 +779,23 @@
       "total_paid_hmc": 565,
       "findings": [
         {
-          "title": "Windows Hunt OOTB gap \u2014 publish + harness_hash attach (no local bwrap/ASAN)",
+          "title": "Windows Hunt OOTB gap — publish + harness_hash attach (no local bwrap/ASAN)",
           "severity": "medium",
           "paid_hmc": 20,
           "date": "2026-11-02",
-          "note": "Paid tx 79a36a9e\u2026; fixed on rc18.1",
+          "note": "Paid tx 79a36a9e…; fixed on rc18.1",
           "txid": "79a36a9e022de646e8c99d348d61efec8128d4c8e7bcbd3ec5aea9cb56d36b94"
         },
         {
-          "title": "Report #23 \u2014 escrow close before settle drain (cancel/completed)",
+          "title": "Report #23 — escrow close before settle drain (cancel/completed)",
           "severity": "high",
           "paid_hmc": 60,
           "date": "2026-10-01",
           "commit": "761ceeb6",
-          "note": "Drain-before-close + refuse close when settle pull blocked; tx fb7480c2\u2026"
+          "note": "Drain-before-close + refuse close when settle pull blocked; tx fb7480c2…"
         },
         {
-          "title": "Report #24 \u2014 wizard IsLoopbackBase userinfo bypass",
+          "title": "Report #24 — wizard IsLoopbackBase userinfo bypass",
           "severity": "high",
           "paid_hmc": 50,
           "date": "2026-10-01",
@@ -803,7 +803,7 @@
           "note": "http://127.0.0.1:8080@evil.example passed gate; real URL parse + reject userinfo"
         },
         {
-          "title": "Report #25 \u2014 forged worker_id rewrote hunt_crash claim (burial)",
+          "title": "Report #25 — forged worker_id rewrote hunt_crash claim (burial)",
           "severity": "high",
           "paid_hmc": 50,
           "date": "2026-10-01",
@@ -811,7 +811,7 @@
           "note": "Refuse claim-weakening + sticky processing"
         },
         {
-          "title": "Report #26 \u2014 forged worker_id upgrade pending clean\u2192hunt_crash",
+          "title": "Report #26 — forged worker_id upgrade pending clean→hunt_crash",
           "severity": "high",
           "paid_hmc": 50,
           "date": "2026-10-02",
@@ -820,7 +820,7 @@
           "note": "Sticky claims; no PayRun on rejected checks; follow-up to #25"
         },
         {
-          "title": "Report #30 \u2014 SUP self-send mint (From==To clobber debit)",
+          "title": "Report #30 — SUP self-send mint (From==To clobber debit)",
           "severity": "high",
           "paid_hmc": 50,
           "date": "2026-10-04",
@@ -828,15 +828,15 @@
           "note": "Funds-integrity; ValidateSupTransferShape rejects self-sends"
         },
         {
-          "title": "Report #6 \u2014 Hunt harness supply-chain (attest SHA + lock fetch host)",
+          "title": "Report #6 — Hunt harness supply-chain (attest SHA + lock fetch host)",
           "severity": "high",
           "paid_hmc": 50,
           "date": "2026-09-23",
           "commit": "0483db5e",
-          "note": "September subset settlement tx 7fdb587c\u2026"
+          "note": "September subset settlement tx 7fdb587c…"
         },
         {
-          "title": "Report #27 \u2014 signatureless payout-lock poisoning via release",
+          "title": "Report #27 — signatureless payout-lock poisoning via release",
           "severity": "medium",
           "paid_hmc": 40,
           "date": "2026-10-03",
@@ -844,15 +844,15 @@
           "note": "Release check-only; admin unbind-payout-lock"
         },
         {
-          "title": "Report #17 \u2014 fleet-merge payout capture",
+          "title": "Report #17 — fleet-merge payout capture",
           "severity": "high",
           "paid_hmc": 40,
           "date": "2026-09-23",
           "commit": "e9adf360",
-          "note": "Closed in e9adf36 batch with #11\u2013#18 class fixes"
+          "note": "Closed in e9adf36 batch with #11–#18 class fixes"
         },
         {
-          "title": "Report #28 \u2014 submit rate slot freeze on declared worker_id",
+          "title": "Report #28 — submit rate slot freeze on declared worker_id",
           "severity": "medium",
           "paid_hmc": 30,
           "date": "2026-10-03",
@@ -860,14 +860,14 @@
           "note": "Charge submit slot only after identity proven"
         },
         {
-          "title": "Reports #2\u2013#5 \u2014 rc17.1 settled Windows/coordinator set",
+          "title": "Reports #2–#5 — rc17.1 settled Windows/coordinator set",
           "severity": "high",
           "paid_hmc": 65,
           "date": "2026-09-21",
-          "note": "Part of September pool (195/200 total). Exact per-report split not restated in TG; #2 orphan/lock reap, #3 settlement flock, #4/#5 identity/payout-lock class \u2014 treated as settled before the #6/#12/#13/#17 subset"
+          "note": "Part of September pool (195/200 total). Exact per-report split not restated in TG; #2 orphan/lock reap, #3 settlement flock, #4/#5 identity/payout-lock class — treated as settled before the #6/#12/#13/#17 subset"
         },
         {
-          "title": "Report #13 \u2014 public settlement ledger wipe",
+          "title": "Report #13 — public settlement ledger wipe",
           "severity": "medium",
           "paid_hmc": 20,
           "date": "2026-09-23",
@@ -875,7 +875,7 @@
           "note": "September subset"
         },
         {
-          "title": "Report #12 \u2014 unauthenticated progress / escrow close",
+          "title": "Report #12 — unauthenticated progress / escrow close",
           "severity": "medium",
           "paid_hmc": 20,
           "date": "2026-09-23",
@@ -883,7 +883,7 @@
           "note": "September subset"
         },
         {
-          "title": "Report #29 \u2014 pool target_mod unsolvable freeze (\u00d77)",
+          "title": "Report #29 — pool target_mod unsolvable freeze (×7)",
           "severity": "medium",
           "paid_hmc": 20,
           "date": "2026-10-04",
@@ -906,7 +906,7 @@
           "paid_hmc": 80,
           "date": "2026-11-03",
           "pr": 62,
-          "note": "Consume lease before relay unlock \u2014 Nov3 audit Critical"
+          "note": "Consume lease before relay unlock — Nov3 audit Critical"
         },
         {
           "title": "Desktop same-site Origin CSRF on spend paths",
@@ -925,7 +925,7 @@
           "note": "Epoch purge (#33) + durable worker_accrual_revoked tombstone (#45)"
         },
         {
-          "title": "Settle AttachTxHash gap \u2192 double-pay risk",
+          "title": "Settle AttachTxHash gap → double-pay risk",
           "severity": "high",
           "paid_hmc": 25,
           "date": "2026-11-01",
@@ -938,7 +938,7 @@
           "paid_hmc": 20,
           "date": "2026-11-02",
           "pr": 57,
-          "note": "Prove bound to active lease_owner; clear on release/re-lease. Listed 20 HMC; on-chain payout not confirmed \u2014 researcher total_paid_hmc is 185 (sum of the other five findings), not 205."
+          "note": "Prove bound to active lease_owner; clear on release/re-lease. Listed 20 HMC; on-chain payout not confirmed — researcher total_paid_hmc is 185 (sum of the other five findings), not 205."
         },
         {
           "title": "SSRF egress gaps (POST curl + settlement canonical)",
@@ -974,7 +974,7 @@
       "total_paid_hmc": 5,
       "findings": [
         {
-          "title": "Thank-you \u2014 professional rc17 pool-token + pool-direct HTTP write-up (out of severity scope)",
+          "title": "Thank-you — professional rc17 pool-token + pool-direct HTTP write-up (out of severity scope)",
           "severity": "informational",
           "paid_hmc": 5,
           "date": "2026-10-02",
@@ -998,7 +998,7 @@
           "commit": "7ba24e51",
           "txid": "225f9e8d50489c093044c5526aef4ef1cc842154bd9b3ad628775ebfb5c6c42d",
           "payout_address": "HMC-e2de742cba95b080c4721e75a1dfe62945de52293a5743bda01a18f318206c77",
-          "note": "Low UI/UX. nginx try_files fell back to index.html, so a missing path looked like a successful visit. Fixed: unknown paths return 404 and a not-found page. Paid 5 HMC \u2192 tx 225f9e8d\u2026 @592643."
+          "note": "Low UI/UX. nginx try_files fell back to index.html, so a missing path looked like a successful visit. Fixed: unknown paths return 404 and a not-found page. Paid 5 HMC → tx 225f9e8d… @592643."
         },
         {
           "title": "Listing and roadmap date labels were older than the page content",
@@ -1009,7 +1009,7 @@
           "commit": "7ba24e51",
           "txid": "1e5abfec09893ffecd3b108918e75fedce13d09fe47e4b7e69a932decb19db34",
           "payout_address": "HMC-e2de742cba95b080c4721e75a1dfe62945de52293a5743bda01a18f318206c77",
-          "note": "Low UI/UX. Listing said Live evidence (2026-11-03) and tip \u2265#523k while describing the 17 Nov rc20 release; the roadmap footer said 6 Nov while the page is the 18 Nov revision. Labels updated. Paid 2 HMC \u2192 tx 1e5abfec\u2026 @592644."
+          "note": "Low UI/UX. Listing said Live evidence (2026-11-03) and tip ≥#523k while describing the 17 Nov rc20 release; the roadmap footer said 6 Nov while the page is the 18 Nov revision. Labels updated. Paid 2 HMC → tx 1e5abfec… @592644."
         }
       ]
     }
