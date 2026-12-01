@@ -284,6 +284,54 @@ func (s *Service) creditFuzzEscrowRefund(ctx context.Context, tx *sql.Tx, campai
 	return s.creditUnits(ctx, tx, addr, units)
 }
 
+// debitFuzzEscrowRefund is the inverse of creditFuzzEscrowRefund: it takes the
+// re-lock back from the party that received the finalize refund.
+func (s *Service) debitFuzzEscrowRefund(ctx context.Context, tx *sql.Tx, campaignID string, units uint64) error {
+	if units == 0 {
+		return nil
+	}
+	addr, tenant, err := s.fuzzEscrowRefundAddr(ctx, tx, campaignID)
+	if err != nil {
+		return err
+	}
+	if tenant {
+		if err := s.debitOrdersPrepaidTx(ctx, tx, addr, units); err != nil {
+			return err
+		}
+		return s.debitAccountsOnly(ctx, tx, DevFeeAddress, units)
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1 AND balance_units >= ?`,
+		units, units, float64(UnitsPerHMC), units)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrFuzzInsufficientBalance
+	}
+	return s.debitAccountsOnly(ctx, tx, addr, units)
+}
+
+// debitAccountsOnly debits the accounts row without touching the primary wallet ledger.
+func (s *Service) debitAccountsOnly(ctx context.Context, tx *sql.Tx, addr string, units uint64) error {
+	addr = strings.TrimSpace(addr)
+	if addr == "" || units == 0 {
+		return nil
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE accounts SET balance_units = balance_units - ?, updated_at = strftime('%s','now')
+		 WHERE address = ? AND balance_units >= ?`,
+		units, addr, units)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		return ErrFuzzInsufficientBalance
+	}
+	return nil
+}
+
 // creditAccountsOnly credits the accounts row without syncing the primary wallet ledger.
 func (s *Service) creditAccountsOnly(ctx context.Context, tx *sql.Tx, addr string, units uint64) error {
 	addr = strings.TrimSpace(addr)
@@ -452,8 +500,9 @@ func (s *Service) CancelFuzzEscrow(ctx context.Context, campaignID string) (*Fuz
 
 // ReopenFuzzEscrowForSettleDrain re-locks the unpaid run pool after a premature
 // finalize left coordinator outbox rows unpaid (closed escrow + pending runs).
-// Debits the primary wallet for (runs_pool - runs_paid) and sets status=open so
-// pull can PayFuzzRun + ACK. Bounty stays closed/refunded (not re-locked).
+// Debits the same party the finalize refunded (tenant prepaid, or the primary
+// wallet) for (runs_pool - runs_paid) and sets status=open so pull can PayFuzzRun
+// + ACK. Bounty stays closed/refunded (not re-locked).
 func (s *Service) ReopenFuzzEscrowForSettleDrain(ctx context.Context, campaignID string) (*FuzzEscrowRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -480,29 +529,10 @@ func (s *Service) ReopenFuzzEscrowForSettleDrain(ctx context.Context, campaignID
 	if need == 0 {
 		return nil, fmt.Errorf("chain: no unpaid run pool to re-lock")
 	}
-	var walletAddr string
-	var balUnits uint64
-	if err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id=1`).Scan(&walletAddr, &balUnits); err != nil {
-		return nil, err
-	}
-	if balUnits < need {
-		return nil, ErrFuzzInsufficientBalance
-	}
-	var accountUnits uint64
-	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, walletAddr).Scan(&accountUnits); err != nil {
-		return nil, err
-	}
-	if accountUnits < need {
-		return nil, ErrFuzzInsufficientBalance
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1`,
-		need, need, float64(UnitsPerHMC)); err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE accounts SET balance_units = balance_units - ?, updated_at = strftime('%s','now') WHERE address = ?`,
-		need, walletAddr); err != nil {
+	// Re-lock from the same party the finalize refunded. Debiting the hub wallet
+	// on a tenant escrow, then finalizing again, credited the customer prepaid
+	// a second time out of the hub balance.
+	if err := s.debitFuzzEscrowRefund(ctx, tx, campaignID, need); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx,
