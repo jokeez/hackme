@@ -33,6 +33,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"hackme/internal/logsafe"
 	"strconv"
 	"strings"
 	"sync"
@@ -331,7 +333,7 @@ var errDayFull = errors.New("day_full")
 // append writes the record durably. It reports errDuplicate for a repository already
 // on file and errDayFull once the global daily cap is reached, so neither case turns
 // into operator spam.
-func (s *store) append(rec Submission) error {
+func (s *store) append(rec Submission) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.seen[rec.Repo] {
@@ -352,7 +354,11 @@ func (s *store) append(rec Submission) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() {
+		if cerr := f.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		return err
 	}
@@ -531,7 +537,7 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		// Answer exactly as a success looks, but write nothing: these records are never
 		// notified and never read, so storing attacker-controlled lines would only hand
 		// out an unbounded disk write per request.
-		log.Printf("[fuzzweek] honeypot submission dropped ip=%s", ip)
+		log.Printf("[fuzzweek] honeypot submission dropped ip=%s", logsafe.ID(ip))
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "received"})
 		return
 	}
@@ -576,7 +582,7 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	log.Printf("[fuzzweek] accepted repo=%s known_forge=%v", rec.Repo, rec.KnownForge)
+	log.Printf("[fuzzweek] accepted repo=%s known_forge=%v", logsafe.ID(rec.Repo), rec.KnownForge)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "status": "received",
 		"message": "Got it. We review every submission by hand and will reply to your contact.",

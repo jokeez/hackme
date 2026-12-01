@@ -58,9 +58,9 @@ func ReadRegularCorpusFileUnder(root, path string, maxSize int64) ([]byte, error
 	if root != "" && !corpusPathConfined(root, path) {
 		return nil, fmt.Errorf("hunt corpus: path escapes root: %s", path)
 	}
-	// O_NOFOLLOW closes the Lstat-then-ReadFile race: a harness that swaps the
-	// path for a symlink between the check and the read must not be followed.
-	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow, 0)
+	// Open through a rooted directory so a caller-supplied path cannot escape
+	// into an absolute location. O_NOFOLLOW closes the swap-to-symlink race.
+	f, err := openCorpusNoFollow(root, path)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +93,63 @@ func isRegularCorpusFileUnder(root, path string) (os.FileInfo, bool) {
 	if root != "" && !corpusPathConfined(root, path) {
 		return nil, false
 	}
-	info, err := os.Lstat(path)
+	info, err := lstatCorpus(root, path)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, false
 	}
 	return info, true
+}
+
+// openCorpusNoFollow opens path for reading without following the final
+// component. The name that reaches the filesystem is a local relative path
+// under a directory root, never the caller string itself.
+func openCorpusNoFollow(root, path string) (*os.File, error) {
+	dir, name, err := corpusLocal(root, path)
+	if err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return r.OpenFile(name, os.O_RDONLY|oNoFollow, 0)
+}
+
+func lstatCorpus(root, path string) (os.FileInfo, error) {
+	dir, name, err := corpusLocal(root, path)
+	if err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return r.Lstat(name)
+}
+
+// corpusLocal splits a corpus path into a directory root and a local relative
+// name. filepath.IsLocal rejects empty, absolute, and ".." names, so the
+// opened file stays inside that directory.
+func corpusLocal(root, path string) (dir, name string, err error) {
+	path = filepath.Clean(strings.TrimSpace(path))
+	if path == "" || path == "." {
+		return "", "", fmt.Errorf("hunt corpus: empty path")
+	}
+	dir = filepath.Clean(strings.TrimSpace(root))
+	if dir == "" || dir == "." {
+		dir = filepath.Dir(path)
+		name = filepath.Base(path)
+	} else {
+		rel, rerr := filepath.Rel(dir, path)
+		if rerr != nil {
+			return "", "", rerr
+		}
+		name = rel
+	}
+	if !filepath.IsLocal(name) {
+		return "", "", fmt.Errorf("hunt corpus: path escapes root: %s", path)
+	}
+	return dir, name, nil
 }
