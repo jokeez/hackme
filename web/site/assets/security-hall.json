@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -8,23 +8,35 @@
     "note": "Discretionary on-chain grants after a verified fix. Monthly cap 500 HMC from December 2026; High and Critical findings are paid outside the cap. Names appear only with researcher consent."
   },
   "budget": {
-    "period": "2026-11",
-    "period_label": "November 2026",
-    "limit_hmc": 1000,
-    "note": "Pre-fork hardening month: the November cap was raised from 200 to 1000 HMC to close findings before Economics v2 (block 550,000)."
+    "period": "2026-12",
+    "period_label": "December 2026",
+    "limit_hmc": 500,
+    "spent_hmc": 10,
+    "note": "Low/Medium/Informational cap is 500 HMC. Spent 10 HMC on the tenant escrow reopen. The pool-escrow takeover (80 HMC) is High and sits outside the cap."
   },
   "stats": {
-    "total_paid_hmc": 2535,
+    "total_paid_hmc": 2625,
     "researchers": 10,
-    "reports_accepted": 82
+    "reports_accepted": 84
   },
   "researchers": [
     {
       "id": "az",
       "name": "AZ",
       "handle": "AZ",
-      "total_paid_hmc": 58,
+      "total_paid_hmc": 138,
       "findings": [
+        {
+          "title": "Pool-escrow claim takes over another tenant's campaign",
+          "severity": "high",
+          "paid_hmc": 80,
+          "date": "2026-12-01",
+          "reported": "2026-11-29",
+          "commit": "33483033",
+          "txid": "044c90f3309a44fb438d11c48d2722788a94812e6effadcee5305c6c6b53e27a",
+          "payout_address": "HMC-e55dff78252ef2f6e20c841d43d39e04e9479ed86f0ff17107f0b7e2df0f50d3",
+          "note": "High: POST /api/orders/pool-escrow for an existing campaign id cancelled that campaign and queued its unspent escrow to the caller. Fixed: refuse the claim, refund only the caller's transfer, and keep that refund off the victim id. Paid 80 HMC → tx 044c90f3… @594826. Live on the hub at 33483033."
+        },
         {
           "title": "Payout-lock rejection echoed the locked payout address",
           "severity": "low",
@@ -146,8 +158,19 @@
       "id": "fimasw",
       "name": "fimasw",
       "handle": "fimasw",
-      "total_paid_hmc": 1230,
+      "total_paid_hmc": 1240,
       "findings": [
+        {
+          "title": "Tenant escrow reopen credited the customer a second runs refund",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-01",
+          "reported": "2026-11-26",
+          "commit": "33483033",
+          "txid": "972a9c359ad716e6a2c44f69c45f870de2f319649cdde0ac5536eb488aa7774b",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Bottom of Medium: admin settle-drain reopen debited the hub wallet, then the next finalize credited tenant prepaid again. Fixed: re-lock from the party the finalize refunded. Paid 10 HMC → HMC-a6d09759a4c12019 tx 972a9c35… @594827. Live at 33483033."
+        },
         {
           "title": "Failed escrow rollback still deleted the campaign row (HACKME-2026-ROLLBACK-01)",
           "severity": "high",
