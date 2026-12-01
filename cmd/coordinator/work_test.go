@@ -1354,14 +1354,19 @@ func TestWorkManagerWorkersByPayoutAddress(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("want 2 workers for wallet, got %d", len(got))
 	}
-	if _, ok := got["worker-a"]; !ok || got["worker-a"].PayoutHMC != 1.5 {
-		t.Fatalf("worker-a: %+v", got["worker-a"])
+	keyA := publicWorkerKey("worker-a")
+	keyC := publicWorkerKey("worker-c")
+	if _, raw := got["worker-a"]; raw {
+		t.Fatal("by-wallet must not expose the raw worker id")
 	}
-	if _, ok := got["worker-c"]; !ok {
-		t.Fatalf("case-insensitive match missing worker-c")
+	if got[keyA].PayoutHMC != 1.5 {
+		t.Fatalf("worker-a: %+v", got[keyA])
 	}
-	if got["worker-a"].LastClientIP != "" || got["worker-c"].LastClientIP != "" {
-		t.Fatalf("public by-wallet must redact last_client_ip: a=%q c=%q", got["worker-a"].LastClientIP, got["worker-c"].LastClientIP)
+	if _, ok := got[keyC]; !ok {
+		t.Fatalf("case-insensitive match missing worker-c under %s", keyC)
+	}
+	if got[keyA].LastClientIP != "" || got[keyC].LastClientIP != "" {
+		t.Fatalf("public by-wallet must redact last_client_ip: a=%q c=%q", got[keyA].LastClientIP, got[keyC].LastClientIP)
 	}
 }
 

@@ -4078,7 +4078,7 @@ func (m *workManager) workersByPayoutAddress(addr string) map[string]workerPayou
 			out[id] = redactPublicWorkerStat(st)
 		}
 	}
-	return out
+	return publicWorkersMap(out)
 }
 
 func validCoordinatorWorkerID(id string) bool {

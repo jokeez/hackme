@@ -2416,21 +2416,22 @@ func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Re
 		writeAPIError(w, http.StatusInternalServerError, "tx_commit_failed", "tx commit failed", map[string]any{"detail": err.Error()})
 		return
 	}
-	// Keep campaign summary in sync with latest findings snapshot.
-	summary := map[string]any{
-		"findings_total":          0,
-		"critical_count":          0,
-		"high_count":              0,
-		"medium_count":            0,
-		"low_count":               0,
-		"info_count":              0,
-		"updated_by":              "findings_ingest",
-		"updated_at":              now,
-		"last_ingest_received":    len(items),
-		"last_ingest_accepted":    inserted,
-		"last_ingest_dup_id":      dupID,
-		"last_ingest_dup_natural": dupNatural,
-	}
+	// Refresh finding counts without dropping runtime progress (runs_done, edges, pool counters).
+	var prevSummary string
+	_ = a.db.QueryRowContext(r.Context(), `SELECT COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&prevSummary)
+	summary := parseMapJSON(prevSummary)
+	summary["findings_total"] = 0
+	summary["critical_count"] = 0
+	summary["high_count"] = 0
+	summary["medium_count"] = 0
+	summary["low_count"] = 0
+	summary["info_count"] = 0
+	summary["updated_by"] = "findings_ingest"
+	summary["updated_at"] = now
+	summary["last_ingest_received"] = len(items)
+	summary["last_ingest_accepted"] = inserted
+	summary["last_ingest_dup_id"] = dupID
+	summary["last_ingest_dup_natural"] = dupNatural
 	rows, err := a.db.QueryContext(r.Context(),
 		`SELECT severity, COUNT(*) FROM fuzz_findings WHERE campaign_id=? GROUP BY severity`, campaignID)
 	if err == nil {

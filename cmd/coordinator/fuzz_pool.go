@@ -242,8 +242,13 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			// Owner-gated reads: publish-token campaigns, and hub-registered paid pool orders that
 			// carry an owner secret (the owner check below/after is what actually authorises).
 			ok, err := campaignOwnerReadable(r.Context(), pf, id)
-			if err != nil || !ok {
-				http.Error(w, "forbidden", http.StatusForbidden)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if !ok {
+				// Same answer as a missing id. A 403 would tell a publish-token holder the campaign exists.
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 			okOwner, err := loadPublishOwnerGate(r, pf, id)
@@ -252,7 +257,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				return
 			}
 			if !okOwner {
-				http.Error(w, "forbidden", http.StatusForbidden)
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 			ownerAccess = true
@@ -315,8 +320,13 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			// Owner-gated reads: publish-token campaigns, and hub-registered paid pool orders that
 			// carry an owner secret (the owner check below/after is what actually authorises).
 			ok, err := campaignOwnerReadable(r.Context(), pf, id)
-			if err != nil || !ok {
-				http.Error(w, "forbidden", http.StatusForbidden)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if !ok {
+				// Same answer as a missing id. A 403 would tell a publish-token holder the campaign exists.
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 			okOwner, err := loadPublishOwnerGate(r, pf, id)
@@ -325,7 +335,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				return
 			}
 			if !okOwner {
-				http.Error(w, "forbidden", http.StatusForbidden)
+				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
 		}

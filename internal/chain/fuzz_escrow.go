@@ -801,7 +801,7 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 				return err
 			}
 			// Keep the record (renamed, status reverted) so the same campaign id can pay a fee again.
-			if _, err := tx.ExecContext(ctx, `UPDATE sup_tx_history SET status='reverted', tx_hash=tx_hash||':reverted:'||strftime('%s','now') WHERE tx_hash=?`,
+			if _, err := tx.ExecContext(ctx, `UPDATE sup_tx_history SET status='reverted', tx_hash=tx_hash||':reverted:'||rowid WHERE tx_hash=?`,
 				supFeeRefKey(SUPFeeProductHMCOrder, walletAddr, "campaign:"+campaignID)); err != nil {
 				return err
 			}
