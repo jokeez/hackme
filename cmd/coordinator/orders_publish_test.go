@@ -496,8 +496,8 @@ func TestOrdersPublishOwnerRefGatesProgress(t *testing.T) {
 	req.RemoteAddr = "203.0.113.10:4444"
 	prog := httptest.NewRecorder()
 	mux.ServeHTTP(prog, req)
-	if prog.Code != http.StatusForbidden {
-		t.Fatalf("wrong owner want 403, got %d %s", prog.Code, prog.Body.String())
+	if prog.Code != http.StatusNotFound {
+		t.Fatalf("wrong owner want 404, got %d %s", prog.Code, prog.Body.String())
 	}
 	req.Header.Set("X-Hackme-Orders-Owner-Ref", "customer:acme")
 	prog = httptest.NewRecorder()
@@ -508,8 +508,8 @@ func TestOrdersPublishOwnerRefGatesProgress(t *testing.T) {
 	req.Header.Set("X-Hackme-Orders-Owner-Secret", "wrong-secret")
 	prog = httptest.NewRecorder()
 	mux.ServeHTTP(prog, req)
-	if prog.Code != http.StatusForbidden {
-		t.Fatalf("wrong secret want 403, got %d", prog.Code)
+	if prog.Code != http.StatusNotFound {
+		t.Fatalf("wrong secret want 404, got %d", prog.Code)
 	}
 }
 
