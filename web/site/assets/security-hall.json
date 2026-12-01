@@ -11,13 +11,13 @@
     "period": "2026-12",
     "period_label": "December 2026",
     "limit_hmc": 500,
-    "spent_hmc": 20,
-    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV formula cells 5, br_table cache cap 5 (20 of 500). The pool-escrow takeover is High, 80 HMC, outside the cap. A second treasury transfer was sent for the 80 and for the reopen 10; those duplicates are not added again."
+    "spent_hmc": 55,
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10 (55 of 500). The pool-escrow takeover is High, 80 HMC, outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again."
   },
   "stats": {
-    "total_paid_hmc": 2635,
+    "total_paid_hmc": 2670,
     "researchers": 10,
-    "reports_accepted": 86
+    "reports_accepted": 91
   },
   "researchers": [
     {
@@ -158,8 +158,63 @@
       "id": "fimasw",
       "name": "fimasw",
       "handle": "fimasw",
-      "total_paid_hmc": 1250,
+      "total_paid_hmc": 1285,
       "findings": [
+        {
+          "title": "SUP fee-ref rename collided inside one second",
+          "severity": "low",
+          "paid_hmc": 10,
+          "date": "2026-12-01",
+          "reported": "2026-11-26",
+          "commit": "f0730068",
+          "txid": "5939e7ccf2f9b0b50a13ef92e294c62fd9a03b52ccabe5f9b4f1655b06a3ae67",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low, admin-only: two SUP fee rollbacks in the same second reused one history key, so the refund aborted and the campaign id stuck. Fixed: rename with the row id, and fail if the fee row is missing. Paid 10 HMC → tx 5939e7cc… @594910."
+        },
+        {
+          "title": "Findings ingest replaced the campaign summary",
+          "severity": "low",
+          "paid_hmc": 5,
+          "date": "2026-12-01",
+          "reported": "2026-11-26",
+          "commit": "f0730068",
+          "txid": "fe845f9a861bd22344942be6c19ab80432a45484186d64ba364758aa813ae732",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low, admin-only: ingest wrote a new summary and dropped runs_done. Fixed: overlay finding counts on the existing summary. Status updates and a re-register of a running campaign keep those fields too. Paid 5 HMC → tx fe845f9a… @594911."
+        },
+        {
+          "title": "Publish token could tell a foreign campaign existed",
+          "severity": "low",
+          "paid_hmc": 5,
+          "date": "2026-12-01",
+          "reported": "2026-11-27",
+          "commit": "f0730068",
+          "txid": "8bbef977f6e6245571d17f0690256d13f0be5891d8ca1f5b95ba75812c74e4ec",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low: progress, findings, and settle reads answered 403 when the campaign existed but the token could not read it. They now answer 404, the same as a missing id. Paid 5 HMC → tx 8bbef977… @594912."
+        },
+        {
+          "title": "Releasing a hunt lease wiped a proved crash",
+          "severity": "low",
+          "paid_hmc": 5,
+          "date": "2026-12-01",
+          "reported": "2026-11-27",
+          "commit": "f0730068",
+          "txid": "b260199d7c2e550085ba320c9273a46a61757f0dba39c513f9851ed80f0fa9b8",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low: reclaim, release, and the next claim zeroed hunt_proven_crashes, so a near-done sweep could close the shard as a miss. The crash count now stays. Paid 5 HMC → tx b260199d… @594913."
+        },
+        {
+          "title": "SUP daily cap lived only in coordinator memory",
+          "severity": "low",
+          "paid_hmc": 10,
+          "date": "2026-12-01",
+          "reported": "2026-11-27",
+          "commit": "f0730068",
+          "txid": "bffce5abfe1ce4be5bc01d7e2e0015bc72a869a84c9c6af48b7db59b57b02817",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low: supAccruedDay and hmcAccruedDay reset on restart while SUP accrual is on in production. The UTC-day counters are now stored with the other accrual rows. Paid 10 HMC → tx bffce5ab… @594915."
+        },
         {
           "title": "Tenant escrow reopen credited the customer a second runs refund",
           "severity": "low",
