@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -8,23 +8,35 @@
     "note": "Discretionary on-chain grants after a verified fix. Monthly cap 500 HMC from December 2026; High and Critical findings are paid outside the cap. Names appear only with researcher consent."
   },
   "budget": {
-    "period": "2026-11",
-    "period_label": "November 2026",
-    "limit_hmc": 1000,
-    "note": "Pre-fork hardening month: the November cap was raised from 200 to 1000 HMC to close findings before Economics v2 (block 550,000)."
+    "period": "2026-12",
+    "period_label": "December 2026",
+    "limit_hmc": 500,
+    "spent_hmc": 20,
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV formula cells 5, br_table cache cap 5 (20 of 500). The pool-escrow takeover is High, 80 HMC, outside the cap. A second treasury transfer was sent for the 80 and for the reopen 10; those duplicates are not added again."
   },
   "stats": {
-    "total_paid_hmc": 2535,
+    "total_paid_hmc": 2635,
     "researchers": 10,
-    "reports_accepted": 82
+    "reports_accepted": 86
   },
   "researchers": [
     {
       "id": "az",
       "name": "AZ",
       "handle": "AZ",
-      "total_paid_hmc": 58,
+      "total_paid_hmc": 138,
       "findings": [
+        {
+          "title": "Pool-escrow claim takes over another tenant's campaign",
+          "severity": "high",
+          "paid_hmc": 80,
+          "date": "2026-12-01",
+          "reported": "2026-11-29",
+          "commit": "33483033",
+          "txid": "044c90f3309a44fb438d11c48d2722788a94812e6effadcee5305c6c6b53e27a",
+          "payout_address": "HMC-e55dff78252ef2f6e20c841d43d39e04e9479ed86f0ff17107f0b7e2df0f50d3",
+          "note": "High: POST /api/orders/pool-escrow for an existing campaign id cancelled that campaign and queued its unspent escrow to the caller. Fixed: refuse the claim, refund only the caller's transfer, and keep that refund off the victim id. Owed 80 HMC. Two treasury transfers of 80 were sent; both stand, and no third was sent. tx 044c90f3309a44fb438d11c48d2722788a94812e6effadcee5305c6c6b53e27a @594826 and tx dd7447385c0bfab6db968b497623233cc79fbef8b32ddd9301f46ea15be2c41e @594831. Live on the hub at 33483033."
+        },
         {
           "title": "Payout-lock rejection echoed the locked payout address",
           "severity": "low",
@@ -146,8 +158,41 @@
       "id": "fimasw",
       "name": "fimasw",
       "handle": "fimasw",
-      "total_paid_hmc": 1230,
+      "total_paid_hmc": 1250,
       "findings": [
+        {
+          "title": "Tenant escrow reopen credited the customer a second runs refund",
+          "severity": "low",
+          "paid_hmc": 10,
+          "date": "2026-12-01",
+          "reported": "2026-11-26",
+          "commit": "33483033",
+          "txid": "972a9c359ad716e6a2c44f69c45f870de2f319649cdde0ac5536eb488aa7774b",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low, admin-only: settle-drain reopen debited the hub wallet, then the next finalize credited tenant prepaid again. Fixed: re-lock from the party the finalize refunded. Owed 10 HMC. Two treasury transfers of 10 were sent; both stand, and no third was sent. tx 972a9c359ad716e6a2c44f69c45f870de2f319649cdde0ac5536eb488aa7774b @594827 and tx b2be41bddef0737537c93480313a0796b3c5076272248217e57a477bd3a7c94c @594833. Live at 33483033."
+        },
+        {
+          "title": "CSV export wrote formula-leading cells unescaped",
+          "severity": "low",
+          "paid_hmc": 5,
+          "date": "2026-12-01",
+          "reported": "2026-11-26",
+          "commit": "921911fd",
+          "txid": "7698bca945bea2359648392ba73258cb362cf48397d4fd88b72a579e13f2dba5",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low: title, owner, and summary cells could start a spreadsheet formula. Already escaped on main (921911fd) when reported. Paid 5 HMC → tx 7698bca9… @594834."
+        },
+        {
+          "title": "br_table decode could pin a multi-gigabyte retained heap",
+          "severity": "low",
+          "paid_hmc": 5,
+          "date": "2026-12-01",
+          "reported": "2026-11-27",
+          "commit": "921911fd",
+          "txid": "0af1f946cf7ac1b9485f9e7ad22ac04673e8775b6bb3b808dc8cb1e321d68c52",
+          "payout_address": "HMC-a6d09759a4c12019",
+          "note": "Low, authenticated amplification: the retained-heap charge is input times 40 with a 256 MiB cache, so a decode no longer pins multiple gigabytes. The opcode is still accepted. Paid 5 HMC → tx 0af1f946… @594835."
+        },
         {
           "title": "Failed escrow rollback still deleted the campaign row (HACKME-2026-ROLLBACK-01)",
           "severity": "high",
