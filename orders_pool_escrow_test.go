@@ -322,3 +322,77 @@ func TestOrdersPoolUnclaimedFundingRefunded(t *testing.T) {
 	}
 	wantAPIError(t, f.post(camp, poolEscrowHash(11), f.owner, nil), http.StatusConflict, "funding_refunded")
 }
+
+// A signed claim for a campaign id that already has an escrow must not cancel that campaign
+// or queue its unspent balance to the caller. The caller's own funding is refunded under a
+// separate id.
+func TestOrdersPoolEscrowDoesNotTakeExistingCampaign(t *testing.T) {
+	f := newPoolEscrowFixture(t)
+	ctx := context.Background()
+	victim, err := nodecrypto.LoadOrCreate(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	camp := "campaign-pool-victim"
+	if _, err := f.a.db.Exec(`INSERT INTO fuzz_campaigns (id, campaign_type, status, title, owner_ref, created_at) VALUES (?, 'property', 'running', 'victim', ?, ?)`,
+		camp, victim.Address(), time.Now().Unix()-3600); err != nil {
+		t.Fatal(err)
+	}
+	units := chain.HMCToUnits(1000)
+	if _, err := f.a.db.Exec(`UPDATE wallet SET balance_hmc=1000, balance_units=? WHERE id=1`, units); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.db.Exec(`UPDATE accounts SET balance_units=? WHERE address=?`, units, f.a.signer.Address()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.chain.OpenFuzzEscrow(ctx, camp, 10, 100); err != nil {
+		t.Fatal(err)
+	}
+	tx := poolEscrowHash(40)
+	f.putTransfer(tx, "included", f.owner.Address(), f.a.signer.Address(), 20, ordersPoolEscrowMemoPrefix+camp)
+	wantAPIError(t, f.post(camp, tx, f.owner, nil), http.StatusConflict, "campaign_exists")
+
+	var status string
+	if err := f.a.db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id=?`, camp).Scan(&status); err != nil || status != "running" {
+		t.Fatalf("victim campaign status=%s err=%v", status, err)
+	}
+	row, err := f.a.chain.GetFuzzEscrow(ctx, camp)
+	if err != nil || row == nil || !strings.EqualFold(row.Status, "open") {
+		t.Fatalf("escrow status=%v err=%v", row, err)
+	}
+	var bound int
+	if err := f.a.db.QueryRow(`SELECT COUNT(*) FROM orders_pool_escrow WHERE campaign_id=?`, camp).Scan(&bound); err != nil || bound != 0 {
+		t.Fatalf("funding rows on victim id=%d err=%v", bound, err)
+	}
+	units, st, _, _ := poolRefundRow(t, f.a, ordersPoolRefundCampaignID(tx))
+	if units != chain.HMCToUnits(20) || st != "pending" {
+		t.Fatalf("attacker refund units=%d st=%s", units, st)
+	}
+	var closed int
+	if err := f.a.db.QueryRow(`SELECT closed_queued FROM orders_pool_escrow WHERE campaign_id=?`, ordersPoolRefundCampaignID(tx)).Scan(&closed); err != nil || closed != 1 {
+		t.Fatalf("closed_queued=%d err=%v", closed, err)
+	}
+	wantAPIError(t, f.post(camp, tx, f.owner, nil), http.StatusConflict, "funding_refunded")
+	if err := f.a.db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id=?`, camp).Scan(&status); err != nil || status != "running" {
+		t.Fatalf("retry changed victim status to %s", status)
+	}
+
+	// Race leftover: a funding row already stored under the victim id is moved off it.
+	if _, err := f.a.db.Exec(`INSERT INTO orders_pool_escrow (campaign_id, funding_tx, owner, funded_units, created_at) VALUES (?,?,?,?,?)`,
+		camp, poolEscrowHash(41), f.owner.Address(), chain.HMCToUnits(6), time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.rebindForeignPoolFunding(ctx, camp, poolEscrowHash(41), f.owner.Address(), chain.HMCToUnits(6), time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.db.QueryRow(`SELECT COUNT(*) FROM orders_pool_escrow WHERE campaign_id=?`, camp).Scan(&bound); err != nil || bound != 0 {
+		t.Fatalf("rebind left %d rows on victim id", bound)
+	}
+	units, st, _, _ = poolRefundRow(t, f.a, ordersPoolRefundCampaignID(poolEscrowHash(41)))
+	if units != chain.HMCToUnits(6) || st != "pending" {
+		t.Fatalf("rebind refund units=%d st=%s", units, st)
+	}
+	if err := f.a.db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id=?`, camp).Scan(&status); err != nil || status != "running" {
+		t.Fatalf("rebind changed victim status to %s", status)
+	}
+}
