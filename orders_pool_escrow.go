@@ -127,6 +127,76 @@ func (a *app) ordersPoolOwnerSecret(campaignID, owner string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// ordersPoolRefundCampaignID keys a refund of a funding transfer that must not be bound to a
+// campaign id someone else already owns. The close hook refunds whatever escrow later closes
+// under the row's campaign id, so that id has to be the funding tx, not the victim campaign.
+func ordersPoolRefundCampaignID(fundingTx string) string {
+	return "refund-" + fundingTx
+}
+
+func (a *app) ordersPoolCampaignTaken(ctx context.Context, campaignID string) (bool, error) {
+	var one int
+	err := a.db.QueryRowContext(ctx, `SELECT 1 FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&one)
+	if err == nil {
+		return true, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if a.chain == nil {
+		return false, nil
+	}
+	row, gerr := a.chain.GetFuzzEscrow(ctx, campaignID)
+	if gerr == nil && row != nil {
+		return true, nil
+	}
+	if gerr != nil && !errors.Is(gerr, chain.ErrFuzzEscrowNotFound) {
+		return false, gerr
+	}
+	return false, nil
+}
+
+// queueStandalonePoolRefund returns this funding transfer to the paying wallet without
+// attaching it to an existing campaign. closed_queued is set so a later escrow close cannot
+// add that campaign's unspent balance to the refund.
+func (a *app) queueStandalonePoolRefund(ctx context.Context, fundingTx, owner string, units uint64, now int64) error {
+	if units == 0 || a.db == nil {
+		return nil
+	}
+	_, err := a.db.ExecContext(ctx, `
+		INSERT INTO orders_pool_escrow
+		  (campaign_id, funding_tx, owner, funded_units, refund_units, refund_status, closed_queued, created_at)
+		VALUES (?,?,?,?,?,'pending',1,?)`,
+		ordersPoolRefundCampaignID(fundingTx), fundingTx, owner, units, units, now)
+	return err
+}
+
+// rebindForeignPoolFunding detaches a funding row that was inserted under a campaign this
+// request does not own, then queues a refund of only that funding.
+func (a *app) rebindForeignPoolFunding(ctx context.Context, boundCampaign, fundingTx, owner string, units uint64, now int64) error {
+	if a.db == nil {
+		return nil
+	}
+	if _, err := a.db.ExecContext(ctx, `DELETE FROM orders_pool_escrow WHERE campaign_id=? AND funding_tx=?`, boundCampaign, fundingTx); err != nil {
+		return err
+	}
+	return a.queueStandalonePoolRefund(ctx, fundingTx, owner, units, now)
+}
+
+// poolEscrowCreatedByRequest is true only when this call inserted the campaign row.
+func (a *app) poolEscrowCreatedByRequest(ctx context.Context, campaignID, owner string, started int64) bool {
+	if a.db == nil {
+		return false
+	}
+	var ownerRef string
+	var createdAt int64
+	err := a.db.QueryRowContext(ctx, `SELECT COALESCE(owner_ref,''), COALESCE(created_at,0) FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&ownerRef, &createdAt)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(ownerRef) == owner && createdAt >= started-2
+}
+
 func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 	if !ordersPoolEscrowEnabled() {
 		http.NotFound(w, r)
@@ -191,6 +261,10 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 	err = a.db.QueryRowContext(ctx, `SELECT campaign_id, funding_tx, owner FROM orders_pool_escrow WHERE campaign_id=? OR funding_tx=?`,
 		req.CampaignID, req.FundingTx).Scan(&exCampaign, &exTx, &exOwner)
 	if err == nil {
+		if exTx == req.FundingTx && exOwner == req.Owner && exCampaign == ordersPoolRefundCampaignID(req.FundingTx) {
+			writeAPIError(w, http.StatusConflict, "funding_refunded", "this order was not created; the funding is refunded to "+req.Owner, nil)
+			return
+		}
 		if exCampaign != req.CampaignID || exTx != req.FundingTx || exOwner != req.Owner {
 			writeAPIError(w, http.StatusConflict, "funding_used", "this funding tx or campaign id is already bound to another order", nil)
 			return
@@ -240,6 +314,21 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 	}
 	if tx.Memo != ordersPoolEscrowMemoPrefix+req.CampaignID {
 		writeAPIError(w, http.StatusBadRequest, "funding_wrong_memo", "funding memo must be "+ordersPoolEscrowMemoPrefix+req.CampaignID, nil)
+		return
+	}
+	// A campaign id that already exists is not ours to cancel. Binding the funding row to it
+	// would make the close hook pay that escrow to this wallet.
+	taken, terr := a.ordersPoolCampaignTaken(ctx, req.CampaignID)
+	if terr != nil {
+		writeAPIError(w, http.StatusInternalServerError, "db_error", terr.Error(), nil)
+		return
+	}
+	if taken {
+		if rerr := a.queueStandalonePoolRefund(ctx, req.FundingTx, req.Owner, tx.AmountUnits, now); rerr != nil {
+			writeAPIError(w, http.StatusInternalServerError, "db_error", rerr.Error(), nil)
+			return
+		}
+		writeAPIError(w, http.StatusConflict, "campaign_exists", "campaign id is already in use; the funding is refunded to "+req.Owner, nil)
 		return
 	}
 
@@ -297,6 +386,17 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 	defer res.Body.Close()
 	out, _ := io.ReadAll(res.Body)
 	if res.StatusCode != http.StatusOK {
+		// Unique-conflict (or a campaign we did not just insert): do not cancel it and do not
+		// leave our funding row on its id. A pre-existing escrow is someone else's money.
+		if !a.poolEscrowCreatedByRequest(ctx, req.CampaignID, req.Owner, now) {
+			if rerr := a.rebindForeignPoolFunding(ctx, req.CampaignID, req.FundingTx, req.Owner, tx.AmountUnits, now); rerr != nil {
+				log.Printf("orders pool escrow: rebind foreign funding %s: %v", logsafe.ID(req.CampaignID), rerr)
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(res.StatusCode)
+			_, _ = w.Write(out)
+			return
+		}
 		if row, gerr := a.chain.GetFuzzEscrow(ctx, req.CampaignID); gerr == nil && row != nil {
 			// Escrow opened before the failure: refunding the full funding now would pay twice
 			// (once here, once more when that escrow closes). Close it instead; the close path
@@ -642,7 +742,13 @@ func (a *app) sweepUnclaimedPoolFunding(ctx context.Context) {
 		// memo cannot block another customer's refund.
 		key := f.campaign
 		var one int
-		if key == "" || cleanFuzzID(key, "campaign") != key || len(key) > 96 ||
+		escrowTaken := false
+		if a.chain != nil {
+			if row, gerr := a.chain.GetFuzzEscrow(ctx, key); gerr == nil && row != nil {
+				escrowTaken = true
+			}
+		}
+		if key == "" || cleanFuzzID(key, "campaign") != key || len(key) > 96 || escrowTaken ||
 			a.db.QueryRowContext(ctx, `SELECT 1 FROM orders_pool_escrow WHERE campaign_id=?`, key).Scan(&one) == nil ||
 			a.db.QueryRowContext(ctx, `SELECT 1 FROM fuzz_campaigns WHERE id=?`, key).Scan(&one) == nil {
 			key = "unclaimed-" + f.hash[:24]
