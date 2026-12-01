@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/styles.css?v=20261024eco1" />
+  <link rel="stylesheet" href="./assets/winter.css?v=20261201frost" />
   <style>
     .ex-lite-hero h1 {
       font-family: "Space Grotesk", sans-serif;
@@ -66,7 +67,7 @@
     .addr-meta .v { font-family: ui-monospace, Menlo, monospace; word-break: break-word; }
   </style>
 </head>
-<body>
+<body class="page-explorer">
   <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
   <div class="bg-glow bg-glow-b" aria-hidden="true"></div>
   <header class="topbar">
@@ -75,8 +76,12 @@
   </header>
 
   <main class="container" style="padding-top:8px;padding-bottom:2.5rem">
+    <aside class="ws-ribbon" aria-label="Winter season">
+      <div class="ws-ribbon-title"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><strong>Frost Hash ’27</strong><span class="ws-ribbon-copy">Explorer in the snow.</span></div>
+      <div class="ws-ribbon-actions"><span class="ws-season-dates">Soon</span><a class="ws-events-link" href="./index.html#winter-events">Events</a><button class="ws-snow-toggle" type="button" data-ws-snow aria-pressed="true"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><span data-ws-snow-label>Snow on</span></button></div>
+    </aside>
     <section class="hero glass hero-small ex-lite-hero">
-      <p class="kicker">Explorer · lite · 0.1.0-rc20</p>
+      <p class="kicker">Explorer · lite · 0.1.0-rc20 · winter soon</p>
       <h1>Pool pulse</h1>
       <p class="hero-copy">
         Public read-only strip for operators. Full explorer UI:
@@ -247,5 +252,6 @@
     }
     boot();
   </script>
+  <script src="./assets/winter.js?v=20261201frost"></script>
 </body>
 </html>
