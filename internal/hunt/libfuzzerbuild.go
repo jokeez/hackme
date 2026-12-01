@@ -87,7 +87,7 @@ func LibFuzzerImportCorpusDir(repoRoot, targetID string) string {
 // not contain it. The getenv key is in .rodata either way.
 func isSubprocessStubLibFuzzerBin(binPath string) bool {
 	// O_NOFOLLOW: never follow a harness-planted symlink over the cache bin.
-	raw, err := ReadRegularCorpusFile(binPath, 64<<20)
+	raw, err := ReadRegularCorpusFileUnder(filepath.Dir(binPath), binPath, 64<<20)
 	if err != nil || len(raw) == 0 {
 		return false
 	}

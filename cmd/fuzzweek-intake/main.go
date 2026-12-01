@@ -578,7 +578,7 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	// outage never delays or fails the visitor's response.
 	go func() {
 		if err := s.notify.send(telegramText(rec)); err != nil {
-			log.Printf("[fuzzweek] operator notify failed (submission is stored): %v", err)
+			log.Printf("[fuzzweek] operator notify failed (submission is stored): %s", logsafe.Err(err))
 		}
 	}()
 
