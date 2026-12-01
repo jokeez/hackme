@@ -38,9 +38,15 @@ func TestRollbackUnstartedFuzzEscrowRefundsV2Fee(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("escrow rows left: %d", n)
 	}
-	// The same id can be created again (SUP fee ref no longer blocks it).
-	if _, err := c.svc.OpenFuzzEscrowWithFee(c.ctx, "rb-sup", 100, 100, fuzzescrow.EscrowSplit5050, "SUP"); err != nil {
-		t.Fatalf("re-create after rollback: %v", err)
+	// The same id can be created again (SUP fee ref no longer blocks it), including
+	// two rollbacks in the same second. The revert key used to be a timestamp.
+	for i := 0; i < 3; i++ {
+		if _, err := c.svc.OpenFuzzEscrowWithFee(c.ctx, "rb-sup", 100, 100, fuzzescrow.EscrowSplit5050, "SUP"); err != nil {
+			t.Fatalf("re-create %d: %v", i, err)
+		}
+		if err := c.svc.RollbackUnstartedFuzzEscrow(c.ctx, "rb-sup"); err != nil {
+			t.Fatalf("re-rollback %d: %v", i, err)
+		}
 	}
 }
 

@@ -266,7 +266,10 @@ func (s *Service) RegisterCampaign(ctx context.Context, c Campaign) error {
 		   budget_runs=excluded.budget_runs,
 		   budget_seconds=excluded.budget_seconds,
 		   config_json=excluded.config_json,
-		   summary_json=excluded.summary_json,
+		   summary_json=CASE
+		     WHEN fuzz_campaigns.status IN ('running','planned','paused') THEN fuzz_campaigns.summary_json
+		     ELSE excluded.summary_json
+		   END,
 		   completed_at=CASE WHEN excluded.status IN ('planned','running') THEN 0 ELSE fuzz_campaigns.completed_at END,
 		   started_at=CASE WHEN fuzz_campaigns.started_at=0 THEN excluded.started_at ELSE fuzz_campaigns.started_at END`,
 		c.ID, strings.TrimSpace(c.CampaignType), status, strings.TrimSpace(c.Title), strings.TrimSpace(c.Description),
@@ -949,9 +952,9 @@ func (s *Service) CancelPendingOfFinishedCampaigns(ctx context.Context, now int6
 // ReclaimExpiredLeases returns expired leased items to pending (Tick / health fix).
 // Each reclaim bumps attempts so ForceCompleteLeaseChurnItems can break infinite
 // lease→vanish→reclaim loops on the last shard of a near-done campaign.
-// In-memory prove is dropped (no live owner); durable hunt_proven_* stay so
-// force-complete can still mark result_ok for vanished workers. Successor claim
-// / phase-3 re-lease zeros those columns before a new lease_owner is set.
+// In-memory prove is dropped only when no crash was proved. Durable
+// hunt_proven_crashes stays so a later claim, release, or near-done sweep
+// cannot complete the shard as a miss.
 func (s *Service) ReclaimExpiredLeases(ctx context.Context, now int64) (int64, error) {
 	if s == nil || s.DB == nil {
 		return 0, nil
@@ -960,14 +963,19 @@ func (s *Service) ReclaimExpiredLeases(ctx context.Context, now int64) (int64, e
 		now = time.Now().Unix()
 	}
 	rows, qerr := s.DB.QueryContext(ctx,
-		`SELECT campaign_id, id FROM fuzz_work_items
+		`SELECT campaign_id, id, COALESCE(hunt_proven_crashes,0) FROM fuzz_work_items
 		  WHERE status='leased' AND lease_until > 0 AND lease_until < ?`, now)
 	if qerr == nil {
 		for rows.Next() {
 			var cid string
 			var id int64
-			if rows.Scan(&cid, &id) == nil {
-				clearLeaseProven(cid, id)
+			var crashes int
+			if rows.Scan(&cid, &id, &crashes) == nil {
+				// A proved crash stays. Clearing the in-memory track here made the
+				// near-done sweep complete the shard as a miss.
+				if crashes <= 0 && peekLeaseProven(cid, id).CrashesOK <= 0 {
+					clearLeaseProven(cid, id)
+				}
 			}
 		}
 		rows.Close()
@@ -1223,7 +1231,7 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 			expLimit = 128
 		}
 		rows, err := s.DB.QueryContext(ctx, `
-			SELECT id, campaign_id, input_n FROM fuzz_work_items
+			SELECT id, campaign_id, input_n, COALESCE(hunt_proven_crashes,0) FROM fuzz_work_items
 			 WHERE status='leased' AND lease_until < ?
 			 ORDER BY lease_until ASC LIMIT ?`, now, expLimit)
 		if err != nil {
@@ -1232,12 +1240,13 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 		type exp struct {
 			id, inputN uint64
 			camp       string
+			crashes    int
 		}
 		var expired []exp
 		for rows.Next() {
 			var e exp
 			var id int64
-			if err := rows.Scan(&id, &e.camp, &e.inputN); err != nil {
+			if err := rows.Scan(&id, &e.camp, &e.inputN, &e.crashes); err != nil {
 				rows.Close()
 				return out, false, err
 			}
@@ -1263,11 +1272,13 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 				continue
 			}
 			leaseSec := leaseSecondsForConfig(cfg)
-			// Clear predecessor prove before / with ownership transfer.
-			clearLeaseProven(e.camp, int64(e.id))
+			// Seeds and edges belong to the previous lease. A proved crash does not.
+			if e.crashes <= 0 && peekLeaseProven(e.camp, int64(e.id)).CrashesOK <= 0 {
+				clearLeaseProven(e.camp, int64(e.id))
+			}
 			res, err := s.DB.ExecContext(ctx,
 				`UPDATE fuzz_work_items SET status='leased', lease_owner=?, lease_until=?, updated_at=?,
-				     hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
+				     hunt_proven_seeds=0, hunt_proven_edges=0,
 				     hunt_proven_engine='', hunt_proven_engine_ver=''
 				 WHERE id=? AND campaign_id=? AND status='leased' AND lease_until < ?`,
 				workerID, now+leaseSec, now, int64(e.id), e.camp, now)
@@ -1388,10 +1399,15 @@ func (s *Service) ReleaseWorkLease(ctx context.Context, campaignID string, itemI
 		return false, fmt.Errorf("poolfuzz: release lease requires campaign_id, item_id, worker_id")
 	}
 	now := time.Now().Unix()
+	var crashes int
+	_ = s.DB.QueryRowContext(ctx,
+		`SELECT COALESCE(hunt_proven_crashes,0) FROM fuzz_work_items
+		  WHERE id=? AND campaign_id=? AND status='leased' AND lease_owner=?`,
+		itemID, campaignID, workerID).Scan(&crashes)
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET status='pending', lease_owner='', lease_until=0, updated_at=?,
-		       hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
+		       hunt_proven_seeds=0, hunt_proven_edges=0,
 		       hunt_proven_engine='', hunt_proven_engine_ver=''
 		 WHERE id=? AND campaign_id=? AND status='leased' AND lease_owner=?`,
 		now, itemID, campaignID, workerID)
@@ -1400,7 +1416,9 @@ func (s *Service) ReleaseWorkLease(ctx context.Context, campaignID string, itemI
 	}
 	aff, _ := res.RowsAffected()
 	if aff > 0 {
-		clearLeaseProven(campaignID, itemID)
+		if crashes <= 0 && peekLeaseProven(campaignID, itemID).CrashesOK <= 0 {
+			clearLeaseProven(campaignID, itemID)
+		}
 		s.clearEmptyClaimCache()
 		return true, nil
 	}
@@ -1450,7 +1468,7 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET status='leased', lease_owner=?, lease_until=?, updated_at=?,
-		       hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
+		       hunt_proven_seeds=0, hunt_proven_edges=0,
 		       hunt_proven_engine='', hunt_proven_engine_ver=''
 		 WHERE id = (
 		   SELECT id FROM fuzz_work_items

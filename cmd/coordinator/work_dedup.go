@@ -105,6 +105,7 @@ func (m *workManager) attachDedupDB(db *sql.DB) {
 	m.loadWorkerAccruals()
 	m.loadPayoutLocks()
 	m.loadPoolPayDay()
+	m.loadSupAccrualDay()
 	m.loadFoundAudit()
 }
 
