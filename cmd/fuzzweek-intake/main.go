@@ -429,17 +429,24 @@ func (n *notifier) send(text string) error {
 	return nil
 }
 
-// clientIP trusts X-Real-IP because the service listens on loopback and nginx, the
-// only possible client, sets it.
+// clientIP trusts X-Real-IP only when the TCP peer is loopback. nginx on this
+// host is that peer. A request that reached the process from anywhere else
+// must not pick its own rate-limit key.
 func clientIP(r *http.Request) string {
-	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
-		return v
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	host = strings.TrimSpace(host)
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+			return logsafe.ID(v)
+		}
+	}
+	if host == "" {
+		return "-"
+	}
+	return logsafe.ID(host)
 }
 
 type server struct {
@@ -536,8 +543,11 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	if honeypot != "" {
 		// Answer exactly as a success looks, but write nothing: these records are never
 		// notified and never read, so storing attacker-controlled lines would only hand
-		// out an unbounded disk write per request.
-		log.Printf("[fuzzweek] honeypot submission dropped ip=%s", logsafe.ID(ip))
+		// out an unbounded disk write per request. Over the rate limit, stay silent
+		// too — the trap must not be an unmetered log line.
+		if withinLimit {
+			log.Printf("[fuzzweek] honeypot submission dropped ip=%s", logsafe.ID(ip))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "received"})
 		return
 	}
@@ -567,7 +577,7 @@ func (s *server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	case err != nil:
-		log.Printf("[fuzzweek] store append failed: %v", err)
+		log.Printf("[fuzzweek] store append failed: %s", logsafe.Err(err))
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"ok": false, "error": "could not record the submission — please retry",
 		})

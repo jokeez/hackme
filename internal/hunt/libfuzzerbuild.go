@@ -137,7 +137,10 @@ func libFuzzerBinKindPath(binPath string) string {
 }
 
 func readLibFuzzerBinKind(binPath string) string {
-	b, err := os.ReadFile(libFuzzerBinKindPath(binPath))
+	// The sidecar sits next to a cache binary the worker reuses. A planted
+	// symlink used to be followed with no size cap, so the kind check could
+	// pull an arbitrary file into the process.
+	b, err := ReadRegularCorpusFileUnder(filepath.Dir(binPath), libFuzzerBinKindPath(binPath), 64)
 	if err != nil {
 		return ""
 	}
@@ -322,14 +325,14 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 	var binPath, stdinBin string
 	var err error
 	if fb := strings.TrimSpace(opts.FuzzerBin); fb != "" {
-		if st, serr := os.Stat(fb); serr != nil || st.IsDir() {
-			return 0, fmt.Errorf("hunt: libfuzzer import: fuzzer bin missing: %s", fb)
+		if st, serr := os.Lstat(fb); serr != nil || !st.Mode().IsRegular() || st.Size() <= 0 {
+			return 0, fmt.Errorf("hunt: libfuzzer import: fuzzer bin missing: %s", logsafe.ID(fb))
 		}
 		binPath = fb
 	} else if strings.TrimSpace(opts.StdinBin) != "" {
 		stdinBin = strings.TrimSpace(opts.StdinBin)
-		if st, serr := os.Stat(stdinBin); serr != nil || st.IsDir() {
-			return 0, fmt.Errorf("hunt: libfuzzer import: stdin harness missing: %s", stdinBin)
+		if st, serr := os.Lstat(stdinBin); serr != nil || !st.Mode().IsRegular() || st.Size() <= 0 {
+			return 0, fmt.Errorf("hunt: libfuzzer import: stdin harness missing: %s", logsafe.ID(stdinBin))
 		}
 		binPath, err = BuildLibFuzzerSubprocessDriver(ctx, repoRoot)
 		if err != nil {
@@ -826,7 +829,12 @@ func countCorpusFiles(dir string) (int, error) {
 }
 
 func countCorpusFilesUnder(root, dir string) (int, error) {
-	if root != "" && !corpusPathConfined(root, dir) {
+	if root == "" || !corpusPathConfined(root, dir) {
+		return 0, nil
+	}
+	// os.ReadDir follows a directory symlink. The root may itself be a symlink
+	// (a data disk, the import scratch link); a child directory may not.
+	if dir != root && rejectSymlinkDir(dir) {
 		return 0, nil
 	}
 	ents, err := os.ReadDir(dir)
@@ -852,16 +860,9 @@ func countCorpusFilesUnder(root, dir string) (int, error) {
 // ASAN target. The subprocess driver also links that symbol and is identified
 // by HACKME_LF_STDIN_BIN, so it is never treated as the target.
 func PublishedHarnessIsLibFuzzer(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 64<<20 {
-		return false
-	}
-	b, err := io.ReadAll(io.LimitReader(f, 64<<20))
+	// os.Open would follow a symlink planted over the cache path and then
+	// the session would exec that path. A link is not an in-process target.
+	b, err := ReadRegularCorpusFileUnder(filepath.Dir(path), path, 64<<20)
 	if err != nil || len(b) == 0 {
 		return false
 	}
