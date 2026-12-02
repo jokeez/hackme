@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Hourly guard on the one quantity a coin cannot afford to have drift:
+#
+#   K = sum(accounts.balance_units) + econ_order_escrow_units - (minted - burned)
+#
+# K is constant on a healthy ledger — every mint and every burn is matched in the accounts,
+# and opening an order only moves HMC between an account and the escrow counter. If K moves,
+# coin entered or left the accounts without the supply counters following, and that is worth
+# knowing within the hour rather than at the next audit.
+#
+# Read-only: it opens the node DB with sqlite3 -readonly and touches nothing else.
+#
+# Baseline: LEDGER_K_EXPECTED_UNITS in the env file below (6148985163 units = 61.48985163 HMC
+# on hackme-mainnet-1 as of 2026-12-02). That number is a frozen historical offset which is
+# still unexplained; when it is explained and corrected, update the baseline here in the same
+# change that corrects it.
+#
+# Telegram is optional. Without credentials the unit still fails, which `systemctl --failed`
+# and the existing health checks pick up.
+set -euo pipefail
+
+ENV_FILE="${LEDGER_WATCH_ENV:-/opt/hackme/.secrets/ledger_invariant.env}"
+# shellcheck disable=SC1090
+[[ -r "$ENV_FILE" ]] && source "$ENV_FILE"
+
+REPO="${HACKME_REPO:-/opt/hackme}"
+export HACKME_DB="${HACKME_DB:-$REPO/data/hackme.db}"
+export LEDGER_ONLY=1
+export LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-6148985163}"
+export LEDGER_K_TOLERANCE_UNITS="${LEDGER_K_TOLERANCE_UNITS:-0}"
+
+STATE_DIR="${LEDGER_WATCH_STATE_DIR:-/opt/hackme/data/ledger-watch}"
+STATE_FILE="$STATE_DIR/last_state"
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+
+notify() {
+  local text="$1"
+  local token="${OPS_ALERT_TG_TOKEN:-}" chat="${OPS_ALERT_TG_CHAT:-}"
+  [[ -z "$token" || -z "$chat" ]] && return 0
+  curl -fsS -m 20 -o /dev/null \
+    -X POST "https://api.telegram.org/bot${token}/sendMessage" \
+    --form-string "chat_id=${chat}" \
+    --form-string "text=${text}" >/dev/null 2>&1 || true
+}
+
+out="$(bash "$REPO/scripts/check_invariants.sh" 2>&1)" && rc=0 || rc=$?
+kline="$(grep -o 'K [-0-9.]* HMC ([-0-9]* units)' <<<"$out" | tail -1)"
+[[ -z "$kline" ]] && kline="K not reported"
+
+prev="$(cat "$STATE_FILE" 2>/dev/null || echo ok)"
+if [[ "$rc" -eq 0 ]]; then
+  echo "ledger-invariant: OK — $kline"
+  if [[ "$prev" != "ok" ]]; then
+    notify "HackMe ledger: K is back to the baseline. $kline"
+    printf 'ok\n' >"$STATE_FILE" 2>/dev/null || true
+  fi
+  exit 0
+fi
+
+# One message per incident, not one per hour.
+echo "ledger-invariant: FAILED" >&2
+printf '%s\n' "$out" >&2
+if [[ "$prev" != "bad" ]]; then
+  notify "HackMe ledger invariant FAILED on $(hostname -s). $kline — coin moved without the mint or burn counter following it. Check: journalctl -u hackme-ledger-invariant -n 50"
+  printf 'bad\n' >"$STATE_FILE" 2>/dev/null || true
+fi
+exit 1

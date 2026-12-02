@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly HackMe ledger invariant check
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=180
+Persistent=true
+Unit=hackme-ledger-invariant.service
+
+[Install]
+WantedBy=timers.target

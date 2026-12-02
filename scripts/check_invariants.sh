@@ -33,13 +33,25 @@ eq() {
   fi
 }
 
-require_cmd curl
-require_cmd jq
+# LEDGER_ONLY=1 runs the ledger invariant by itself, against SQLite only. A monitor wants
+# that: an API hiccup must not raise a ledger alarm, and the ledger alarm must still fire
+# while the API is down.
+LEDGER_ONLY="${LEDGER_ONLY:-0}"
+
 require_cmd python3
+if [[ "$LEDGER_ONLY" != "1" ]]; then
+  require_cmd curl
+  require_cmd jq
+fi
 
 echo "== HackMe invariant check =="
-echo "BASE: $BASE"
+if [[ "$LEDGER_ONLY" == "1" ]]; then
+  echo "mode: ledger only"
+else
+  echo "BASE: $BASE"
+fi
 
+if [[ "$LEDGER_ONLY" != "1" ]]; then
 status_json="$(json_get "$BASE/api/status")"
 has_genesis="$(jq -r '.has_genesis' <<<"$status_json")"
 tip_height="$(jq -r '.tip_height' <<<"$status_json")"
@@ -77,6 +89,8 @@ PY
   pass "economics invariants hold (circulating/mint_remaining)"
 fi
 
+fi
+
 # Ledger invariant: the conserved quantity, not a counter compared with itself.
 #
 # The economics check above only compares three counters with each other, so it passes
@@ -103,6 +117,9 @@ if [[ -z "$HACKME_DB" && -r /opt/hackme/data/hackme.db ]]; then
 fi
 LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-6148985163}"
 LEDGER_K_TOLERANCE_UNITS="${LEDGER_K_TOLERANCE_UNITS:-0}"
+if [[ -n "$HACKME_DB" && ! -r "$HACKME_DB" ]]; then
+  fail "HACKME_DB=$HACKME_DB is not readable"
+fi
 if [[ -z "$HACKME_DB" ]]; then
   warn "HACKME_DB not set and /opt/hackme/data/hackme.db not readable (skip ledger invariant)"
 elif ! command -v sqlite3 >/dev/null 2>&1; then
@@ -137,6 +154,11 @@ if abs(delta) > tol:
 print("K unchanged")
 LEDGERPY
   pass "ledger invariant: K holds at ${LEDGER_K_EXPECTED_UNITS} units"
+fi
+
+if [[ "$LEDGER_ONLY" == "1" ]]; then
+  echo "== Completed (ledger only) =="
+  exit 0
 fi
 
 # Optional transfer invariants when tx context is provided.

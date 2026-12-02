@@ -1,0 +1,11 @@
+[Unit]
+Description=HackMe ledger invariant (accounts + escrow vs minted - burned)
+After=hackme-node.service
+Wants=hackme-node.service
+
+[Service]
+Type=oneshot
+User=hackme
+Group=hackme
+Environment=HOME=/home/hackme
+ExecStart=/opt/hackme/scripts/ops/ledger_invariant_watch.sh
