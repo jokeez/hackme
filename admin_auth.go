@@ -49,23 +49,6 @@ func adminRequestAuthed(r *http.Request) bool {
 	return secretsEqualConstantTime(extractAdminSecret(r), expected)
 }
 
-// requireAdminAuth returns false and writes HTTP 401 if HACKME_ADMIN_TOKEN is set and the request does not match.
-// When the token is unset this still fail-opens (legacy loopback/dev). Prefer requireAdminAuthStrict
-// for mint/burn/genesis, market orders, treasury spend, from_code, and security_audit.
-func requireAdminAuth(w http.ResponseWriter, r *http.Request) bool {
-	expected := adminTokenFromEnv()
-	if expected == "" {
-		return true
-	}
-	got := extractAdminSecret(r)
-	if !secretsEqualConstantTime(got, expected) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="hackme-admin"`)
-		http.Error(w, "admin authentication required", http.StatusUnauthorized)
-		return false
-	}
-	return true
-}
-
 // requireAdminAuthStrict fails closed when HACKME_ADMIN_TOKEN is unset (C3).
 func requireAdminAuthStrict(w http.ResponseWriter, r *http.Request) bool {
 	expected := adminTokenFromEnv()
