@@ -140,8 +140,13 @@ func TestPerIPBudgetLeavesRoomForThreeRepos(t *testing.T) {
 func TestIPLimiter(t *testing.T) {
 	l := newIPLimiter(2, time.Hour)
 	now := time.Now()
-	if !l.allow("ip", now) || !l.allow("ip", now) {
-		t.Fatal("first two must be allowed")
+	// Separate calls: each allow() spends a token, so folding them into one || made the
+	// test depend on short-circuit order to spend both.
+	if !l.allow("ip", now) {
+		t.Fatal("first must be allowed")
+	}
+	if !l.allow("ip", now) {
+		t.Fatal("second must be allowed")
 	}
 	if l.allow("ip", now) {
 		t.Fatal("third within the window must be refused")
