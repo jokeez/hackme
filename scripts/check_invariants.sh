@@ -103,21 +103,33 @@ fi
 # leak and is not one.
 #
 # K is 6148985163 units (61.48985163 HMC) on hackme-mainnet-1 and holds to the unit across
-# blocks — every mint and every burn since has been matched in the accounts. The number
-# itself is a historical offset, not an active leak: the accounts hold 61.49 HMC that the
-# mint counter never recorded. What this check watches is whether K *moves*.
+# blocks. What this check watches is whether it *moves*: a move means a mint, a burn or an
+# escrow leg that did not land in the accounts.
 #
-# What is known about that offset, from the 2026-11-05 rehearsal snapshot (height 520,720):
+# K itself is not missing coin. It is the burn counter over-reporting. The pre-Economics-v2
+# order path booked what its own comment calls a counter-only burn — internal/chain/
+# order_tasks.go, "v1: counter-only burn (no units leave any balance)": burned += 10% of the
+# prepaid order, with no account debited. It is the only counter-only burn in the tree, and it
+# raises K by exactly the amount it books. So `minted - burned`, the published supply figure,
+# understates circulating HMC by K; the coin in the accounts is all accounted for.
 #
-#   2026-11-05  K = 6092985163 units (60.92985163 HMC)
-#   2026-12-02  K = 6148985163 units (61.48985163 HMC)
+# Measured, 2026-12-02:
 #
-# so 60.93 of it predates 2026-11-05, and exactly 0.56000000 HMC was added in the three
-# weeks after. Ruled out as the cause of the 0.56: no campaign has ever paid out more than
-# its budget (279 escrow rows, zero over), transfer fees are a flat 1000 units and sum to
-# 3.04 HMC in total, and the tenant prepaid fee path would have moved K by 897 HMC over the
-# same window if it were leaking, not 0.56. Settling the rest needs a reconciliation replay
-# over the block history.
+#   2026-11-05 (height 520,720, rehearsal snapshot)  K = 6092985163 units
+#   2026-12-02 (height 598,879)                      K = 6148985163 units
+#
+# Every unit of burn between those two points is attributable to a real fee source, exactly:
+# campaign fees 51185000000 + order-task fees 33611107 + transfer fees (56272 transfers x 300,
+# NetworkFeeBurnShare 0.30) 16881600 = 51235492707 = the burn counter's whole movement. The
+# transfer path, the empty-block mint and the paid-order reward are each K-neutral by
+# construction. The 520 surviving rows in `tasks` carry 126.338 HMC of v1 prepaid, i.e. 12.63
+# HMC of counter-only burn; the rest of K predates them (the table has been pruned).
+#
+# The 0.56000000 HMC that joined K between those two heights is not yet attributed to a single
+# event: it is not a campaign fee (those are whole multiples of 0.05 HMC), not one transfer,
+# and not isolated in one account. Closing it needs a per-event journal, which the node does
+# not keep — tx_history records transfers, but mints, escrow payouts, fee credits and burns
+# leave no row carrying an amount and an address. That journal is the 1.0 item.
 #
 # LEDGER_K_EXPECTED_UNITS: the baseline. LEDGER_K_TOLERANCE_UNITS: how far it may drift
 # before the run fails (default 0 — any movement is news). Set LEDGER_K_EXPECTED_UNITS=auto
