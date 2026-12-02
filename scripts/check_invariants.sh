@@ -103,10 +103,21 @@ fi
 # leak and is not one.
 #
 # K is 6148985163 units (61.48985163 HMC) on hackme-mainnet-1 and holds to the unit across
-# blocks — every mint and every burn since has been matched in the accounts. That number is
-# a frozen historical offset, not an active leak, and it is still unexplained: the accounts
-# hold 61.49 HMC that the mint counter never recorded. It must be accounted for before 1.0,
-# but it is a fixed artifact, so what this check watches is whether K *moves*.
+# blocks — every mint and every burn since has been matched in the accounts. The number
+# itself is a historical offset, not an active leak: the accounts hold 61.49 HMC that the
+# mint counter never recorded. What this check watches is whether K *moves*.
+#
+# What is known about that offset, from the 2026-11-05 rehearsal snapshot (height 520,720):
+#
+#   2026-11-05  K = 6092985163 units (60.92985163 HMC)
+#   2026-12-02  K = 6148985163 units (61.48985163 HMC)
+#
+# so 60.93 of it predates 2026-11-05, and exactly 0.56000000 HMC was added in the three
+# weeks after. Ruled out as the cause of the 0.56: no campaign has ever paid out more than
+# its budget (279 escrow rows, zero over), transfer fees are a flat 1000 units and sum to
+# 3.04 HMC in total, and the tenant prepaid fee path would have moved K by 897 HMC over the
+# same window if it were leaking, not 0.56. Settling the rest needs a reconciliation replay
+# over the block history.
 #
 # LEDGER_K_EXPECTED_UNITS: the baseline. LEDGER_K_TOLERANCE_UNITS: how far it may drift
 # before the run fails (default 0 — any movement is news). Set LEDGER_K_EXPECTED_UNITS=auto
