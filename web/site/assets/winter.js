@@ -32,17 +32,47 @@
   resize();applySnow();addEventListener('resize',()=>{resize();applySnow();},{passive:true});document.addEventListener('visibilitychange',applySnow);reduced.addEventListener('change',applySnow);
   document.querySelectorAll('[data-ws-snow]').forEach(b=>b.addEventListener('click',()=>{if(reduced.matches)return;snowOn=!snowOn;try{localStorage.setItem(KEY,snowOn?'on':'off');}catch{}applySnow();}));
   const events=[
-    {id:'opening',title:'Winter begins',category:'Season opening',icon:'snowflake',description:'The seasonal lights switch on across the network. The opening date is not set yet.'},
-    {id:'community',title:'Community night',category:'Community',icon:'people',description:'A quiet evening for questions and stories from the people building and exploring HackMe. The date is not set yet.'},
-    {id:'recap',title:'Year in review',category:'Network stories',icon:'note',description:'A look back at the year: milestones, research, and the small fixes that mattered. The date is not set yet.'},
-    {id:'newyear',title:'Hello, 2027',category:'New Year',icon:'star',description:'A short greeting for the network and the people on it. The moment is not scheduled yet.'},
-    {id:'next',title:'Looking ahead',category:'Next chapter',icon:'code',description:'The first conversation of the year: what to improve and what to explore next. The date is not set yet.'},
-    {id:'closing',title:'Season wrap-up',category:'Winter finale',icon:'check',description:'Collect the best moments and take the frost back down. The closing date is not set yet.'},
+    {id:'opening',date:'2026-12-20',title:'Targets go live',category:'Season opening',month:'dec',icon:'snowflake',description:'Twelve targets open at once, taken from the ranked queue the pool already works from. Each one is published with its entry point and its score. Take one, place a Dig or Hunt on it, and the pool runs it for the season. First reproducible crash on a target takes that target\u2019s first blood.'},
+    {id:'community',date:'2026-12-24',title:'Open bench',category:'Community',month:'dec',icon:'people',description:'One target taken end to end in the open: the build, the corpus, the first crash triage, and writing the report a maintainer will actually accept. Questions answered as they come. The evening the platform stops being a black box.'},
+    {id:'recap',date:'2026-12-28',title:'The year, in numbers',category:'Network stories',month:'dec',icon:'note',description:'The real ones: chain height, supply, signed checkpoints, every security report accepted this year and what it was paid, what broke and what got fixed. No marketing figures.'},
+    {id:'newyear',date:'2027-01-01',title:'Hello, 2027',category:'New Year',month:'jan',icon:'star',description:'A winter badge for everyone who landed a verified result, tied to the wallet that earned it. Mid-season standings go up the same night: which targets have fallen, which are still untouched.'},
+    {id:'next',date:'2027-01-05',title:'Looking ahead',category:'Next chapter',month:'jan',icon:'code',description:'The road to 1.0 in the open, then the floor goes to the community: what to fix, what to build, what to fuzz next. Accepted ideas are logged as issues with the author named.'},
+    {id:'closing',date:'2027-01-10',title:'Season wrap-up',category:'Winter finale',month:'jan',icon:'check',description:'Payouts published with their transaction ids. Findings land in the security hall. Upstream reports filed with the finder as the author and HackMe credited as the infrastructure that found it.'},
   ];
+  const esc=(v)=>String(v).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const envelopes=[
+    {name:'First blood',total:'1,200 HMC',lead:'100 HMC \u00d7 12',copy:'The first reproducible crash, leak or assert on each of the twelve targets, with an input that reproduces it. One per target. When a target falls it is marked, and the next one is still open.'},
+    {name:'Accepted upstream',total:'900 HMC',lead:'150 HMC \u00d7 6',copy:'Paid when a maintainer acknowledges the report or lands a patch. This is the part most people skip, so it is the part that pays most \u2014 a finding nobody can act on is only half the work.'},
+    {name:'Everyone who plays',total:'400 HMC',lead:'20 HMC each',copy:'One verified result of any kind, up to twenty people. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway.'},
+    {name:'Deep run',total:'200 HMC',lead:'25 HMC \u00d7 8',copy:'A clean run with a coverage report on a hard target. No crash, real work. Fuzzing finds what it finds, and a target that holds is a result worth paying for.'},
+    {name:'Pool credit',total:'300 HMC',lead:'6 \u00d7 50 HMC',copy:'Dig and Hunt budget against your own repository rather than cash \u2014 the pool runs your code instead of ours. Worth more than the coin to anyone who maintains or audits something.'},
+  ];
+  const targets=[
+    {id:'duktape',repo:'svaarala/duktape',entry:'duk_pcompile',score:210},
+    {id:'cfgpack',repo:'Arsievert/cfgpack',entry:'msgpack decode',score:200},
+    {id:'redisx',repo:'Sigmyne/redisx',entry:'RESP parse',score:190},
+    {id:'xchange',repo:'Sigmyne/xchange',entry:'xjsonParseString',score:190},
+    {id:'libucl',repo:'vstakhov/libucl',entry:'ucl_parser',score:175},
+    {id:'wren',repo:'wren-lang/wren',entry:'wrenInterpret VM',score:175},
+    {id:'lz4',repo:'lz4/lz4',entry:'LZ4_decompress_safe',score:170},
+    {id:'miniz',repo:'richgel999/miniz',entry:'mz_uncompress / tinfl',score:170},
+    {id:'oniguruma',repo:'kkos/oniguruma',entry:'onig_match',score:170},
+    {id:'pcre2',repo:'PCRE2Project/pcre2',entry:'pcre2_compile / match',score:170},
+    {id:'zlib',repo:'madler/zlib',entry:'inflate / uncompress',score:170},
+    {id:'cmp',repo:'camgunz/cmp',entry:'msgpack read_object',score:165},
+  ];
+  function renderSeason(){
+    const box=document.querySelector('[data-ws-envelopes]');
+    if(box)box.innerHTML=envelopes.map((e)=>`<article class="ws-envelope"><header><h3>${esc(e.name)}</h3><span class="ws-envelope-total">${esc(e.total)}</span></header><p class="ws-envelope-lead">${esc(e.lead)}</p><p class="ws-envelope-copy">${esc(e.copy)}</p></article>`).join('');
+    const list=document.querySelector('[data-ws-targets]');
+    if(list)list.innerHTML=targets.map((t)=>`<li class="ws-target"><a href="https://github.com/${esc(t.repo)}" rel="noopener noreferrer nofollow" target="_blank"><span class="ws-target-id">${esc(t.id)}</span><span class="ws-target-entry">${esc(t.entry)}</span><span class="ws-target-blood">100 HMC open</span></a></li>`).join('');
+  }
+  let selectedMonth='all';
   const grid=document.querySelector('[data-ws-events]');
-  function renderEvents(){if(!grid)return;grid.dataset.count=String(events.length);grid.innerHTML=events.map(e=>`<button class="ws-event" type="button" data-ws-event="${e.id}" aria-label="${e.title}, soon"><span class="ws-event-icon">${svg(e.icon)}</span><span class="ws-event-soon">Soon</span><strong>${e.title}</strong><span class="ws-event-category">${e.category}</span></button>`).join('');}
+  function renderEvents(){if(!grid)return;const sel=events.filter(e=>selectedMonth==='all'||e.month===selectedMonth);grid.dataset.count=String(sel.length);grid.innerHTML=sel.map(e=>{const[,m,d]=e.date.split('-');const long=m==='12'?'December 2026':'January 2027';return`<button class="ws-event" type="button" data-ws-event="${e.id}" aria-label="${esc(e.title)}, ${d} ${long}"><span class="ws-event-icon">${svg(e.icon)}</span><time datetime="${e.date}"><span class="ws-event-day">${d}</span><span class="ws-event-month">${m==='12'?'DEC':'JAN'}</span></time><strong>${esc(e.title)}</strong><span class="ws-event-category">${esc(e.category)}</span></button>`;}).join('');document.querySelectorAll('[data-ws-month]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.wsMonth===selectedMonth)));}
   function closeDialog(){const dialog=document.querySelector('.ws-dialog');if(dialog){dialog.close();dialog.remove();}}
   function openEvent(id){const event=events.find(e=>e.id===id);if(!event)return;const opener=document.activeElement;closeDialog();const d=document.createElement('dialog');d.className='ws-dialog';d.setAttribute('aria-labelledby','ws-event-title');d.innerHTML=`<button class="ws-close" type="button" data-ws-close aria-label="Close event">${svg('close')}</button><p class="ws-dialog-category">${svg(event.icon)}${event.category.toUpperCase()}</p><h2 id="ws-event-title">${event.title}</h2><p class="ws-dialog-date">Soon</p><p class="ws-dialog-description">${event.description}</p><div class="ws-proposed-note">The programme is not dated yet. This card is a placeholder, not a confirmed event.</div><div class="ws-dialog-actions"><button class="ws-dialog-action" type="button" data-ws-close>Close</button></div>`;d.addEventListener('close',()=>{d.remove();if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true});},{once:true});d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDialog();}});document.body.append(d);d.showModal();}
-  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-ws-event'))openEvent(b.dataset.wsEvent);else if(b.hasAttribute('data-ws-close'))closeDialog();});
+  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-ws-month')){selectedMonth=b.dataset.wsMonth;renderEvents();}else if(b.hasAttribute('data-ws-event'))openEvent(b.dataset.wsEvent);else if(b.hasAttribute('data-ws-close'))closeDialog();});
   renderEvents();
+  renderSeason();
 })();
