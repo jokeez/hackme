@@ -45,7 +45,16 @@ notify() {
 
 out="$(bash "$REPO/scripts/check_invariants.sh" 2>&1)" && rc=0 || rc=$?
 kline="$(grep -o 'K [-0-9.]* HMC ([-0-9]* units)' <<<"$out" | tail -1)"
-[[ -z "$kline" ]] && kline="K not reported"
+
+# A silent pass is the one answer this must never give. An older check_invariants.sh —
+# a deploy from a branch without the ledger section, say — ignores LEDGER_ONLY, reports
+# nothing about K and exits 0. Treat "no K line" as a failure of the check itself.
+if [[ -z "$kline" ]]; then
+  kline="K not reported"
+  rc=1
+  out="$out
+check_invariants.sh reported no K line: the ledger invariant did not run (stale copy at $REPO/scripts/check_invariants.sh?)"
+fi
 
 prev="$(cat "$STATE_FILE" 2>/dev/null || echo ok)"
 if [[ "$rc" -eq 0 ]]; then
