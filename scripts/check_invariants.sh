@@ -65,11 +65,58 @@ if minted < -eps or burned < -eps or circ < -eps or remain < -eps:
     raise SystemExit("negative economics value")
 if abs((minted - burned) - circ) > 1e-5:
     raise SystemExit(f"circulating mismatch: minted-burned={minted-burned} circ={circ}")
-if abs((mx - minted) - remain) > 1e-5:
-    raise SystemExit(f"mint_remaining mismatch: max-minted={mx-minted} remain={remain}")
+# max_supply_hmc = 0 means uncapped (HMC mainnet): there is no remainder to check, and
+# the old max-minted assertion made this script fail on every real run.
+if mx > eps:
+    if abs((mx - minted) - remain) > 1e-5:
+        raise SystemExit(f"mint_remaining mismatch: max-minted={mx-minted} remain={remain}")
+elif remain > eps:
+    raise SystemExit(f"uncapped supply (max=0) but mint_remaining={remain}")
 print("OK")
 PY
   pass "economics invariants hold (circulating/mint_remaining)"
+fi
+
+# Ledger invariant: what the accounts actually hold, against what the chain says exists.
+#
+# The economics check above only compares three counters with each other, so it passes
+# even if every balance in the ledger is wrong. This one sums accounts.balance_units and
+# compares it with econ_total_minted_units - econ_total_burned_units. Needs the node's
+# SQLite file, so it is skipped unless HACKME_DB points at one.
+#
+# Measured gap (accounts above minted-burned): 60.93 HMC on 2026-11-12, 61.49 on 11-24,
+# 52.29 on 12-02. It moves in both directions, so it is not a one-way leak, but it is not
+# explained either. LEDGER_DRIFT_MAX_HMC fails the run if it leaves that band.
+HACKME_DB="${HACKME_DB:-}"
+if [[ -z "$HACKME_DB" && -r /opt/hackme/data/hackme.db ]]; then
+  HACKME_DB=/opt/hackme/data/hackme.db
+fi
+LEDGER_DRIFT_MAX_HMC="${LEDGER_DRIFT_MAX_HMC:-100}"
+if [[ -z "$HACKME_DB" ]]; then
+  warn "HACKME_DB not set and /opt/hackme/data/hackme.db not readable (skip ledger sum invariant)"
+elif ! command -v sqlite3 >/dev/null 2>&1; then
+  warn "sqlite3 not installed (skip ledger sum invariant)"
+else
+  ledger_row="$(sqlite3 -readonly "$HACKME_DB" "
+    SELECT (SELECT COALESCE(SUM(balance_units),0) FROM accounts)
+        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_minted_units')
+        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_burned_units');")"
+  LEDGER_DRIFT_MAX_HMC="$LEDGER_DRIFT_MAX_HMC" python3 - "$ledger_row" <<'LEDGERPY'
+import os, sys
+held_s, minted_s, burned_s = sys.argv[1].split("|")
+held, minted, burned = int(held_s), int(minted_s), int(burned_s)
+if minted == 0:
+    raise SystemExit("econ_total_minted_units missing from meta")
+exists = minted - burned
+drift_units = held - exists
+drift = drift_units / 1e8
+limit = float(os.environ.get("LEDGER_DRIFT_MAX_HMC", "100"))
+print(f"accounts hold {held/1e8:.8f} HMC, chain says {exists/1e8:.8f} exist, "
+      f"gap {drift:+.8f} HMC ({drift_units:+d} units)")
+if abs(drift) > limit:
+    raise SystemExit(f"ledger drift {drift:+.8f} HMC exceeds LEDGER_DRIFT_MAX_HMC={limit}")
+LEDGERPY
+  pass "ledger sum invariant within LEDGER_DRIFT_MAX_HMC=$LEDGER_DRIFT_MAX_HMC HMC"
 fi
 
 # Optional transfer invariants when tx context is provided.

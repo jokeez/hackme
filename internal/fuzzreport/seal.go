@@ -165,10 +165,12 @@ func pepper() []byte {
 		}
 		buf := make([]byte, 32)
 		if _, err := rand.Read(buf); err != nil {
-			// No shared constant. A failed RNG must not make every hub use the
-			// same fingerprint key.
-			pepperKey = make([]byte, 32)
-			return
+			// Unreachable on Go 1.24+: crypto/rand.Read panics rather than returning
+			// an error. It is kept explicit because the old fallback zeroed the key,
+			// which is the one outcome this must avoid — every hub that took that
+			// branch would share a 32-byte-of-zero pepper, so anyone could recompute
+			// InputFingerprint and BucketToken and link crash inputs across campaigns.
+			panic("fuzzreport: no entropy for the report seal pepper: " + err.Error())
 		}
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
