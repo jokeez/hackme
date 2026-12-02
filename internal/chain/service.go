@@ -802,8 +802,21 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if orderTaskID != "" {
 			// Paid order: escrow pays the solver recorded in the block header (pool worker or chain leader).
 			minerAddress = strings.TrimSpace(minerAddress)
+			// Prefix alone is not an address. This credit is paid out of customer order
+			// escrow and the escrow counter drops either way, so a miner that puts
+			// "HMC-" + 15 hex in its own block header moves escrowed HMC to an account
+			// string no key can ever spend. 60 HMC was stranded exactly that way through
+			// the transfer path on 2026-11-07 (closed by e91b9031); this path still had
+			// the hole.
+			//
+			// Gated on the Economics v2 height like every other address rule: pre-v2
+			// blocks are already on the chain and must keep replaying byte for byte, so
+			// the rule may only tighten for blocks produced from here on.
 			if minerAddress == "" || !strings.HasPrefix(minerAddress, "HMC-") {
 				return nil, errors.New("chain: valid miner_address required for order reward credit")
+			}
+			if LongAddressesActiveForIndex(b.Index) && !IsValidAddress(minerAddress) {
+				return nil, fmt.Errorf("chain: order reward miner_address %q is not HMC- + 16 or 64 lowercase hex", minerAddress)
 			}
 			escrowUnits, err := s.metaUint(ctx, tx, metaOrderEscrowUnits, 0)
 			if err != nil {

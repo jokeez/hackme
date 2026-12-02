@@ -33,13 +33,25 @@ eq() {
   fi
 }
 
-require_cmd curl
-require_cmd jq
+# LEDGER_ONLY=1 runs the ledger invariant by itself, against SQLite only. A monitor wants
+# that: an API hiccup must not raise a ledger alarm, and the ledger alarm must still fire
+# while the API is down.
+LEDGER_ONLY="${LEDGER_ONLY:-0}"
+
 require_cmd python3
+if [[ "$LEDGER_ONLY" != "1" ]]; then
+  require_cmd curl
+  require_cmd jq
+fi
 
 echo "== HackMe invariant check =="
-echo "BASE: $BASE"
+if [[ "$LEDGER_ONLY" == "1" ]]; then
+  echo "mode: ledger only"
+else
+  echo "BASE: $BASE"
+fi
 
+if [[ "$LEDGER_ONLY" != "1" ]]; then
 status_json="$(json_get "$BASE/api/status")"
 has_genesis="$(jq -r '.has_genesis' <<<"$status_json")"
 tip_height="$(jq -r '.tip_height' <<<"$status_json")"
@@ -65,11 +77,111 @@ if minted < -eps or burned < -eps or circ < -eps or remain < -eps:
     raise SystemExit("negative economics value")
 if abs((minted - burned) - circ) > 1e-5:
     raise SystemExit(f"circulating mismatch: minted-burned={minted-burned} circ={circ}")
-if abs((mx - minted) - remain) > 1e-5:
-    raise SystemExit(f"mint_remaining mismatch: max-minted={mx-minted} remain={remain}")
+# max_supply_hmc = 0 means uncapped (HMC mainnet): there is no remainder to check, and
+# the old max-minted assertion made this script fail on every real run.
+if mx > eps:
+    if abs((mx - minted) - remain) > 1e-5:
+        raise SystemExit(f"mint_remaining mismatch: max-minted={mx-minted} remain={remain}")
+elif remain > eps:
+    raise SystemExit(f"uncapped supply (max=0) but mint_remaining={remain}")
 print("OK")
 PY
   pass "economics invariants hold (circulating/mint_remaining)"
+fi
+
+fi
+
+# Ledger invariant: the conserved quantity, not a counter compared with itself.
+#
+# The economics check above only compares three counters with each other, so it passes
+# even if every balance in the ledger is wrong. The quantity that must not move is
+#
+#   K = sum(accounts.balance_units) + econ_order_escrow_units - (minted - burned)
+#
+# Escrow belongs in it because opening an order moves HMC out of an account and into the
+# escrow counter: leave the term out and K swings by the open escrow, which looks like a
+# leak and is not one.
+#
+# K is 6148985163 units (61.48985163 HMC) on hackme-mainnet-1 and holds to the unit across
+# blocks. What this check watches is whether it *moves*: a move means a mint, a burn or an
+# escrow leg that did not land in the accounts.
+#
+# K itself is not missing coin. It is the burn counter over-reporting. The pre-Economics-v2
+# order path booked what its own comment calls a counter-only burn — internal/chain/
+# order_tasks.go, "v1: counter-only burn (no units leave any balance)": burned += 10% of the
+# prepaid order, with no account debited. It is the only counter-only burn in the tree, and it
+# raises K by exactly the amount it books. So `minted - burned`, the published supply figure,
+# understates circulating HMC by K; the coin in the accounts is all accounted for.
+#
+# Measured, 2026-12-02:
+#
+#   2026-11-05 (height 520,720, rehearsal snapshot)  K = 6092985163 units
+#   2026-12-02 (height 598,879)                      K = 6148985163 units
+#
+# Every unit of burn between those two points is attributable to a real fee source, exactly:
+# campaign fees 51185000000 + order-task fees 33611107 + transfer fees (56272 transfers x 300,
+# NetworkFeeBurnShare 0.30) 16881600 = 51235492707 = the burn counter's whole movement. The
+# transfer path, the empty-block mint and the paid-order reward are each K-neutral by
+# construction. The 520 surviving rows in `tasks` carry 126.338 HMC of v1 prepaid, i.e. 12.63
+# HMC of counter-only burn; the rest of K predates them (the table has been pruned).
+#
+# The 0.56000000 HMC that joined K between those two heights is not yet attributed to a single
+# event: it is not a campaign fee (those are whole multiples of 0.05 HMC), not one transfer,
+# and not isolated in one account. Closing it needs a per-event journal, which the node does
+# not keep — tx_history records transfers, but mints, escrow payouts, fee credits and burns
+# leave no row carrying an amount and an address. That journal is the 1.0 item.
+#
+# LEDGER_K_EXPECTED_UNITS: the baseline. LEDGER_K_TOLERANCE_UNITS: how far it may drift
+# before the run fails (default 0 — any movement is news). Set LEDGER_K_EXPECTED_UNITS=auto
+# on a fresh chain or a test ledger to print K without judging it.
+HACKME_DB="${HACKME_DB:-}"
+if [[ -z "$HACKME_DB" && -r /opt/hackme/data/hackme.db ]]; then
+  HACKME_DB=/opt/hackme/data/hackme.db
+fi
+LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-6148985163}"
+LEDGER_K_TOLERANCE_UNITS="${LEDGER_K_TOLERANCE_UNITS:-0}"
+if [[ -n "$HACKME_DB" && ! -r "$HACKME_DB" ]]; then
+  fail "HACKME_DB=$HACKME_DB is not readable"
+fi
+if [[ -z "$HACKME_DB" ]]; then
+  warn "HACKME_DB not set and /opt/hackme/data/hackme.db not readable (skip ledger invariant)"
+elif ! command -v sqlite3 >/dev/null 2>&1; then
+  warn "sqlite3 not installed (skip ledger invariant)"
+else
+  ledger_row="$(sqlite3 -readonly "$HACKME_DB" "
+    SELECT (SELECT COALESCE(SUM(balance_units),0) FROM accounts)
+        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_order_escrow_units')
+        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_minted_units')
+        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_burned_units')
+        || '|' || (SELECT COALESCE(MAX(block_index),0) FROM blocks);")"
+  LEDGER_K_EXPECTED_UNITS="$LEDGER_K_EXPECTED_UNITS" \
+  LEDGER_K_TOLERANCE_UNITS="$LEDGER_K_TOLERANCE_UNITS" \
+  python3 - "$ledger_row" <<'LEDGERPY'
+import os, sys
+acc, esc, minted, burned, height = (int(x) for x in sys.argv[1].split("|"))
+if minted == 0:
+    raise SystemExit("econ_total_minted_units missing from meta")
+k = acc + esc - (minted - burned)
+print(f"height {height}: accounts {acc/1e8:.8f} + escrow {esc/1e8:.8f} "
+      f"- (minted-burned) {(minted-burned)/1e8:.8f} = K {k/1e8:.8f} HMC ({k} units)")
+want = os.environ.get("LEDGER_K_EXPECTED_UNITS", "").strip()
+if want.lower() == "auto" or want == "":
+    print("K not judged (LEDGER_K_EXPECTED_UNITS=auto)")
+    raise SystemExit(0)
+tol = int(os.environ.get("LEDGER_K_TOLERANCE_UNITS", "0") or 0)
+delta = k - int(want)
+if abs(delta) > tol:
+    raise SystemExit(
+        f"K moved by {delta} units ({delta/1e8:+.8f} HMC) from the {want}-unit baseline. "
+        "Coin entered or left the accounts without the mint or burn counter following it.")
+print("K unchanged")
+LEDGERPY
+  pass "ledger invariant: K holds at ${LEDGER_K_EXPECTED_UNITS} units"
+fi
+
+if [[ "$LEDGER_ONLY" == "1" ]]; then
+  echo "== Completed (ledger only) =="
+  exit 0
 fi
 
 # Optional transfer invariants when tx context is provided.
