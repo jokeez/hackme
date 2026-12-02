@@ -22,10 +22,11 @@ const (
 
 // PublishGuard is the GitHub context that decides whether a real (paid)
 // publish may run. Dry-run stays the default on every PR; publish only on
-// workflow_dispatch, a push to a protected ref, or a same-repo PR carrying
+// workflow_dispatch, a push to a protected branch, or a same-repo PR carrying
 // the opt-in label (agreed in #86).
 type PublishGuard struct {
 	Event        string // GITHUB_EVENT_NAME
+	RefType      string // GITHUB_REF_TYPE (branch/tag)
 	RefProtected string // github.ref_protected ("true"/"false")
 	PRLabels     string // JSON array of label names on the PR
 	PublishLabel string // label that opts a PR in; empty = PRs never publish
@@ -38,7 +39,7 @@ func checkPublishAllowed(g PublishGuard) error {
 	case "workflow_dispatch":
 		return nil
 	case "push":
-		if g.RefProtected == "true" {
+		if g.RefType == "branch" && g.RefProtected == "true" {
 			return nil
 		}
 		return usageErr("publish on push needs a protected branch")

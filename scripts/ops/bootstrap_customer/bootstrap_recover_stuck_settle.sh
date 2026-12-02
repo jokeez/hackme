@@ -9,6 +9,9 @@
 # Env: BASE=http://127.0.0.1:8080 INSTALL=/opt/hackme-bootstrap
 #      COORD=https://hackme.tech/pool/coordinator
 set -euo pipefail
+
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 INSTALL="${BOOTSTRAP_INSTALL:-${INSTALL:-/opt/hackme-bootstrap}}"
 BASE="${BASE:-http://127.0.0.1:8080}"
 COORD="${COORD:-https://hackme.tech/pool/coordinator}"
@@ -20,31 +23,30 @@ ADMIN="$(grep -m1 '^HACKME_ADMIN_TOKEN=' "$INSTALL/.env" | cut -d= -f2- | tr -d 
 source "$(dirname "$0")/load_coord_token.sh"
 load_bootstrap_coord_token
 
-auth=(-H "Content-Type: application/json" -H "X-Hackme-Admin-Token: $ADMIN" -H "Authorization: Bearer $ADMIN")
-
 echo "[recover] coordinator replay outbox campaign=$CAMPAIGN_ID"
 if [[ -n "${COORD_POLL_TOKEN:-}" ]]; then
-  curl -sS --max-time 120 -X POST "${COORD%/}/api/fuzz/pool/settle/replay" \
-    -H "Content-Type: application/json" \
-    -H "X-Hackme-Admin-Token: ${COORD_POLL_TOKEN}" \
-    -d "{\"campaign_id\":\"$CAMPAIGN_ID\"}" | tee /tmp/hackme-coord-replay.json || true
+  hackme_curl_token "X-Hackme-Admin-Token" "${COORD_POLL_TOKEN}" -sS --max-time 120 -X POST "${COORD%/}/api/fuzz/pool/settle/replay" \
+ -H "Content-Type: application/json" \
+ -d "{\"campaign_id\":\"$CAMPAIGN_ID\"}" | tee /tmp/hackme-coord-replay.json || true
   echo
 else
   echo "[recover] WARN skip coordinator replay (no COORD_POLL_TOKEN)" >&2
 fi
 
 echo "[recover] reopen+pull campaign=$CAMPAIGN_ID"
-curl -sS --max-time 180 "${auth[@]}" \
+hackme_curl_admin "$ADMIN" -sS --max-time 180 \
+  -H "Content-Type: application/json" \
   -d "{\"campaign_id\":\"$CAMPAIGN_ID\",\"pull\":true}" \
   "$BASE/api/fuzz/escrow/reopen-settle-drain" | tee /tmp/hackme-reopen-settle.json
 echo
 
 echo "[recover] drain loop (up to ~3 min)"
 for i in $(seq 1 36); do
-  curl -sS --max-time 180 "${auth[@]}" \
+  hackme_curl_admin "$ADMIN" -sS --max-time 180 \
+    -H "Content-Type: application/json" \
     -d "{\"campaign_id\":\"$CAMPAIGN_ID\",\"pull\":true}" \
     "$BASE/api/fuzz/escrow/reopen-settle-drain" >/tmp/hackme-reopen-tick.json || true
-  code=$(curl -sS -o /tmp/hackme-escrow.json -w '%{http_code}' --max-time 30 "${auth[@]}" \
+  code=$(hackme_curl_admin "$ADMIN" -sS -o /tmp/hackme-escrow.json -w '%{http_code}' --max-time 30 \
     "$BASE/api/fuzz/campaigns/$CAMPAIGN_ID/escrow" || true)
   if [[ "$code" != "200" ]]; then
     echo "  tick=$i escrow_http=$code"
@@ -69,8 +71,8 @@ PY
   if [[ "$st" == "closed" ]]; then
     # Hunt floor / no run outbox: still sync campaign status from pool progress.
     if [[ -n "${COORD_POLL_TOKEN:-}" ]]; then
-      prog="$(curl -fsS --max-time 20 -H "X-Hackme-Admin-Token: ${COORD_POLL_TOKEN}" \
-        "${COORD%/}/api/fuzz/pool/campaigns/progress?id=${CAMPAIGN_ID}" 2>/dev/null || echo '{}')"
+      prog="$(hackme_curl_token "X-Hackme-Admin-Token" "${COORD_POLL_TOKEN}" -fsS --max-time 20 \
+ "${COORD%/}/api/fuzz/pool/campaigns/progress?id=${CAMPAIGN_ID}" 2>/dev/null || echo '{}')"
       runs_ok="$(echo "$prog" | jq -r '.runs_ok // .runs_done // 0' 2>/dev/null || echo 0)"
       if [[ "${runs_ok:-0}" -gt 0 ]]; then
         echo "[recover] DONE closed (pool runs_ok=$runs_ok; hunt floor may have zero run payouts)"

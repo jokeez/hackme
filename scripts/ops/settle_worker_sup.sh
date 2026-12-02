@@ -2,6 +2,9 @@
 # settle_worker_sup.sh — mint coordinator SUP accrual to on-chain SUP balances (admin / treasury emission).
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
     echo "[settle-sup] missing command: $1" >&2
@@ -112,6 +115,19 @@ fi
 sup_econ="$(curl -fsS --max-time 8 "${CHAIN_BASE}/api/sup/economics" 2>/dev/null || true)"
 if [[ "$(jq -r '.economics.admin_mint_retired // false' <<<"$sup_econ" 2>/dev/null)" == "true" ]]; then
   echo "[settle-sup] economics v2: admin SUP mint retired — settling SUP by transfer (workersettle -asset sup)" >&2
+  # HMC settlement holds this flock for the whole payout pass and restarts about a
+  # minute after it finishes. A non-blocking try loses that race all day, so SUP
+  # accrual sits unpaid. Wait the pass out, then hand the lock to workersettle.
+  lock_file="${STATE_FILE}.flock"
+  mkdir -p "$(dirname "$lock_file")"
+  exec 9>"$lock_file"
+  wait_sec="${SUP_FLOCK_WAIT_SEC:-1200}"
+  if ! flock -w "$wait_sec" 9; then
+    echo "[settle-sup] skip: settlement flock still held after ${wait_sec}s" >&2
+    exit 0
+  fi
+  flock -u 9
+  exec 9>&-
   for b in "$ROOT_DIR/bin/workersettle" "$ROOT_DIR/workersettle"; do
     if [[ -x "$b" ]]; then
       ADMIN_TOKEN="$ADMIN_TOKEN" COORD_ADMIN_TOKEN="$COORD_ADMIN_TOKEN" STATE_FILE="$STATE_FILE" STATE_DB="$STATE_DB" exec "$b" -asset sup
@@ -126,10 +142,9 @@ fi
 # hammering it every settle tick.)
 sup_live="$(jq -r '.economics.mint_enabled // false' <<<"$sup_econ" 2>/dev/null || echo false)"
 if [[ "$sup_live" != "true" ]]; then
-  curl -fsS -X POST "${CHAIN_BASE}/api/sup/genesis" \
-    -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d '{}' >/dev/null 2>&1 || {
+  hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -fsS -X POST "${CHAIN_BASE}/api/sup/genesis" \
+ -H "Content-Type: application/json" \
+ -d '{}' >/dev/null 2>&1 || {
     echo "[settle-sup] WARN: sup genesis call failed (chain may already be initialized)" >&2
   }
 fi
@@ -145,7 +160,7 @@ if ! flock -n 9; then
   exit 0
 fi
 
-stats_json="$(curl -fsS -H "X-Hackme-Admin-Token: ${COORD_ADMIN_TOKEN}" "${COORD_URL}/api/work/stats?details=1")"
+stats_json="$(hackme_curl_token "X-Hackme-Admin-Token" "${COORD_ADMIN_TOKEN}" -fsS "${COORD_URL}/api/work/stats?details=1")"
 workers_json="$(echo "$stats_json" | jq -c '.workers // {}')"
 
 map_json='{}'
@@ -277,11 +292,10 @@ PY
   curl_fail=0
   for attempt in 1 2 3 4 5; do
     set +e
-    resp="$(curl -sS --max-time "$CURL_MAX_TIME" -X POST "${CHAIN_BASE}/api/sup/mint" \
-      -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-      -H "Content-Type: application/json" \
-      -d "$(jq -nc --arg to "$to_addr" --argjson amt "$delta_sup" --arg memo "$memo" \
-        '{to:$to, amount_sup: ($amt|tonumber), memo:$memo}')" 2>/dev/null)"
+    resp="$(hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -sS --max-time "$CURL_MAX_TIME" -X POST "${CHAIN_BASE}/api/sup/mint" \
+ -H "Content-Type: application/json" \
+ -d "$(jq -nc --arg to "$to_addr" --argjson amt "$delta_sup" --arg memo "$memo" \
+ '{to:$to, amount_sup: ($amt|tonumber), memo:$memo}')" 2>/dev/null)"
     curl_rc=$?
     set -e
     if [[ "$curl_rc" -ne 0 ]]; then

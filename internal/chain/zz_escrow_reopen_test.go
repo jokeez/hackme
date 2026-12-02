@@ -123,3 +123,65 @@ func TestAudit7SecondFindingErrClass(t *testing.T) {
 	_, _, err = svc.ApplyFuzzSettleOnce(ctx, "outbox:c:2", "finding", "c", "HMC-3333333333333333", "high")
 	t.Logf("second finding err=%v closed=%v alreadyPaid=%v drainable=%v", err, errors.Is(err, ErrFuzzEscrowClosed), errors.Is(err, ErrFuzzEscrowAlreadyPaid), isFuzzSettleDrainErr(err))
 }
+
+// A tenant escrow refunds into customer prepaid. Re-locking that run pool from the
+// hub wallet and finalizing again credited the customer more than the escrow held.
+func TestReopenTenantEscrowDoesNotCreditCustomerTwice(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "reopen-tenant.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := New(db)
+	node := "HMC-prepaidhubnode001"
+	owner := "HMC-aabbccddeeff0011"
+	miner := "HMC-2222222222222222"
+	if _, _, err := svc.InitGenesis(ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	const price = 20.0
+	if _, err := svc.CreditOrdersFundForOwner(ctx, owner, "aa00112233445566778899aabbccddee", HMCToUnits(price)); err != nil {
+		t.Fatal(err)
+	}
+	startPrepaid, err := svc.GetOrdersPrepaidHMC(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wallet0 uint64
+	if err := db.QueryRow(`SELECT balance_units FROM wallet WHERE id=1`).Scan(&wallet0); err != nil {
+		t.Fatal(err)
+	}
+	const camp = "reopen-tenant"
+	if _, err := svc.OpenFuzzEscrowForOwner(ctx, camp, owner, price, 64, "20_80", FeeAssetHMC); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := svc.PayFuzzRun(ctx, camp, miner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.FinalizeFuzzEscrow(ctx, camp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReopenFuzzEscrowForSettleDrain(ctx, camp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.FinalizeFuzzEscrow(ctx, camp); err != nil {
+		t.Fatal(err)
+	}
+	endPrepaid, err := svc.GetOrdersPrepaidHMC(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wallet1 uint64
+	if err := db.QueryRow(`SELECT balance_units FROM wallet WHERE id=1`).Scan(&wallet1); err != nil {
+		t.Fatal(err)
+	}
+	if endPrepaid > startPrepaid+1e-8 {
+		t.Fatalf("customer prepaid %.8f exceeded the funded %.8f", endPrepaid, startPrepaid)
+	}
+	if wallet1 != wallet0 {
+		t.Fatalf("hub wallet moved %d -> %d on a tenant reopen", wallet0, wallet1)
+	}
+}

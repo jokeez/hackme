@@ -61,6 +61,21 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
           jq -e '.mode == "dry-run" and .wasm.valid' "$PLAN" >/dev/null
 
+  gate-publish-contract:
+    # Loopback fake Orders node only: no real tokens, escrow or paid orders.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Gate and publish contracts under the race detector
+        run: go test -race ./cmd/hackme-fuzz-action -count=1 -shuffle=on -timeout 3m
+
   rejects-bad-wasm:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

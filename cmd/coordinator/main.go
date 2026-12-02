@@ -324,7 +324,9 @@ func main() {
 		}
 		// Final pool_pay_day snapshot (throttled path may have skipped the last seconds).
 		wm.mu.Lock()
-		wm.persistPoolPayDayLocked(time.Now().Unix())
+		now := time.Now().Unix()
+		wm.persistPoolPayDayLocked(now)
+		wm.persistSupAccrualDayLocked(now)
 		wm.mu.Unlock()
 		wm.waitPoolPayDayPersisted()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)

@@ -76,7 +76,12 @@ jobs:
 It polls `pulse` until the campaign is `completed` / `cancelled` / `failed`,
 then reads `/gate` with `max_critical` / `max_high` and `min_runs_done`
 (default: the full budget). A campaign that is still running never counts
-as a pass — it has no findings yet, so its gate would pass trivially. The
+as a pass — it has no findings yet, so its gate would pass trivially. With
+the full-budget default, a missing or nonpositive `budget_runs` also fails;
+use an explicit `min-runs-done` only when that is the intended policy.
+Transient failures on the final `/gate` GET are retried up to four attempts,
+spaced by the polling interval and bounded by a separate two-minute timeout.
+Authentication errors, missing campaigns and redirects stop immediately. The
 report token only reaches the engine through env; URLs must be https
 (http only for loopback) and redirects are refused.
 
@@ -109,9 +114,9 @@ jobs:
           gate-timeout: 45m
 ```
 
-- Runs only on `workflow_dispatch`, a push to a **protected** branch, or a
-  same-repo PR carrying `publish-label`. Fork PRs, `pull_request_target`
-  and everything else are refused before any network call.
+- Runs only on `workflow_dispatch`, a push to a **protected branch** (not a
+  protected tag), or a same-repo PR carrying `publish-label`. Fork PRs,
+  `pull_request_target` and everything else are refused before any network call.
 - The wasm goes through the same pool gate as a dry-run first; a rejected
   wasm is never sent.
 - One POST, no retries (it spends escrow). The node picks the package

@@ -38,6 +38,12 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 
 	var pin *RepoPinResult
 	var invRoot string
+	// An already-published harness is identified by hash. Joining the
+	// customer's relative path onto the hub install root (/opt/hackme) and
+	// Lstat'ing it fails closed with invalid_hunt_config before the
+	// coordinator probe can run. A local Repo pin still resolves, so a
+	// desktop create keeps the source-hash check.
+	publishedAttach := req.PoolDistributed && strings.TrimSpace(req.HarnessHash) != ""
 	if req.Repo != nil && (strings.TrimSpace(req.Repo.Path) != "" || strings.TrimSpace(req.Repo.GitURL) != "") {
 		p, err := PinRepo(ctx, repoRoot, *req.Repo)
 		if err != nil {
@@ -45,7 +51,7 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 		}
 		pin = p
 		invRoot = p.Path
-	} else if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
+	} else if !publishedAttach && req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
 		abs, err := resolveInventoryRoot(repoRoot, invRootFromInventory(req.Inventory))
 		if err != nil {
 			return nil, "", err
@@ -108,9 +114,19 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 		wantHash := strings.TrimSpace(strings.ToLower(req.HarnessHash))
 		if pool && wantHash != "" {
 			// Windows / no-bwrap Orders: attach campaign to already-published pool harness.
-			hash, _, aErr := AttachPublishedInventoryHarness(repoRoot, buildPin, invRoot, sourceRel, wantHash)
-			if aErr != nil {
-				return nil, "", aErr
+			// Without a local pin there is nothing to hash on disk — the coordinator
+			// content sha below is what binds the campaign to the uploaded binary.
+			var hash string
+			if buildPin != nil || strings.TrimSpace(invRoot) != "" {
+				var aErr error
+				hash, _, aErr = AttachPublishedInventoryHarness(repoRoot, buildPin, invRoot, sourceRel, wantHash)
+				if aErr != nil {
+					return nil, "", aErr
+				}
+			} else if !ValidHarnessHash(wantHash) {
+				return nil, "", fmt.Errorf("hunt: invalid harness_hash %q", wantHash)
+			} else {
+				hash = wantHash
 			}
 			ok, contentSHA := ProbeCoordinatorHarness(ctx, hash)
 			if !ok {
@@ -225,27 +241,23 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	// (Previously Standard/Heavy were capped at 90s — too shallow vs local overnight.)
 	if pool {
 		if _, ok := cfg["engine_lease_sec"]; !ok {
-			switch pkgKey {
-			case "hunt_heavy", "heavy":
-				cfg["engine_lease_sec"] = DefaultAFLPPLeaseSec // 180s
-			case "hunt_standard", "standard":
-				cfg["engine_lease_sec"] = 150
-			default:
-				cfg["engine_lease_sec"] = 90 // Lite: above default 60s fleet floor
-			}
+			cfg["engine_lease_sec"] = PoolEngineLeaseSecForPackage(pkgKey)
 		}
-		// Larger persistent corpus shared across miners for Standard/Heavy.
+		// Shared L2 corpus across miners. Lite was stuck at the 384 guided default.
 		switch pkgKey {
-		case "hunt_standard", "standard":
-			if n := intFromAny(cfg["pool_corpus_max"]); n < 512 {
-				cfg["pool_corpus_max"] = 512
-			}
 		case "hunt_heavy", "heavy":
 			if n := intFromAny(cfg["pool_corpus_max"]); n < 768 {
 				cfg["pool_corpus_max"] = 768
 			}
+		default:
+			if n := intFromAny(cfg["pool_corpus_max"]); n < 512 {
+				cfg["pool_corpus_max"] = 512
+			}
 		}
 	}
+	// Catalog targets have no pack *.dict; stamp a profile libFuzzer dict after
+	// inventory packs so a published fuzz/*.dict still wins.
+	EnsureLibFuzzerDict(cfg, targetID)
 
 	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
 		cfg["hunt_inventory_path"] = strings.TrimSpace(req.Inventory.Path)

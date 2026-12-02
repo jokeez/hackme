@@ -18,6 +18,7 @@ import (
 	"hackme/internal/fuzzengine"
 	"hackme/internal/fuzzingcli"
 	"hackme/internal/fuzznative"
+	"hackme/internal/fuzzreport"
 	"hackme/internal/fuzzupstream"
 	"hackme/internal/hunt"
 	"hackme/internal/sandbox"
@@ -207,17 +208,27 @@ func (s *Service) RegisterCampaign(ctx context.Context, c Campaign) error {
 			_, _ = conn.ExecContext(ctx, `ROLLBACK`)
 		}
 	}()
-	var existingCfgJSON string
+	var existingCfgJSON, existingStatus string
 	var prevBudgetRuns int
 	qerr := conn.QueryRowContext(ctx,
-		`SELECT COALESCE(config_json,'{}'), COALESCE(budget_runs,0) FROM fuzz_campaigns WHERE id=?`, c.ID).
-		Scan(&existingCfgJSON, &prevBudgetRuns)
+		`SELECT COALESCE(status,''), COALESCE(config_json,'{}'), COALESCE(budget_runs,0) FROM fuzz_campaigns WHERE id=?`, c.ID).
+		Scan(&existingStatus, &existingCfgJSON, &prevBudgetRuns)
 	if qerr != nil && qerr != sql.ErrNoRows {
 		return qerr
 	}
 	if qerr == sql.ErrNoRows {
 		prevBudgetRuns = 0
 		existingCfgJSON = "{}"
+		existingStatus = ""
+	}
+	// A finished campaign must not be reopened by a later register. That upsert
+	// used to zero completed_at, replace the summary, and let EnsureWorkItems spend
+	// the budget again.
+	switch strings.TrimSpace(strings.ToLower(existingStatus)) {
+	case "completed", "rollback_failed", "rollback_blocked":
+		// Cancelled stays reopenable: pool resync registers it as running again.
+		// Completed and a failed escrow undo must not be spent a second time.
+		return nil
 	}
 	// Fresh prepaid stamp binds attested budget caps so admin UPSERT cannot raise unpaid work.
 	if configTruthyAny(cfg, "prepaid_attested") {
@@ -255,7 +266,10 @@ func (s *Service) RegisterCampaign(ctx context.Context, c Campaign) error {
 		   budget_runs=excluded.budget_runs,
 		   budget_seconds=excluded.budget_seconds,
 		   config_json=excluded.config_json,
-		   summary_json=excluded.summary_json,
+		   summary_json=CASE
+		     WHEN fuzz_campaigns.status IN ('running','planned','paused') THEN fuzz_campaigns.summary_json
+		     ELSE excluded.summary_json
+		   END,
 		   completed_at=CASE WHEN excluded.status IN ('planned','running') THEN 0 ELSE fuzz_campaigns.completed_at END,
 		   started_at=CASE WHEN fuzz_campaigns.started_at=0 THEN excluded.started_at ELSE fuzz_campaigns.started_at END`,
 		c.ID, strings.TrimSpace(c.CampaignType), status, strings.TrimSpace(c.Title), strings.TrimSpace(c.Description),
@@ -938,9 +952,9 @@ func (s *Service) CancelPendingOfFinishedCampaigns(ctx context.Context, now int6
 // ReclaimExpiredLeases returns expired leased items to pending (Tick / health fix).
 // Each reclaim bumps attempts so ForceCompleteLeaseChurnItems can break infinite
 // lease→vanish→reclaim loops on the last shard of a near-done campaign.
-// In-memory prove is dropped (no live owner); durable hunt_proven_* stay so
-// force-complete can still mark result_ok for vanished workers. Successor claim
-// / phase-3 re-lease zeros those columns before a new lease_owner is set.
+// In-memory prove is dropped only when no crash was proved. Durable
+// hunt_proven_crashes stays so a later claim, release, or near-done sweep
+// cannot complete the shard as a miss.
 func (s *Service) ReclaimExpiredLeases(ctx context.Context, now int64) (int64, error) {
 	if s == nil || s.DB == nil {
 		return 0, nil
@@ -949,14 +963,19 @@ func (s *Service) ReclaimExpiredLeases(ctx context.Context, now int64) (int64, e
 		now = time.Now().Unix()
 	}
 	rows, qerr := s.DB.QueryContext(ctx,
-		`SELECT campaign_id, id FROM fuzz_work_items
+		`SELECT campaign_id, id, COALESCE(hunt_proven_crashes,0) FROM fuzz_work_items
 		  WHERE status='leased' AND lease_until > 0 AND lease_until < ?`, now)
 	if qerr == nil {
 		for rows.Next() {
 			var cid string
 			var id int64
-			if rows.Scan(&cid, &id) == nil {
-				clearLeaseProven(cid, id)
+			var crashes int
+			if rows.Scan(&cid, &id, &crashes) == nil {
+				// A proved crash stays. Clearing the in-memory track here made the
+				// near-done sweep complete the shard as a miss.
+				if crashes <= 0 && peekLeaseProven(cid, id).CrashesOK <= 0 {
+					clearLeaseProven(cid, id)
+				}
 			}
 		}
 		rows.Close()
@@ -1212,7 +1231,7 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 			expLimit = 128
 		}
 		rows, err := s.DB.QueryContext(ctx, `
-			SELECT id, campaign_id, input_n FROM fuzz_work_items
+			SELECT id, campaign_id, input_n, COALESCE(hunt_proven_crashes,0) FROM fuzz_work_items
 			 WHERE status='leased' AND lease_until < ?
 			 ORDER BY lease_until ASC LIMIT ?`, now, expLimit)
 		if err != nil {
@@ -1221,12 +1240,13 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 		type exp struct {
 			id, inputN uint64
 			camp       string
+			crashes    int
 		}
 		var expired []exp
 		for rows.Next() {
 			var e exp
 			var id int64
-			if err := rows.Scan(&id, &e.camp, &e.inputN); err != nil {
+			if err := rows.Scan(&id, &e.camp, &e.inputN, &e.crashes); err != nil {
 				rows.Close()
 				return out, false, err
 			}
@@ -1252,11 +1272,13 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 				continue
 			}
 			leaseSec := leaseSecondsForConfig(cfg)
-			// Clear predecessor prove before / with ownership transfer.
-			clearLeaseProven(e.camp, int64(e.id))
+			// Seeds and edges belong to the previous lease. A proved crash does not.
+			if e.crashes <= 0 && peekLeaseProven(e.camp, int64(e.id)).CrashesOK <= 0 {
+				clearLeaseProven(e.camp, int64(e.id))
+			}
 			res, err := s.DB.ExecContext(ctx,
 				`UPDATE fuzz_work_items SET status='leased', lease_owner=?, lease_until=?, updated_at=?,
-				     hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
+				     hunt_proven_seeds=0, hunt_proven_edges=0,
 				     hunt_proven_engine='', hunt_proven_engine_ver=''
 				 WHERE id=? AND campaign_id=? AND status='leased' AND lease_until < ?`,
 				workerID, now+leaseSec, now, int64(e.id), e.camp, now)
@@ -1377,10 +1399,15 @@ func (s *Service) ReleaseWorkLease(ctx context.Context, campaignID string, itemI
 		return false, fmt.Errorf("poolfuzz: release lease requires campaign_id, item_id, worker_id")
 	}
 	now := time.Now().Unix()
+	var crashes int
+	_ = s.DB.QueryRowContext(ctx,
+		`SELECT COALESCE(hunt_proven_crashes,0) FROM fuzz_work_items
+		  WHERE id=? AND campaign_id=? AND status='leased' AND lease_owner=?`,
+		itemID, campaignID, workerID).Scan(&crashes)
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET status='pending', lease_owner='', lease_until=0, updated_at=?,
-		       hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
+		       hunt_proven_seeds=0, hunt_proven_edges=0,
 		       hunt_proven_engine='', hunt_proven_engine_ver=''
 		 WHERE id=? AND campaign_id=? AND status='leased' AND lease_owner=?`,
 		now, itemID, campaignID, workerID)
@@ -1389,7 +1416,9 @@ func (s *Service) ReleaseWorkLease(ctx context.Context, campaignID string, itemI
 	}
 	aff, _ := res.RowsAffected()
 	if aff > 0 {
-		clearLeaseProven(campaignID, itemID)
+		if crashes <= 0 && peekLeaseProven(campaignID, itemID).CrashesOK <= 0 {
+			clearLeaseProven(campaignID, itemID)
+		}
 		s.clearEmptyClaimCache()
 		return true, nil
 	}
@@ -1439,7 +1468,7 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET status='leased', lease_owner=?, lease_until=?, updated_at=?,
-		       hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
+		       hunt_proven_seeds=0, hunt_proven_edges=0,
 		       hunt_proven_engine='', hunt_proven_engine_ver=''
 		 WHERE id = (
 		   SELECT id FROM fuzz_work_items
@@ -1898,7 +1927,7 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 		 WHERE id=? AND campaign_id=?
 		   AND status='leased'
 		   AND lease_owner=?`,
-			boolToInt(pass), req.DurationMS, strings.TrimSpace(req.Trap), now,
+			boolToInt(pass), req.DurationMS, sealedWorkNote(cfg, req.Trap), now,
 			minerBind, runSettleStatus, runSettleStatus,
 			req.ItemID, req.CampaignID, workerID)
 		if err != nil {
@@ -1979,7 +2008,7 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 			} else {
 				submitReq.InputBytes = expectedB
 			}
-			if skip, serr := s.crashFindingAlreadyKnown(ctx, req.CampaignID, submitReq); serr != nil {
+			if skip, serr := s.crashFindingAlreadyKnown(ctx, req.CampaignID, submitReq, cfg); serr != nil {
 				return serr
 			} else if skip {
 				novelFinding = false
@@ -2283,7 +2312,19 @@ func (s *Service) bountyAllowed(ctx context.Context, cfg map[string]any, finding
 
 // crashFindingAlreadyKnown reports whether this sanitizer/crash trap was already recorded
 // for the campaign (exact bytes or StableCrashBucket). Empty trap → not a crash novelty gate.
-func (s *Service) crashFindingAlreadyKnown(ctx context.Context, campaignID string, req SubmitRequest) (bool, error) {
+// sealedWorkNote is what a work row may store. The sanitizer text stays in the
+// customer box, not in last_error.
+func sealedWorkNote(cfg map[string]any, trap string) string {
+	if fuzzreport.Pub(cfg) == nil {
+		return strings.TrimSpace(trap)
+	}
+	if strings.TrimSpace(trap) == "" {
+		return ""
+	}
+	return "sealed"
+}
+
+func (s *Service) crashFindingAlreadyKnown(ctx context.Context, campaignID string, req SubmitRequest, cfg map[string]any) (bool, error) {
 	trap := strings.TrimSpace(req.Trap)
 	if trap == "" {
 		return false, nil
@@ -2293,6 +2334,9 @@ func (s *Service) crashFindingAlreadyKnown(ctx context.Context, campaignID strin
 	if len(req.InputBytes) > 0 {
 		u = fuzzengine.PackInputBytesToU64(req.InputBytes)
 		sha = fuzzengine.InputBytesSHA256(req.InputBytes)
+	}
+	if fuzzreport.Pub(cfg) != nil && sha != "" {
+		sha = fuzzreport.InputFingerprint(campaignID, sha)
 	}
 	if known, err := s.campaignCrashInputKnown(ctx, campaignID, u, sha); err != nil {
 		return false, err
@@ -2313,22 +2357,31 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 	var inputSHA string
 	var artifactPath string
 	var repro string
+	sealPub := fuzzreport.Pub(cfg)
 	if len(inputBytes) > 0 {
 		inputSHA = fuzzengine.InputBytesSHA256(inputBytes)
-		artifactPath = fuzzartifacts.WriteInputBytes(req.CampaignID, inputSHA, inputBytes)
-		if IsHuntCampaign(cfg) {
-			repro = fuzzupstream.ReproCmdHuntNative(inputBytes)
-		} else {
-			wasmHex := wasmHexFromConfig(cfg)
-			wasmPath := fuzzartifacts.WriteWasmHex(req.CampaignID, wasmHex)
-			repro = fuzzengine.ReproCmdBytes(wasmPath, inputBytes)
+		if sealPub == nil {
+			artifactPath = fuzzartifacts.WriteInputBytes(req.CampaignID, inputSHA, inputBytes)
+			if IsHuntCampaign(cfg) {
+				repro = fuzzupstream.ReproCmdHuntNative(inputBytes)
+			} else {
+				wasmHex := wasmHexFromConfig(cfg)
+				wasmPath := fuzzartifacts.WriteWasmHex(req.CampaignID, wasmHex)
+				repro = fuzzengine.ReproCmdBytes(wasmPath, inputBytes)
+			}
 		}
 	} else {
 		inputSHA = fuzzengine.InputSHA256(req.ActualInput)
-		wasmHex := wasmHexFromConfig(cfg)
-		wasmPath := fuzzartifacts.WriteWasmHex(req.CampaignID, wasmHex)
-		artifactPath = fuzzartifacts.WriteInput(req.CampaignID, inputSHA, req.ActualInput)
-		repro = fuzzengine.ReproCmdTool(wasmPath, req.ActualInput)
+		if sealPub == nil {
+			wasmHex := wasmHexFromConfig(cfg)
+			wasmPath := fuzzartifacts.WriteWasmHex(req.CampaignID, wasmHex)
+			artifactPath = fuzzartifacts.WriteInput(req.CampaignID, inputSHA, req.ActualInput)
+			repro = fuzzengine.ReproCmdTool(wasmPath, req.ActualInput)
+		}
+	}
+	rawSHA := inputSHA
+	if sealPub != nil {
+		inputSHA = fuzzreport.InputFingerprint(req.CampaignID, rawSHA)
 	}
 	ft, sev, title := fuzzengine.ClassifyCheckFail(req.ActualInput, hasWasm, sem)
 	if IsHuntCampaign(cfg) {
@@ -2346,8 +2399,9 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 	severity = sev
 	findingID = fmt.Sprintf("finding-pool-%s-%d-%d", req.CampaignID, req.ItemID, now)
 	op, itemID, qty := fuzzengine.WasmCheckInputParts(req.ActualInput)
-	wasmHex := wasmHexFromConfig(cfg)
-	_ = fuzzartifacts.WriteWasmHex(req.CampaignID, wasmHex)
+	if sealPub == nil {
+		_ = fuzzartifacts.WriteWasmHex(req.CampaignID, wasmHexFromConfig(cfg))
+	}
 	triage := fuzzengine.ClassifyFinding(ft, sev)
 	detailMap := map[string]any{
 		"source":          "pool_fuzz_worker_v2",
@@ -2367,9 +2421,14 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 		"triage_label":    triage.Label,
 		"zero_day_hint":   triage.ZeroDayHint,
 	}
+	var crashDedup string
 	if trap := strings.TrimSpace(req.Trap); trap != "" {
 		if key := fuzzengine.StableCrashBucket(ft, trap); key != "" && key != "crash|generic" {
-			detailMap["stable_crash_key"] = key
+			if sealPub != nil {
+				crashDedup = fuzzreport.BucketToken(req.CampaignID, key)
+			} else {
+				detailMap["stable_crash_key"] = key
+			}
 		}
 	}
 	if isCanary, _ := s.workItemIsCanary(ctx, req.CampaignID, req.ItemID); isCanary {
@@ -2406,12 +2465,25 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 		detailMap["guard_pack"] = gp
 		detailMap["explain"] = fuzzingcli.ExplainPackFinding(gp, title, title)
 	}
+	storedTitle := title
 	detail, _ := json.Marshal(detailMap)
+	if sealPub != nil {
+		detailMap["title"] = title
+		detailMap["input_sha256"] = rawSHA
+		env, eerr := fuzzreport.Envelope(sealPub, detailMap, crashDedup)
+		if eerr != nil {
+			return "", "", "", eerr
+		}
+		detail = []byte(env)
+		storedTitle = "sealed"
+		artifactPath = ""
+		repro = ""
+	}
 	_, err = s.DB.ExecContext(ctx,
 		`INSERT OR IGNORE INTO fuzz_findings
 		 (id, campaign_id, finding_type, severity, title, input_sha256, artifact_path, repro_cmd, detail_json, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		findingID, req.CampaignID, ft, sev, title, inputSHA, artifactPath, repro, string(detail), now)
+		findingID, req.CampaignID, ft, sev, storedTitle, inputSHA, artifactPath, repro, string(detail), now)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -2437,7 +2509,11 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 			}
 		}
 		ib := inputBytes
-		if len(ib) == 0 {
+		if sealPub != nil {
+			ib = nil
+			upstream = ""
+			guard = ""
+		} else if len(ib) == 0 {
 			ib = make([]byte, 8)
 			for i := 0; i < 8; i++ {
 				ib[i] = byte(req.ActualInput >> (8 * i))

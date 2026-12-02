@@ -24,6 +24,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/styles.css?v=20261117rc20" />
   <link rel="stylesheet" href="./assets/disclosure-ticker.css?v=20261123ffw" />
+  <link rel="stylesheet" href="./assets/winter.css?v=20261201frost" />
 </head>
 <body class="page-home page-home--net">
   <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
@@ -56,6 +57,10 @@
   </div>
 
   <main class="container">
+    <aside class="ws-ribbon" aria-label="Winter season">
+      <div class="ws-ribbon-title"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><strong>Frost Hash ’27</strong><span class="ws-ribbon-copy">A little winter on the network.</span></div>
+      <div class="ws-ribbon-actions"><span class="ws-season-dates">Soon</span><a class="ws-events-link" href="#winter-events">Events</a><button class="ws-snow-toggle" type="button" data-ws-snow aria-pressed="true"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><span data-ws-snow-label>Snow on</span></button></div>
+    </aside>
     <section class="hero glass home-hero" data-home-screen aria-label="HackMe hero">
       <div class="home-hero-shine" aria-hidden="true"></div>
       <div class="hs-brand">
@@ -180,6 +185,19 @@
       </div>
     </section>
 
+    <section id="winter-events" class="panel glass ws-calendar" aria-labelledby="ws-calendar-title">
+      <div class="ws-calendar-heading">
+        <div>
+          <p class="ws-kicker"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg> FROST HASH ’27</p>
+          <h2 id="ws-calendar-title">Winter calendar</h2>
+          <p class="subtle">The programme is not dated yet.</p>
+        </div>
+        <div class="ws-calendar-side"><span class="ws-draft-label">Soon</span></div>
+      </div>
+      <div class="ws-event-grid" data-ws-events></div>
+      <p class="ws-calendar-note">Cards below are placeholders. Dates land when the season is actually scheduled.</p>
+    </section>
+
     <section id="pool" class="panel glass home-pool">
       <div class="panel-head">
         <h2>Live pool</h2>
@@ -237,5 +255,6 @@
   <script src="./assets/site-shell.js?v=20261123ffw"></script>
   <script src="./assets/app.js?v=20261117rc20"></script>
   <script src="./assets/home-hero.js?v=20261117rc20"></script>
+  <script src="./assets/winter.js?v=20261201frost"></script>
 </body>
 </html>

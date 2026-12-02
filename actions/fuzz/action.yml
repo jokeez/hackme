@@ -173,7 +173,7 @@ runs:
         HFA_URL: ${{ inputs.hackme-url }}
         HFA_PUBLISH_LABEL: ${{ inputs.publish-label }}
         HFA_LABEL: ${{ github.repository }}${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || format('@{0}', github.ref_name) }}
-        HFA_REF_PROTECTED: ${{ github.ref_protected }}
+        HFA_REF_PROTECTED: ${{ github.ref_type == 'branch' && github.ref_protected }}
         HFA_PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         HFA_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         HFA_BASE_REPO: ${{ github.repository }}

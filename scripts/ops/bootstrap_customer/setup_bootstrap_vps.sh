@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run ON bootstrap VPS (root) — customer node + bot. Idempotent.
 set -euo pipefail
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 INSTALL="${BOOTSTRAP_INSTALL:-/opt/hackme-bootstrap}"
 VER="${VER:-0.1.0-rc11s}"
 AUTH_BASE="${AUTH_BASE:-https://hackme.tech}"
@@ -92,8 +94,9 @@ for i in $(seq 1 90); do
   sleep 2
 done
 
-curl -fsS --max-time 15 http://127.0.0.1:8080/api/wallet \
-  -H "X-Hackme-Admin-Token: $(grep '^HACKME_ADMIN_TOKEN=' $INSTALL/.env | cut -d= -f2-)" | jq -c '{address,balance_hmc,balance_on_chain_hmc}' || true
+_admin="$(grep -m1 '^HACKME_ADMIN_TOKEN=' "$INSTALL/.env" | cut -d= -f2- | tr -d '\r\n')"
+hackme_curl_token "X-Hackme-Admin-Token" "$_admin" -fsS --max-time 15 http://127.0.0.1:8080/api/wallet \
+  | jq -c '{address,balance_hmc,balance_on_chain_hmc}' || true
 
 # Mirror canonical on-chain balance into local wallet row for fuzz escrow spends (follower/desktop).
 python3 <<'PY' "$INSTALL"

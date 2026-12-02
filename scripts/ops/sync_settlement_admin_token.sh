@@ -9,6 +9,9 @@
 #   NODE_SSH=hackme-vps bash scripts/ops/sync_settlement_admin_token.sh
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NODE_SSH="${NODE_SSH:-}"
 DEPLOY="${NODE_DEPLOY_DIR:-/opt/hackme}"
@@ -55,11 +58,10 @@ if id hackme &>/dev/null; then
 fi
 
 chain_base="${CHAIN_BASE:-http://127.0.0.1:18080}"
-code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
-  "${chain_base}/api/tx/send" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: ${node_token}" \
-  -d '{"tx_type":"transfer_v1","from":"HMC-probe","to":"HMC-probe","amount_units":1,"fee_units":1000,"nonce":0,"timestamp_unix":1}' 2>/dev/null || echo 000)"
+code="$(hackme_curl_token "X-Hackme-Admin-Token" "${node_token}" -sS -o /dev/null -w '%{http_code}' -X POST \
+ "${chain_base}/api/tx/send" \
+ -H "Content-Type: application/json" \
+ -d '{"tx_type":"transfer_v1","from":"HMC-probe","to":"HMC-probe","amount_units":1,"fee_units":1000,"nonce":0,"timestamp_unix":1}' 2>/dev/null || echo 000)"
 if [[ "$code" == "401" ]]; then
   echo "[sync-settle-token] ERROR: node still returns 401 with synced token" >&2
   exit 2

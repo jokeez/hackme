@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Push bootstrap node pool campaigns to production coordinator.
 set -euo pipefail
+
+# shellcheck source=../lib/curl_secret.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/curl_secret.sh"
 INSTALL="${BOOTSTRAP_INSTALL:-/opt/hackme-bootstrap}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 COORD="${HACKME_POOL_COORDINATOR_URL:-https://hackme.tech/pool/coordinator}"
@@ -49,11 +52,10 @@ PY
   cid="$(jq -r '.id' <<<"$body")"
   echo "[bootstrap-resync] POST $cid"
   # Bound wait: coordinator campaign create can stall; never hang the Dig place bot.
-  code="$(curl -sS --connect-timeout 10 --max-time "${RESYNC_CURL_MAX_TIME:-45}" \
-    -o /tmp/bootstrap-resync-out.json -w '%{http_code}' -X POST "$COORD/api/fuzz/pool/campaigns" \
-    -H "Content-Type: application/json" \
-    -H "X-Hackme-Admin-Token: $COORD_ADMIN" \
-    -d "$body" || true)"
+  code="$(hackme_curl_token "X-Hackme-Admin-Token" "$COORD_ADMIN" -sS --connect-timeout 10 --max-time "${RESYNC_CURL_MAX_TIME:-45}" \
+ -o /tmp/bootstrap-resync-out.json -w '%{http_code}' -X POST "$COORD/api/fuzz/pool/campaigns" \
+ -H "Content-Type: application/json" \
+ -d "$body" || true)"
   if [[ "$code" != "200" ]]; then
     echo "[bootstrap-resync] FAIL HTTP $code: $(head -c 500 /tmp/bootstrap-resync-out.json 2>/dev/null)" >&2
     exit 1

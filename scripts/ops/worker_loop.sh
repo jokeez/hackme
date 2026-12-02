@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 # Resilient coordinator worker loop:
 # - claim -> submit cycle
 # - adaptive backoff on 429/409/network errors
@@ -182,11 +185,10 @@ if remain>0.01:
 api_post() {
   local path="$1"
   local body="$2"
-  curl -sS --connect-timeout 15 --max-time "${HACKME_WORKER_HTTP_MAX_SEC:-120}" \
-    -X POST "${COORD_URL}${path}" \
-    -H "Content-Type: application/json" \
-    -H "X-Hackme-Admin-Token: ${TOKEN}" \
-    -d "$body"
+  hackme_curl_token "X-Hackme-Admin-Token" "${TOKEN}" -sS --connect-timeout 15 --max-time "${HACKME_WORKER_HTTP_MAX_SEC:-120}" \
+ -X POST "${COORD_URL}${path}" \
+ -H "Content-Type: application/json" \
+ -d "$body"
 }
 
 sleep_backoff() {

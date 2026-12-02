@@ -17,6 +17,9 @@
 #   WAIT_SEC             max wait for pool progress (default max(900, MIN_DONE*lease*2))
 #   OUT                  report directory (default reports/customer-hunt/<stamp>)
 set -euo pipefail
+
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
@@ -65,11 +68,11 @@ require_cmd() { command -v "$1" >/dev/null 2>&1 || {
 require_cmd curl
 require_cmd jq
 
-hdr=(-H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" -H "Content-Type: application/json")
+hdr=(-H "Content-Type: application/json")
 log() { echo "[customer-hunt $(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 
 log "1/4 inventory $REPO"
-INV="$(curl -fsS --max-time 120 -X POST "${NODE}/api/hunt/inventory" \
+INV="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN_TOKEN" -fsS --max-time 120 -X POST "${NODE}/api/hunt/inventory" \
   "${hdr[@]}" \
   -d "$(jq -nc --arg p "$REPO" '{path:$p, max_files:400}')")"
 echo "$INV" | jq . >"$OUT/inventory.json"
@@ -85,7 +88,7 @@ log "2/4 harness build $SOURCE_REL"
 repo_obj="$(jq -nc --arg p "$REPO" --arg u "$GIT_URL" --arg r "$GIT_REF" '
   {path:$p} + (if $u != "" then {git_url:$u} else {} end) + (if $r != "" then {ref:$r} else {} end)
 ')"
-BUILD="$(curl -fsS --max-time 600 -X POST "${NODE}/api/hunt/harness/build" \
+BUILD="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN_TOKEN" -fsS --max-time 600 -X POST "${NODE}/api/hunt/harness/build" \
   "${hdr[@]}" \
   -d "$(jq -nc --argjson repo "$repo_obj" --arg s "$SOURCE_REL" \
     '{repo:$repo, source_rel:$s, template_accept:false}')")"
@@ -103,7 +106,7 @@ TITLE="Customer Hunt · $(basename "$REPO") · ${PACKAGE}"
 log "3/4 create $PACKAGE pool campaign $CID (shards=$SHARDS)"
 # CampaignConfig stamps hunt_engine=libfuzzer + fleet profile for lite/inventory.
 log "hunt_engine=${HUNT_ENGINE} (CampaignConfig ApplyCoverageEngineDefaults)"
-CREATE="$(curl -fsS --max-time 900 -X POST "${NODE}/api/hunt/campaigns" \
+CREATE="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN_TOKEN" -fsS --max-time 900 -X POST "${NODE}/api/hunt/campaigns" \
   "${hdr[@]}" \
   -d "$(jq -nc \
     --arg id "$CID" \
@@ -146,12 +149,12 @@ deadline=$((SECONDS + WAIT_SEC))
 DONE=0
 while ((SECONDS < deadline)); do
   if [[ -n "$COORD" ]]; then
-    PROG="$(curl -fsS --max-time 15 -H "X-Hackme-Admin-Token: ${HACKME_COORDINATOR_ADMIN_TOKEN:-${HACKME_POOL_COORDINATOR_TOKEN:-}}" "${COORD%/}/api/fuzz/pool/campaigns/progress?id=${CID}" 2>/dev/null || echo '{}')"
+    _coord_tok="${HACKME_COORDINATOR_ADMIN_TOKEN:-${HACKME_POOL_COORDINATOR_TOKEN:-}}"
+    PROG="$(hackme_curl_token "X-Hackme-Admin-Token" "$_coord_tok" -fsS --max-time 15 "${COORD%/}/api/fuzz/pool/campaigns/progress?id=${CID}" 2>/dev/null || echo '{}')"
     DONE="$(echo "$PROG" | jq -r '.runs_done // .done // 0' 2>/dev/null || echo 0)"
   else
-    DONE="$(curl -fsS --max-time 15 "${NODE}/api/fuzz/campaigns/${CID}" \
-      -H "X-Hackme-Admin-Token: ${ADMIN_TOKEN}" \
-      | jq -r '.campaign.summary.runs_done // 0' 2>/dev/null || echo 0)"
+    DONE="$(hackme_curl_token "X-Hackme-Admin-Token" "${ADMIN_TOKEN}" -fsS --max-time 15 "${NODE}/api/fuzz/campaigns/${CID}" \
+ | jq -r '.campaign.summary.runs_done // 0' 2>/dev/null || echo 0)"
   fi
   if [[ "${DONE:-0}" -ge "$MIN_DONE" ]]; then
     break

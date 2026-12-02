@@ -22,7 +22,8 @@ const (
 	// show up in `ps` and in workflow logs.
 	reportTokenEnv = "HACKME_REPORT_TOKEN"
 
-	maxAPIBody = 1 << 20
+	maxAPIBody          = 1 << 20
+	gateReadMaxAttempts = 4
 )
 
 var campaignIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
@@ -250,6 +251,10 @@ func WaitGate(ctx context.Context, c *gateClient, o GateOptions) (*GateResult, e
 	minRuns := o.MinRunsDone
 	if minRuns < 0 {
 		minRuns = res.BudgetRuns
+		if minRuns <= 0 {
+			res.Reasons = append(res.Reasons, "campaign reports no positive budget_runs; full-budget requirement cannot be checked")
+			return res, nil
+		}
 	}
 	q := url.Values{}
 	q.Set("max_critical", strconv.Itoa(o.MaxCritical))
@@ -260,8 +265,22 @@ func WaitGate(ctx context.Context, c *gateClient, o GateOptions) (*GateResult, e
 	// long wait starve it.
 	gctx, gcancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer gcancel()
-	if err := c.getJSON(gctx, gatePath, q, &g); err != nil {
-		return nil, err
+	// Retry only this idempotent GET, never the paid create. A temporary
+	// outage after completion must not discard the verdict immediately.
+	for attempt := 1; ; attempt++ {
+		err := c.getJSON(gctx, gatePath, q, &g)
+		if err == nil {
+			break
+		}
+		if gctx.Err() != nil {
+			return nil, gctx.Err()
+		}
+		if !errors.Is(err, errTransient) || attempt >= gateReadMaxAttempts {
+			return nil, err
+		}
+		if err := c.sleep(gctx, o.Poll); err != nil {
+			return nil, err
+		}
 	}
 	res.Pass = g.Pass
 	res.Reasons = append(res.Reasons, g.Reasons...)

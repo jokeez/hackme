@@ -97,7 +97,7 @@ run("systemctl daemon-reload && systemctl enable hackme-bootstrap-bot.timer && s
 run(f"setsid bash {install}/scripts/bootstrap_customer/bootstrap_bot.sh >> {install}/logs/bootstrap/first_order.nohup.log 2>&1 &", timeout=30)
 
 run(f"systemctl is-active hackme-bootstrap-node.service; systemctl list-timers hackme-bootstrap-bot.timer --no-pager | tail -3")
-run(f"curl -fsS http://127.0.0.1:8080/api/wallet -H \"X-Hackme-Admin-Token: $(grep '^HACKME_ADMIN_TOKEN=' {install}/.env | cut -d= -f2-)\" 2>/dev/null | head -c 400 || true")
+run(f"tok=$(grep -m1 '^HACKME_ADMIN_TOKEN=' {install}/.env | cut -d= -f2- | tr -d '\\r\\n'); printf 'header = \"X-Hackme-Admin-Token: %s\"\\n' \"$tok\" | curl --config - -fsS http://127.0.0.1:8080/api/wallet 2>/dev/null | head -c 400 || true")
 
 sftp.close()
 c.close()

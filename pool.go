@@ -2172,6 +2172,7 @@ func (a *app) handleWorkByWallet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": false, "reason": "coordinator_unavailable", "message": err.Error(), "address": addr})
 		return
 	}
+	redactPublicByWallet(out)
 	writeJSON(w, out)
 }
 

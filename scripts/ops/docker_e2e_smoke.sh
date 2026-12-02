@@ -5,6 +5,9 @@
 #
 #   bash scripts/ops/docker_e2e_smoke.sh
 set -euo pipefail
+
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
@@ -110,10 +113,9 @@ docker exec "$cid" bash -lc '
 
 echo "[e2e] POST /api/worker/start (mine + hybrid Dig; auto-repair seed perms)"
 resp="$(mktemp)"
-code="$(curl -sS -o "$resp" -w '%{http_code}' -X POST "$NODE_URL/api/worker/start" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: $ADMIN" \
-  -d "{\"coord_url\":\"http://coordinator:8081\",\"coord_token\":\"$WORKER\"}")"
+code="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o "$resp" -w '%{http_code}' -X POST "$NODE_URL/api/worker/start" \
+ -H "Content-Type: application/json" \
+ -d "{\"coord_url\":\"http://coordinator:8081\",\"coord_token\":\"$WORKER\"}")"
 echo "[e2e] worker/start HTTP $code body=$(head -c 400 "$resp")"
 [[ "$code" == "200" ]] || { cat "$resp"; exit 1; }
 if grep -qi 'permissions too open\|miner_seed_invalid\|minersign_binary_missing\|hybrid_required' "$resp"; then
@@ -128,7 +130,7 @@ mode="$(awk '{print $1}' /tmp/hackme-e2e-seed-mode.txt)"
 echo "[e2e] wait worker heartbeat on coordinator"
 hb_ok=0
 for i in $(seq 1 60); do
-  stats="$(curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" "$COORD_URL/api/work/stats" 2>/dev/null || true)"
+  stats="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS "$COORD_URL/api/work/stats" 2>/dev/null || true)"
   if printf '%s' "$stats" | python3 -c 'import sys,json; d=json.load(sys.stdin); w=d.get("workers") or d.get("online") or 0; raise SystemExit(0 if (isinstance(w,int) and w>0) or (isinstance(w,dict) and len(w)>0) or int(d.get("workers_online") or d.get("online_workers") or 0)>0 else 1)' 2>/dev/null; then
     hb_ok=1
     echo "[e2e] work/stats $(head -c 240 <<<"$stats")"
@@ -139,12 +141,11 @@ done
 [[ "$hb_ok" == "1" ]] || echo "[e2e] WARN: no worker heartbeat yet (continuing)"
 
 echo "[e2e] wallet / local-auth"
-curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" "$NODE_URL/api/wallet" | head -c 300; echo
+hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS "$NODE_URL/api/wallet" | head -c 300; echo
 docker exec "$cid" curl -fsS "http://127.0.0.1:8080/api/desktop/local-auth" | head -c 240; echo
 
 echo "[e2e] POST /api/genesis + fund wallet (treasury/lab) for customer orders"
-code="$(curl -sS -o "$resp" -w '%{http_code}' -X POST "$NODE_URL/api/genesis" \
-  -H "X-Hackme-Admin-Token: $ADMIN")"
+code="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o "$resp" -w '%{http_code}' -X POST "$NODE_URL/api/genesis")"
 echo "[e2e] genesis HTTP $code $(head -c 200 "$resp")"
 [[ "$code" == "200" ]] || { cat "$resp"; exit 1; }
 docker exec -i "$cid" python3 -c '
@@ -160,16 +161,15 @@ cur.execute("UPDATE accounts SET balance_units=? WHERE address=?", (units, row[0
 con.commit()
 print("wallet funded", row[0], "units", units)
 '
-wbal="$(curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" "$NODE_URL/api/wallet" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("balance_orders_spendable_hmc") or d.get("balance_hmc") or d.get("balance_local_mirror_hmc"))')"
+wbal="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS "$NODE_URL/api/wallet" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("balance_orders_spendable_hmc") or d.get("balance_hmc") or d.get("balance_local_mirror_hmc"))')"
 echo "[e2e] spendable_hmc=$wbal"
 
 echo "[e2e] POST /api/tasks (developer/admin PoH order; via container loopback — desktop CSRF gate)"
 task_body='{"id":"e2e-order-'"$(date +%s)"'","kind":"synthetic_poh_v1","reward_hmc":0.05,"difficulty_score":1,"target_solves":1,"wasm_check_hex":"0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b","payer_ref":"e2e"}'
 # Host→published-port is not loopback inside the container (docker NAT); desktop mutating routes need 127.0.0.1.
-code="$(docker exec -i "$cid" curl -sS -o /tmp/e2e-tasks.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/tasks" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: $ADMIN" \
-  -d "$task_body")"
+code="$(docker exec -i "$cid" hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o /tmp/e2e-tasks.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/tasks" \
+ -H "Content-Type: application/json" \
+ -d "$task_body")"
 docker exec "$cid" cat /tmp/e2e-tasks.json >"$resp"
 echo "[e2e] tasks HTTP $code $(head -c 240 "$resp")"
 [[ "$code" == "200" || "$code" == "201" ]] || { cat "$resp"; exit 1; }
@@ -204,10 +204,9 @@ print(json.dumps({
   "wasm_check_hex": "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
 }))
 ')"
-code="$(docker exec -i "$cid" curl -sS -o /tmp/e2e-audit.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/security-audit" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: $ADMIN" \
-  -d "$audit_body")"
+code="$(docker exec -i "$cid" hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o /tmp/e2e-audit.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/security-audit" \
+ -H "Content-Type: application/json" \
+ -d "$audit_body")"
 docker exec "$cid" cat /tmp/e2e-audit.json >"$resp"
 echo "[e2e] security-audit HTTP $code $(head -c 500 "$resp")"
 [[ "$code" == "200" ]] || { cat "$resp"; "${COMPOSE[@]}" logs --tail 60 node; exit 1; }
@@ -220,11 +219,11 @@ runs_ok=0
 last_runs=0
 for i in $(seq 1 90); do
   # Admin list / campaign pulse
-  prog="$(curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" \
-    "$COORD_URL/api/fuzz/pool/campaigns/progress?id=$CAMPAIGN_ID" 2>/dev/null || true)"
+  prog="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS \
+ "$COORD_URL/api/fuzz/pool/campaigns/progress?id=$CAMPAIGN_ID" 2>/dev/null || true)"
   if [[ -z "$prog" ]]; then
-    prog="$(curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" \
-      "$COORD_URL/api/fuzz/campaigns/$CAMPAIGN_ID" 2>/dev/null || true)"
+    prog="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS \
+ "$COORD_URL/api/fuzz/campaigns/$CAMPAIGN_ID" 2>/dev/null || true)"
   fi
   last_runs="$(printf '%s' "$prog" | python3 -c 'import sys,json
 try:
@@ -243,8 +242,8 @@ print(int(r or 0))' 2>/dev/null || echo 0)"
     break
   fi
   # Node pulse may mirror after pool sync
-  nprog="$(curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" \
-    "$NODE_URL/api/fuzz/campaigns/$CAMPAIGN_ID/pulse" 2>/dev/null || true)"
+  nprog="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS \
+ "$NODE_URL/api/fuzz/campaigns/$CAMPAIGN_ID/pulse" 2>/dev/null || true)"
   nruns="$(printf '%s' "$nprog" | python3 -c 'import sys,json
 try:
   d=json.load(sys.stdin)
@@ -269,17 +268,17 @@ if [[ "$runs_ok" != "1" ]]; then
   echo "[e2e] FAIL: Dig runs_done stuck at 0" >&2
   "${COMPOSE[@]}" logs --tail 100 node >&2 || true
   "${COMPOSE[@]}" logs --tail 60 coordinator >&2 || true
-  curl -sS -H "X-Hackme-Admin-Token: $ADMIN" "$COORD_URL/api/fuzz/pool/stats" >&2 || true
+  hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS "$COORD_URL/api/fuzz/pool/stats" >&2 || true
   exit 1
 fi
 
 echo "[e2e] wait Dig near budget / settle path (runs_done>=$BUDGET_RUNS or completed)"
 done_ok=0
 for i in $(seq 1 120); do
-  prog="$(curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" \
-    "$COORD_URL/api/fuzz/pool/campaigns/progress?id=$CAMPAIGN_ID" 2>/dev/null \
-    || curl -fsS -H "X-Hackme-Admin-Token: $ADMIN" "$COORD_URL/api/fuzz/campaigns/$CAMPAIGN_ID" 2>/dev/null \
-    || true)"
+  prog="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -fsS \
+ "$COORD_URL/api/fuzz/pool/campaigns/progress?id=$CAMPAIGN_ID" 2>/dev/null \
+ || curl -fsS "$COORD_URL/api/fuzz/campaigns/$CAMPAIGN_ID" 2>/dev/null \
+ || true)"
   eval "$(printf '%s' "$prog" | python3 -c 'import sys,json
 try:
   d=json.load(sys.stdin)
@@ -302,8 +301,8 @@ done
 [[ "$done_ok" == "1" ]] || echo "[e2e] WARN: Dig not fully completed yet runs=${runs:-0} status=${status:-?} (partial Dig OK if runs_done>0)"
 
 echo "[e2e] settle pull / outbox (no 403)"
-settle_code="$(curl -sS -o "$resp" -w '%{http_code}' -H "X-Hackme-Admin-Token: $ADMIN" \
-  "$COORD_URL/api/fuzz/pool/settle/outbox" 2>/dev/null || echo 000)"
+settle_code="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o "$resp" -w '%{http_code}' \
+ "$COORD_URL/api/fuzz/pool/settle/outbox" 2>/dev/null || echo 000)"
 echo "[e2e] settle outbox HTTP $settle_code $(head -c 240 "$resp")"
 if [[ "$settle_code" == "403" || "$settle_code" == "401" ]]; then
   echo "[e2e] FAIL: settle outbox auth $settle_code (miner/admin token path broken)" >&2
@@ -311,20 +310,19 @@ if [[ "$settle_code" == "403" || "$settle_code" == "401" ]]; then
   exit 1
 fi
 # Node settle pull endpoint / status
-node_settle="$(curl -sS -o "$resp" -w '%{http_code}' -H "X-Hackme-Admin-Token: $ADMIN" \
-  "$NODE_URL/api/fuzz/campaigns/$CAMPAIGN_ID" 2>/dev/null || echo 000)"
+node_settle="$(hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o "$resp" -w '%{http_code}' \
+ "$NODE_URL/api/fuzz/campaigns/$CAMPAIGN_ID" 2>/dev/null || echo 000)"
 echo "[e2e] node campaign HTTP $node_settle $(head -c 240 "$resp")"
 [[ "$node_settle" != "403" && "$node_settle" != "401" ]] || { echo "[e2e] FAIL: node campaign 403"; exit 1; }
 
 echo "[e2e] publish-token harness gate (customer Orders path)"
 # Publish secret rides X-Hackme-Admin-Token (same carrier as live Orders); body can fail validation but auth must pass.
 PUB_HASH="$(printf 'e2e-harness-%s' "$CAMPAIGN_ID" | sha256sum | awk '{print $1}')"
-harness_code="$(curl -sS -o "$resp" -w '%{http_code}' -X POST "$COORD_URL/api/fuzz/pool/hunt/harness" \
-  -H "Content-Type: application/octet-stream" \
-  -H "X-Hackme-Harness-Hash: $PUB_HASH" \
-  -H "X-Hackme-Source-Rel: e2e/customer" \
-  -H "X-Hackme-Admin-Token: $PUBLISH" \
-  --data-binary $'not-a-real-harness' || echo 000)"
+harness_code="$(hackme_curl_token "X-Hackme-Admin-Token" "$PUBLISH" -sS -o "$resp" -w '%{http_code}' -X POST "$COORD_URL/api/fuzz/pool/hunt/harness" \
+ -H "Content-Type: application/octet-stream" \
+ -H "X-Hackme-Harness-Hash: $PUB_HASH" \
+ -H "X-Hackme-Source-Rel: e2e/customer" \
+ --data-binary $'not-a-real-harness' || echo 000)"
 echo "[e2e] harness publish HTTP $harness_code $(head -c 200 "$resp")"
 if [[ "$harness_code" == "401" || "$harness_code" == "403" ]]; then
   echo "[e2e] FAIL: publish token rejected on harness upload" >&2

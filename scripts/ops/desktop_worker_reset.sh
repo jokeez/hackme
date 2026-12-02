@@ -4,6 +4,9 @@
 # Otherwise uses local node API (may inherit stale GPU backend until node restart).
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
@@ -79,8 +82,7 @@ load_miner_seed_hex() {
 
 stop_all_workers() {
   echo "[worker-reset] stopping node-managed worker..."
-  curl -fsS -X POST "$BASE_URL/api/worker/stop" \
-    -H "X-Hackme-Admin-Token: ${HACKME_ADMIN_TOKEN}" >/dev/null 2>&1 || true
+  hackme_curl_token "X-Hackme-Admin-Token" "${HACKME_ADMIN_TOKEN}" -fsS -X POST "$BASE_URL/api/worker/stop" >/dev/null 2>&1 || true
 
   echo "[worker-reset] killing stray worker_loop / workerpoh processes..."
   # Exact binary names only — never `pkill -f workerpoh-cuda` (matches agent shells).
@@ -222,10 +224,9 @@ if backend.strip() and backend.strip() != "auto":
 print(json.dumps(body))
 PY
 )"
-resp="$(curl -fsS -X POST "$BASE_URL/api/worker/start" \
-  -H "Content-Type: application/json" \
-  -H "X-Hackme-Admin-Token: ${HACKME_ADMIN_TOKEN}" \
-  -d "$start_json")"
+resp="$(hackme_curl_token "X-Hackme-Admin-Token" "${HACKME_ADMIN_TOKEN}" -fsS -X POST "$BASE_URL/api/worker/start" \
+ -H "Content-Type: application/json" \
+ -d "$start_json")"
 echo "$resp" | jq . 2>/dev/null || echo "$resp"
 
 echo "[worker-reset] worker status:"

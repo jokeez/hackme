@@ -92,7 +92,11 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 	}
 	n := 0
 	for _, h := range hits {
-		pass := h.crashes > 0 || h.edges > 0
+		crashes := h.crashes
+		if crashes <= 0 && peekLeaseProven(h.campID, h.itemID).CrashesOK > 0 {
+			crashes = peekLeaseProven(h.campID, h.itemID).CrashesOK
+		}
+		pass := crashes > 0 || h.edges > 0
 		if err := s.forceCompleteWorkItem(ctx, h.campID, h.itemID, pass, "lease_churn_exhausted", now); err != nil {
 			return n, err
 		}
@@ -183,7 +187,11 @@ func (s *Service) ForceCompleteStalledNearDoneCampaigns(ctx context.Context, now
 			return n, err
 		}
 		for _, L := range left {
-			pass := L.crashes > 0 || L.edges > 0
+			crashes := L.crashes
+			if crashes <= 0 && peekLeaseProven(c.id, L.id).CrashesOK > 0 {
+				crashes = peekLeaseProven(c.id, L.id).CrashesOK
+			}
+			pass := crashes > 0 || L.edges > 0
 			if err := s.forceCompleteWorkItem(ctx, c.id, L.id, pass, "stalled_near_done_force_complete", now); err != nil {
 				return n, err
 			}

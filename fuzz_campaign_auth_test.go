@@ -284,3 +284,40 @@ func TestFuzzMinPerRunReturns402(t *testing.T) {
 		t.Fatal("failed MinPerRun create must roll back campaign row")
 	}
 }
+
+func TestFindingsIngestKeepsRuntimeSummary(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-auth-test")
+	const camp = "ingest-keep-runs"
+	seedFuzzCampaignWithReportToken(t, a, camp, "ingest-token")
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET summary_json=? WHERE id=?`, `{"runs_done":12,"edges":4}`, camp); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"findings": []map[string]any{{
+			"id": "finding-keep-1", "title": "kept", "severity": "low", "finding_type": "crash",
+		}},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/campaigns/"+camp+"/findings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "admin-secret-auth-test")
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaignIngestFindings(rec, req, camp)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ingest: %d %s", rec.Code, rec.Body.String())
+	}
+	var raw string
+	if err := db.QueryRow(`SELECT summary_json FROM fuzz_campaigns WHERE id=?`, camp).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var summary map[string]any
+	if err := json.Unmarshal([]byte(raw), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary["runs_done"] != float64(12) || summary["edges"] != float64(4) {
+		t.Fatalf("runtime summary wiped: %s", raw)
+	}
+	if summary["findings_total"] != float64(1) {
+		t.Fatalf("findings_total: %s", raw)
+	}
+}

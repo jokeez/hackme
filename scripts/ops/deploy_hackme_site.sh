@@ -138,7 +138,7 @@ publish_stable_pool_token() {
   if [[ -n "$ver" && -f "${ROOT_DIR}/dist/release_${ver}/linux/pool.miner.token" ]]; then
     src="${ROOT_DIR}/dist/release_${ver}/linux/pool.miner.token"
   else
-    # Prefer CURRENT_VERSION / published channel — sort -V picks rc21 over rc20 if a partial cut exists.
+    # Prefer CURRENT_VERSION / published channel — sort -V would pick a higher partial cut over the released one.
     cur=""
     [[ -f "${ROOT_DIR}/scripts/release/CURRENT_VERSION" ]] && cur="$(tr -d " \n\r" <"${ROOT_DIR}/scripts/release/CURRENT_VERSION" || true)"
     if [[ -n "$cur" && -f "${ROOT_DIR}/dist/release_${cur}/linux/pool.miner.token" ]]; then
@@ -212,6 +212,68 @@ if [[ "$code" == "200" ]]; then
 else
   echo "[deploy-hackme-site] WARN: unexpected HTTP ${code:-error}" >&2
 fi
+
+# A deleted page used to answer 200 with the home page (try_files fell back to
+# index.html), so a title check stays. Unknown paths must now be a real 404.
+echo "[deploy-hackme-site] content smoke (title match, catches try_files fallback)"
+home_title="$(curl -fsS --max-time 15 "https://hackme.tech/" 2>/dev/null \
+  | grep -oE '<title>[^<]*</title>' | head -1 || true)"
+smoke_bad=0
+smoke_n=0
+for f in "$ROOT_DIR"/web/site/*.html; do
+  name="$(basename "$f")"
+  case "$name" in healthz.html|404.html) continue ;; esac
+  want="$(grep -oE '<title>[^<]*</title>' "$f" | head -1 || true)"
+  [[ -z "$want" ]] && continue
+  # Some pages are deliberate redirects (developer-console.html -> downloads.html), so a
+  # 3xx is routing working, not a missing file. Only a 200 can hide the try_files
+  # fallback this check exists to catch.
+  body="$(curl -sS --max-time 12 -w '\n%{http_code}' "https://hackme.tech/${name}" 2>/dev/null || true)"
+  status="${body##*$'\n'}"
+  case "$status" in
+    3*) continue ;;
+    200) ;;
+    *)
+      echo "[deploy-hackme-site] FAIL ${name} returned HTTP ${status:-error}" >&2
+      smoke_n=$((smoke_n + 1)); smoke_bad=$((smoke_bad + 1)); continue ;;
+  esac
+  got="$(printf '%s' "${body%$'\n'*}" | grep -oE '<title>[^<]*</title>' | head -1 || true)"
+  smoke_n=$((smoke_n + 1))
+  if [[ "$got" != "$want" ]]; then
+    if [[ -n "$home_title" && "$got" == "$home_title" ]]; then
+      echo "[deploy-hackme-site] FAIL ${name} serves the home page — it is missing on the server" >&2
+    else
+      echo "[deploy-hackme-site] FAIL ${name} title mismatch: want ${want:-<none>} got ${got:-<none>}" >&2
+    fi
+    smoke_bad=$((smoke_bad + 1))
+  fi
+done
+if [[ "$smoke_bad" -gt 0 ]]; then
+  echo "[deploy-hackme-site] content smoke FAILED for ${smoke_bad}/${smoke_n} page(s)" >&2
+  exit 1
+fi
+echo "[deploy-hackme-site] content smoke PASS (${smoke_n} pages)"
+
+miss_body="$(mktemp)"
+miss_code="$(curl -sS -A "Mozilla/5.0" --max-time 15 -o "$miss_body" -w "%{http_code}" \
+  "https://hackme.tech/this-page-does-not-exist.html" || true)"
+if [[ "$miss_code" != "404" ]]; then
+  echo "[deploy-hackme-site] FAIL missing page returned HTTP ${miss_code:-error}, want 404" >&2
+  rm -f "$miss_body"
+  exit 1
+fi
+if grep -q "Your computer finds real security bugs" "$miss_body"; then
+  echo "[deploy-hackme-site] FAIL missing page still serves the homepage" >&2
+  rm -f "$miss_body"
+  exit 1
+fi
+if ! grep -q "This page is not on the site" "$miss_body"; then
+  echo "[deploy-hackme-site] FAIL missing page did not serve the not-found page" >&2
+  rm -f "$miss_body"
+  exit 1
+fi
+rm -f "$miss_body"
+echo "[deploy-hackme-site] missing-page smoke PASS (HTTP 404)"
 
 if command -v jq >/dev/null 2>&1; then
   wcode="$(curl -fsS --max-time 15 -o /dev/null -w "%{http_code}" "https://hackme.tech/api/wallet" || true)"

@@ -16,9 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"hackme/internal/chain"
 	"hackme/internal/fuzzengine"
 	"hackme/internal/fuzzescrow"
 	"hackme/internal/fuzzingcli"
+	"hackme/internal/fuzzreport"
 	"hackme/internal/logsafe"
 	"hackme/internal/poolfuzz"
 	"hackme/internal/poolsync"
@@ -1084,6 +1086,16 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		}
 	}
 	now := time.Now().Unix()
+	var prevSummary string
+	if err := a.db.QueryRowContext(r.Context(), `SELECT COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&prevSummary); err != nil {
+		if err == sql.ErrNoRows {
+			writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
+			return
+		}
+		writeAPIError(w, http.StatusInternalServerError, "campaign_load_failed", "campaign load failed", nil)
+		return
+	}
+	summary := mergeCampaignStatusSummary(parseMapJSON(prevSummary), req.Summary, status)
 	res, err := a.db.ExecContext(r.Context(),
 		`UPDATE fuzz_campaigns
 		 SET status=?,
@@ -1091,7 +1103,7 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		     started_at=CASE WHEN ?='running' AND started_at=0 THEN ? ELSE started_at END,
 		     completed_at=CASE WHEN ? IN ('completed','cancelled') THEN ? ELSE completed_at END
 		 WHERE id=?`,
-		status, marshalMapJSON(req.Summary), status, now, status, now, campaignID)
+		status, marshalMapJSON(summary), status, now, status, now, campaignID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "status_update_failed", "status update failed", nil)
 		return
@@ -1121,6 +1133,34 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 	writeJSON(w, map[string]any{"ok": true, "campaign": c})
 }
 
+// mergeCampaignStatusSummary keeps runtime counters (runs_done) when a running,
+// planned, or paused campaign is updated. A full replace used to drop them.
+// Completed and cancelled may replace the summary; cancelled stays reopenable.
+func mergeCampaignStatusSummary(prev, incoming map[string]any, status string) map[string]any {
+	switch status {
+	case "running", "planned", "paused":
+		if prev == nil {
+			prev = map[string]any{}
+		}
+		out := make(map[string]any, len(prev)+len(incoming))
+		for k, v := range prev {
+			out[k] = v
+		}
+		for k, v := range incoming {
+			if k == "runs_done" && v == nil {
+				continue
+			}
+			out[k] = v
+		}
+		return out
+	default:
+		if incoming == nil {
+			return prev
+		}
+		return incoming
+	}
+}
+
 func (a *app) fullCrashClassSeverityCounts(ctx context.Context, campaignID string) (critical, high, medium, low, info int, err error) {
 	rows, err := a.db.QueryContext(ctx, `SELECT finding_type, severity FROM fuzz_findings WHERE campaign_id=?`, campaignID)
 	if err != nil {
@@ -1143,21 +1183,88 @@ func (a *app) fullCrashClassSeverityCounts(ctx context.Context, campaignID strin
 }
 
 // rollbackNewCampaignEscrow refunds a create that already locked escrow and then failed.
+// The campaign row is deleted only after the escrow undo commits. A failed undo keeps
+// the row (status rollback_failed) so the locked funds stay joinable for a retry.
 func (a *app) rollbackNewCampaignEscrow(ctx context.Context, campaignID string) {
 	campaignID = strings.TrimSpace(campaignID)
 	if campaignID == "" {
 		return
 	}
+	// The Orders client often drops the connection while clang is still running, and
+	// Go cancels the request context. Undo on that context fails mid-transaction and
+	// used to delete the only row that pointed at the still-open escrow.
+	_ = ctx
+	rbCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if a.chain != nil {
 		// Full undo (escrow + v2 fee) while nothing was paid. Do not fall back to Cancel:
 		// Cancel keeps the platform fee, so a create that never ran would still charge ~10%.
-		if err := a.chain.RollbackUnstartedFuzzEscrow(ctx, campaignID); err != nil {
-			log.Printf("fuzz escrow: CRITICAL unstarted rollback failed %s: %s — leaving escrow open for ops (not cancelling; cancel would retain fee)",
-				logsafe.ID(campaignID), logsafe.Err(err))
+		if err := a.chain.RollbackUnstartedFuzzEscrow(rbCtx, campaignID); err != nil {
+			status := "rollback_failed"
+			if errors.Is(err, chain.ErrFuzzEscrowStarted) {
+				// Already paid or refunded: deleting the row would hide a live escrow,
+				// and retrying the unstarted undo can never succeed.
+				status = "rollback_blocked"
+			}
+			log.Printf("fuzz escrow: CRITICAL unstarted rollback failed %s: %s — keeping campaign row status=%s (not cancelling; cancel would retain fee)",
+				logsafe.ID(campaignID), logsafe.Err(err), status)
+			if a.db != nil {
+				_, _ = a.db.ExecContext(rbCtx, `UPDATE fuzz_campaigns SET status=?, completed_at=? WHERE id=?`,
+					status, time.Now().Unix(), campaignID)
+			}
+			return
 		}
 	}
 	if a.db != nil {
-		_, _ = a.db.ExecContext(ctx, `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
+		_, _ = a.db.ExecContext(rbCtx, `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
+	}
+}
+
+// retryFailedCampaignRollbacks retries undos that failed after the escrow was locked,
+// and undoes an open unpaid escrow whose campaign row is already gone.
+func (a *app) retryFailedCampaignRollbacks(ctx context.Context) {
+	if a == nil || a.db == nil || a.chain == nil {
+		return
+	}
+	rbCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	rows, err := a.db.QueryContext(rbCtx, `SELECT id FROM fuzz_campaigns WHERE status='rollback_failed' LIMIT 16`)
+	if err == nil {
+		var ids []string
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil && strings.TrimSpace(id) != "" {
+				ids = append(ids, id)
+			}
+		}
+		rows.Close()
+		for _, id := range ids {
+			a.rollbackNewCampaignEscrow(context.Background(), id)
+		}
+	}
+	orphans, err := a.db.QueryContext(rbCtx, `
+		SELECT e.campaign_id FROM fuzz_campaign_escrow e
+		WHERE e.status='open' AND e.runs_paid_units=0 AND e.bounty_paid_units=0
+		  AND COALESCE(e.crash_bonus_paid_units,0)=0 AND COALESCE(e.refunded_bounty_units,0)=0
+		  AND NOT EXISTS (SELECT 1 FROM fuzz_campaigns c WHERE c.id=e.campaign_id)
+		  AND COALESCE(e.created_at,0) > 0
+		  AND COALESCE(e.created_at,0) < ?
+		LIMIT 16`, time.Now().Unix()-120)
+	if err != nil {
+		return
+	}
+	defer orphans.Close()
+	var gone []string
+	for orphans.Next() {
+		var id string
+		if orphans.Scan(&id) == nil && strings.TrimSpace(id) != "" {
+			gone = append(gone, id)
+		}
+	}
+	for _, id := range gone {
+		if err := a.chain.RollbackUnstartedFuzzEscrow(rbCtx, id); err != nil {
+			log.Printf("fuzz escrow: orphan rollback still failed %s: %s", logsafe.ID(id), logsafe.Err(err))
+		}
 	}
 }
 
@@ -1251,6 +1358,15 @@ func hubPoolCampaign(cfg map[string]any) bool {
 	return false
 }
 
+// settleAuthEmptyAllowsClose is true when the publish-token pull was rejected
+// and the admin count proves this campaign has no pending settle rows.
+func settleAuthEmptyAllowsClose(pullErr error, adminPending int64, adminErr error) bool {
+	if pullErr == nil || !poolsync.SettleOutboxErrAuth(pullErr) || adminErr != nil {
+		return false
+	}
+	return adminPending == 0
+}
+
 // drainFuzzSettleBeforeClose pulls coordinator outbox with retries so a fast
 // pool campaign cannot finalize while settle rows are still in flight (yyjson
 // race: empty pull → close → 96 run rows land → stuck forever / block head).
@@ -1277,12 +1393,23 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 		scoped := poolsync.OrdersPublishToken() != "" || strings.TrimSpace(campaignID) != ""
 		err := a.pullFuzzSettleOutboxWindow(ctx, campaignID, scoped)
 		if err != nil && !errors.Is(err, errSettleOutboxUndrainableHead) {
-			log.Printf("fuzz escrow: refuse %s %s: settle pull failed: %s",
-				logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
-			// Auth failures (403/401) must not retry-storm close drains.
+			// Publish-token 403 on a legacy row is not proof that miners are unpaid.
+			// An admin count of zero means the outbox is empty and close can refund.
 			if poolsync.SettleOutboxErrAuth(err) {
+				n, nerr := poolsync.CountPendingSettleOutboxAdmin(ctx, campaignID)
+				if settleAuthEmptyAllowsClose(err, n, nerr) {
+					emptyStreak++
+					if emptyStreak < 2 {
+						continue
+					}
+					return true
+				}
+				log.Printf("fuzz escrow: refuse %s %s: settle pull unauthorized and outbox not proven empty: %s",
+					logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
 				return false
 			}
+			log.Printf("fuzz escrow: refuse %s %s: settle pull failed: %s",
+				logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
 			// Transient edge noise — keep trying within the window.
 			if poolsync.SettleOutboxErrTransient(err) && attempt+1 < maxAttempts {
 				emptyStreak = 0
@@ -1610,12 +1737,20 @@ func (a *app) handleFuzzCampaignCorpus(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	defer rows.Close()
+	sealed := false
+	if c, err := a.getFuzzCampaign(r.Context(), campaignID); err == nil {
+		sealed = fuzzreport.Pub(c.Config) != nil
+	}
 	out := make([]fuzzCorpusRow, 0, limit)
 	for rows.Next() {
 		var row fuzzCorpusRow
 		if err := rows.Scan(&row.CampaignID, &row.InputSHA256, &row.FirstSeenAt, &row.LastSeenAt, &row.Hits, &row.LastFinding, &row.ArtifactPath); err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "corpus_decode_failed", "corpus decode failed", nil)
 			return
+		}
+		if sealed {
+			row.InputSHA256 = ""
+			row.ArtifactPath = ""
 		}
 		out = append(out, row)
 	}
@@ -1646,6 +1781,10 @@ func (a *app) handleFuzzCampaignCrashes(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	defer rows.Close()
+	sealed := false
+	if c, err := a.getFuzzCampaign(r.Context(), campaignID); err == nil {
+		sealed = fuzzreport.Pub(c.Config) != nil
+	}
 	out := make([]fuzzFinding, 0, limit)
 	for rows.Next() {
 		var f fuzzFinding
@@ -1656,6 +1795,9 @@ func (a *app) handleFuzzCampaignCrashes(w http.ResponseWriter, r *http.Request, 
 		}
 		f.Detail = parseMapJSON(detail)
 		out = append(out, f)
+	}
+	if sealed {
+		out = sealedFindingRows(out)
 	}
 	writeJSON(w, map[string]any{
 		"ok":          true,
@@ -2241,6 +2383,9 @@ func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Re
 		writeAPIError(w, http.StatusInternalServerError, "campaign_lookup_failed", "campaign lookup failed", nil)
 		return
 	}
+	var cfgJSON string
+	_ = tx.QueryRowContext(r.Context(), `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgJSON)
+	ingestCfg := parseMapJSON(cfgJSON)
 	now := time.Now().Unix()
 	inserted := 0
 	dupID := 0
@@ -2259,6 +2404,8 @@ func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Re
 		inputSHA := strings.TrimSpace(strings.ToLower(it.InputSHA256))
 		artifact := sanitizeFindingText(it.Artifact, 1024)
 		repro := sanitizeFindingText(it.ReproCmd, 4096)
+		var detailJSON string
+		title, inputSHA, artifact, repro, detailJSON = sealStoredFinding(campaignID, ingestCfg, title, inputSHA, artifact, repro, it.Detail)
 		var existsNatural int
 		if err := tx.QueryRowContext(r.Context(),
 			`SELECT 1 FROM fuzz_findings
@@ -2273,7 +2420,7 @@ func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Re
 			 (id, campaign_id, finding_type, severity, title, input_sha256, artifact_path, repro_cmd, detail_json, created_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, campaignID, ftype, sev, title, inputSHA,
-			artifact, repro, marshalMapJSON(it.Detail), now); err != nil {
+			artifact, repro, detailJSON, now); err != nil {
 			// Continue on duplicate IDs to keep ingestion resilient.
 			if sqliteErrKind(err) == "unique" {
 				dupID++
@@ -2307,21 +2454,22 @@ func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Re
 		writeAPIError(w, http.StatusInternalServerError, "tx_commit_failed", "tx commit failed", map[string]any{"detail": err.Error()})
 		return
 	}
-	// Keep campaign summary in sync with latest findings snapshot.
-	summary := map[string]any{
-		"findings_total":          0,
-		"critical_count":          0,
-		"high_count":              0,
-		"medium_count":            0,
-		"low_count":               0,
-		"info_count":              0,
-		"updated_by":              "findings_ingest",
-		"updated_at":              now,
-		"last_ingest_received":    len(items),
-		"last_ingest_accepted":    inserted,
-		"last_ingest_dup_id":      dupID,
-		"last_ingest_dup_natural": dupNatural,
-	}
+	// Refresh finding counts without dropping runtime progress (runs_done, edges, pool counters).
+	var prevSummary string
+	_ = a.db.QueryRowContext(r.Context(), `SELECT COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&prevSummary)
+	summary := parseMapJSON(prevSummary)
+	summary["findings_total"] = 0
+	summary["critical_count"] = 0
+	summary["high_count"] = 0
+	summary["medium_count"] = 0
+	summary["low_count"] = 0
+	summary["info_count"] = 0
+	summary["updated_by"] = "findings_ingest"
+	summary["updated_at"] = now
+	summary["last_ingest_received"] = len(items)
+	summary["last_ingest_accepted"] = inserted
+	summary["last_ingest_dup_id"] = dupID
+	summary["last_ingest_dup_natural"] = dupNatural
 	rows, err := a.db.QueryContext(r.Context(),
 		`SELECT severity, COUNT(*) FROM fuzz_findings WHERE campaign_id=? GROUP BY severity`, campaignID)
 	if err == nil {
@@ -2730,7 +2878,7 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 		"findings_mirror_error":  poolFindingsPullErr,
 		"findings_mirror_ok":     poolFindingsPullErr == "",
 	}
-	return map[string]any{
+	report := map[string]any{
 		"ok":                 true,
 		"report_version":     "fuzz_report_v2",
 		"fuzz_engine":        engineMeta,
@@ -2834,7 +2982,8 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			"runs_done":               runsDone,
 		},
 		"findings": findings,
-	}, nil
+	}
+	return redactSealedReport(c, report), nil
 }
 
 func (a *app) handleFuzzCampaignReport(w http.ResponseWriter, r *http.Request, campaignID string) {
@@ -2919,14 +3068,14 @@ func (a *app) handleFuzzCampaignReportCSV(w http.ResponseWriter, r *http.Request
 	_ = cw.Write([]string{"campaign", "id", campaign.ID})
 	_ = cw.Write([]string{"campaign", "type", campaign.CampaignType})
 	_ = cw.Write([]string{"campaign", "status", campaign.Status})
-	_ = cw.Write([]string{"campaign", "title", campaign.Title})
-	_ = cw.Write([]string{"campaign", "owner_ref", campaign.OwnerRef})
+	_ = cw.Write([]string{"campaign", "title", csvSafeCell(campaign.Title)})
+	_ = cw.Write([]string{"campaign", "owner_ref", csvSafeCell(campaign.OwnerRef)})
 	_ = cw.Write([]string{"summary", "verdict", verdict})
-	_ = cw.Write([]string{"summary", "human_summary", toString(report["human_summary"])})
-	_ = cw.Write([]string{"summary", "assurance_note", toString(report["assurance_note"])})
+	_ = cw.Write([]string{"summary", "human_summary", csvSafeCell(toString(report["human_summary"]))})
+	_ = cw.Write([]string{"summary", "assurance_note", csvSafeCell(toString(report["assurance_note"]))})
 	if gate, ok := report["gate"].(map[string]any); ok {
 		_ = cw.Write([]string{"gate", "pass", toString(gate["pass"])})
-		_ = cw.Write([]string{"gate", "reasons", strings.Join(toStringSlice(gate["reasons"]), "; ")})
+		_ = cw.Write([]string{"gate", "reasons", csvSafeCell(strings.Join(toStringSlice(gate["reasons"]), "; "))})
 		if observed, ok := gate["observed"].(map[string]any); ok {
 			_ = cw.Write([]string{"gate_observed", "raw_findings_total", toString(observed["raw_findings_total"])})
 			_ = cw.Write([]string{"gate_observed", "grouped_rows_visible", toString(observed["grouped_rows_visible"])})
@@ -2981,7 +3130,7 @@ func (a *app) handleFuzzCampaignReportCSV(w http.ResponseWriter, r *http.Request
 		_ = cw.Write([]string{})
 		_ = cw.Write([]string{"coverage_noise", "id", "severity", "finding_type", "title"})
 		for _, it := range noise {
-			_ = cw.Write([]string{"coverage_noise", it.ID, it.Severity, it.FindingType, it.Title})
+			_ = cw.Write([]string{"coverage_noise", it.ID, it.Severity, it.FindingType, csvSafeCell(it.Title)})
 		}
 	}
 }

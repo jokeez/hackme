@@ -1,10 +1,10 @@
 // Command hackme-fuzz-action is the engine behind the hackme-fuzz-action
 // GitHub Action.
 //
-// MVP is dry-run only: resolve the Dig preset / guard pack / package, run the
-// guard wasm through the same sandbox gate the pool uses, and print the
-// security-audit payload that a real publish would send. No network, no
-// tokens — safe to run on pull requests from forks.
+// The default mode is a local dry-run: resolve the Dig preset / guard pack /
+// package, run the guard wasm through the same sandbox gate the pool uses,
+// and print the security-audit payload that a real publish would send. No
+// network or tokens — safe to run on pull requests from forks.
 //
 // -mode gate waits for an already published campaign and turns its CI gate
 // into the verdict (report token from $HACKME_REPORT_TOKEN).
@@ -84,6 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Everything that can refuse a publish is checked before any build work.
 		if err := checkPublishAllowed(PublishGuard{
 			Event:        os.Getenv("GITHUB_EVENT_NAME"),
+			RefType:      os.Getenv("GITHUB_REF_TYPE"),
 			RefProtected: os.Getenv("HFA_REF_PROTECTED"),
 			PRLabels:     os.Getenv("HFA_PR_LABELS"),
 			PublishLabel: publishLabel,

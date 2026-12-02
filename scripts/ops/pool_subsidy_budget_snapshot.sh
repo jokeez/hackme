@@ -9,6 +9,9 @@
 # Exit 0 always (monitoring); exit 2 when SUBSIDY_WARN=1 and subsidy_ratio > threshold.
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NODE_SSH="${NODE_SSH:-}"
 DEPLOY="${NODE_DEPLOY_DIR:-/opt/hackme}"
@@ -40,8 +43,8 @@ for f in "${DEPLOY}/.secrets/hackme_coordinator_admin_token" "$ROOT/.secrets/hac
 done
 
 metrics="$(curl -fsS --max-time 10 "${CHAIN_BASE}/api/metrics" 2>/dev/null || echo '{}')"
-coord="$(curl -fsS --max-time 10 ${COORD_TOKEN:+-H "X-Hackme-Admin-Token: $COORD_TOKEN"} \
-  "${COORD_URL}/api/work/stats" 2>/dev/null || echo '{}')"
+coord="$(hackme_curl_token "X-Hackme-Admin-Token" "$COORD_TOKEN" -fsS --max-time 10 \
+ "${COORD_URL}/api/work/stats" 2>/dev/null || echo '{}')"
 settle="$(curl -fsS --max-time 10 "${CHAIN_BASE}/api/worker/settlement" 2>/dev/null || echo '{}')"
 dev_bal="$(curl -fsS --max-time 8 "${CHAIN_BASE}/api/address/${DEV_ADDR}" | jq -r '.balance_hmc // 0' 2>/dev/null || echo 0)"
 settle_bal="$(curl -fsS --max-time 8 "${CHAIN_BASE}/api/address/${SETTLEMENT_ADDR}" | jq -r '.balance_hmc // 0' 2>/dev/null || echo 0)"

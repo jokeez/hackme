@@ -131,7 +131,7 @@ func TestWaitGateCancelledIsNotPass(t *testing.T) {
 func TestWaitGateRetriesTransient(t *testing.T) {
 	var n atomic.Int32
 	mux := http.NewServeMux()
-	hub := &fakeHub{pulses: []string{"completed"}, gatePass: true}
+	hub := &fakeHub{pulses: []string{"completed"}, gatePass: true, budgetRuns: 48}
 	inner := hub.handler(t)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/pulse") && n.Add(1) <= 2 {
@@ -156,6 +156,161 @@ func TestWaitGateAuthErrorIsFatal(t *testing.T) {
 	c, o := gateFor(t, srv, 5*time.Second)
 	if _, err := WaitGate(context.Background(), c, o); err == nil || errors.Is(err, errTransient) {
 		t.Fatalf("401 should stop immediately, got %v", err)
+	}
+}
+
+func TestWaitGateFullBudgetNeedsPositiveBudget(t *testing.T) {
+	for _, budget := range []int{0, -1} {
+		t.Run(strconv.Itoa(budget), func(t *testing.T) {
+			hub := &fakeHub{pulses: []string{"completed"}, gatePass: true, budgetRuns: budget}
+			srv := httptest.NewServer(hub.handler(t))
+			defer srv.Close()
+			c, o := gateFor(t, srv, time.Second)
+			res, err := WaitGate(context.Background(), c, o)
+			if err != nil || res == nil || res.OK() || !res.Finished ||
+				!strings.Contains(strings.Join(res.Reasons, ";"), "budget_runs") || hub.gateHits.Load() != 0 {
+				t.Fatalf("unknown full budget must fail before reading gate: res=%+v err=%v hits=%d", res, err, hub.gateHits.Load())
+			}
+		})
+	}
+}
+
+func TestWaitGateExplicitMinimumWithoutBudget(t *testing.T) {
+	for _, minimum := range []int{0, 12} {
+		t.Run(strconv.Itoa(minimum), func(t *testing.T) {
+			hub := &fakeHub{pulses: []string{"completed"}, gatePass: true}
+			srv := httptest.NewServer(hub.handler(t))
+			defer srv.Close()
+			c, o := gateFor(t, srv, time.Second)
+			o.MinRunsDone = minimum
+			res, err := WaitGate(context.Background(), c, o)
+			q, _ := hub.gateQuery.Load().(string)
+			if err != nil || !res.OK() || !strings.Contains(q, "min_runs_done="+strconv.Itoa(minimum)) {
+				t.Fatalf("explicit minimum must be preserved: res=%+v err=%v query=%s", res, err, q)
+			}
+		})
+	}
+}
+
+func TestWaitGateReadRetriesTransient(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, 0} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var attempts atomic.Int32
+			hub := &fakeHub{pulses: []string{"completed"}, gatePass: true, budgetRuns: 48}
+			inner := hub.handler(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/gate") && attempts.Add(1) <= 2 {
+					if status == 0 {
+						conn, _, err := w.(http.Hijacker).Hijack()
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						_ = conn.Close()
+					} else {
+						http.Error(w, "busy", status)
+					}
+					return
+				}
+				inner.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			c, o := gateFor(t, srv, time.Second)
+			res, err := WaitGate(context.Background(), c, o)
+			if err != nil || !res.OK() || attempts.Load() != 3 || hub.calls.Load() != 1 {
+				t.Fatalf("gate should recover without repolling pulse: res=%+v err=%v attempts=%d pulses=%d", res, err, attempts.Load(), hub.calls.Load())
+			}
+		})
+	}
+}
+
+func TestWaitGateReadRetriesAreBounded(t *testing.T) {
+	var attempts atomic.Int32
+	hub := &fakeHub{pulses: []string{"completed"}, budgetRuns: 48}
+	inner := hub.handler(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/gate") {
+			attempts.Add(1)
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	c, o := gateFor(t, srv, time.Second)
+	waits := 0
+	c.sleep = func(context.Context, time.Duration) error { waits++; return nil }
+	_, err := WaitGate(context.Background(), c, o)
+	if !errors.Is(err, errTransient) || attempts.Load() != 4 || waits != 3 {
+		t.Fatalf("want four attempts and no wait after the last: err=%v attempts=%d waits=%d", err, attempts.Load(), waits)
+	}
+}
+
+func TestWaitGateReadDoesNotRetryFatal(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusFound} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var attempts atomic.Int32
+			hub := &fakeHub{pulses: []string{"completed"}, budgetRuns: 48}
+			inner := hub.handler(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/gate") {
+					attempts.Add(1)
+					http.Error(w, "no", status)
+					return
+				}
+				inner.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			c, o := gateFor(t, srv, time.Second)
+			_, err := WaitGate(context.Background(), c, o)
+			if err == nil || errors.Is(err, errTransient) || attempts.Load() != 1 {
+				t.Fatalf("fatal status must not retry: err=%v attempts=%d", err, attempts.Load())
+			}
+		})
+	}
+}
+
+func TestWaitGateReadPreservesSleepError(t *testing.T) {
+	hub := &fakeHub{pulses: []string{"completed"}, budgetRuns: 48}
+	inner := hub.handler(t)
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/gate") {
+			attempts.Add(1)
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	c, o := gateFor(t, srv, time.Second)
+	c.sleep = func(context.Context, time.Duration) error { return context.Canceled }
+	_, err := WaitGate(context.Background(), c, o)
+	if !errors.Is(err, context.Canceled) || attempts.Load() != 1 {
+		t.Fatalf("sleep cancellation must stop retries: err=%v attempts=%d", err, attempts.Load())
+	}
+}
+
+func TestWaitGateReadPreservesContextCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub := &fakeHub{pulses: []string{"completed"}, budgetRuns: 48}
+	inner := hub.handler(t)
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/gate") {
+			attempts.Add(1)
+			cancel()
+			<-r.Context().Done()
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	c, o := gateFor(t, srv, time.Second)
+	_, err := WaitGate(ctx, c, o)
+	if !errors.Is(err, context.Canceled) || attempts.Load() != 1 {
+		t.Fatalf("cancelled request must not retry: err=%v attempts=%d", err, attempts.Load())
 	}
 }
 

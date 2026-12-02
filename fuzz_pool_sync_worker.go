@@ -137,16 +137,23 @@ func (a *app) reconcilePoolSyncCampaigns() {
 			continue
 		}
 		progCtx, progCancel := context.WithTimeout(ctx, 6*time.Second)
-		_, ok := a.fetchCoordinatorPoolCampaignProgress(progCtx, id)
+		_, ok, perr := a.fetchCoordinatorPoolCampaignProgressErr(progCtx, id)
 		progCancel()
-		if ok {
-			a.poolSyncMarkOK(id)
-			a.persistPoolRegisterStatus(ctx, id, "ok", "")
-			syncCtx, syncCancel := context.WithTimeout(ctx, 20*time.Second)
-			if err := a.syncPoolCampaignProgressFromCoordinator(syncCtx, id); err != nil {
-				log.Printf("pool sync reconcile: %s progress: %v", logsafe.ID(id), err)
+		// 403/429/5xx is not "missing". Re-registering on those burned the shared
+		// publish budget (Nov 20 rows: progress unreadable, register every tick, catalog 429).
+		if !poolSyncShouldReregister(ok, perr) {
+			if perr != nil {
+				log.Printf("pool sync reconcile: %s progress unreadable, not re-registering: %v", logsafe.ID(id), perr)
 			}
-			syncCancel()
+			if ok {
+				a.poolSyncMarkOK(id)
+				a.persistPoolRegisterStatus(ctx, id, "ok", "")
+				syncCtx, syncCancel := context.WithTimeout(ctx, 20*time.Second)
+				if err := a.syncPoolCampaignProgressFromCoordinator(syncCtx, id); err != nil {
+					log.Printf("pool sync reconcile: %s progress: %v", logsafe.ID(id), err)
+				}
+				syncCancel()
+			}
 			continue
 		}
 		// A paid pool order's mirror (customer node) is registered by the hub, never from here:
@@ -154,7 +161,13 @@ func (a *app) reconcilePoolSyncCampaigns() {
 		if poolEscrowMirrorCampaign(parseMapJSON(cfgJSON)) {
 			continue
 		}
-		// Retry missing campaigns every tick — including previously failed (hub cap may rise).
+		// Retry missing campaigns — including previously failed (hub cap may rise), but
+		// back off per campaign: a permanently stuck one (missing harness artifact,
+		// hub-only prepaid ticket) otherwise re-clones and re-registers every tick
+		// forever, burning coordinator rate budget that live orders need.
+		if !a.poolSyncRetryDue(id) {
+			continue
+		}
 		a.poolSyncMu.Lock()
 		delete(a.poolSyncQueued, id)
 		a.poolSyncMu.Unlock()
@@ -193,6 +206,12 @@ func (a *app) retryFailedPoolSyncCampaigns() {
 			continue
 		}
 		if _, ok := failed[id]; !ok {
+			continue
+		}
+		// Startup retry runs 3s after the worker boots, so a campaign that failed inside
+		// that window would otherwise jump its backoff here. Operator- and customer-driven
+		// syncs stay unthrottled: only the automatic paths consult the deadline.
+		if !a.poolSyncRetryDue(id) {
 			continue
 		}
 		a.poolSyncMu.Lock()
@@ -334,6 +353,8 @@ func (a *app) poolSyncMarkOK(id string) {
 	a.poolSyncMu.Lock()
 	delete(a.poolSyncFailed, id)
 	delete(a.poolSyncQueued, id)
+	delete(a.poolSyncFailStreak, id)
+	delete(a.poolSyncRetryAt, id)
 	a.poolSyncMu.Unlock()
 	if a.db != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -353,6 +374,14 @@ func (a *app) poolSyncMarkFailed(id string, err error) {
 	}
 	a.poolSyncFailed[id] = msg
 	delete(a.poolSyncQueued, id)
+	if a.poolSyncFailStreak == nil {
+		a.poolSyncFailStreak = make(map[string]int)
+	}
+	if a.poolSyncRetryAt == nil {
+		a.poolSyncRetryAt = make(map[string]int64)
+	}
+	a.poolSyncFailStreak[id]++
+	a.poolSyncRetryAt[id] = time.Now().Unix() + poolSyncRetryBackoffSec(a.poolSyncFailStreak[id])
 	a.poolSyncMu.Unlock()
 	if a.db != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -392,6 +421,9 @@ func (a *app) poolFallbackToLocal(ctx context.Context, id, reason string) {
 		// escrow). A paid pool order the pool refused is cancelled instead: the escrow closes
 		// and the unspent part goes back to the payer (ordersPoolRefundOnClose).
 		if truthy(cfg["orders_pool_escrow"]) {
+			// Persist the refusal beside the status: the log line below rotates away, and
+			// the owner of a cancelled paid order has no other way to learn why.
+			a.recordCampaignCancelReason(ctx, id, "pool_refused", reason)
 			if _, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status IN ('planned','running')`,
 				time.Now().Unix(), id); err == nil {
 				log.Printf("pool sync: paid pool order %s refused by the pool (%s) — cancelled, refund follows", logsafe.ID(id), reason)
@@ -516,4 +548,45 @@ func (a *app) syncPoolFuzzCampaignSync(ctx context.Context, c fuzzAutoCampaign, 
 		a.syncCorpusNamespaceToCoordinator(ctx, cfg)
 	}
 	return nil
+}
+
+// poolSyncRetryBackoffCapSec caps the per-campaign register backoff: an operator fix
+// (restored harness artifact, minted prepaid ticket) is picked up within this window
+// without a node restart.
+const poolSyncRetryBackoffCapSec = int64(6 * 3600)
+
+// poolSyncShouldReregister is true only when the coordinator confirms the campaign
+// is absent (HTTP 404). Auth, rate-limit, and transport errors must not look like
+// a missing row: that path re-publishes and spends the shared new-order budget.
+func poolSyncShouldReregister(progressOK bool, progressErr error) bool {
+	if progressErr != nil {
+		return false
+	}
+	return !progressOK
+}
+
+// poolSyncRetryBackoffSec grows 3m, 6m, 12m, ... from the reconcile tick up to the cap.
+func poolSyncRetryBackoffSec(streak int) int64 {
+	if streak <= 1 {
+		return 180
+	}
+	d := int64(180)
+	for i := 1; i < streak; i++ {
+		d *= 2
+		if d >= poolSyncRetryBackoffCapSec {
+			return poolSyncRetryBackoffCapSec
+		}
+	}
+	return d
+}
+
+// poolSyncRetryDue reports whether a previously failed campaign may be re-queued now.
+func (a *app) poolSyncRetryDue(id string) bool {
+	a.poolSyncMu.Lock()
+	defer a.poolSyncMu.Unlock()
+	at, ok := a.poolSyncRetryAt[id]
+	if !ok {
+		return true
+	}
+	return time.Now().Unix() >= at
 }

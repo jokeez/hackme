@@ -70,6 +70,7 @@ func (s *Service) buildHuntClaimedWork(ctx context.Context, campaignID string, i
 			return ClaimedWork{}, err
 		}
 	} else {
+		spreadCatalogClaimSeeds(cfg, inputN)
 		inputB = HuntShardInputBytes(campaignID, inputN, cfg)
 		inputU = fuzzengine.PackInputBytesToU64(inputB)
 		if err := s.storeExpectedInputs(ctx, campaignID, itemID, inputU, inputB); err != nil {
@@ -317,6 +318,9 @@ func (s *Service) evalHuntSubmitCheckProgress(ctx context.Context, campaignID st
 	if maxB <= 0 {
 		maxB = 4096
 	}
+	// Same slice the claim shipped for this input_n. A later stamp fold must
+	// not make replay mutate a different corpus than the worker did.
+	spreadCatalogClaimSeeds(cfg, inputN)
 	rep, err := hunt.ReplayShard(ctx, hunt.ReplayShardOpts{
 		RepoRoot:             hunt.RepoRoot(),
 		Spec:                 hunt.HarnessSpecFromConfig(cfg),
@@ -371,6 +375,8 @@ func (s *Service) evalHuntSubmitCheckProgress(ctx context.Context, campaignID st
 func (s *Service) evalHuntEngineSubmitCheck(ctx context.Context, campaignID string, cfg map[string]any, req SubmitRequest, expectedB []byte) (checkResult int32, trap string, pass bool, recordFinding bool, findingB []byte, findingOrigLen int, err error) {
 	workerTrap := strings.TrimSpace(req.Trap)
 	workerClaims := req.CheckResult != 0 && (strings.HasPrefix(workerTrap, "hunt_crash:") || strings.HasPrefix(workerTrap, "hunt_sanitizer:"))
+	// CLEAN coverage submits return here. Do not compile a harness or run
+	// showmap on the submit handler; edge prove already ran on corpus_delta.
 	if !workerClaims {
 		if req.CheckResult != 0 {
 			return 0, workerTrap, false, false, nil, 0, nil

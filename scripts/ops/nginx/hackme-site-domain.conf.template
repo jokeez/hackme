@@ -1,5 +1,5 @@
-# Public landing (web/site) uses SPA-style try_files. URLs like /docs/SECURITY.md must be aliased
-# to the repo under /opt/hackme (see location ^~ /docs/ and /spec/ below) or every .md request returns index.html.
+# Public landing (web/site). Unknown paths return 404. URLs like /docs/SECURITY.md must be aliased
+# to the repo under /opt/hackme (see location ^~ /docs/ and /spec/ below).
 server {
     listen 80;
     listen [::]:80;
@@ -46,7 +46,7 @@ server {
         charset utf-8;
     }
 
-    # Dig/Hunt shortcuts — SPA try_files would otherwise return the home page.
+    # Dig/Hunt shortcuts — these paths are not files.
     location = /dig-hunt { return 302 /orders.html; }
     location = /dig-hunt/ { return 302 /orders.html; }
     location = /hunt { return 302 /orders.html; }
@@ -54,7 +54,12 @@ server {
     location = /DIG_HUNT.md { return 302 /docs/DIG_HUNT_SKU_TRUST.md; }
     location = /DIG_HUNT_SKU_TRUST.md { return 302 /docs/DIG_HUNT_SKU_TRUST.md; }
 
+    location = /404.html {
+        internal;
+    }
+
     location / {
-        try_files $uri $uri/ /index.html;
+        error_page 404 /404.html;
+        try_files $uri $uri/ =404;
     }
 }

@@ -5,6 +5,9 @@
 #   ROOT_DIR=/path/to/HackMe bash scripts/ops/stop_pool_workers.sh
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Flat release: stop next to hackme; checkout: scripts/ops → ../..
 if [[ -n "${ROOT_DIR:-}" ]]; then
@@ -33,8 +36,7 @@ date -u +%Y-%m-%dT%H:%M:%SZ >"$PAUSE_FILE"
 chmod 600 "$PAUSE_FILE" 2>/dev/null || true
 
 if [[ -n "${HACKME_ADMIN_TOKEN:-}" ]]; then
-  curl -fsS -X POST "$BASE_URL/api/worker/stop" \
-    -H "X-Hackme-Admin-Token: ${HACKME_ADMIN_TOKEN}" >/dev/null 2>&1 || true
+  hackme_curl_token "X-Hackme-Admin-Token" "${HACKME_ADMIN_TOKEN}" -fsS -X POST "$BASE_URL/api/worker/stop" >/dev/null 2>&1 || true
 fi
 
 for pattern in \

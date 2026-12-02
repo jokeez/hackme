@@ -24,7 +24,7 @@ func TestCheckPublishAllowed(t *testing.T) {
 	same := func(g PublishGuard) PublishGuard { g.HeadRepo, g.BaseRepo = "acme/lib", "acme/lib"; return g }
 	ok := []PublishGuard{
 		{Event: "workflow_dispatch"},
-		{Event: "push", RefProtected: "true"},
+		{Event: "push", RefType: "branch", RefProtected: "true"},
 		same(PublishGuard{Event: "pull_request", PublishLabel: "hackme-dig", PRLabels: `["bug","hackme-dig"]`}),
 	}
 	for _, g := range ok {
@@ -33,7 +33,9 @@ func TestCheckPublishAllowed(t *testing.T) {
 		}
 	}
 	bad := map[string]PublishGuard{
-		"push unprotected":    {Event: "push", RefProtected: "false"},
+		"push unprotected":    {Event: "push", RefType: "branch", RefProtected: "false"},
+		"protected tag":       {Event: "push", RefType: "tag", RefProtected: "true"},
+		"push unknown ref":    {Event: "push", RefProtected: "true"},
 		"pr without label":    same(PublishGuard{Event: "pull_request", PublishLabel: "hackme-dig", PRLabels: `["bug"]`}),
 		"pr label not set up": same(PublishGuard{Event: "pull_request", PRLabels: `["hackme-dig"]`}),
 		"pr from fork": {Event: "pull_request", PublishLabel: "hackme-dig", PRLabels: `["hackme-dig"]`,
@@ -70,13 +72,16 @@ func TestCILabel(t *testing.T) {
 }
 
 type fakeOrders struct {
-	digCalls  atomic.Int32
-	lastBody  atomic.Value
-	digStatus int
+	digCalls     atomic.Int32
+	lastBody     atomic.Value
+	digStatus    int
+	gateCalls    atomic.Int32
+	gateFailures int32
+	gateFail     bool
 }
 
 func (f *fakeOrders) server(t *testing.T) *httptest.Server {
-	hub := &fakeHub{pulses: []string{"running", "completed"}, gatePass: true, budgetRuns: 48}
+	hub := &fakeHub{pulses: []string{"running", "completed"}, gatePass: !f.gateFail, budgetRuns: 48}
 	inner := hub.handler(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/ci/dig", func(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +102,10 @@ func (f *fakeOrders) server(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/api/fuzz/campaigns/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Hackme-Report-Token") == testReportToken {
 			r.Header.Set("X-Hackme-Report-Token", testToken)
+		}
+		if strings.HasSuffix(r.URL.Path, "/gate") && f.gateCalls.Add(1) <= f.gateFailures {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
 		}
 		inner.ServeHTTP(w, r)
 	})
@@ -197,6 +206,78 @@ func TestPublishRefusalsSendNothing(t *testing.T) {
 			}
 			if f.digCalls.Load() != before {
 				t.Fatal("an order was sent although publish should have been refused")
+			}
+		})
+	}
+}
+
+func TestPublishPushRefGuard(t *testing.T) {
+	for _, refType := range []string{"branch", "tag", ""} {
+		t.Run("ref="+refType, func(t *testing.T) {
+			f := &fakeOrders{}
+			srv := f.server(t)
+			defer srv.Close()
+			ws := t.TempDir()
+			writeFile(t, filepath.Join(ws, "g.wasm"), minimalCheckWasm)
+			t.Setenv("GITHUB_EVENT_NAME", "push")
+			t.Setenv("GITHUB_REF_TYPE", refType)
+			t.Setenv("HFA_REF_PROTECTED", "true")
+			t.Setenv(ciTokenEnv, testCIToken)
+			var out, errb strings.Builder
+			code := run(publishArgs(srv.URL, ws, t.TempDir(), "-wasm", "g.wasm"), &out, &errb)
+			wantCode, wantCalls := 2, int32(0)
+			if refType == "branch" {
+				wantCode, wantCalls = 0, 1
+			}
+			if code != wantCode || f.digCalls.Load() != wantCalls {
+				t.Fatalf("exit=%d orders=%d want exit=%d orders=%d: %s", code, f.digCalls.Load(), wantCode, wantCalls, errb.String())
+			}
+		})
+	}
+}
+
+func TestPublishGateRecoveryDoesNotCreateAgain(t *testing.T) {
+	cases := []struct {
+		name         string
+		gateFailures int32
+		gateFail     bool
+		wantCode     int
+		wantGates    int32
+		wantVerdict  string
+	}{
+		{"transient then pass", 2, false, 0, 3, "true"},
+		{"transient then finding", 2, true, 1, 3, "false"},
+		{"persistent outage", 4, false, 1, 4, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeOrders{gateFailures: tc.gateFailures, gateFail: tc.gateFail}
+			srv := f.server(t)
+			defer srv.Close()
+			ws, dir := t.TempDir(), t.TempDir()
+			writeFile(t, filepath.Join(ws, "g.wasm"), minimalCheckWasm)
+			t.Setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+			t.Setenv(ciTokenEnv, testCIToken)
+			var out, errb strings.Builder
+			code := run(publishArgs(srv.URL, ws, dir, "-wasm", "g.wasm"), &out, &errb)
+			if code != tc.wantCode || f.digCalls.Load() != 1 || f.gateCalls.Load() != tc.wantGates {
+				t.Fatalf("exit=%d orders=%d gate reads=%d: %s", code, f.digCalls.Load(), f.gateCalls.Load(), errb.String())
+			}
+			outputs, err := os.ReadFile(filepath.Join(dir, "out"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(outputs), "campaign-id=camp-1\n") {
+				t.Fatalf("created campaign id must survive a gate outage: %s", outputs)
+			}
+			md, _ := os.ReadFile(filepath.Join(dir, "c.md"))
+			if tc.wantVerdict != "" && (!strings.Contains(string(outputs), "gate-pass="+tc.wantVerdict+"\n") || !strings.HasPrefix(string(md), gateMarker)) {
+				t.Fatalf("missing verdict: outputs=%s markdown=%s", outputs, md)
+			}
+			for _, secret := range []string{testCIToken, testReportToken} {
+				if strings.Contains(out.String()+errb.String()+string(outputs)+string(md), secret) {
+					t.Fatal("token leaked into the action result")
+				}
 			}
 		})
 	}

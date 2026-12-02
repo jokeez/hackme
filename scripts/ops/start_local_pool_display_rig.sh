@@ -8,6 +8,9 @@
 #   WALLET=HMC-... bash scripts/ops/start_local_pool_display_rig.sh
 set -euo pipefail
 
+# shellcheck source=lib/curl_secret.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/curl_secret.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
@@ -60,8 +63,7 @@ if [[ -f "$DESKTOP_ENV" ]]; then
   set +a
 fi
 if [[ -n "${HACKME_ADMIN_TOKEN:-}" ]] && curl -fsS --max-time 2 "http://127.0.0.1:8080/api/status?lite=1" >/dev/null 2>&1; then
-  curl -fsS -X POST "http://127.0.0.1:8080/api/worker/stop" \
-    -H "X-Hackme-Admin-Token: ${HACKME_ADMIN_TOKEN}" >/dev/null 2>&1 || true
+  hackme_curl_token "X-Hackme-Admin-Token" "${HACKME_ADMIN_TOKEN}" -fsS -X POST "http://127.0.0.1:8080/api/worker/stop" >/dev/null 2>&1 || true
 fi
 pkill -f 'workerpoh.*worker-kapa-' 2>/dev/null || true
 sleep 2
