@@ -77,46 +77,66 @@ PY
   pass "economics invariants hold (circulating/mint_remaining)"
 fi
 
-# Ledger invariant: what the accounts actually hold, against what the chain says exists.
+# Ledger invariant: the conserved quantity, not a counter compared with itself.
 #
 # The economics check above only compares three counters with each other, so it passes
-# even if every balance in the ledger is wrong. This one sums accounts.balance_units and
-# compares it with econ_total_minted_units - econ_total_burned_units. Needs the node's
-# SQLite file, so it is skipped unless HACKME_DB points at one.
+# even if every balance in the ledger is wrong. The quantity that must not move is
 #
-# Measured gap (accounts above minted-burned): 60.93 HMC on 2026-11-12, 61.49 on 11-24,
-# 52.29 on 12-02. It moves in both directions, so it is not a one-way leak, but it is not
-# explained either. LEDGER_DRIFT_MAX_HMC fails the run if it leaves that band.
+#   K = sum(accounts.balance_units) + econ_order_escrow_units - (minted - burned)
+#
+# Escrow belongs in it because opening an order moves HMC out of an account and into the
+# escrow counter: leave the term out and K swings by the open escrow, which looks like a
+# leak and is not one.
+#
+# K is 6148985163 units (61.48985163 HMC) on hackme-mainnet-1 and holds to the unit across
+# blocks — every mint and every burn since has been matched in the accounts. That number is
+# a frozen historical offset, not an active leak, and it is still unexplained: the accounts
+# hold 61.49 HMC that the mint counter never recorded. It must be accounted for before 1.0,
+# but it is a fixed artifact, so what this check watches is whether K *moves*.
+#
+# LEDGER_K_EXPECTED_UNITS: the baseline. LEDGER_K_TOLERANCE_UNITS: how far it may drift
+# before the run fails (default 0 — any movement is news). Set LEDGER_K_EXPECTED_UNITS=auto
+# on a fresh chain or a test ledger to print K without judging it.
 HACKME_DB="${HACKME_DB:-}"
 if [[ -z "$HACKME_DB" && -r /opt/hackme/data/hackme.db ]]; then
   HACKME_DB=/opt/hackme/data/hackme.db
 fi
-LEDGER_DRIFT_MAX_HMC="${LEDGER_DRIFT_MAX_HMC:-100}"
+LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-6148985163}"
+LEDGER_K_TOLERANCE_UNITS="${LEDGER_K_TOLERANCE_UNITS:-0}"
 if [[ -z "$HACKME_DB" ]]; then
-  warn "HACKME_DB not set and /opt/hackme/data/hackme.db not readable (skip ledger sum invariant)"
+  warn "HACKME_DB not set and /opt/hackme/data/hackme.db not readable (skip ledger invariant)"
 elif ! command -v sqlite3 >/dev/null 2>&1; then
-  warn "sqlite3 not installed (skip ledger sum invariant)"
+  warn "sqlite3 not installed (skip ledger invariant)"
 else
   ledger_row="$(sqlite3 -readonly "$HACKME_DB" "
     SELECT (SELECT COALESCE(SUM(balance_units),0) FROM accounts)
+        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_order_escrow_units')
         || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_minted_units')
-        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_burned_units');")"
-  LEDGER_DRIFT_MAX_HMC="$LEDGER_DRIFT_MAX_HMC" python3 - "$ledger_row" <<'LEDGERPY'
+        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_burned_units')
+        || '|' || (SELECT COALESCE(MAX(block_index),0) FROM blocks);")"
+  LEDGER_K_EXPECTED_UNITS="$LEDGER_K_EXPECTED_UNITS" \
+  LEDGER_K_TOLERANCE_UNITS="$LEDGER_K_TOLERANCE_UNITS" \
+  python3 - "$ledger_row" <<'LEDGERPY'
 import os, sys
-held_s, minted_s, burned_s = sys.argv[1].split("|")
-held, minted, burned = int(held_s), int(minted_s), int(burned_s)
+acc, esc, minted, burned, height = (int(x) for x in sys.argv[1].split("|"))
 if minted == 0:
     raise SystemExit("econ_total_minted_units missing from meta")
-exists = minted - burned
-drift_units = held - exists
-drift = drift_units / 1e8
-limit = float(os.environ.get("LEDGER_DRIFT_MAX_HMC", "100"))
-print(f"accounts hold {held/1e8:.8f} HMC, chain says {exists/1e8:.8f} exist, "
-      f"gap {drift:+.8f} HMC ({drift_units:+d} units)")
-if abs(drift) > limit:
-    raise SystemExit(f"ledger drift {drift:+.8f} HMC exceeds LEDGER_DRIFT_MAX_HMC={limit}")
+k = acc + esc - (minted - burned)
+print(f"height {height}: accounts {acc/1e8:.8f} + escrow {esc/1e8:.8f} "
+      f"- (minted-burned) {(minted-burned)/1e8:.8f} = K {k/1e8:.8f} HMC ({k} units)")
+want = os.environ.get("LEDGER_K_EXPECTED_UNITS", "").strip()
+if want.lower() == "auto" or want == "":
+    print("K not judged (LEDGER_K_EXPECTED_UNITS=auto)")
+    raise SystemExit(0)
+tol = int(os.environ.get("LEDGER_K_TOLERANCE_UNITS", "0") or 0)
+delta = k - int(want)
+if abs(delta) > tol:
+    raise SystemExit(
+        f"K moved by {delta} units ({delta/1e8:+.8f} HMC) from the {want}-unit baseline. "
+        "Coin entered or left the accounts without the mint or burn counter following it.")
+print("K unchanged")
 LEDGERPY
-  pass "ledger sum invariant within LEDGER_DRIFT_MAX_HMC=$LEDGER_DRIFT_MAX_HMC HMC"
+  pass "ledger invariant: K holds at ${LEDGER_K_EXPECTED_UNITS} units"
 fi
 
 # Optional transfer invariants when tx context is provided.
