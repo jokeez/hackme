@@ -49,7 +49,7 @@
         var b = Number(e.budget_hmc) || 0;
         var p = Number(e.paid_hmc) || 0;
         var pct = b > 0 ? Math.min(100, Math.round((p / b) * 100)) : 0;
-        return '<article class="ws-envelope"><header><h3>' + esc(e.name) + '</h3>' +
+        return '<article class="ws-envelope' + (e.featured ? ' ws-featured' : '') + '"><header><h3>' + esc(e.name) + '</h3>' +
           '<span class="ws-envelope-total">' + num(p) + ' / ' + num(b) + '</span></header>' +
           '<p class="ws-envelope-lead">' + esc(e.rate || '') + '</p>' +
           '<div class="fh-bar" role="img" aria-label="' + esc(e.name) + ': ' + num(p) + ' of ' + num(b) + ' HMC paid">' +

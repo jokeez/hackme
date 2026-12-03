@@ -41,11 +41,13 @@
   ];
   const esc=(v)=>String(v).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const envelopes=[
-    {name:'First blood',total:'1,200 HMC',lead:'100 HMC \u00d7 12',copy:'The first reproducible crash, leak or assert on each of the twelve targets, with an input that reproduces it. One per target. When a target falls it is marked, and the next one is still open.'},
-    {name:'Accepted upstream',total:'900 HMC',lead:'150 HMC \u00d7 6',copy:'Paid when a maintainer acknowledges the report or lands a patch. This is the part most people skip, so it is the part that pays most \u2014 a finding nobody can act on is only half the work.'},
-    {name:'Everyone who plays',total:'400 HMC',lead:'20 HMC each',copy:'One verified result of any kind, up to twenty people. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway.'},
-    {name:'Deep run',total:'200 HMC',lead:'25 HMC \u00d7 8',copy:'A clean run with a coverage report on a hard target. No crash, real work. Fuzzing finds what it finds, and a target that holds is a result worth paying for.'},
-    {name:'Pool credit',total:'300 HMC',lead:'6 \u00d7 50 HMC',copy:'Dig and Hunt budget against your own repository rather than cash \u2014 the pool runs your code instead of ours. Worth more than the coin to anyone who maintains or audits something.'},
+    {name:"Bring something we didn't ask for",total:"1,000 HMC",lead:"500 wildcard + 200 x 2 + 100",copy:"No brief, no checklist. 500 HMC, awarded once at the wrap-up, to the single contribution that changes what HackMe can do and that nobody put on a list: a tool, a client, an integration, a view of the data, a lane nobody tried. 200 HMC each for up to two pull requests we merge that add a real capability or a measurable improvement. 100 HMC for hackme-fuzz-action running as a live CI gate in a public repository.",featured:true},
+    {name:"First blood",total:"1,200 HMC",lead:"100 HMC x 12",copy:"The first reproducible crash, leak or assert on each of the twelve targets, with an input that reproduces it. One per target. When a target falls it is marked and the next one is still open."},
+    {name:"A faster miner",total:"1,200 HMC",lead:"400 or 800 HMC",copy:"A measurable speedup in the PoH search, shown on blake3bench and reproduced by us on the same hardware. 400 HMC for 10% or better, 800 for 40% or better. CUDA, OpenCL or the CPU path \u2014 the kernels are in internal/gpupoh and the bench is one command."},
+    {name:"A new target",total:"900 HMC",lead:"150 HMC x 6",copy:"A fuzz harness for a library nobody here has touched, with a build, an entry point and a seed corpus the pool can run. It joins the queue permanently and keeps finding bugs long after the season closes."},
+    {name:"Accepted upstream",total:"800 HMC",lead:"200 HMC x 4",copy:"Paid when a maintainer acknowledges the report or lands a patch. The hardest part of the job and the part most people skip, so it pays the most per head."},
+    {name:"Everyone who plays",total:"500 HMC",lead:"20 HMC each",copy:"One verified result of any kind, up to twenty-five people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."},
+    {name:"The storage lane",total:"400 HMC",lead:"100 HMC x 4",copy:"HMS proof-of-storage is prelaunch and nobody outside this project has ever run it. Bring up hmscoordinator and workerstorage on your own machine and file what breaks, with the steps to reproduce it."},
   ];
   const targets=[
     {id:'duktape',repo:'svaarala/duktape',entry:'duk_pcompile',score:210},
@@ -62,13 +64,17 @@
     {id:'cmp',repo:'camgunz/cmp',entry:'msgpack read_object',score:165},
   ];
   function renderSeason(){
-    const box=document.querySelector('[data-ws-envelopes]');
-    if(box)box.innerHTML=envelopes.map((e)=>`<article class="ws-envelope"><header><h3>${esc(e.name)}</h3><span class="ws-envelope-total">${esc(e.total)}</span></header><p class="ws-envelope-lead">${esc(e.lead)}</p><p class="ws-envelope-copy">${esc(e.copy)}</p></article>`).join('');
+    renderEnvelopes(envelopes);
     renderTargets(targets);
   }
   // The badge text is the only thing the season file drives. If the fetch fails the
   // built-in list still renders every target as open, so a bad edit or a missing file
   // cannot blank the board — it can only make it stale, which is visible.
+  function renderEnvelopes(rows){
+    const box=document.querySelector('[data-ws-envelopes]');
+    if(!box)return;
+    box.innerHTML=rows.map((e)=>`<article class="ws-envelope${e.featured?' ws-featured':''}">${e.featured?'<span class="ws-envelope-flag">Open brief</span>':''}<header><h3>${esc(e.name)}</h3><span class="ws-envelope-total">${esc(e.total)}</span></header><p class="ws-envelope-lead">${esc(e.lead)}</p><p class="ws-envelope-copy">${esc(e.copy)}</p></article>`).join('');
+  }
   function renderTargets(rows){
     const list=document.querySelector('[data-ws-targets]');
     if(!list)return;
@@ -81,7 +87,15 @@
   function loadSeason(){
     fetch('./assets/season-frost-27.json',{cache:'no-store'})
       .then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status)))
-      .then(d=>{if(d&&Array.isArray(d.targets)&&d.targets.length)renderTargets(d.targets);})
+      .then(d=>{
+        if(!d)return;
+        if(Array.isArray(d.targets)&&d.targets.length)renderTargets(d.targets);
+        if(Array.isArray(d.envelopes)&&d.envelopes.length){
+          renderEnvelopes(d.envelopes.map(e=>({name:e.name,total:Number(e.budget_hmc).toLocaleString('en-US')+' HMC',lead:e.rate,copy:e.copy,featured:!!e.featured})));
+        }
+        const cap=document.querySelector('[data-ws-ceiling]');
+        if(cap&&d.ceiling_hmc)cap.textContent=Number(d.ceiling_hmc).toLocaleString('en-US');
+      })
       .catch(()=>{});
   }
   let selectedMonth='all';
