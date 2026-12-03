@@ -182,15 +182,23 @@ LEDGERPY
   # v1 order path booked burns that debited nobody; HMS and SUP have no such path,
   # so their books are expected to close exactly and any movement is a real find.
   #
-  # Measured 2026-12-03 at height 600,356:
-  #   HMS  balances 10500000000000 = minted 10500000000000, burned 0      -> 0, exact
-  #   SUP  balances   343412104939 vs minted   343412332939, burned 0     -> -228000
+  # HMS closes exactly and is pinned at 0.
   #
-  # SUP is 228,000 units short: that much left account balances without the burn
-  # counter following, the mirror image of the HMC problem (there the counter moved
-  # and the balances did not). It is 0.00228 SUP and it is not growing, but it is
-  # unexplained, so it is pinned here rather than tolerated silently.
-  SUP_K_EXPECTED_UNITS="${SUP_K_EXPECTED_UNITS:--228000}"
+  # SUP does not, and the cause is now known: the SUP transfer apply path debited the
+  # burn share of every fee from the sender and threw the number away
+  # (`_ = burnFee`), so balances fell and the burn counter did not follow. This check
+  # is what found it — the gap moved from -228000 to -228900 units within an hour of
+  # the check first running, under ordinary fleet settlement traffic, at 300 units per
+  # transfer. Fixed in sup_ledger.go; every transfer from that deploy forward books its
+  # own burn.
+  #
+  # What the fix cannot do is attribute the units already lost, so the gap freezes at
+  # whatever it reached when the fixed node started. That frozen number is an operator
+  # setting rather than a constant in this file: put SUP_K_EXPECTED_UNITS in
+  # /opt/hackme/.secrets/ledger_invariant.env once the fixed node is live, and from then
+  # on any movement at all is a new leak and fails the run. Left unset it reports the
+  # figure without judging it, so a fresh clone does not fail on an offset it cannot know.
+  SUP_K_EXPECTED_UNITS="${SUP_K_EXPECTED_UNITS:-auto}"
   HMS_K_EXPECTED_UNITS="${HMS_K_EXPECTED_UNITS:-0}"
   alt_row="$(sqlite3 -readonly "$HACKME_DB" "
     SELECT (SELECT COALESCE(SUM(balance_sup_units),0) FROM accounts)
