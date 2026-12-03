@@ -49,3 +49,6 @@ body.page-explorer #addrInput:focus{outline:none;border-color:rgba(186,230,255,.
 @media(max-width:950px){.ws-envelopes{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-target-list{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-season-head h2{font-size:24px}.ws-season-ceiling-value{font-size:33px}}
 @media(max-width:640px){.ws-season-head{flex-direction:column;align-items:flex-start;gap:15px}.ws-season-ceiling{align-items:flex-start;text-align:left}.ws-season-ceiling-value{font-size:30px}.ws-season-ceiling .ws-draft-label{max-width:none}.ws-envelopes,.ws-target-list{grid-template-columns:1fr}.ws-envelope{padding:15px 14px}}
 @media(prefers-reduced-motion:reduce){.ws-target a{transition:none}}
+.ws-target-score{flex:none;margin-left:auto;font:500 10px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.3px;color:#7a93a9;white-space:nowrap}
+.ws-target-blood{margin-left:0}
+@media(max-width:1100px){.ws-target-score{display:none}}
