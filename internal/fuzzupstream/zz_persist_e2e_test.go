@@ -154,3 +154,51 @@ func TestPersistentBatchRefusesADriverThatIgnoresInput(t *testing.T) {
 		t.Fatalf("got %v, want ErrPersistDriverIgnoredInput: a driver that reads nothing must not have its inputs reported clean", err)
 	}
 }
+
+// A target too slow to work through a batch inside the wall must stop batching,
+// not keep handing back an unfinished input as a suspect. Carrying on would burn
+// the full wall on every batch and finish slower than one process per input, and
+// the one-shot replay of each false suspect would be pure waste.
+const persistE2ESlow = `#include <stdio.h>
+#include <unistd.h>
+int main(void) {
+	static char buf[65537];
+	size_t n = fread(buf, 1, 65536, stdin);
+	if (n == 0) return 0;
+	sleep(30);
+	return 0;
+}
+`
+
+func TestPersistentBatchStopsOnATargetTooSlowToBatch(t *testing.T) {
+	cc := ""
+	for _, name := range []string{"afl-clang-fast", "clang", "gcc"} {
+		if p, err := exec.LookPath(name); err == nil {
+			cc = p
+			break
+		}
+	}
+	if cc == "" {
+		t.Skip("no C compiler on PATH")
+	}
+	wrapper := persistMainSource(repoRootForTest())
+	if _, err := os.Stat(wrapper); err != nil {
+		t.Skipf("persist wrapper not found: %v", err)
+	}
+	dir := t.TempDir()
+	drv := filepath.Join(dir, "slow.c")
+	if err := os.WriteFile(drv, []byte(persistE2ESlow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "slow.bin")
+	out, err := exec.Command(cc, "-g", "-O1", "-Dmain=hackme_driver_once", "-o", bin, drv, wrapper).CombinedOutput()
+	if err != nil {
+		t.Skipf("build unavailable here: %v (%s)", err, out)
+	}
+	// one input, so the wall is the 8s one-shot budget plus a slice: well under
+	// the driver's 30s sleep
+	_, err = RunBatchPersistent(context.Background(), bin, [][]byte{[]byte("abc")}, RunInputOpts{MaxInput: 4096})
+	if !errors.Is(err, ErrPersistBatchTimeout) {
+		t.Fatalf("got %v, want ErrPersistBatchTimeout", err)
+	}
+}

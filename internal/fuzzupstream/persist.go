@@ -149,6 +149,14 @@ func BuildTargetPersistent(ctx context.Context, repoRoot string, t Target) (binP
 // tested, so the caller must stop batching this binary rather than believe it.
 var ErrPersistDriverIgnoredInput = errors.New("fuzzupstream: persistent driver consumed no input; not batching this binary")
 
+// ErrPersistBatchTimeout means the batch hit its wall before the driver worked
+// through it, which is what a target slow enough that 256 inputs do not fit in the
+// budget looks like. It matters that this is distinct from a crash: the input the
+// driver was on is merely unfinished, not suspect, and carrying on would burn the
+// whole wall on every batch and finish slower than one process per input. The
+// caller stops batching instead.
+var ErrPersistBatchTimeout = errors.New("fuzzupstream: persistent batch hit its wall; target too slow to batch")
+
 // BatchResult is the outcome of one persistent-batch run.
 type BatchResult struct {
 	// Clean is how many inputs the driver returned from, in order. Inputs
@@ -279,11 +287,13 @@ func RunBatchPersistent(ctx context.Context, binPath string, inputs [][]byte, op
 		res.Suspect = res.Clean
 	}
 	res.Tail = tailString(errBuf.String())
+	if runCtx.Err() != nil {
+		// Whether or not inputs were acked: the batch did not finish on its own
+		// terms, so the unacked input is unfinished rather than suspect.
+		return BatchResult{}, ErrPersistBatchTimeout
+	}
 	if readErr != nil && res.Suspect < 0 {
 		return res, readErr
-	}
-	if runCtx.Err() != nil && res.Suspect < 0 {
-		return res, runCtx.Err()
 	}
 	_ = waitErr // a non-zero exit is the expected shape of a crash, not an error
 	return res, nil
