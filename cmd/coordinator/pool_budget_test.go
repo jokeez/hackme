@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+
+	"hackme/internal/store"
 	"time"
 )
 
@@ -158,7 +160,19 @@ func TestPoolBudgetMidDayRewardChange(t *testing.T) {
 func TestPoolBudgetSegmentPersists(t *testing.T) {
 	t.Setenv("HACKME_COORDINATOR_POOL_DAILY_BUDGET_HMC", "")
 	t.Setenv("HACKME_COORDINATOR_POOL_BUDGET_BURST_SEC", "0")
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "d.db"))
+	// store.SQLiteDSN, not a bare path: it carries busy_timeout(60000), which is
+	// how the coordinator opens this database in production (store.Open in
+	// cmd/coordinator/main.go). A bare open has no busy timeout at all, so the
+	// async pool_pay_day writer dies instantly on contention instead of waiting -
+	// which is exactly what happened in CI:
+	//
+	//   pool_pay_day persist: database is locked (5) (SQLITE_BUSY)
+	//   pool_budget_test.go:176: segment not restored: [0 0 0] vs [1796311057 ...]
+	//
+	// The write was lost, logged and forgotten, and the reload read zeros. Locally
+	// the test passes 25 runs in a row because nothing else is touching the file;
+	// on a loaded runner with tests in parallel it does not.
+	db, err := sql.Open("sqlite", store.SQLiteDSN(filepath.Join(t.TempDir(), "d.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +194,19 @@ func TestPoolBudgetSegmentPersists(t *testing.T) {
 // Audit L3: after a restart the share price starts from the last reward seen today.
 func TestPoolBudgetRestoresBaseRewardAfterRestart(t *testing.T) {
 	t.Setenv("HACKME_COORDINATOR_POOL_DAILY_BUDGET_HMC", "")
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "d.db"))
+	// store.SQLiteDSN, not a bare path: it carries busy_timeout(60000), which is
+	// how the coordinator opens this database in production (store.Open in
+	// cmd/coordinator/main.go). A bare open has no busy timeout at all, so the
+	// async pool_pay_day writer dies instantly on contention instead of waiting -
+	// which is exactly what happened in CI:
+	//
+	//   pool_pay_day persist: database is locked (5) (SQLITE_BUSY)
+	//   pool_budget_test.go:176: segment not restored: [0 0 0] vs [1796311057 ...]
+	//
+	// The write was lost, logged and forgotten, and the reload read zeros. Locally
+	// the test passes 25 runs in a row because nothing else is touching the file;
+	// on a loaded runner with tests in parallel it does not.
+	db, err := sql.Open("sqlite", store.SQLiteDSN(filepath.Join(t.TempDir(), "d.db")))
 	if err != nil {
 		t.Fatal(err)
 	}

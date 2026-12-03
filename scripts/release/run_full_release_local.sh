@@ -82,6 +82,25 @@ for d in linux windows; do
 done
 echo "[full-release] update pubkey present in built dist"
 
+# And inside the packages, which are built from their own staging tree: the deb,
+# rpm and Arch outputs do not come from dist/linux.
+deb_pkg="dist/release_${VERSION}/hackme-node_${VERSION}_amd64.deb"
+if [[ -f "$deb_pkg" ]] && command -v dpkg-deb >/dev/null 2>&1; then
+  # Capture first, then match. Piping into grep -q under pipefail reports failure
+  # on a perfectly good package: grep exits at the first match, dpkg-deb takes
+  # SIGPIPE, and the pipeline's status becomes that signal - so the release would
+  # stop precisely because the key was found early in the listing.
+  deb_listing="$(dpkg-deb -c "$deb_pkg")" || {
+    echo "[full-release] FATAL: cannot list $deb_pkg" >&2
+    exit 1
+  }
+  if ! grep -q 'opt/hackme/hackme_update_ed25519\.pub\.pem' <<<"$deb_listing"; then
+    echo "[full-release] FATAL: $deb_pkg does not carry the update pubkey" >&2
+    exit 1
+  fi
+  echo "[full-release] update pubkey present in the .deb"
+fi
+
 echo "[full-release] 6/6 stable readiness (structural; product blockers if VERSION=X.Y.Z)"
 VERSION="$VERSION" bash scripts/tests/stable_readiness_gate.sh
 

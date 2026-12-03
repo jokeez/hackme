@@ -20,13 +20,17 @@ claims to be stable, so this page says plainly what is and is not finished.
   `update_hackme_miner.sh` verifies it, but `HACKME_UPDATE_SIG_MODE` defaults to
   `warn`: an unsigned or unverifiable feed warns and continues, with SHA256 on the
   archive still enforced. Pass `HACKME_UPDATE_SIG_MODE=require` to fail closed.
-  This release ships the verification key beside the updater so `require` works;
-  it does not make `require` the default, and until it does, do not describe
-  HackMe self-update as signed.
+  This release ships the verification key beside the updater — in the tarball,
+  the ZIP and the `.deb`/`.rpm`/Arch packages — so `require` works everywhere; it
+  does not make `require` the default, and until it does, do not describe HackMe
+  self-update as signed.
 - **Windows Hunt engines.** Dig and PoH work out of the box; Hunt's upstream
   engines are Linux-only and soft-skip on Windows.
-- **Artifact signing beyond apt.** The `.deb` path is covered by apt GPG. There is
-  no cosign or minisign on every artifact — verify `SHA256SUMS.txt` by hand.
+- **Artifact signing beyond apt.** Packages installed **from the signed apt
+  repository** are authenticated by its GPG signature. A `.deb` downloaded from
+  the release page and installed with `apt install ./hackme-node_0.1.0_amd64.deb`
+  is **not** — nothing authenticates that file but its checksum. There is no
+  cosign or minisign on every artifact; verify `SHA256SUMS.txt` by hand.
 
 ## Ledger and payouts
 
@@ -86,12 +90,23 @@ claims to be stable, so this page says plainly what is and is not finished.
 | Arch | `hackme-node-0.1.0-x86_64.pkg.tar.zst` |
 | Any Linux | `hackme_0.1.0_linux.tar.gz` |
 | HackMe OS | `HackMe-OS-0.1.0-amd64.iso` |
-| Fuzzing CLI | `hackme-fuzzing-0.1.0-{linux,windows}-amd64` (+ `-build`) |
+| Fuzzing CLI | `hackme-fuzzing-0.1.0-linux-amd64` · `hackme-fuzzing-0.1.0-windows-amd64.exe` |
+| Fuzzing build CLI | `hackme-fuzzing-build-0.1.0-linux-amd64` · `hackme-fuzzing-build-0.1.0-windows-amd64.exe` |
 
-Verify `SHA256SUMS.txt` / `SHA256SUMS-iso.txt` before install. Secrets never ship
-in the package — keys and `env.orders` live in the user home (`chmod 600`). The
-linux and windows trees carry `hackme_update_ed25519.pub.pem`; the release build
-fails if they do not.
+Verify `SHA256SUMS.txt` / `SHA256SUMS-iso.txt` before install.
+
+**What the archives do contain.** The Linux and Windows trees ship
+`pool.miner.token`, the shared coordinator worker token, so a fresh install can
+join the public pool without being handed a secret first. It is a low-privilege
+submit token and it sits in a public download, so treat it as public: it is not a
+per-user credential and not an admin token. Wallet seeds, signing keys and
+`env.orders` are **not** in any package — those live in the user home
+(`chmod 600`) and are generated locally.
+
+Every tree and every package carries `hackme_update_ed25519.pub.pem` beside the
+updater, including the `.deb`, `.rpm` and Arch packages, which are staged
+separately from the tarball. The release build fails if any of them is missing it,
+because the updater resolves that key from disk and never fetches it.
 
 ## Upgrade
 
