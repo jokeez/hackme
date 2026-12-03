@@ -4,9 +4,16 @@
 <title>HackMe Network News</title>
 <link>https://hackme.tech/news.html</link>
 <description>Official HackMe pool, release, and research notices.</description>
-<lastBuildDate>Thu, 26 Nov 2026 01:45:11 +0000</lastBuildDate>
+<lastBuildDate>Tue, 01 Dec 2026 17:19:23 +0000</lastBuildDate>
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
+<item>
+<title>Free Fuzz Week — the top three repositories</title>
+<link>https://hackme.tech/news.html#2026-12-01-free-fuzz-week-results</link>
+<guid isPermaLink="false">2026-12-01-free-fuzz-week-results</guid>
+<pubDate>Tue, 01 Dec 2026 00:00:00 +0000</pubDate>
+<description>Three public repositories finished a full Hunt on their own harness. 1st syoyo/tinyexr 300 HMC, 2nd mapbox/protozero 150 HMC, 3rd pantoniou/libfyaml 50 HMC, paid on-chain to the wallet registered with those runs. The other repositories are still being fuzzed.</description>
+</item>
 <item>
 <title>Free Fuzz Week — seven days of Dig/Hunt on a public OSS repo</title>
 <link>https://hackme.tech/news.html#2026-11-23-free-fuzz-week</link>
@@ -279,13 +286,6 @@
 <guid isPermaLink="false">2026-07-20-oss-cve-watch-day14-nghttp2-libfuzzer</guid>
 <pubDate>Mon, 20 Jul 2026 00:00:00 +0000</pubDate>
 <description>Day 14 on nghttp2: 17.0h libFuzzer depth, 3,029,631,004 executions at ~49,622 exec/s. Corpus 420 (305KB), 467 coverage edges. ASAN heap crashes: 0 — verdict CLEAN.</description>
-</item>
-<item>
-<title>OSS CVE Watch Day 13/14 · nghttp2 · 0.36B libFuzzer exec · CLEAN</title>
-<link>https://hackme.tech/news.html#2026-07-19-oss-cve-watch-day13-nghttp2-libfuzzer</link>
-<guid isPermaLink="false">2026-07-19-oss-cve-watch-day13-nghttp2-libfuzzer</guid>
-<pubDate>Sun, 19 Jul 2026 00:00:00 +0000</pubDate>
-<description>Day 13 on nghttp2: 4.3h libFuzzer depth, 355,230,313 executions at ~23,081 exec/s. Corpus 419 (293KB), 467 coverage edges. ASAN heap crashes: 0 — verdict CLEAN.</description>
 </item>
 </channel>
 </rss>

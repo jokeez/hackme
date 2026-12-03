@@ -1,6 +1,21 @@
 {
   "items": [
     {
+      "id": "2026-12-01-free-fuzz-week-results",
+      "date": "2026-12-01",
+      "title": "Free Fuzz Week — the top three repositories",
+      "summary": "Three public repositories finished a full Hunt on their own harness. 1st syoyo/tinyexr 300 HMC, 2nd mapbox/protozero 150 HMC, 3rd pantoniou/libfyaml 50 HMC, paid on-chain to the wallet registered with those runs. The other repositories are still being fuzzed.",
+      "impact": "Ranking is the target and the run, not a detector counter. A campaign that never started on the pool cannot place. A clean run is still a real result. This is not a CVE claim.",
+      "action": "1st https://github.com/syoyo/tinyexr — hunt-20261127t115404 — 1,200/1,200 runs, harness fuzz/load_exr_fuzzer.cc — 300 HMC — tx 87096ddf127e3ca34c77b79f664f061a453d3f05a4e2ffc34f90b5288e36ef38 in block 596112. 2nd https://github.com/mapbox/protozero — hunt-20261127t115405 — 1,200/1,200, harness fuzz/pbf_reader_fuzzer.cc — 150 HMC — tx 12c6f264120e7dc5eec86fed96d57037d0994ae54e93ec80a4cfefe8fb6025b3 in block 596113. 3rd https://github.com/pantoniou/libfyaml — hunt-20261127t115406 — 1,200/1,200, harness fuzz/fy_document_fuzzer.c — 50 HMC — tx 2aefc1834fbef7015a39f8ea4c508b45b65f1330e1a1dd2229ee992bbc953ba3 in block 596114. All three to HMC-73bdd7dd362e93d1. A clean run is the result. Still fuzzing: ccxvii/mujs, jstedfast/gmime, Flatpack-sonc/libreq, Flatpack-sonc/libsp, and DaveGamble/cJSON. fastgltf and tinyobjloader did not finish a pool campaign on their own harness.",
+      "tags": [
+        "announcement",
+        "hunt",
+        "free-fuzz-week",
+        "results"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-11-23-free-fuzz-week",
       "date": "2026-11-23",
       "title": "Free Fuzz Week — seven days of Dig/Hunt on a public OSS repo",

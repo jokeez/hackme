@@ -1,6 +1,45 @@
 {
   "items": [
     {
+      "id": "2026-12-01-free-fuzz-week-results",
+      "date": "2026-12-01",
+      "title": "Free Fuzz Week — the top three repositories",
+      "summary": "Three public repositories finished a full Hunt on their own harness. 1st syoyo/tinyexr 300 HMC, 2nd mapbox/protozero 150 HMC, 3rd pantoniou/libfyaml 50 HMC, paid on-chain to the wallet registered with those runs. The other repositories are still being fuzzed.",
+      "impact": "Ranking is the target and the run, not a detector counter. A campaign that never started on the pool cannot place. A clean run is still a real result. This is not a CVE claim.",
+      "action": "1st https://github.com/syoyo/tinyexr — hunt-20261127t115404 — 1,200/1,200 runs, harness fuzz/load_exr_fuzzer.cc — 300 HMC — tx 87096ddf127e3ca34c77b79f664f061a453d3f05a4e2ffc34f90b5288e36ef38 in block 596112. 2nd https://github.com/mapbox/protozero — hunt-20261127t115405 — 1,200/1,200, harness fuzz/pbf_reader_fuzzer.cc — 150 HMC — tx 12c6f264120e7dc5eec86fed96d57037d0994ae54e93ec80a4cfefe8fb6025b3 in block 596113. 3rd https://github.com/pantoniou/libfyaml — hunt-20261127t115406 — 1,200/1,200, harness fuzz/fy_document_fuzzer.c — 50 HMC — tx 2aefc1834fbef7015a39f8ea4c508b45b65f1330e1a1dd2229ee992bbc953ba3 in block 596114. All three to HMC-73bdd7dd362e93d1. A clean run is the result. Still fuzzing: ccxvii/mujs, jstedfast/gmime, Flatpack-sonc/libreq, Flatpack-sonc/libsp, and DaveGamble/cJSON. fastgltf and tinyobjloader did not finish a pool campaign on their own harness.",
+      "tags": [
+        "announcement",
+        "hunt",
+        "free-fuzz-week",
+        "results"
+      ],
+      "status": "published",
+      "featured": true,
+      "social": {
+        "lead": "Free Fuzz Week results: tinyexr, protozero, libfyaml. The other repos are still being fuzzed.",
+        "bullets": [
+          "1st syoyo/tinyexr — 300 HMC",
+          "2nd mapbox/protozero — 150 HMC",
+          "3rd pantoniou/libfyaml — 50 HMC",
+          "Paid on-chain to the registered wallet",
+          "mujs, gmime, Flatpack-sonc and cJSON are still being fuzzed"
+        ],
+        "body": "**Free Fuzz Week — results**\n\n1st syoyo/tinyexr — 300 HMC\n2nd mapbox/protozero — 150 HMC\n3rd pantoniou/libfyaml — 50 HMC\n\nThe other repositories are still being fuzzed.\n\nhttps://hackme.tech/news.html#2026-12-01-free-fuzz-week-results",
+        "headline": "Free Fuzz Week — top three",
+        "github": "https://github.com/jokeez/hackme"
+      },
+      "telegram": {
+        "headline": "Free Fuzz Week — the top three",
+        "body": "**Free Fuzz Week**\n\n1st syoyo/tinyexr — 300 HMC\n2nd mapbox/protozero — 150 HMC\n3rd pantoniou/libfyaml — 50 HMC\n\nPaid on-chain. mujs, gmime, Flatpack-sonc and cJSON are still being fuzzed.\n\nhttps://hackme.tech/news.html#2026-12-01-free-fuzz-week-results"
+      },
+      "links": {
+        "news": "https://hackme.tech/news.html#2026-12-01-free-fuzz-week-results",
+        "tinyexr": "https://github.com/syoyo/tinyexr",
+        "protozero": "https://github.com/mapbox/protozero",
+        "libfyaml": "https://github.com/pantoniou/libfyaml"
+      }
+    },
+    {
       "id": "2026-11-23-free-fuzz-week",
       "date": "2026-11-23",
       "title": "Free Fuzz Week — seven days of Dig/Hunt on a public OSS repo",
@@ -15,7 +54,7 @@
         "free-fuzz-week"
       ],
       "status": "published",
-      "featured": true,
+      "featured": false,
       "social": {
         "lead": "Free Fuzz Week is open through 30 Nov. Top 3 public repos: 300 / 150 / 50 HMC on 1 Dec.",
         "bullets": [
@@ -477,14 +516,6 @@
         "telegram": "https://t.me/hackme_tech",
         "bitcointalk": "https://bitcointalk.org/index.php?topic=5583373.0"
       }
-    },
-    {
-      "id": "20260925-rc17.2-live",
-      "date": "2026-09-25",
-      "title": "0.1.0-rc17.2 LIVE — Hunt deep-havoc v2.8 · full Win/Linux/ISO bundle",
-      "summary": "Full channel cut: runtime + installers + ISO on 0.1.0-rc17.2. Hunt deep-havoc v2.8 (opt-in), deeper shard budgets, fuzz release/capability harden, workerpoh GPU_CHUNK honor.",
-      "impact": "Historical release note — historical note — current channel is 0.1.0-rc20 (share-PPS). Upgrade via downloads / self-update / apt. Verify SHA256SUMS before install. Legacy Hunt campaigns without havoc_deep_v28 keep prior replay bytes.",
-      "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc17.2"
     }
   ],
   "feed": "recent"
