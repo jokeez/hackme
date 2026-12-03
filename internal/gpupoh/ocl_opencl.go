@@ -17,14 +17,13 @@ package gpupoh
 #include <stdlib.h>
 #include <string.h>
 
-static cl_program poh_build_program(cl_context ctx, cl_device_id dev, const char *src, char **log_out) {
+static cl_program poh_build_program_opts(cl_context ctx, cl_device_id dev, const char *src, const char *opts, char **log_out) {
 	cl_int err = 0;
 	size_t srclen = strlen(src);
 	cl_program p = clCreateProgramWithSource(ctx, 1, &src, &srclen, &err);
 	if (err != CL_SUCCESS || !p) {
 		return NULL;
 	}
-	const char *opts = "-cl-std=CL1.2";
 	err = clBuildProgram(p, 1, &dev, opts, NULL, NULL);
 	if (err != CL_SUCCESS) {
 		size_t log_size = 0;
@@ -59,6 +58,7 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -72,10 +72,44 @@ import (
 //go:embed poh_search.cl
 var oclKernelSource string
 
-// Must match BLAKE3_NONCES_PER_THREAD in poh_search.cl.
-const oclBlake3NoncesPerThread = 2
+// oclBlake3NoncesPerThreadDefault is how many nonces one work item walks. It is
+// passed to the kernel build as -D BLAKE3_NONCES_PER_THREAD so host and device
+// cannot disagree, and it is tunable because the best value is a property of the
+// GPU, not of the algorithm: see oclTuning.
+const oclBlake3NoncesPerThreadDefault = 2
+
+// oclLocalSizeDefault is the work-group size. 0 means "let the driver pick",
+// which is what this code did before anyone measured it.
+const oclLocalSizeDefault = 0
+
+// oclTuning carries the two launch parameters worth calibrating per GPU.
+// HACKME_OPENCL_NPT and HACKME_OPENCL_LOCAL override them, which is how the
+// sweep in scripts/ops/opencl_poh_calibrate.sh finds the values below.
+type oclTuningCfg struct {
+	noncesPerThread int
+	localSize       int
+}
+
+func oclTuning() oclTuningCfg {
+	cfg := oclTuningCfg{
+		noncesPerThread: oclBlake3NoncesPerThreadDefault,
+		localSize:       oclLocalSizeDefault,
+	}
+	if v := strings.TrimSpace(os.Getenv("HACKME_OPENCL_NPT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 1024 {
+			cfg.noncesPerThread = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("HACKME_OPENCL_LOCAL")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 1024 {
+			cfg.localSize = n
+		}
+	}
+	return cfg
+}
 
 type oclAccel struct {
+	tuning      oclTuningCfg
 	devID       int
 	devName     string
 	ctx         C.cl_context
@@ -465,7 +499,7 @@ func (a *oclAccel) launchBlake3Chunk(base, count, mod uint64, div blake3ModDiv, 
 		return res, err
 	}
 
-	npt := oclBlake3NoncesPerThread
+	npt := a.tuning.noncesPerThread
 	if npt < 1 {
 		npt = 1
 	}
@@ -473,7 +507,19 @@ func (a *oclAccel) launchBlake3Chunk(base, count, mod uint64, div blake3ModDiv, 
 	if global < 1 {
 		global = 1
 	}
-	errN = C.clEnqueueNDRangeKernel(a.queue, a.kernelB3, 1, nil, &global, nil, 0, nil, nil)
+	// An explicit local size, when one is configured, and the global size rounded
+	// up to a multiple of it: OpenCL requires that, and the kernel already guards
+	// every index against count so the padding work items return immediately.
+	var localP *C.size_t
+	var local C.size_t
+	if ls := a.tuning.localSize; ls > 0 {
+		local = C.size_t(ls)
+		if rem := global % local; rem != 0 {
+			global += local - rem
+		}
+		localP = &local
+	}
+	errN = C.clEnqueueNDRangeKernel(a.queue, a.kernelB3, 1, nil, &global, localP, 0, nil, nil)
 	if errN != C.CL_SUCCESS {
 		return res, fmt.Errorf("gpupoh ocl: NDRangeKernel blake3 %d", int(errN))
 	}
@@ -607,6 +653,32 @@ func oclDeviceName(dev C.cl_device_id) string {
 	return C.GoString(&buf[0])
 }
 
+func oclDeviceVendor(dev C.cl_device_id) string {
+	var buf [256]C.char
+	var ret C.size_t
+	if C.clGetDeviceInfo(dev, C.CL_DEVICE_VENDOR, C.size_t(len(buf)), unsafe.Pointer(&buf[0]), &ret) != C.CL_SUCCESS {
+		return ""
+	}
+	return C.GoString(&buf[0])
+}
+
+// oclNvidiaTunedOpts are NVIDIA-only build flags. Measured on an RTX 5060 Ti with
+// a full-scan benchmark, interleaved against the plain build three times:
+// 5.38 -> 5.90 GH/s, about +10%. opt-level 3 alone was slower; it is the register
+// cap that pays, and anything from 40 to 64 lands within noise of 48 while 32 and
+// 96 are clearly worse.
+//
+// They are gated on the vendor string and the build still falls back on failure,
+// because -cl-nv-* is rejected outright by AMD and Intel drivers - which is the
+// hardware this OpenCL path exists for in the first place, CUDA being faster on
+// NVIDIA regardless.
+var (
+	oclTunedOptsRejectedOnce sync.Once
+	oclOptsMacroRejectedOnce sync.Once
+)
+
+const oclNvidiaTunedOpts = "-cl-nv-opt-level=3 -cl-nv-maxrregcount=48"
+
 func newOCLAccelerator(globalIndex int, dev C.cl_device_id) (Accelerator, error) {
 	var err C.cl_int
 	ctx := C.clCreateContext(nil, 1, &dev, nil, nil, &err)
@@ -618,10 +690,60 @@ func newOCLAccelerator(globalIndex int, dev C.cl_device_id) (Accelerator, error)
 		_ = C.clReleaseContext(ctx)
 		return nil, fmt.Errorf("gpupoh ocl: CreateCommandQueue %d", int(err))
 	}
+	tune := oclTuning()
 	csrc := C.CString(oclKernelSource)
 	defer C.free(unsafe.Pointer(csrc))
+	// -D keeps the kernel's nonces-per-thread and the host's global-size stride
+	// from drifting apart: a mismatch would silently skip or re-hash nonces.
+	baseOpts := fmt.Sprintf("-cl-std=CL1.2 -D BLAKE3_NONCES_PER_THREAD=%d", tune.noncesPerThread)
+	// Vendor flags are tried first and dropped if the driver will not take them.
+	// HACKME_OPENCL_BUILD_OPTS replaces the built-in guess, so a different card
+	// can be probed without a rebuild; HACKME_OPENCL_BUILD_OPTS=none turns the
+	// extra flags off entirely.
+	extra := oclNvidiaTunedOpts
+	if !strings.Contains(strings.ToUpper(oclDeviceVendor(dev)), "NVIDIA") {
+		extra = ""
+	}
+	if v := strings.TrimSpace(os.Getenv("HACKME_OPENCL_BUILD_OPTS")); v != "" {
+		extra = v
+		if strings.EqualFold(v, "none") {
+			extra = ""
+		}
+		// The host sizes its launch from tune.noncesPerThread and the kernel
+		// takes that value from -D. A second definition in the override would
+		// win on drivers that accept it, and the two would then disagree: every
+		// nonce past the smaller per-thread range would go unhashed while the
+		// scan reported the full count. Refuse rather than silently skip work.
+		if strings.Contains(extra, "BLAKE3_NONCES_PER_THREAD") {
+			oclOptsMacroRejectedOnce.Do(func() {
+				hotlog.Stderrf("gpupoh ocl: HACKME_OPENCL_BUILD_OPTS must not define BLAKE3_NONCES_PER_THREAD (use HACKME_OPENCL_NPT); ignoring the override")
+			})
+			extra = ""
+		}
+	}
+
 	var buildLog *C.char
-	prog := C.poh_build_program(ctx, dev, csrc, &buildLog)
+	var prog C.cl_program
+	for _, opts := range []string{strings.TrimSpace(baseOpts + " " + extra), baseOpts} {
+		copts := C.CString(opts)
+		prog = C.poh_build_program_opts(ctx, dev, csrc, copts, &buildLog)
+		C.free(unsafe.Pointer(copts))
+		if prog != nil {
+			break
+		}
+		if opts == baseOpts {
+			// Last attempt: keep its log so the error below can quote the
+			// compiler, and let the deferred free release it.
+			break
+		}
+		if buildLog != nil {
+			C.free(unsafe.Pointer(buildLog))
+			buildLog = nil
+		}
+		oclTunedOptsRejectedOnce.Do(func() {
+			hotlog.Stderrf("gpupoh ocl: driver rejected build opts %q, using %q", extra, baseOpts)
+		})
+	}
 	if buildLog != nil {
 		defer C.free(unsafe.Pointer(buildLog))
 	}
@@ -723,6 +845,9 @@ func newOCLAccelerator(globalIndex int, dev C.cl_device_id) (Accelerator, error)
 		name = fmt.Sprintf("OpenCL device %d", globalIndex)
 	}
 	return &oclAccel{
+		// The same tuning the program was built with: the kernel's stride comes
+		// from -D, so the host must walk nonces with that exact value.
+		tuning:      tune,
 		devID:       globalIndex,
 		devName:     name,
 		ctx:         ctx,

@@ -63,7 +63,10 @@ __constant uint BLAKE3_IV[8] = {
 	0x510E527Fu, 0x9B05688Cu, 0x1F83D9ABu, 0x5BE0CD19u};
 
 static uint rotr32(uint w, uint c) {
-	return (w >> c) | (w << (32u - c));
+	// OpenCL rotate() is a left rotate and maps to the hardware funnel shifter;
+	// the shift-or-shift form relies on the compiler recognising the idiom.
+	// There are 224 rotations in one hash, so it is worth not leaving to chance.
+	return rotate(w, 32u - c);
 }
 
 static void g(uint *state, size_t a, size_t b, size_t c, size_t d, uint x, uint y) {
@@ -79,6 +82,7 @@ static void g(uint *state, size_t a, size_t b, size_t c, size_t d, uint x, uint 
 
 static void load_block_words_le(uint out[16], const uchar block[BLAKE3_BLOCK_LEN]) {
 	int i;
+#pragma unroll
 	for (i = 0; i < 16; i++) {
 		int o = i * 4;
 		out[i] = (uint)block[o] | ((uint)block[o + 1] << 8) |
@@ -86,12 +90,15 @@ static void load_block_words_le(uint out[16], const uchar block[BLAKE3_BLOCK_LEN
 	}
 }
 
-static void compress_pre(uint state[16], const uint cv[8],
-	const uchar block[BLAKE3_BLOCK_LEN],
+// compress_pre_words is compress_pre with the message already in words. The
+// nonce loop builds its block as words, and the old path packed those 16 words
+// into 64 bytes only for load_block_words_le to unpack them again: 64 byte
+// stores and 64 byte loads per hash, for nothing.
+static void compress_pre_words(uint state[16], const uint cv[8],
+	const uint block_words[16],
 	ulong counter, uint block_len, uint flags) {
-	uint block_words[16];
 	int i;
-	load_block_words_le(block_words, block);
+#pragma unroll
 	for (i = 0; i < 8; i++) state[i] = cv[i];
 	state[8] = BLAKE3_IV[0];
 	state[9] = BLAKE3_IV[1];
@@ -109,6 +116,15 @@ static void compress_pre(uint state[16], const uint cv[8],
 	BLAKE3_ROUND(state, block_words, 9, 14, 11, 5, 8, 12, 15, 1, 13, 3, 0, 10, 2, 6, 4, 7);
 	BLAKE3_ROUND(state, block_words, 11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13);
 }
+
+static void compress_pre(uint state[16], const uint cv[8],
+	const uchar block[BLAKE3_BLOCK_LEN],
+	ulong counter, uint block_len, uint flags) {
+	uint block_words[16];
+	load_block_words_le(block_words, block);
+	compress_pre_words(state, cv, block_words, counter, block_len, flags);
+}
+
 
 static void blake3_hash_one_chunk(const uchar *input, size_t input_len, uchar out[BLAKE3_OUT_LEN]) {
 	uint cv[8];
@@ -184,16 +200,7 @@ static void blake3_hash_from_cv(const uint cv0[8], const uchar *input, size_t in
 static ulong blake3_work64_from_cv_words(const uint cv0[8], const uint block_words[16],
 	uint block_len) {
 	uint state[16];
-	uchar block[BLAKE3_BLOCK_LEN];
-	int i;
-	for (i = 0; i < 16; i++) {
-		uint w = block_words[i];
-		block[4 * i + 0] = (uchar)(w);
-		block[4 * i + 1] = (uchar)(w >> 8);
-		block[4 * i + 2] = (uchar)(w >> 16);
-		block[4 * i + 3] = (uchar)(w >> 24);
-	}
-	compress_pre(state, cv0, block, 0UL, block_len, BLAKE3_CHUNK_END | BLAKE3_ROOT);
+	compress_pre_words(state, cv0, block_words, 0UL, block_len, BLAKE3_CHUNK_END | BLAKE3_ROOT);
 	{
 		uint w0 = state[0] ^ state[8];
 		uint w1 = state[1] ^ state[9];
@@ -203,6 +210,7 @@ static ulong blake3_work64_from_cv_words(const uint cv0[8], const uint block_wor
 
 static void put_u64_le_bytes(uint words[16], int byte_off, ulong n) {
 	int i;
+#pragma unroll
 	for (i = 0; i < 8; i++) {
 		int b = byte_off + i;
 		int wi = b >> 2;
@@ -315,6 +323,22 @@ __kernel void poh_search_blake3(
 		if (plen + 8 > 160) {
 			return;
 		}
+		// The CV and the message tail are the same for every nonce this thread
+		// walks; only the 8 nonce bytes change. They live in __local, which
+		// cannot be handed to a plain pointer, so a private copy is needed - but
+		// once per thread, not once per nonce. The old loop re-read 24 __local
+		// words per hash. blake3_work64_from_cv_words takes both as const, so
+		// nothing it does can disturb them between nonces.
+		uint fast_cv[8];
+		uint fast_words[16];
+		int fast_path = (s_use_cv && s_rem + 8 <= BLAKE3_BLOCK_LEN) ? 1 : 0;
+		if (fast_path) {
+#pragma unroll
+			for (i = 0; i < 8; i++) fast_cv[i] = scv[i];
+#pragma unroll
+			for (i = 0; i < 16; i++) fast_words[i] = stail_words[i];
+		}
+#pragma unroll
 		for (k = 0; k < BLAKE3_NONCES_PER_THREAD; k++) {
 			size_t idx = idx0 + (size_t)k;
 			ulong n;
@@ -323,14 +347,11 @@ __kernel void poh_search_blake3(
 				break;
 			}
 			n = base + (ulong)idx;
-			if (s_use_cv && s_rem + 8 <= BLAKE3_BLOCK_LEN) {
-				uint words[16];
-				uint pcv[8];
-				for (i = 0; i < 8; i++) pcv[i] = scv[i];
-				for (i = 0; i < 16; i++) words[i] = stail_words[i];
-				put_u64_le_bytes(words, s_rem, n);
-				// Copy __local CV → private: OpenCL forbids passing __local to plain pointers.
-				work = blake3_work64_from_cv_words(pcv, words, (uint)(s_rem + 8));
+			if (fast_path) {
+				// put_u64_le_bytes overwrites all 8 nonce bytes, so no value from
+				// the previous nonce survives in fast_words.
+				put_u64_le_bytes(fast_words, s_rem, n);
+				work = blake3_work64_from_cv_words(fast_cv, fast_words, (uint)(s_rem + 8));
 			} else if (s_use_cv) {
 				int rem = s_rem;
 				uchar tail[96];

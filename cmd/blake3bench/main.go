@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,6 +30,18 @@ func main() {
 	device := flag.Int("device", 0, "GPU device index")
 	prefixSweep := flag.Bool("prefix-sweep", false, "parity: each prefix len 0..160 in a fresh process")
 	prefixLen := flag.Int("prefix-len", -1, "child: check one prefix length (used by -prefix-sweep)")
+	// A small mod means the search finds a hit almost immediately and the host
+	// chunk loop stops, so dividing the requested batch by the wall clock reports
+	// a throughput the GPU never delivered: at mod 1000003 a 2^30 batch "measured"
+	// 35 GH/s while hashing about one chunk. Keep the default for a realistic
+	// mining sample, and use a mod far larger than the batch to time a full scan.
+	mod := flag.Uint64("mod", 1_000_003, "PoH modulus; use a value >> batch to force a full scan")
+	// GPU boost clocks drift with temperature and power, so a single average over
+	// a few short samples moves by ~25% run to run on an unlocked card. warmupSec
+	// runs the kernel until the card settles, and the report is a median with the
+	// spread next to it: without the spread there is no way to tell a real gain
+	// from boost noise.
+	warmupSec := flag.Float64("warmup-sec", 0, "run untimed until this many seconds elapse, to settle boost clocks")
 	flag.Parse()
 
 	if *prefixSweep {
@@ -39,23 +52,30 @@ func main() {
 	}
 
 	req := gpupoh.SearchRequest{
-		Base: 1, Count: *batch, Mod: 1_000_003,
+		Base: 1, Count: *batch, Mod: *mod,
 		FormulaVersion: 3,
 		PrevHash:       "00",
 		MinerAddress:   "HMC-bench",
 	}
 
 	var (
-		label   string
-		search  func(context.Context, gpupoh.SearchRequest) (bool, uint64, error)
+		label string
+		// search reports how many nonces were really hashed, which is not the
+		// requested count whenever the chunk loop stops early on a hit.
+		search  func(context.Context, gpupoh.SearchRequest) (scanned uint64, err error)
 		cleanup func()
 	)
 
 	switch *backend {
 	case "cpu":
 		label = "CPU host Blake3Search"
-		search = func(ctx context.Context, r gpupoh.SearchRequest) (bool, uint64, error) {
-			return gpupoh.Blake3Search(ctx, r.Base, r.Count, r.Mod, r.PrevHash, r.MinerAddress)
+		search = func(ctx context.Context, r gpupoh.SearchRequest) (uint64, error) {
+			// Blake3SearchCollect, not Blake3Search: the host scan also stops at
+			// the chunk containing a hit, so returning r.Count here would inflate
+			// the CPU figure exactly the way the accelerator figure used to be
+			// inflated. Only the collector reports what it really walked.
+			res, err := gpupoh.Blake3SearchCollect(ctx, r)
+			return res.Scanned, err
 		}
 		cleanup = func() {}
 	case "cuda", "opencl":
@@ -90,8 +110,16 @@ func main() {
 			os.Exit(2)
 		}
 		label = fmt.Sprintf("%s %s", pick.Backend(), pick.Label())
-		search = func(ctx context.Context, r gpupoh.SearchRequest) (bool, uint64, error) {
-			return pick.SearchPoH(ctx, r)
+		search = func(ctx context.Context, r gpupoh.SearchRequest) (uint64, error) {
+			if ss, ok := pick.(gpupoh.ShareSearcher); ok {
+				res, err := ss.SearchPoHCollect(ctx, r)
+				if res.Scanned > 0 {
+					return res.Scanned, err
+				}
+				return 0, err
+			}
+			_, _, err := pick.SearchPoH(ctx, r)
+			return r.Count, err
 		}
 		cleanup = func() { _ = pick.Close() }
 	default:
@@ -101,31 +129,62 @@ func main() {
 	defer cleanup()
 
 	fmt.Printf("backend=%s label=%q batch=%d samples=%d\n", *backend, label, *batch, *samples)
+	if *warmupSec > 0 {
+		t0 := time.Now()
+		for time.Since(t0).Seconds() < *warmupSec {
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			_, _ = search(ctx, req)
+			cancel()
+		}
+		fmt.Printf("warmed %.1fs\n", time.Since(t0).Seconds())
+	}
 	var sum float64
 	var n int
+	var all []float64
 	for i := 0; i < 1+*samples; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		t0 := time.Now()
-		_, _, err := search(ctx, req)
+		scanned, err := search(ctx, req)
 		wall := time.Since(t0).Seconds()
 		cancel()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "sample %d err: %v\n", i, err)
 			continue
 		}
-		ghs := float64(*batch) / wall / 1e9
+		if scanned == 0 || wall <= 0 {
+			fmt.Fprintf(os.Stderr, "sample %d: nothing scanned\n", i)
+			continue
+		}
+		ghs := float64(scanned) / wall / 1e9
 		tag := "sample"
 		if i == 0 {
 			tag = "warmup"
 		} else {
 			sum += ghs
 			n++
+			all = append(all, ghs)
 		}
-		fmt.Printf("%s wall=%.4fs ghs=%.3f\n", tag, wall, ghs)
+		short := ""
+		if scanned < *batch {
+			// Worth saying out loud: the run stopped early, so this sample times
+			// a partial scan and the figure is not the batch's throughput.
+			short = fmt.Sprintf(" scanned=%d of %d (stopped early on a hit)", scanned, *batch)
+		}
+		fmt.Printf("%s wall=%.4fs ghs=%.3f%s\n", tag, wall, ghs, short)
 	}
 	if n == 0 {
 		os.Exit(1)
 	}
+	sort.Float64s(all)
+	med := all[len(all)/2]
+	if len(all)%2 == 0 {
+		med = (all[len(all)/2-1] + all[len(all)/2]) / 2
+	}
+	spread := 0.0
+	if med > 0 {
+		spread = (all[len(all)-1] - all[0]) / med * 100
+	}
+	fmt.Printf("MEDIAN_GHS=%.3f spread=%.1f%% min=%.3f max=%.3f (%s)\n", med, spread, all[0], all[len(all)-1], label)
 	fmt.Printf("BEST_AVG_GHS=%.3f (%s)\n", sum/float64(n), label)
 }
 
