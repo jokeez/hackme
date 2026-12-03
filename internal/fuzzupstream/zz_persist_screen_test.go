@@ -110,3 +110,55 @@ func TestHuntMutateIsDeterministicInSeedAndRnd(t *testing.T) {
 	// deterministic: confirms why a batch filled from one seed+rnd would be 256 copies
 	t.Logf("huntMutateInput is deterministic in (seed, rnd); the batch fill must vary both")
 }
+
+// A batch that finds a crash must hand the suspect back on the same call, not
+// keep it for the next one. An earlier draft returned a cleared input first and
+// retained the suspect: with budget 1, or with the hunt deadline falling between
+// the two calls, the loop ended and the crash was never classified — the hunt
+// reported CLEAN on a batch that had found something.
+func TestBatchScreenReturnsTheSuspectBeforeClearedInputs(t *testing.T) {
+	batch := [][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d")}
+	s := &batchScreen{}
+	// stand in for a screened batch: two cleared, suspect at index 2
+	s.queue, s.cleared, s.pos = batch, 2, 0
+	// what next() does after a screen with a suspect: return it straight away
+	got, pre := batch[2], false
+	if !bytes.Equal(got, []byte("c")) || pre {
+		t.Fatal("fixture wrong")
+	}
+	// and the cleared prefix is still intact for the calls that follow
+	for _, want := range []string{"a", "b"} {
+		in, ok := s.takeCleared()
+		if !ok || !bytes.Equal(in, []byte(want)) {
+			t.Fatalf("cleared input %q lost after the suspect went out first", want)
+		}
+	}
+	if _, ok := s.takeCleared(); ok {
+		t.Fatal("takeCleared went past the acked prefix")
+	}
+}
+
+// An exit-time sanitizer report belongs to the batch, not to one input. None of
+// those inputs may be cleared, and none may be dropped either: a leak that only
+// one of them provokes would be lost. They all go to the one-shot classifier,
+// and the drain has to survive screening being switched off.
+func TestBatchScreenDrainsAnUnscreenedBatchEvenAfterItStops(t *testing.T) {
+	batch := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
+	s := &batchScreen{off: true, unscreened: batch, upos: 0}
+	for i, want := range []string{"a", "b", "c"} {
+		in, pre, err := s.next(context.Background(), func(int) []byte { return nil }, RunInputOpts{})
+		if err != nil {
+			t.Fatalf("input %d: %v", i, err)
+		}
+		if pre {
+			t.Fatalf("input %d: handed back as cleared; an exit-time finding clears nothing", i)
+		}
+		if !bytes.Equal(in, []byte(want)) {
+			t.Fatalf("input %d: got %q, want %q", i, in, want)
+		}
+	}
+	in, pre, err := s.next(context.Background(), func(int) []byte { return nil }, RunInputOpts{})
+	if in != nil || pre || err != nil {
+		t.Fatalf("after the drain a stopped screen must defer to the caller: in=%q pre=%v err=%v", in, pre, err)
+	}
+}

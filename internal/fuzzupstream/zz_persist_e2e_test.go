@@ -202,3 +202,74 @@ func TestPersistentBatchStopsOnATargetTooSlowToBatch(t *testing.T) {
 		t.Fatalf("got %v, want ErrPersistBatchTimeout", err)
 	}
 }
+
+// LeakSanitizer reports at process exit, not during an input, so a leaking driver
+// acks every input in the batch and only then fails. An earlier draft ignored that
+// exit code and reported all inputs clean, which would have meant batch mode found
+// no leaks at all while the one-shot path classifies the same report as an lsan
+// crash.
+//
+// This fixture simulates the exit-time report with an atexit handler rather than a
+// real leak: a toy leak is unreliable to detect here (clang at -O1 elides an
+// allocation nothing observes, and LeakSanitizer scans the stack conservatively so
+// a dead pointer slot keeps the block reachable). What is under test is this
+// package's handling - acked everything, non-zero exit, sanitizer text on stderr -
+// not LeakSanitizer itself.
+const persistE2EExitFinding = `#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static void report_at_exit(void) {
+	fputs("==1234==ERROR: LeakSanitizer: detected memory leaks\n", stderr);
+	fputs("Direct leak of 4096 byte(s) in 1 object(s) allocated from:\n", stderr);
+	fflush(stderr);
+	_exit(23);
+}
+
+int main(void) {
+	static int armed;
+	static char buf[65537];
+	size_t n = fread(buf, 1, 65536, stdin);
+	if (n == 0) return 0;
+	if (!armed) {
+		armed = 1;
+		atexit(report_at_exit);
+	}
+	return 0;
+}
+`
+
+func TestPersistentBatchRefusesAnExitTimeFinding(t *testing.T) {
+	cc := ""
+	for _, name := range []string{"afl-clang-fast", "clang", "gcc"} {
+		if p, err := exec.LookPath(name); err == nil {
+			cc = p
+			break
+		}
+	}
+	if cc == "" {
+		t.Skip("no C compiler on PATH")
+	}
+	wrapper := persistMainSource(repoRootForTest())
+	if _, err := os.Stat(wrapper); err != nil {
+		t.Skipf("persist wrapper not found: %v", err)
+	}
+	dir := t.TempDir()
+	drv := filepath.Join(dir, "exitfinding.c")
+	if err := os.WriteFile(drv, []byte(persistE2EExitFinding), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "exitfinding.bin")
+	out, err := exec.Command(cc, "-g", "-O1", "-Dmain=hackme_driver_once", "-o", bin, drv, wrapper).CombinedOutput()
+	if err != nil {
+		t.Skipf("build unavailable here: %v (%s)", err, out)
+	}
+	inputs := [][]byte{[]byte("aa"), []byte("bb"), []byte("cc")}
+	res, err := RunBatchPersistent(context.Background(), bin, inputs, RunInputOpts{
+		MaxInput:    4096,
+		DetectLeaks: true,
+	})
+	if !errors.Is(err, ErrPersistExitFinding) {
+		t.Fatalf("got (%+v, %v), want ErrPersistExitFinding: a batch that exits with a sanitizer report must not report its inputs clean", res, err)
+	}
+}

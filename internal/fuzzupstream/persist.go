@@ -157,6 +157,15 @@ var ErrPersistDriverIgnoredInput = errors.New("fuzzupstream: persistent driver c
 // caller stops batching instead.
 var ErrPersistBatchTimeout = errors.New("fuzzupstream: persistent batch hit its wall; target too slow to batch")
 
+// ErrPersistExitFinding means the batch acked every input and then exited with a
+// sanitizer report. LeakSanitizer reports at process exit rather than during an
+// input, so a leaking driver acks all 256 inputs and only then fails: treating
+// those inputs as cleared would mean batch mode silently finds no leaks at all,
+// while the one-shot path classifies the same report as an lsan crash. An
+// exit-time report cannot be attributed to one input, so the caller must classify
+// the whole batch one input at a time instead of clearing any of it.
+var ErrPersistExitFinding = errors.New("fuzzupstream: persistent batch exited with a sanitizer finding at exit")
+
 // BatchResult is the outcome of one persistent-batch run.
 type BatchResult struct {
 	// Clean is how many inputs the driver returned from, in order. Inputs
@@ -295,7 +304,15 @@ func RunBatchPersistent(ctx context.Context, binPath string, inputs [][]byte, op
 	if readErr != nil && res.Suspect < 0 {
 		return res, readErr
 	}
-	_ = waitErr // a non-zero exit is the expected shape of a crash, not an error
+	if waitErr != nil && res.Suspect < 0 {
+		// Every input was acked, yet the process failed. That is what an
+		// exit-time sanitizer report looks like - LSan in particular. It belongs
+		// to no single input, so none of this batch may be called clean.
+		if _, ok := ClassifySanitizerOutput(errBuf.String()); ok {
+			return BatchResult{}, ErrPersistExitFinding
+		}
+	}
+	_ = waitErr // a non-zero exit mid-batch is the expected shape of a crash
 	return res, nil
 }
 
