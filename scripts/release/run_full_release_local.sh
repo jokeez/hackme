@@ -70,8 +70,29 @@ grep -qxF "Version: ${deb_ver}" dist/apt/repo/dists/stable/main/binary-amd64/Pac
 gpg --verify dist/apt/repo/dists/stable/InRelease >/dev/null 2>&1 || \
   GNUPGHOME="$ROOT/.secrets/apt/gnupg" gpg --verify dist/apt/repo/dists/stable/InRelease
 
+# The key must be inside what was just built, not merely committed: an install
+# resolves it from disk beside the updater and never fetches it.
+for d in linux windows; do
+  if [[ -d "dist/release_${VERSION}/$d" ]]; then
+    [[ -s "dist/release_${VERSION}/$d/hackme_update_ed25519.pub.pem" ]] || {
+      echo "[full-release] FATAL: dist/release_${VERSION}/$d is missing hackme_update_ed25519.pub.pem" >&2
+      exit 1
+    }
+  fi
+done
+echo "[full-release] update pubkey present in built dist"
+
 echo "[full-release] 6/6 stable readiness (structural; product blockers if VERSION=X.Y.Z)"
 VERSION="$VERSION" bash scripts/tests/stable_readiness_gate.sh
+
+# Proves an install can verify the signed feed. Skipped without network, because
+# it reads the published latest.json; HACKME_LATEST_URL can point it at a local
+# file instead.
+if bash scripts/tests/update_sig_require_gate.sh; then
+  echo "[full-release] update signature gate OK"
+else
+  echo "[full-release] WARN: update signature gate did not pass (network? local feed?)" >&2
+fi
 
 echo "[full-release] DONE dist/release_${VERSION}"
 ls -lh "dist/release_${VERSION}"/*.{tar.gz,exe,zip,deb,rpm,zst,iso,json,txt} 2>/dev/null | head -40

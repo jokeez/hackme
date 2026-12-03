@@ -124,6 +124,14 @@ if is_stable_version; then
   if [[ ! -f "$ROOT/scripts/release/keys/hackme_update_ed25519.pub.pem" ]]; then
     blockers+=("missing committed scripts/release/keys/hackme_update_ed25519.pub.pem")
   fi
+  # Committing the key is not shipping it. resolve_update_pubkey only ever looks
+  # on local disk - beside the updater or in the install dir - because fetching
+  # it would mean trusting the same server that serves the signature. Published
+  # rc20 carried the updater and no key, which is why flipping SIG_MODE to
+  # require must not come first: every install would fail to verify and die.
+  if ! grep -qE 'hackme_update_ed25519\.pub\.pem' "$ROOT/scripts/release/make_release_bundle.sh"; then
+    blockers+=("release bundle does not ship hackme_update_ed25519.pub.pem next to the updater — require mode would break self-update")
+  fi
 
   # Soft-launch desk must be labeled; claiming "live CEX" or omitting soft-launch
   # / Soft-MM / HOT_SEND honesty in release notes is a blocker.
