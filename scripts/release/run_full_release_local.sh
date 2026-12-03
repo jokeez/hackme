@@ -86,7 +86,15 @@ echo "[full-release] update pubkey present in built dist"
 # rpm and Arch outputs do not come from dist/linux.
 deb_pkg="dist/release_${VERSION}/hackme-node_${VERSION}_amd64.deb"
 if [[ -f "$deb_pkg" ]] && command -v dpkg-deb >/dev/null 2>&1; then
-  if ! dpkg-deb -c "$deb_pkg" | grep -q 'opt/hackme/hackme_update_ed25519\.pub\.pem'; then
+  # Capture first, then match. Piping into grep -q under pipefail reports failure
+  # on a perfectly good package: grep exits at the first match, dpkg-deb takes
+  # SIGPIPE, and the pipeline's status becomes that signal - so the release would
+  # stop precisely because the key was found early in the listing.
+  deb_listing="$(dpkg-deb -c "$deb_pkg")" || {
+    echo "[full-release] FATAL: cannot list $deb_pkg" >&2
+    exit 1
+  }
+  if ! grep -q 'opt/hackme/hackme_update_ed25519\.pub\.pem' <<<"$deb_listing"; then
     echo "[full-release] FATAL: $deb_pkg does not carry the update pubkey" >&2
     exit 1
   fi

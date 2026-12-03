@@ -134,8 +134,12 @@ if is_stable_version; then
   fi
   # deb, rpm and Arch are staged by build_deb_from_dist.sh, not from dist/linux,
   # so the tar/zip check above says nothing about a package install.
-  if ! grep -qE 'hackme_update_ed25519\.pub\.pem' "$ROOT/scripts/release/linux/build_deb_from_dist.sh"; then
-    blockers+=("linux packages (deb/rpm/arch) do not ship hackme_update_ed25519.pub.pem — require mode would break self-update on package installs")
+  # Match the staging command, not merely the filename: a builder that kept
+  # UPDATE_PUBKEY=... but lost its install line would satisfy a name-only grep
+  # while shipping no key, which is the kind of check that passes forever and
+  # guards nothing.
+  if ! grep -qE 'install .*\$\{PKG\}.*hackme_update_ed25519\.pub\.pem' "$ROOT/scripts/release/linux/build_deb_from_dist.sh"; then
+    blockers+=("linux packages (deb/rpm/arch) do not install hackme_update_ed25519.pub.pem into the package tree — require mode would break self-update on package installs")
   fi
 
   # Soft-launch desk must be labeled; claiming "live CEX" or omitting soft-launch
