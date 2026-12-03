@@ -685,8 +685,24 @@ func (s *Service) applyPendingHmsTransfers(ctx context.Context, txq queryRowExec
 			}
 		}
 		if burnFee > 0 {
-			burnedU, _ := s.hmsTotalBurnedUnits(ctx, txq)
-			_ = s.upsertMetaUint(ctx, txq, metaHMSTotalBurnedUnits, burnedU+burnFee)
+			// Both errors are checked, unlike the version this replaces, and every
+			// other statement in this function already returns on error.
+			//
+			// A discarded read was the worse half: hmsTotalBurnedUnits returning an
+			// error left burnedU at zero, so the counter was rewritten as burnFee
+			// alone and the whole accumulated total vanished. A discarded write
+			// simply lost this burn. Either way the transaction went on to commit,
+			// leaving held HMS and minted-burned disagreeing - the invariant timer
+			// would alarm, but only after the books were already wrong and with no
+			// record of which transfer did it. Failing here rolls the transfer back
+			// instead.
+			burnedU, err := s.hmsTotalBurnedUnits(ctx, txq)
+			if err != nil {
+				return err
+			}
+			if err := s.upsertMetaUint(ctx, txq, metaHMSTotalBurnedUnits, burnedU+burnFee); err != nil {
+				return err
+			}
 		}
 		if _, err := txq.ExecContext(ctx,
 			`INSERT INTO hms_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
