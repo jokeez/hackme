@@ -273,7 +273,7 @@ func (a *cudaAccel) SearchPoHCollect(ctx context.Context, req SearchRequest) (Se
 	if req.FormulaVersion >= 3 {
 		forceHost := os.Getenv("HACKME_CUDA_BLAKE3_HOST") == "1"
 		if a.haveB3 && !forceHost {
-			res, err := a.searchBlake3Device(ctx, req)
+			res, err := a.searchBlake3Chunked(ctx, req)
 			if err == nil {
 				return res, nil
 			}
@@ -330,6 +330,75 @@ func (a *cudaAccel) ensurePrefix(n int) error {
 	a.dPrefix = ptr
 	a.prefixN = cap
 	return nil
+}
+
+// searchBlake3Chunked walks the whole requested range in maxBatch pieces and
+// reports how many nonces were really hashed.
+//
+// searchBlake3Device silently clamps count to maxBatch and never sets Scanned, so
+// a request for more than 2^26 nonces came back "not found" having looked at a
+// fraction of the range, with nothing in the result to say so. The OpenCL backend
+// has always chunked; CUDA did not, and the two were quietly not equivalent.
+//
+// It matters beyond tidiness because of what the caller does with a zero Scanned:
+// cmd/workerpoh falls back to `searched = cr.BatchSize`, i.e. "assume the whole
+// batch". Today the GPU path chunks by -gpu-chunk (default 2^24) so nothing
+// exceeds the clamp, but raising that flag past 2^26 would have the worker report
+// hashrate for nonces it never hashed, and hashrate is what the pool pays on.
+func (a *cudaAccel) searchBlake3Chunked(ctx context.Context, req SearchRequest) (SearchResult, error) {
+	var out SearchResult
+	total := req.Count
+	if total == 0 || req.Mod == 0 {
+		return out, nil
+	}
+	best := ^uint64(0)
+	cur := req.Base
+	remain := total
+	maxShares := req.MaxShares
+	if maxShares <= 0 {
+		maxShares = 128
+	}
+	finish := func() SearchResult {
+		if best != ^uint64(0) {
+			out.Found = true
+			out.Nonce = best
+		}
+		return out
+	}
+	for remain > 0 {
+		if err := ctx.Err(); err != nil {
+			return finish(), err
+		}
+		n := remain
+		if n > maxBatch {
+			n = maxBatch
+		}
+		part := req
+		part.Base = cur
+		part.Count = n
+		chunk, err := a.searchBlake3Device(ctx, part)
+		if err != nil {
+			return finish(), err
+		}
+		out.Scanned += n
+		if chunk.Found && chunk.Nonce < best {
+			best = chunk.Nonce
+		}
+		if len(chunk.Shares) > 0 {
+			out.Shares = append(out.Shares, chunk.Shares...)
+		}
+		cur += n
+		remain -= n
+		// Same stopping rules as the OpenCL loop: without PPS a block hit ends
+		// the scan, with PPS keep going until the share buffer is full too.
+		if req.ShareMod == 0 && best != ^uint64(0) {
+			break
+		}
+		if req.ShareMod > 0 && len(out.Shares) >= maxShares && best != ^uint64(0) {
+			break
+		}
+	}
+	return finish(), nil
 }
 
 func (a *cudaAccel) searchBlake3Device(ctx context.Context, req SearchRequest) (SearchResult, error) {
