@@ -12,10 +12,6 @@ func developerTokenFromEnv() string {
 	return strings.TrimSpace(os.Getenv("HACKME_DEVELOPER_TOKEN"))
 }
 
-func developerAuthEnabled() bool {
-	return developerTokenFromEnv() != ""
-}
-
 func extractDeveloperSecret(r *http.Request) string {
 	if s := strings.TrimSpace(r.Header.Get("X-Hackme-Developer-Token")); s != "" {
 		return s
@@ -26,16 +22,6 @@ func extractDeveloperSecret(r *http.Request) string {
 		return strings.TrimSpace(auth[len(prefix):])
 	}
 	return ""
-}
-
-// developerRequestAuthed is true for a valid developer token or full admin.
-// Never fail-open via adminRequestAuthed when HACKME_ADMIN_TOKEN is unset
-// (tasks/network/stats sibling class).
-func developerRequestAuthed(r *http.Request) bool {
-	if adminAuthEnabled() && adminRequestAuthed(r) {
-		return true
-	}
-	return integratorTokenValid(extractDeveloperSecret(r))
 }
 
 // requireDeveloperTasksAuth allows POST/GET /api/tasks with admin or developer token.

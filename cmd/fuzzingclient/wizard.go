@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -426,18 +425,6 @@ func statusHint(campaignID, orderID string) string {
 	return s
 }
 
-func readWasmHex(path string) (string, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(raw), nil
-}
-
-func postSecurityAudit(base, adminTok string, payload map[string]any) ([]byte, int, error) {
-	return postSecurityAuditAuth(base, payload)
-}
-
 // postSecurityAuditAuth tries node admin, then loopback desktop local-auth.
 // Developer/integrator tokens cannot create paid security-audit escrow (admin-strict API).
 func postSecurityAuditAuth(base string, payload map[string]any) ([]byte, int, error) {
@@ -491,44 +478,6 @@ func fetchLoopbackAdminToken(base string) string {
 		return ""
 	}
 	return strings.TrimSpace(j.AdminToken)
-}
-
-func fetchGatePass(base, campaignID, reportTok string) (bool, error) {
-	url := strings.TrimRight(base, "/") + "/api/fuzz/campaigns/" + campaignID + "/gate?max_critical=0&max_high=0"
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return false, err
-	}
-	if req.URL.User != nil && req.URL.User.String() != "" {
-		return false, fmt.Errorf("refusing request: URL userinfo not allowed on API base")
-	}
-	req.Header.Set("X-Hackme-Report-Token", reportTok)
-	// Do not attach HACKME_ADMIN_TOKEN — gate is report-token scoped (mirror fetchJSONAuth).
-	resp, err := netutil.HTTPClientNoRedirect(30 * time.Second).Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("gate HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	var j struct {
-		Pass bool `json:"pass"`
-	}
-	if err := json.Unmarshal(b, &j); err != nil {
-		return false, err
-	}
-	return j.Pass, nil
-}
-
-func marshalWizardSummary(w io.Writer, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = w.Write(append(bytes.TrimSpace(b), '\n'))
-	return err
 }
 
 type seedList []string

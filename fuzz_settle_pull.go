@@ -308,11 +308,6 @@ func (a *app) localFuzzEscrowStatus(ctx context.Context, campaignID string) (sta
 	return strings.TrimSpace(strings.ToLower(row.Status)), true
 }
 
-func (a *app) localFuzzEscrowOpen(ctx context.Context, campaignID string) bool {
-	st, ok := a.localFuzzEscrowStatus(ctx, campaignID)
-	return ok && (st == "open" || st == "bounty_paid")
-}
-
 // fuzzSettleOutboxAction decides whether to apply a coordinator outbox row locally
 // or ack it as stale (origin node escrow already moved past this settlement).
 func fuzzSettleOutboxAction(escrowStatus, kind string) (apply bool, drain bool) {

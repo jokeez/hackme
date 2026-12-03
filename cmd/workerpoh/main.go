@@ -682,11 +682,6 @@ func rawHashrateGHS(batch uint64, elapsedSec float64) float64 {
 	return ghs
 }
 
-// measureWorkerHashrateGHS estimates GH/s from batch size and elapsed search time.
-func measureWorkerHashrateGHS(batch uint64, elapsedSec float64) float64 {
-	return measureWorkerHashrateGHSForFormula(batch, elapsedSec, 1)
-}
-
 // measureWorkerHashrateGHSForFormula prefers wall time for Blake3 (v3+): host Blake3
 // does not refresh LastCUDAKernelSeconds, so stale v1 calib timing would otherwise
 // advertise 50–80 GH/s while real Blake3 work is far slower.
@@ -862,14 +857,6 @@ func calibrateGPUHashrateGHSForFormula(srch searcher, batch, mod uint64, formula
 		return measured
 	}
 	return floor
-}
-
-// submitHashrateGHS reports GH/s from GPU search time (batch / kernelSec).
-// CUDA: dynamic EMA from measured kernel time; calibration is fallback only when timing is missing.
-// OpenCL: when timing is bogus (too slow), fall back to calibrated/declared so workers are not under-paid.
-// formulaVersion >= 3 (Blake3): never re-inflate from pre-Blake3 calib floors — report live wall rate.
-func submitHashrateGHS(batch uint64, searchSec float64, mode string) float64 {
-	return submitHashrateGHSForFormula(batch, searchSec, mode, 1)
 }
 
 func submitHashrateGHSForFormula(batch uint64, searchSec float64, mode string, formulaVersion int) float64 {

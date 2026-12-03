@@ -353,6 +353,7 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 			recordFinding = true
 		}
 	} else if execPer > 1 {
+		//lint:ignore ST1008 shape is fixed by the callback fuzzengine.EvalSegment accepts
 		runOne := func(runCtx context.Context, inU uint64, inB []byte) (int32, string, error, []byte) {
 			cctx, cancel := context.WithTimeout(runCtx, time.Duration(timeoutMS)*time.Millisecond)
 			defer cancel()
