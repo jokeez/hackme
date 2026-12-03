@@ -355,6 +355,33 @@ func coordPushWorkEnabled() bool {
 }
 
 // readCoordinatorTokenFromSecrets matches scripts/ops/worker_loop.sh (one line, no quotes).
+// warnIfTokenCameFromArgv says so when -token was passed on the command line.
+//
+// A process's arguments are world-readable on Linux: any local account can read
+// /proc/<pid>/cmdline, and `ps` prints them for everyone. A coordinator token
+// read that way lets the reader submit work and claim payouts as this worker, so
+// on a rig that runs anything untrusted the flag hands the token over.
+//
+// The flag still works - a running miner must not break because of a warning -
+// and there are already three ways to pass the token that do not reach argv, so
+// this just points at them. Nothing is logged about the token's value.
+func warnIfTokenCameFromArgv() {
+	fromArgv := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "token" {
+			fromArgv = true
+		}
+	})
+	if !fromArgv {
+		return
+	}
+	fmt.Fprintln(os.Stderr,
+		"[workerpoh] WARNING: -token on the command line is readable by every local "+
+			"process (/proc/<pid>/cmdline, ps). Prefer COORD_TOKEN in the unit's "+
+			"Environment=, an EnvironmentFile= with mode 0600, or the operator "+
+			"secrets file read when no token is given.")
+}
+
 func readCoordinatorTokenFromSecrets() string {
 	return operator.ReadCoordinatorAdminToken()
 }
@@ -978,6 +1005,7 @@ func main() {
 	if *token == "" {
 		*token = readCoordinatorTokenFromSecrets()
 	}
+	warnIfTokenCameFromArgv()
 	if *coordURL == "" {
 		fmt.Fprintln(os.Stderr, "set COORD_URL or -coord")
 		os.Exit(2)
