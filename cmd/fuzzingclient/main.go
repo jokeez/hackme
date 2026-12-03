@@ -541,6 +541,7 @@ func doCampaign(base string, args []string) error {
 		return fmt.Errorf("HACKME_ADMIN_TOKEN required for campaign commands (local node admin)")
 	}
 	if len(args) < 1 {
+		//lint:ignore ST1005 usage line: the trailing ellipsis is the convention, not stray punctuation
 		return fmt.Errorf("usage: hackme-fuzzing campaign create|status|report-url ...")
 	}
 	switch args[0] {

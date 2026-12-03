@@ -23,7 +23,7 @@ func samplePlan(path, gateErr string) *Plan {
 }
 
 func TestMarkdownCannotBeBrokenOut(t *testing.T) {
-	evil := "a`b|c\n| injected | row |\n<!-- hackme-fuzz-action -->‮"
+	evil := "a`b|c\n| injected | row |\n<!-- hackme-fuzz-action -->\u202e"
 	md := RenderMarkdown(samplePlan(evil, evil))
 	if !strings.HasPrefix(md, commentMarker+"\n") {
 		t.Fatal("marker must open the comment")
@@ -45,7 +45,7 @@ func TestMarkdownCannotBeBrokenOut(t *testing.T) {
 			t.Fatalf("pipe split the Guard cell: %q", line)
 		}
 	}
-	if strings.Contains(md, "‮") || strings.Contains(md, "AKIA") {
+	if strings.Contains(md, "\u202e") || strings.Contains(md, "AKIA") {
 		t.Fatal("bidi override or raw seed corpus leaked into markdown")
 	}
 	if !strings.Contains(md, "❌") || !strings.Contains(md, "[2 items]") {
