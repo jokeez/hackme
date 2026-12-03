@@ -355,6 +355,33 @@ func coordPushWorkEnabled() bool {
 }
 
 // readCoordinatorTokenFromSecrets matches scripts/ops/worker_loop.sh (one line, no quotes).
+// warnIfTokenCameFromArgv says so when -token was passed on the command line.
+//
+// A process's arguments are world-readable on Linux: any local account can read
+// /proc/<pid>/cmdline, and `ps` prints them for everyone. A coordinator token
+// read that way lets the reader submit work and claim payouts as this worker, so
+// on a rig that runs anything untrusted the flag hands the token over.
+//
+// The flag still works - a running miner must not break because of a warning -
+// and there are already three ways to pass the token that do not reach argv, so
+// this just points at them. Nothing is logged about the token's value.
+func warnIfTokenCameFromArgv() {
+	fromArgv := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "token" {
+			fromArgv = true
+		}
+	})
+	if !fromArgv {
+		return
+	}
+	fmt.Fprintln(os.Stderr,
+		"[workerpoh] WARNING: -token on the command line is readable by every local "+
+			"process (/proc/<pid>/cmdline, ps). Prefer COORD_TOKEN in the unit's "+
+			"Environment=, an EnvironmentFile= with mode 0600, or the operator "+
+			"secrets file read when no token is given.")
+}
+
 func readCoordinatorTokenFromSecrets() string {
 	return operator.ReadCoordinatorAdminToken()
 }
@@ -682,11 +709,6 @@ func rawHashrateGHS(batch uint64, elapsedSec float64) float64 {
 	return ghs
 }
 
-// measureWorkerHashrateGHS estimates GH/s from batch size and elapsed search time.
-func measureWorkerHashrateGHS(batch uint64, elapsedSec float64) float64 {
-	return measureWorkerHashrateGHSForFormula(batch, elapsedSec, 1)
-}
-
 // measureWorkerHashrateGHSForFormula prefers wall time for Blake3 (v3+): host Blake3
 // does not refresh LastCUDAKernelSeconds, so stale v1 calib timing would otherwise
 // advertise 50–80 GH/s while real Blake3 work is far slower.
@@ -864,14 +886,6 @@ func calibrateGPUHashrateGHSForFormula(srch searcher, batch, mod uint64, formula
 	return floor
 }
 
-// submitHashrateGHS reports GH/s from GPU search time (batch / kernelSec).
-// CUDA: dynamic EMA from measured kernel time; calibration is fallback only when timing is missing.
-// OpenCL: when timing is bogus (too slow), fall back to calibrated/declared so workers are not under-paid.
-// formulaVersion >= 3 (Blake3): never re-inflate from pre-Blake3 calib floors — report live wall rate.
-func submitHashrateGHS(batch uint64, searchSec float64, mode string) float64 {
-	return submitHashrateGHSForFormula(batch, searchSec, mode, 1)
-}
-
 func submitHashrateGHSForFormula(batch uint64, searchSec float64, mode string, formulaVersion int) float64 {
 	inst := measureWorkerHashrateGHSForFormula(batch, searchSec, formulaVersion)
 	kernelTimed := mode == "gpu" && gpuKernelTimingActive()
@@ -991,6 +1005,7 @@ func main() {
 	if *token == "" {
 		*token = readCoordinatorTokenFromSecrets()
 	}
+	warnIfTokenCameFromArgv()
 	if *coordURL == "" {
 		fmt.Fprintln(os.Stderr, "set COORD_URL or -coord")
 		os.Exit(2)

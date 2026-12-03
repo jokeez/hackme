@@ -46,6 +46,17 @@
       ["Total minted", fmt(ec.total_minted_hmc) + " HMC"],
       ["Burned (tally)", fmt(ec.total_burned_hmc) + " HMC"],
       ["Circulating", fmt(ec.circulating_hmc) + " HMC"],
+      // Circulating is account balances plus order escrow, not minted - burned, so
+      // the two disagree on screen. Say why rather than leave the reader to wonder:
+      // the v1 order path raised the burn tally without debiting anybody, and that
+      // coin is still in people's balances.
+      ...(Math.abs(Number(ec.supply_counter_delta_hmc) || 0) > 1e-8
+        ? [[
+            "Burn tally over-reports by",
+            fmt(ec.supply_counter_delta_hmc) +
+              " HMC — the pre-v2 order path raised the burn tally without debiting any balance, so circulating is counted from balances and escrow instead",
+          ]]
+        : []),
       ...(capped ? [["Mint remaining", fmt(ec.mint_remaining_hmc) + " HMC"]] : []),
       ["Base reward now", fmt(ec.base_reward_now_hmc) + " HMC/block"],
       ["Tail floor", fmt(ec.reward_tail_floor_hmc) + " HMC"],

@@ -271,6 +271,11 @@ type HuntRunOptions struct {
 	CorpusDir     string   // persist growing corpus here (optional)
 	ExtraSeedDirs []string // additional dirs to load seeds from (libFuzzer cache, etc.)
 	MaxCorpus     int      // live corpus cap (default 512)
+	// PersistentBatch pre-screens inputs through a persistent-batch binary
+	// instead of a process per input. It only applies to this project's own C
+	// drivers: see internal/fuzzupstream/persist.go for why customer harnesses
+	// keep the one-shot path, and for the measurements.
+	PersistentBatch bool
 }
 
 const defaultMaxCorpus = 512
@@ -340,10 +345,24 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 	}
 
 	seenCrash := map[string]bool{}
-	deadline := time.Now().Add(time.Duration(timeLimitSec) * time.Second)
 	execErrors := 0
 	saved := 0
 	lengthSeen := map[int]int{}
+
+	// Batch pre-screen. When it is on, inputs are cleared in bulk by one
+	// persistent process and the loop below only pays a process spawn for the
+	// suspect the batch stopped at, which it then runs through the ordinary
+	// one-shot path. screened holds the inputs already known clean, and the loop
+	// takes from it before mutating anything new. If the batch binary will not
+	// build or a batch errors, screening switches off and the hunt carries on
+	// unchanged.
+	screen := newBatchScreen(ctx, repoRoot, t, maxInput, opts)
+	defer screen.close()
+
+	// The deadline is taken after the screen is set up, not before: building the
+	// batch variant can mean a clone and a compile, and charging that to the
+	// hunt's wall clock once cost a 60s run all but ~10s of its budget.
+	deadline := time.Now().Add(time.Duration(timeLimitSec) * time.Second)
 
 	for i := 0; i < budget; i++ {
 		if ctx.Err() != nil {
@@ -359,13 +378,57 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 			// Prefer recent seeds (appended as novelty grows) over a frozen head window.
 			corpus = live[len(live)-64:]
 		}
-		input := huntMutateInput(seed, maxInput, rnd, opts.MutatorDict, corpus)
 		runOpts := DefaultRunInputOpts()
 		if maxInput > 0 {
 			runOpts.MaxInput = maxInput
 		}
 		runOpts.DetectLeaks = opts.DetectLeaks
-		crash, info, tail, err := RunInputDetailed(ctx, binPath, input, runOpts)
+
+		var (
+			input     []byte
+			preScreen bool
+		)
+		if screen.enabled() {
+			var err error
+			input, preScreen, err = screen.next(ctx, func(k int) []byte {
+				// Each position in the batch gets its own seed and its own
+				// random bytes, the same way one loop iteration would. Reusing
+				// this iteration's seed and rnd for the whole batch would make
+				// all 256 inputs identical.
+				bs := live[(i+k)%len(live)]
+				bc := live
+				if len(bc) > 64 {
+					bc = bc[len(bc)-64:]
+				}
+				return huntMutateInput(bs, maxInput, randomBytes(16), opts.MutatorDict, bc)
+			}, runOpts)
+			if err != nil {
+				execErrors++
+				continue
+			}
+		}
+		if input == nil {
+			input = huntMutateInput(seed, maxInput, rnd, opts.MutatorDict, corpus)
+		}
+
+		var (
+			crash bool
+			info  SanitizerInfo
+			tail  string
+		)
+		if preScreen {
+			// The batch already returned from this input, so it did not crash.
+			// Skip the exec; the bookkeeping below is all that is left.
+			rep.Iterations++
+			if shouldKeepNovel(input, lengthSeen, seenHash, i) {
+				if addCorpusFile(opts.CorpusDir, input, &saved, opts.MaxCorpus) {
+					addSeed(input)
+				}
+			}
+			continue
+		}
+		var err error
+		crash, info, tail, err = RunInputDetailed(ctx, binPath, input, runOpts)
 		if err != nil {
 			execErrors++
 			continue

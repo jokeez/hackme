@@ -134,7 +134,21 @@ func HuntRunOptionsFromConfig(cfg map[string]any) fuzzupstream.HuntRunOptions {
 	if cfg != nil {
 		opts.MutatorDict = fuzzengine.ParseMutatorDict(cfg)
 	}
+	opts.PersistentBatch = PersistentBatchEnabled()
 	return opts
+}
+
+// PersistentBatchEnabled turns the batch pre-screen on for this project's own
+// upstream C drivers. It is on unless HACKME_HUNT_PERSISTENT_BATCH is explicitly
+// falsy, because the one-shot path spends ~89% of a hunt hour on process spawn and
+// sanitizer init: the nightly rotate was reporting 55-72 exec/s against ~16k for
+// the same driver batched.
+//
+// Turning it off costs only speed — the batch never classifies anything, it only
+// says which inputs did not crash, and anything it stops at is replayed through
+// the ordinary one-shot path before it can become a finding.
+func PersistentBatchEnabled() bool {
+	return !falsyEnv("HACKME_HUNT_PERSISTENT_BATCH")
 }
 
 // HuntRunOptionsForTarget builds hunt options with domain dict + optional corpus dir.

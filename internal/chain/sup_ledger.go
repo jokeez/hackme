@@ -792,9 +792,22 @@ func (s *Service) applyPendingSupTransfers(ctx context.Context, txq queryRowExec
 				return err
 			}
 		}
-		// Fee burn share is intentionally destroyed (not credited). Tracked as accounting
-		// drop vs HMC lane meta burn until SUP has a dedicated burned-units counter.
-		_ = burnFee
+		// The burn share of the fee leaves the sender and is destroyed. Book it, the way
+		// the HMC lane books its own burn inside the same apply transaction: the comment
+		// that used to stand here said SUP had no burned-units counter, but it has had
+		// one all along — sup_fee.go and the escrow refund path both use it. Until this
+		// was fixed the units left balances and nothing recorded it, so SUP's books ran
+		// about 900 units short per hour of fleet settlement traffic and the gap was
+		// unattributable after the fact.
+		if burnFee > 0 {
+			supBurned, err := s.metaUint(ctx, txq, metaSUPTotalBurnedUnits, 0)
+			if err != nil {
+				return err
+			}
+			if err := s.upsertMetaUint(ctx, txq, metaSUPTotalBurnedUnits, supBurned+burnFee); err != nil {
+				return err
+			}
+		}
 		if _, err := txq.ExecContext(ctx,
 			`INSERT INTO sup_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, 'included', ?, ?, ?, '')

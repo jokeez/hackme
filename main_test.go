@@ -12,12 +12,19 @@ import (
 	"hackme/internal/p2p"
 )
 
-func TestRequireAdminAuthDisabled(t *testing.T) {
+// An unset HACKME_ADMIN_TOKEN must deny, not wave the request through. There used to be a
+// requireAdminAuth beside the strict one that returned true in exactly this case; nothing
+// in the tree called it, and a handler written against it by mistake would have been open
+// on any node that never set the token.
+func TestRequireAdminAuthStrictDeniesWhenTokenUnset(t *testing.T) {
 	t.Setenv("HACKME_ADMIN_TOKEN", "")
 	req := httptest.NewRequest(http.MethodPost, "/api/genesis", nil)
 	rec := httptest.NewRecorder()
-	if !requireAdminAuth(rec, req) {
-		t.Fatal("expected allow when token unset")
+	if requireAdminAuthStrict(rec, req) {
+		t.Fatal("expected deny when token unset")
+	}
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("code %d", rec.Code)
 	}
 }
 
@@ -25,7 +32,7 @@ func TestRequireAdminAuthMissingToken(t *testing.T) {
 	t.Setenv("HACKME_ADMIN_TOKEN", "secret-test-token")
 	req := httptest.NewRequest(http.MethodPost, "/api/genesis", nil)
 	rec := httptest.NewRecorder()
-	if requireAdminAuth(rec, req) {
+	if requireAdminAuthStrict(rec, req) {
 		t.Fatal("expected deny without header")
 	}
 	if rec.Code != http.StatusUnauthorized {
@@ -38,7 +45,7 @@ func TestRequireAdminAuthHeaderOK(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/genesis", nil)
 	req.Header.Set("X-Hackme-Admin-Token", "secret-test-token")
 	rec := httptest.NewRecorder()
-	if !requireAdminAuth(rec, req) {
+	if !requireAdminAuthStrict(rec, req) {
 		t.Fatal("expected allow with matching header")
 	}
 }
@@ -48,7 +55,7 @@ func TestRequireAdminAuthBearerOK(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/genesis", nil)
 	req.Header.Set("Authorization", "Bearer abc")
 	rec := httptest.NewRecorder()
-	if !requireAdminAuth(rec, req) {
+	if !requireAdminAuthStrict(rec, req) {
 		t.Fatal("expected allow with bearer")
 	}
 }

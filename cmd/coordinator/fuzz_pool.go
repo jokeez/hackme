@@ -71,7 +71,7 @@ func verifySettleAckReceipts(ctx context.Context, pf *poolfuzz.Service, publishT
 		if strings.TrimSpace(rc.CampaignID) != strings.TrimSpace(it.CampaignID) {
 			return fmt.Errorf("outbox id %d campaign_id mismatch", id)
 		}
-		if strings.ToLower(strings.TrimSpace(rc.Kind)) != strings.ToLower(strings.TrimSpace(it.Kind)) {
+		if !strings.EqualFold(strings.TrimSpace(rc.Kind), strings.TrimSpace(it.Kind)) {
 			return fmt.Errorf("outbox id %d kind mismatch", id)
 		}
 		outcome := strings.ToLower(strings.TrimSpace(rc.Outcome))
@@ -1264,7 +1264,6 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			resp["orders_owner_secret_header"] = "X-Hackme-Orders-Owner-Secret"
 		}
 		_ = json.NewEncoder(w).Encode(resp)
-		return
 	})
 
 	mux.HandleFunc("/api/fuzz/work/claim", func(w http.ResponseWriter, r *http.Request) {

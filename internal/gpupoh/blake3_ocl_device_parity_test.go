@@ -12,10 +12,14 @@ import (
 // TestBlake3OpenCLDeviceMatchesHost locks device poh_search_blake3 against host
 // Blake3Search on a live OpenCL GPU (NVIDIA ICD, AMD, or Intel).
 func TestBlake3OpenCLDeviceMatchesHost(t *testing.T) {
-	_ = os.Setenv("HACKME_FORCE_OPENCL", "1")
-	_ = os.Setenv("HACKME_GPU_BACKEND", "opencl")
-	_ = os.Setenv("HACKME_OPENCL_VERBOSE", "1")
-	_ = os.Unsetenv("HACKME_OPENCL_BLAKE3_HOST")
+	// t.Setenv, not os.Setenv: the bare form is never restored, so this test
+	// left every later test in the process pinned to OpenCL. Under
+	// -tags cuda,opencl that made TestDiscoverAcceleratorsCUDA fail and any CUDA
+	// test after it skip, while each still passed when run on its own.
+	t.Setenv("HACKME_FORCE_OPENCL", "1")
+	t.Setenv("HACKME_GPU_BACKEND", "opencl")
+	t.Setenv("HACKME_OPENCL_VERBOSE", "1")
+	t.Setenv("HACKME_OPENCL_BLAKE3_HOST", "")
 
 	accs, err := DiscoverAccelerators()
 	if err != nil {

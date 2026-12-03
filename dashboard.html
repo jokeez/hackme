@@ -10370,9 +10370,23 @@
 			syncOrdersJSONFromForm();
 		}
 		function escapeHtml(s) {
-			const t = document.createElement('span');
-			t.textContent = s == null ? '' : String(s);
-			return t.innerHTML;
+			// The textContent -> innerHTML round trip escapes &, < and > but not
+			// quotes, because a text node does not need them escaped. This value
+			// is also dropped into attribute values in ~36 places
+			// (title=", value=", data-*="), and there a double quote closes the
+			// attribute early: a worker id, chain address or customer-supplied
+			// campaign title containing `" onmouseover="...` would run script in
+			// this console, which holds admin-authenticated API access.
+			//
+			// Escaping both quote characters as well is correct in either
+			// context - a browser renders &quot; as " in text - so one escaper
+			// stays safe for both and there is no second one to pick wrongly.
+			return String(s == null ? '' : s)
+				.replace(/&/g, '&amp;')
+				.replace(/</g, '&lt;')
+				.replace(/>/g, '&gt;')
+				.replace(/"/g, '&quot;')
+				.replace(/'/g, '&#39;');
 		}
 		function formatHiveWorkerLabel(s) {
 			const t = String(s || '').trim();

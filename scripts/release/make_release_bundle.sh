@@ -346,6 +346,12 @@ cp "${ROOT_DIR}/scripts/release/windows/hackme.png" "${WIN_DIR}/hackme.png"
 cp "${ROOT_DIR}/scripts/release/windows/Install-HackMe.ps1" "${WIN_DIR}/Install-HackMe.ps1"
 cp "${ROOT_DIR}/scripts/release/windows/HackMe-Install.cmd" "${WIN_DIR}/HackMe-Install.cmd"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_miner.ps1" "${WIN_DIR}/update_hackme_miner.ps1"
+# Same key, same reason, for the Windows updater.
+if [[ ! -s "${ROOT_DIR}/scripts/release/keys/hackme_update_ed25519.pub.pem" ]]; then
+  echo "[bundle] FATAL: missing scripts/release/keys/hackme_update_ed25519.pub.pem" >&2
+  exit 1
+fi
+install -m 0644 "${ROOT_DIR}/scripts/release/keys/hackme_update_ed25519.pub.pem" "${WIN_DIR}/hackme_update_ed25519.pub.pem"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_miner.bat" "${WIN_DIR}/update_hackme_miner.bat"
 cp "${ROOT_DIR}/scripts/release/linux/install_hackme.sh" "${LINUX_DIR}/install_hackme.sh"
 cp "${ROOT_DIR}/scripts/release/linux/setup_hackme_miner.sh" "${LINUX_DIR}/setup_hackme_miner.sh"
@@ -373,6 +379,20 @@ cp "${ROOT_DIR}/scripts/ops/install_hunt_engines.sh" "${LINUX_DIR}/install_hunt_
 cp "${ROOT_DIR}/scripts/ops/prune_hunt_miner_caches.sh" "${LINUX_DIR}/prune_hunt_miner_caches.sh"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_miner.sh" "${LINUX_DIR}/update_hackme_miner.sh"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_os_binaries.sh" "${LINUX_DIR}/update_hackme_os_binaries.sh"
+
+# SEC-STABLE-01: the ed25519 verification key must travel with the updater.
+# resolve_update_pubkey in update_hackme_miner.sh looks next to itself and in the
+# install dir; it never fetches the key over the network, and it must not - the
+# signature comes from the same server. Published rc20 shipped the updater
+# without the key, so an install had nothing to verify against: harmless while
+# HACKME_UPDATE_SIG_MODE defaults to warn, and fatal the moment it becomes
+# require. Fail the bundle rather than ship that combination again.
+UPDATE_PUBKEY="${ROOT_DIR}/scripts/release/keys/hackme_update_ed25519.pub.pem"
+if [[ ! -s "${UPDATE_PUBKEY}" ]]; then
+  echo "[bundle] FATAL: missing ${UPDATE_PUBKEY} — self-update could not verify its feed" >&2
+  exit 1
+fi
+install -m 0644 "${UPDATE_PUBKEY}" "${LINUX_DIR}/hackme_update_ed25519.pub.pem"
 
 chmod +x "${LINUX_DIR}/install_hackme.sh"
 chmod +x "${LINUX_DIR}/setup_hackme_miner.sh"

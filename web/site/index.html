@@ -24,7 +24,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/styles.css?v=20261117rc20" />
   <link rel="stylesheet" href="./assets/disclosure-ticker.css?v=20261123ffw" />
-  <link rel="stylesheet" href="./assets/winter.css?v=20261201frost" />
+  <link rel="stylesheet" href="./assets/winter.css?v=20261203open" />
 </head>
 <body class="page-home page-home--net">
   <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
@@ -59,7 +59,7 @@
   <main class="container">
     <aside class="ws-ribbon" aria-label="Winter season">
       <div class="ws-ribbon-title"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><strong>Frost Hash ’27</strong><span class="ws-ribbon-copy">A little winter on the network.</span></div>
-      <div class="ws-ribbon-actions"><span class="ws-season-dates">Soon</span><a class="ws-events-link" href="#winter-events">Events</a><button class="ws-snow-toggle" type="button" data-ws-snow aria-pressed="true"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><span data-ws-snow-label>Snow on</span></button></div>
+      <div class="ws-ribbon-actions"><span class="ws-season-dates">20 Dec &mdash; 10 Jan</span><a class="ws-events-link" href="#winter-events">Events</a><a class="ws-events-link" href="#winter-run">The run</a><button class="ws-snow-toggle" type="button" data-ws-snow aria-pressed="true"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><span data-ws-snow-label>Snow on</span></button></div>
     </aside>
     <section class="hero glass home-hero" data-home-screen aria-label="HackMe hero">
       <div class="home-hero-shine" aria-hidden="true"></div>
@@ -190,13 +190,41 @@
         <div>
           <p class="ws-kicker"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg> FROST HASH ’27</p>
           <h2 id="ws-calendar-title">Winter calendar</h2>
-          <p class="subtle">The programme is not dated yet.</p>
+          <p class="subtle">Six evenings from 20 December to 10 January, and a fuzzing run going on between them.</p>
         </div>
-        <div class="ws-calendar-side"><span class="ws-draft-label">Soon</span></div>
+        <div class="ws-calendar-side"><span class="ws-draft-label">20 Dec &mdash; 10 Jan</span><div class="ws-month-tabs" role="group" aria-label="Filter events by month"><button type="button" data-ws-month="all" aria-pressed="true">Season</button><button type="button" data-ws-month="dec" aria-pressed="false">December</button><button type="button" data-ws-month="jan" aria-pressed="false">January</button></div></div>
       </div>
       <div class="ws-event-grid" data-ws-events></div>
-      <p class="ws-calendar-note">Cards below are placeholders. Dates land when the season is actually scheduled.</p>
+      <p class="ws-calendar-note">Six evenings across the season. Open a card for what happens on it.</p>
     </section>
+
+    <section id="winter-run" class="panel glass ws-season" aria-labelledby="ws-season-title">
+      <div class="ws-season-head">
+        <div>
+          <p class="ws-kicker"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg> FROST HASH &rsquo;27</p>
+          <h2 id="ws-season-title">The winter run</h2>
+          <p class="subtle">Three weeks across the whole platform: twelve libraries to break, a miner to make faster, a storage lane nobody outside this project has ever run, and an open brief for whatever you bring that we did not think to ask for. Everything that pays, pays for a result &mdash; never for showing up with a miner on.</p>
+        </div>
+        <div class="ws-season-ceiling">
+          <span class="ws-season-ceiling-value" data-ws-ceiling>6,000</span>
+          <span class="ws-season-ceiling-unit">HMC CEILING</span>
+          <span class="ws-draft-label">More than every bounty since launch</span>
+        </div>
+      </div>
+      <div class="ws-envelopes" data-ws-envelopes></div>
+      <div class="ws-targets">
+        <h3 class="ws-targets-title">Twelve targets &middot; first blood open on all of them</h3>
+        <ul class="ws-target-list" data-ws-targets></ul>
+      </div>
+      <p class="ws-calendar-note">
+        Up to 600 HMC per person, the wildcard on top of that if you take it, and 50 HMC of Dig and Hunt budget against your own repository for everyone who earns anything at all. The ceiling is a promise not to exceed it, not a promise to
+        spend it: what is not earned stays in the treasury and the totals are published either way. HMC has no real
+        external market yet, so nothing here is a cash figure &mdash; what it buys today is Dig and Hunt time on the pool.
+        Findings in HackMe itself belong in the <a href="./security-rewards.html">security programme</a>, which pays more and from
+        a different budget. Every payout is on-chain and listed, as it happens, on the <a href="./frost-hash-27.html">season ledger</a>.
+      </p>
+    </section>
+
 
     <section id="pool" class="panel glass home-pool">
       <div class="panel-head">
@@ -255,6 +283,6 @@
   <script src="./assets/site-shell.js?v=20261123ffw"></script>
   <script src="./assets/app.js?v=20261117rc20"></script>
   <script src="./assets/home-hero.js?v=20261117rc20"></script>
-  <script src="./assets/winter.js?v=20261201frost"></script>
+  <script src="./assets/winter.js?v=20261203open"></script>
 </body>
 </html>

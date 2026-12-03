@@ -437,15 +437,6 @@ type clearPayoutLockOpts struct {
 	ForfeitUnpaid bool
 }
 
-// clearPayoutLock removes the durable + in-memory payout binding for worker_id
-// (admin unbind / report #27 recovery). The durable DELETE runs first and its
-// failure is surfaced: answering success while the row survives would silently
-// re-bind the worker after the next coordinator restart. Returns the address
-// that was cleared.
-func (m *workManager) clearPayoutLock(workerID string) (cleared bool, prevAddr string, err error) {
-	return m.clearPayoutLockWith(workerID, clearPayoutLockOpts{})
-}
-
 func (m *workManager) clearPayoutLockWith(workerID string, opts clearPayoutLockOpts) (cleared bool, prevAddr string, err error) {
 	if m == nil {
 		return false, "", nil

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Frost Hash '27 — the winter run ledger</title>
+  <meta name="description" content="HackMe's winter fuzzing season: twelve upstream targets, a 3,000 HMC ceiling, and every payout listed with its on-chain transaction id." />
+  <link rel="canonical" href="https://hackme.tech/frost-hash-27.html" />
+  <meta property="og:title" content="Frost Hash '27 — the winter run" />
+  <meta property="og:url" content="https://hackme.tech/frost-hash-27.html" />
+  <meta property="og:description" content="Twelve real libraries, three weeks, and a ledger that shows what was actually paid." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/styles.css?v=20261117rc20" />
+  <link rel="stylesheet" href="./assets/winter.css?v=20261203open" />
+  <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+  <link rel="icon" href="/assets/favicon.png" type="image/png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+</head>
+<body class="page-frost-hash">
+  <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-b" aria-hidden="true"></div>
+  <header class="topbar">
+    <a class="brand" href="./index.html"><img class="brand-logo" src="./assets/logo-hex.png" alt="HackMe logo" /><span>HackMe Network</span></a>
+    <nav class="nav" data-site-page="frost-hash"></nav>
+  </header>
+
+  <main class="container">
+    <section class="hero glass hero-small">
+      <p class="kicker">Frost Hash &rsquo;27 &middot; 20 December &ndash; 10 January</p>
+      <h1>The winter run, in the open</h1>
+      <p class="subtle">
+        Seven ways to earn, a 6,000 HMC ceiling, and this page. Every payout lands here with the
+        transaction that made it, so the season can be audited by anyone who cares to, during it and
+        after it. Figures are zero until something is actually earned &mdash; that is the point of
+        publishing them from day one rather than at the end.
+      </p>
+      <p class="subtle"><a href="./index.html#winter-run">The rules and the envelopes</a> &middot; <a href="./security-rewards.html">Security programme</a> (findings in HackMe itself, paid separately and more)</p>
+    </section>
+
+    <section class="panel glass ws-season" aria-labelledby="fh-budget">
+      <div class="ws-season-head">
+        <div>
+          <h2 id="fh-budget">Where the ceiling stands</h2>
+          <p class="subtle">Paid against budget, per envelope. The ceiling is a cap, not a promise to spend it: what nobody earns stays in the treasury and is reported as such.</p>
+        </div>
+        <div class="ws-season-ceiling">
+          <span class="ws-season-ceiling-value" data-fh-paid>0</span>
+          <span class="ws-season-ceiling-unit">HMC PAID OF 6,000</span>
+          <span class="ws-draft-label" data-fh-updated>Season not open yet</span>
+        </div>
+      </div>
+      <div class="ws-envelopes" data-fh-envelopes></div>
+    </section>
+
+    <section class="panel glass ws-season" aria-labelledby="fh-targets">
+      <h2 id="fh-targets">Twelve targets</h2>
+      <p class="subtle">Taken from the ranked upstream queue the pool already works from. First reproducible crash, leak or assert on a target takes its first blood, once.</p>
+      <ul class="ws-target-list" data-fh-targets></ul>
+    </section>
+
+    <section class="panel glass ws-season" aria-labelledby="fh-payouts">
+      <h2 id="fh-payouts">Payouts</h2>
+      <p class="subtle">Each row is an on-chain transfer. Follow the id to the explorer and check it.</p>
+      <div data-fh-payouts></div>
+    </section>
+
+    <section class="panel glass">
+      <h2>The honest notes</h2>
+      <ul class="bullets">
+        <li>HMC has no real external market yet. Nothing on this page is a cash figure &mdash; what it buys today is Dig and Hunt time on the pool.</li>
+        <li>Up to 600 HMC per person, the wildcard on top if you take it, and 50 HMC of pool credit for everyone who earns anything.</li>
+        <li>Findings in HackMe itself belong in the <a href="./security-rewards.html">security programme</a>, which pays more and from a different budget.</li>
+        <li>This page is edited by hand from <a href="./assets/season-frost-27.json">season-frost-27.json</a> as the season runs. If it looks stale, it is stale &mdash; the file carries its own <code>updated</code> date.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>HackMe Network</p>
+    <p class="muted">Season rewards are discretionary grants, not investment advice.</p>
+    <div class="footer-nav"></div>
+  </footer>
+
+  <script src="./assets/site-shell.js?v=20261024eco1"></script>
+  <script src="./assets/app.js?v=20260914dev1"></script>
+  <script src="./assets/frost-hash.js?v=20261203open"></script>
+</body>
+</html>

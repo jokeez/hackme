@@ -70,8 +70,48 @@ grep -qxF "Version: ${deb_ver}" dist/apt/repo/dists/stable/main/binary-amd64/Pac
 gpg --verify dist/apt/repo/dists/stable/InRelease >/dev/null 2>&1 || \
   GNUPGHOME="$ROOT/.secrets/apt/gnupg" gpg --verify dist/apt/repo/dists/stable/InRelease
 
+# The key must be inside what was just built, not merely committed: an install
+# resolves it from disk beside the updater and never fetches it.
+for d in linux windows; do
+  if [[ -d "dist/release_${VERSION}/$d" ]]; then
+    [[ -s "dist/release_${VERSION}/$d/hackme_update_ed25519.pub.pem" ]] || {
+      echo "[full-release] FATAL: dist/release_${VERSION}/$d is missing hackme_update_ed25519.pub.pem" >&2
+      exit 1
+    }
+  fi
+done
+echo "[full-release] update pubkey present in built dist"
+
+# And inside the packages, which are built from their own staging tree: the deb,
+# rpm and Arch outputs do not come from dist/linux.
+deb_pkg="dist/release_${VERSION}/hackme-node_${VERSION}_amd64.deb"
+if [[ -f "$deb_pkg" ]] && command -v dpkg-deb >/dev/null 2>&1; then
+  # Capture first, then match. Piping into grep -q under pipefail reports failure
+  # on a perfectly good package: grep exits at the first match, dpkg-deb takes
+  # SIGPIPE, and the pipeline's status becomes that signal - so the release would
+  # stop precisely because the key was found early in the listing.
+  deb_listing="$(dpkg-deb -c "$deb_pkg")" || {
+    echo "[full-release] FATAL: cannot list $deb_pkg" >&2
+    exit 1
+  }
+  if ! grep -q 'opt/hackme/hackme_update_ed25519\.pub\.pem' <<<"$deb_listing"; then
+    echo "[full-release] FATAL: $deb_pkg does not carry the update pubkey" >&2
+    exit 1
+  fi
+  echo "[full-release] update pubkey present in the .deb"
+fi
+
 echo "[full-release] 6/6 stable readiness (structural; product blockers if VERSION=X.Y.Z)"
 VERSION="$VERSION" bash scripts/tests/stable_readiness_gate.sh
+
+# Proves an install can verify the signed feed. Skipped without network, because
+# it reads the published latest.json; HACKME_LATEST_URL can point it at a local
+# file instead.
+if bash scripts/tests/update_sig_require_gate.sh; then
+  echo "[full-release] update signature gate OK"
+else
+  echo "[full-release] WARN: update signature gate did not pass (network? local feed?)" >&2
+fi
 
 echo "[full-release] DONE dist/release_${VERSION}"
 ls -lh "dist/release_${VERSION}"/*.{tar.gz,exe,zip,deb,rpm,zst,iso,json,txt} 2>/dev/null | head -40
