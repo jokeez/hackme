@@ -82,6 +82,17 @@ for d in linux windows; do
 done
 echo "[full-release] update pubkey present in built dist"
 
+# And inside the packages, which are built from their own staging tree: the deb,
+# rpm and Arch outputs do not come from dist/linux.
+deb_pkg="dist/release_${VERSION}/hackme-node_${VERSION}_amd64.deb"
+if [[ -f "$deb_pkg" ]] && command -v dpkg-deb >/dev/null 2>&1; then
+  if ! dpkg-deb -c "$deb_pkg" | grep -q 'opt/hackme/hackme_update_ed25519\.pub\.pem'; then
+    echo "[full-release] FATAL: $deb_pkg does not carry the update pubkey" >&2
+    exit 1
+  fi
+  echo "[full-release] update pubkey present in the .deb"
+fi
+
 echo "[full-release] 6/6 stable readiness (structural; product blockers if VERSION=X.Y.Z)"
 VERSION="$VERSION" bash scripts/tests/stable_readiness_gate.sh
 

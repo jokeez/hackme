@@ -77,6 +77,17 @@ for op in worker_autostart.sh worker_loop.sh stop_pool_workers.sh resume_pool_mi
 done
 [[ -f "${PKG}/opt/hackme/update_hackme_miner.sh" ]] || \
   install -m 0755 "${ROOT}/scripts/ops/update_hackme_miner.sh" "${PKG}/opt/hackme/update_hackme_miner.sh"
+# The updater resolves its ed25519 key from disk beside itself, so a package that
+# stages the updater without the key leaves HACKME_UPDATE_SIG_MODE=require with
+# nothing to verify against. deb, rpm and Arch all come from this one tree, so
+# this single copy covers all three - and it is fatal rather than best-effort,
+# for the same reason the tar/zip trees treat it as fatal.
+UPDATE_PUBKEY="${ROOT}/scripts/release/keys/hackme_update_ed25519.pub.pem"
+if [[ ! -s "${UPDATE_PUBKEY}" ]]; then
+  echo "[deb] FATAL: missing ${UPDATE_PUBKEY} — package self-update could not verify its feed" >&2
+  exit 1
+fi
+install -m 0644 "${UPDATE_PUBKEY}" "${PKG}/opt/hackme/hackme_update_ed25519.pub.pem"
 [[ -f "${PKG}/opt/hackme/update_hackme_os_binaries.sh" ]] || \
   install -m 0755 "${ROOT}/scripts/ops/update_hackme_os_binaries.sh" "${PKG}/opt/hackme/update_hackme_os_binaries.sh"
 [[ -f "${PKG}/opt/hackme/install_menu_entry.sh" ]] || \
