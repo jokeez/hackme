@@ -55,7 +55,21 @@ func RunValidateChildMain() {
 
 	// Pin AS relative to this process's already-warm Go runtime.
 	// Parent prlimit-after-Start races mallocinit; self-limit does not.
-	_ = applySelfWasmValidateASLimit(wasmValidateChildBudgetMB())
+	//
+	// This is the real memory cap on validating an untrusted module - the
+	// parent's setrlimit after Start is only a best-effort high ceiling that may
+	// lose the race. Discarding the error here meant that when the cap failed to
+	// apply, validation went ahead with no limit at all and nothing said so.
+	//
+	// Not fatal on purpose: this path is on the consensus route, and refusing to
+	// validate because a resource knob would not set is how a node stops
+	// following the chain. The parent tolerates extra stderr (it looks for the
+	// marker with strings.Contains and prefers exit codes over child text), so
+	// the failure is reported and the run continues uncapped but visible.
+	if err := applySelfWasmValidateASLimit(wasmValidateChildBudgetMB()); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "%s: WARNING: address-space cap not applied (%v) - validating uncapped\n",
+			wasmValidateChildMarker, err)
+	}
 
 	maxBytes := MaxCheckWasmBytes()
 	if maxBytes < 1024 {

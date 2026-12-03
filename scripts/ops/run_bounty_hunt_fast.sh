@@ -18,11 +18,11 @@ log "stamp=$STAMP runs=$BUDGET_RUNS"
 [[ -d /tmp/wormhole/.git ]] || git clone --depth 1 https://github.com/wormhole-foundation/wormhole.git /tmp/wormhole
 
 log "kleidi unit tests"
-if [[ -x /home/kapa/.local/bin/solc-0.8.25 ]] && command -v forge >/dev/null; then
-  (cd /tmp/kleidi && forge test --use /home/kapa/.local/bin/solc-0.8.25 \
+if [[ -x ${HOME}/.local/bin/solc-0.8.25 ]] && command -v forge >/dev/null; then
+  (cd /tmp/kleidi && forge test --use ${HOME}/.local/bin/solc-0.8.25 \
     --match-path 'test/unit/*.t.sol' 2>&1 | tee "$HUNT_OUT/kleidi-unit.log" | tail -5) || true
   log "kleidi calldata fuzz"
-  (cd /tmp/kleidi && forge test --use /home/kapa/.local/bin/solc-0.8.25 \
+  (cd /tmp/kleidi && forge test --use ${HOME}/.local/bin/solc-0.8.25 \
     --match-contract CalldataListUnitTest --fuzz-runs 256 2>&1 | tee "$HUNT_OUT/kleidi-fuzz.log" | tail -8) || true
 fi
 
