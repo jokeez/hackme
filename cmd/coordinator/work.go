@@ -1225,11 +1225,6 @@ func clampWorkerHashrateGHS(ghs float64) float64 {
 	return ghs
 }
 
-// workerHashrateGHSForSubmit prefers reported GH/s when consistent with lease wall time.
-func workerHashrateGHSForSubmit(reported float64, batch uint64, issuedAt, now int64, last float64) float64 {
-	return workerHashrateGHSForSubmitFormula(reported, batch, issuedAt, now, last, 1)
-}
-
 // workerHashrateGHSForSubmitFormula clamps over-reported GH/s to lease wall rate.
 // formulaVersion >= 3 (Blake3): prefer device-reported burn; second-granularity wall
 // used to falsely pin ~1 GH/s. Millisecond claim wall (when provided) still bounds cheats.
@@ -1934,15 +1929,6 @@ func coordinatorAutoPruneIdle() bool {
 		return true
 	}
 	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
-}
-
-func coordinatorIdlePruneMaxHMC() float64 {
-	if v := strings.TrimSpace(os.Getenv("HACKME_COORDINATOR_IDLE_PRUNE_MAX_HMC")); v != "" {
-		if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 0 {
-			return f
-		}
-	}
-	return 2.0
 }
 
 // pruneStaleWorkersLocked drops offline idle workers; caller must hold m.mu.

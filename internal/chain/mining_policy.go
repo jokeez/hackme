@@ -71,11 +71,13 @@ func (m *Miner) miningPolicy() MiningDevicePolicy {
 	return p
 }
 
+//lint:ignore U1000 used by sortAcceleratorsByPriority, reached under //go:build cuda || opencl
 type gpuAccelSort struct {
 	idx      int
 	priority int
 }
 
+//lint:ignore U1000 called from mining_workers_gpu.go under //go:build cuda || opencl
 func sortAcceleratorsByPriority(accs []gpupoh.Accelerator, priority func(backend string, index int) int) []int {
 	if len(accs) <= 1 {
 		out := make([]int, len(accs))

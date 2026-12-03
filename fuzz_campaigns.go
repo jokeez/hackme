@@ -94,18 +94,6 @@ type fuzzFindingIngestRequest struct {
 	Findings []fuzzFinding `json:"findings"`
 }
 
-type fuzzTopIssue struct {
-	ID          string `json:"id"`
-	Severity    string `json:"severity"`
-	FindingType string `json:"finding_type"`
-	Title       string `json:"title"`
-	Impact      string `json:"impact"`
-	ReproCmd    string `json:"repro_cmd"`
-	Artifact    string `json:"artifact_path"`
-	TriageClass string `json:"triage_class"`
-	TriageNote  string `json:"triage_note"`
-}
-
 type fuzzReportAccessEvent struct {
 	ID         int64  `json:"id"`
 	CampaignID string `json:"campaign_id"`

@@ -444,10 +444,6 @@ func CullCorpusKeep(seeds []PoolCorpusSeed, rarity EdgeHitCounts, max int) []Poo
 	return kept
 }
 
-func corpusBetter(a, b PoolCorpusSeed, rarity EdgeHitCounts) bool {
-	return corpusBetterEx(a, b, rarity, nil, nil)
-}
-
 func corpusBetterEx(a, b PoolCorpusSeed, edge EdgeHitCounts, path PathHitCounts, lens LengthClassHits) bool {
 	if a.Crash != b.Crash {
 		return a.Crash

@@ -44,9 +44,7 @@ func ExtractAutodictTokens(inputs ...[]byte) [][]byte {
 		for _, part := range strings.Split(s, "\"") {
 			part = strings.TrimSpace(part)
 			if len(part) >= minAutodictTokenLen && len(part) <= maxAutodictTokenLen {
-				if strings.HasSuffix(part, ":") {
-					part = strings.TrimSuffix(part, ":")
-				}
+				part = strings.TrimSuffix(part, ":")
 				if isAutodictToken(part) {
 					add([]byte(part))
 				}

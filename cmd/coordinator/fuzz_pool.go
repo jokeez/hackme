@@ -1264,7 +1264,6 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			resp["orders_owner_secret_header"] = "X-Hackme-Orders-Owner-Secret"
 		}
 		_ = json.NewEncoder(w).Encode(resp)
-		return
 	})
 
 	mux.HandleFunc("/api/fuzz/work/claim", func(w http.ResponseWriter, r *http.Request) {

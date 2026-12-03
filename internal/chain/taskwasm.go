@@ -121,6 +121,7 @@ func secureJoinUnder(root, userRel string) (string, error) {
 		return "", errors.New("absolute paths not allowed")
 	}
 	if strings.Contains(userRel, "..") {
+		//lint:ignore ST1005 the trailing ".." is the forbidden sequence being named, not punctuation
 		return "", errors.New("path must not contain ..")
 	}
 	cleanRoot := filepath.Clean(root)

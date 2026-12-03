@@ -41,21 +41,6 @@ func poolBudgetBurstSec() int64 {
 	return x
 }
 
-// poolBudgetUnlocked is the part of the day budget available at now (paced + burst).
-func poolBudgetUnlocked(budget float64, now int64) float64 {
-	if budget <= 0 {
-		return 0
-	}
-	if now <= 0 {
-		now = time.Now().Unix()
-	}
-	frac := float64(now%86400+poolBudgetBurstSec()) / 86400.0
-	if frac > 1 {
-		frac = 1
-	}
-	return budget * frac
-}
-
 const poolPayDayTable = `
 CREATE TABLE IF NOT EXISTS pool_pay_day (
   day_id INTEGER PRIMARY KEY,

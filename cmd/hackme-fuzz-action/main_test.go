@@ -179,8 +179,8 @@ func TestRunExitCodes(t *testing.T) {
 }
 
 func TestCleanTitle(t *testing.T) {
-	got := cleanTitle("  PR #7\n<!-- x -->‮\t", fuzzingcli.GuardPack{}, false)
-	if strings.ContainsAny(got, "\n\t‮") {
+	got := cleanTitle("  PR #7\n<!-- x -->\u202e\t", fuzzingcli.GuardPack{}, false)
+	if strings.ContainsAny(got, "\n\t\u202e") {
 		t.Fatalf("control chars kept: %q", got)
 	}
 	if n := len([]rune(cleanTitle(strings.Repeat("я", 500), fuzzingcli.GuardPack{}, false))); n > maxTitleRunes {
