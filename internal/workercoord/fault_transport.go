@@ -14,6 +14,11 @@ type FaultConfig struct {
 	MinLatency time.Duration
 	MaxLatency time.Duration
 	DropRate   float64 // 0..1 fraction of requests dropped before hitting base
+	// Seed fixes the drop sequence. Left at 0 the transport seeds itself from the
+	// clock, which is what a soak wants; a test that asserts an outcome under
+	// injected loss must set it, or it is asserting against a coin flip and will
+	// fail on the tail every so often in CI.
+	Seed int64
 }
 
 // FaultTransport wraps a base RoundTripper with latency and random drops.
@@ -44,10 +49,14 @@ func NewFaultTransport(base http.RoundTripper, cfg FaultConfig) *FaultTransport 
 	if cfg.DropRate > 1 {
 		cfg.DropRate = 1
 	}
+	seed := cfg.Seed
+	if seed == 0 {
+		seed = time.Now().UnixNano()
+	}
 	return &FaultTransport{
 		Base:   base,
 		Config: cfg,
-		rng:    rand.New(rand.NewSource(time.Now().UnixNano())),
+		rng:    rand.New(rand.NewSource(seed)),
 	}
 }
 
