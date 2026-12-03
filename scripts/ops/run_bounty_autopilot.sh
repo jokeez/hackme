@@ -5,7 +5,7 @@
 #   FAST=1 bash scripts/ops/run_bounty_autopilot.sh          # halve fuzz budgets
 #   SKIP_PHASES=immunefi_wasm,native_wormhole bash scripts/ops/run_bounty_autopilot.sh
 set -euo pipefail
-export PATH="/home/kapa/.nvm/versions/node/v24.14.1/bin:/home/kapa/.local/bin:$HOME/.foundry/bin:$HOME/.cargo/bin:$PATH"
+export PATH="${HOME}/.nvm/versions/node/v24.14.1/bin:${HOME}/.local/bin:$HOME/.foundry/bin:$HOME/.cargo/bin:$PATH"
 export FOUNDRY_OFFLINE="${FOUNDRY_OFFLINE:-true}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
