@@ -7,7 +7,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
-HW="${HEAVYWIRE_ROOT:-/home/kapa/Desktop/123/heavywire}"
+HW="${HEAVYWIRE_ROOT:-${HOME}/Desktop/123/heavywire}"
 WALL_SEC="${WALL_SEC:-180}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT="$ROOT/reports/customer-hunt/heavywire-blind-easy-$STAMP"

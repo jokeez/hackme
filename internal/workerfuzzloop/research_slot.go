@@ -209,6 +209,9 @@ func snapshotHuntCrashHashes(corpusDir string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, sub := range []string{"crashes", "crash", "artifacts"} {
 		dir := filepath.Join(runRoot, sub)
+		if st, lerr := os.Lstat(dir); lerr != nil || st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+			continue
+		}
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -319,8 +322,9 @@ func collectResearchDelta(dir string, before map[string]string, maxFiles int) (s
 	}
 	// LF artifacts live under .hunt-run/crashes/ (dot-dir skipped above).
 	if len(crashes) < 16 {
-		for _, p := range hunt.ListCrashArtifactPaths(filepath.Join(dir, ".hunt-run"), 16-len(crashes)) {
-			b, rerr := hunt.ReadRegularCorpusFile(p, 65536)
+		crashRoot := filepath.Join(dir, ".hunt-run")
+		for _, p := range hunt.ListCrashArtifactPaths(crashRoot, 16-len(crashes)) {
+			b, rerr := hunt.ReadRegularCorpusFileUnder(crashRoot, p, 65536)
 			if rerr != nil || len(b) == 0 {
 				continue
 			}

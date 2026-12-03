@@ -44,11 +44,48 @@ Channel today: `0.1.0-rc20` (`scripts/release/CURRENT_VERSION`).
 proof is accepted; the only remaining failure is blocker 1 — `HACKME_UPDATE_SIG_MODE`
 must default to `require`.
 
-**Do not flip that default first.** The verification key does not reach installs today:
-it is absent from the published `.deb`, returns 404 on the site, and is not present on a
-running node. `scripts/release/inject_updaters_into_dist.sh` places it in `dist/linux`
-and `dist/windows`, but the published `rc20` does not carry it. Ship the key with a cut,
-confirm an install can verify a signature, and only then make `require` the default —
-otherwise self-update dies for everyone on the first run.
+**Do not flip that default first.** Ship the key with a cut, confirm an install can
+verify a signature, and only then make `require` the default — otherwise self-update
+dies for everyone on the first run.
+
+**Where blocker 1 stands (2026-12-03).** Measured against the live feed, not assumed:
+
+| | |
+|---|---|
+| `https://hackme.tech/dist/latest.json` | **200** |
+| `https://hackme.tech/dist/latest.json.sig` | **200** |
+| signature verifies against the committed key | **yes** (`openssl pkeyutl -verify` → Signature Verified Successfully) |
+| published `rc20` linux tarball carries `update_hackme_miner.sh` | yes |
+| published `rc20` linux tarball carries `hackme_update_ed25519.pub.pem` | **no** |
+
+So the feed is signed and the signing pipeline works end to end. The gap was narrower
+than this document previously said: only the key is missing from what ships, and it is
+missing because `make_release_bundle.sh` copied the updater and never copied the key.
+`inject_updaters_into_dist.sh` did copy it, but only into an already-built tree without
+retarring, and it skipped silently when the key was absent.
+
+Fixed now, fail-closed in three places:
+
+- `make_release_bundle.sh` installs the key beside the updater for linux and windows, and
+  **exits non-zero** if the key is missing.
+- `inject_updaters_into_dist.sh` no longer skips a missing key quietly.
+- `run_full_release_local.sh` asserts the key is present in the built `dist/` tree, since
+  committing it is not shipping it.
+- `stable_readiness_gate.sh` fails the stable claim if the bundle script does not ship it.
+
+Evidence that an install can verify now exists: `scripts/tests/update_sig_require_gate.sh`
+builds an install exactly as shipped (updater plus key beside it), runs it against the
+real published feed with `HACKME_UPDATE_SIG_MODE=require --dry-run`, and requires the
+`ed25519 latest.json.sig ok` line. It also checks the negative — an install with no key
+must be refused under `require` — because a gate that only proves the happy path would
+pass just as well with verification silently disabled.
+
+**Remaining, in this order:**
+
+1. Cut and publish a release built by the fixed bundle script, so the artifact carries
+   the key.
+2. Run `bash scripts/tests/update_sig_require_gate.sh` against that published cut.
+3. Then change the default in `update_hackme_miner.sh` to
+   `SIG_MODE="${HACKME_UPDATE_SIG_MODE:-require}"`, which is the last gate failure.
 
 Do **not** set `HACKME_CLAIM_STABLE=1` or tag `0.1.0` until the gate passes.

@@ -14,7 +14,11 @@ import (
 
 // SubmitOrderPoHSolve validates a pool-reported PoH hit against an open order's WASM gate
 // and appends the next chain block. Order escrow is credited to minerAddress.
-func (s *Service) SubmitOrderPoHSolve(ctx context.Context, minerAddress string, nonce, targetMod uint64, orderTaskID string) (*block.Block, error) {
+// The fourth parameter is the caller's claimed target_mod. It is named _ because it is
+// never read: the canonical chain value replaces it below, so a caller cannot ask for an
+// easy mod and drain order escrow without real PoH work. It stays in the signature so the
+// wire shape and every call site keep working.
+func (s *Service) SubmitOrderPoHSolve(ctx context.Context, minerAddress string, nonce uint64, _ uint64, orderTaskID string) (*block.Block, error) {
 	minerAddress = strings.TrimSpace(minerAddress)
 	orderTaskID = strings.TrimSpace(orderTaskID)
 	if minerAddress == "" {
@@ -33,7 +37,7 @@ func (s *Service) SubmitOrderPoHSolve(ctx context.Context, minerAddress string, 
 	if err != nil {
 		return nil, err
 	}
-	targetMod = ClampPoHTargetMod(chainMod)
+	targetMod := ClampPoHTargetMod(chainMod)
 	var tipHash string
 	var maxIdx sql.NullInt64
 	if err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'tip_hash'`).Scan(&tipHash); err != nil {

@@ -371,6 +371,10 @@ func TestProveHuntCorpusSeedEdgesSkipsHarnessOnCrashOnly(t *testing.T) {
 	if called != 1 {
 		t.Fatalf("seed-bearing prove must resolve harness, called=%d", called)
 	}
+	// The stub resolves no harness, so nothing can be proved: n was being discarded here.
+	if n != 0 {
+		t.Fatalf("no harness resolved, so no edges can be proved: n=%d", n)
+	}
 }
 
 func TestProveHuntCorpusSeedEdgesRequiresHarnessExec(t *testing.T) {

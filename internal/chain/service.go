@@ -183,10 +183,27 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 	}
 	minted := UnitsToHMC(mintedUnits)
 	burned := UnitsToHMC(burnedUnits)
-	circ := minted - burned
-	if circ < 0 {
-		circ = 0
+	// Circulating is what accounts actually hold plus the HMC this chain holds in
+	// order escrow — deliberately not minted-burned.
+	//
+	// The pre-Economics-v2 order path books a "counter-only" burn (order_tasks.go:
+	// "v1: counter-only burn (no units leave any balance)"): it raises the burn
+	// counter without debiting anybody. So minted-burned reports less coin than
+	// exists, by exactly the sum of those bookings — 61.48985163 HMC at height
+	// 600,356, unchanged since Economics v2 took over the order path, and every
+	// unit of it is sitting in somebody's balance. Publishing minted-burned told
+	// readers the supply was smaller than it is.
+	//
+	// Both figures stay in the payload: total_minted_hmc and total_burned_hmc are
+	// still the raw counters, and supply_counter_delta_hmc below is the difference,
+	// so anyone who recomputes minted-burned can see why it disagrees instead of
+	// concluding the books are being massaged.
+	circUnits, err := s.circulatingUnits(ctx, s.db)
+	if err != nil {
+		return EconomicsSnapshot{}, err
 	}
+	circ := UnitsToHMC(circUnits)
+	counterDelta := circ - (minted - burned)
 	remain := MaxSupplyHMC - minted
 	if remain < 0 {
 		remain = 0
@@ -204,6 +221,7 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 		TotalMinted:   minted,
 		TotalBurned:   burned,
 		Circulating:   circ,
+		CounterDelta:  counterDelta,
 		MintRemaining: mintRemain,
 		BurnRateOrder: OrderBurnRateAt(tipH),
 		OrderFeeRate:  OrderPlatformFeeRateAt(tipH),
@@ -212,6 +230,27 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 		DevFeeAddress: DevFeeAddress,
 		PolicyHash:    lockedPolicyHash(),
 	}, nil
+}
+
+// circulatingUnits returns every HMC unit that exists and is owed to somebody:
+// the sum of account balances plus the order escrow the chain holds against paid
+// campaigns. This is the quantity scripts/check_invariants.sh reconciles against
+// the mint and burn counters, so the published figure and the hourly invariant
+// now agree on what "circulating" means.
+func (s *Service) circulatingUnits(ctx context.Context, q queryRowContext) (uint64, error) {
+	// COALESCE makes the sum non-NULL on an empty table, so a plain int64 is enough.
+	var balance int64
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(SUM(balance_units), 0) FROM accounts`).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if balance < 0 {
+		return 0, fmt.Errorf("chain: negative account balance total %d", balance)
+	}
+	escrowUnits, err := s.metaUint(ctx, q, metaOrderEscrowUnits, 0)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(balance) + escrowUnits, nil
 }
 
 // PolicyHash returns the consensus-locked economics policy fingerprint.
@@ -802,8 +841,21 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if orderTaskID != "" {
 			// Paid order: escrow pays the solver recorded in the block header (pool worker or chain leader).
 			minerAddress = strings.TrimSpace(minerAddress)
+			// Prefix alone is not an address. This credit is paid out of customer order
+			// escrow and the escrow counter drops either way, so a miner that puts
+			// "HMC-" + 15 hex in its own block header moves escrowed HMC to an account
+			// string no key can ever spend. 60 HMC was stranded exactly that way through
+			// the transfer path on 2026-11-07 (closed by e91b9031); this path still had
+			// the hole.
+			//
+			// Gated on the Economics v2 height like every other address rule: pre-v2
+			// blocks are already on the chain and must keep replaying byte for byte, so
+			// the rule may only tighten for blocks produced from here on.
 			if minerAddress == "" || !strings.HasPrefix(minerAddress, "HMC-") {
 				return nil, errors.New("chain: valid miner_address required for order reward credit")
+			}
+			if LongAddressesActiveForIndex(b.Index) && !IsValidAddress(minerAddress) {
+				return nil, fmt.Errorf("chain: order reward miner_address %q is not HMC- + 16 or 64 lowercase hex", minerAddress)
 			}
 			escrowUnits, err := s.metaUint(ctx, tx, metaOrderEscrowUnits, 0)
 			if err != nil {

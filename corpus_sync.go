@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 
 	"hackme/internal/fuzzengine"
 	"hackme/internal/poolfuzz"
@@ -28,13 +27,4 @@ func (a *app) syncCorpusNamespaceToCoordinator(ctx context.Context, cfg map[stri
 		return
 	}
 	_ = poolsync.UploadCorpusNamespace(ctx, coord, token, ns, seeds)
-}
-
-func (a *app) publishDigPoolArtifacts(ctx context.Context, cfg map[string]any) {
-	a.syncCorpusNamespaceToCoordinator(ctx, cfg)
-	if poolfuzz.IsHuntCampaign(cfg) {
-		if err := a.syncHuntHarnessToCoordinator(ctx, cfg); err != nil {
-			log.Printf("publishDigPoolArtifacts: hunt harness sync: %v", err)
-		}
-	}
 }

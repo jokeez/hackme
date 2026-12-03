@@ -45,6 +45,7 @@ func TestClient_ClaimWithRetry_SurvivesHighLatencyAndLoss(t *testing.T) {
 		MinLatency: 500 * time.Millisecond,
 		MaxLatency: 800 * time.Millisecond,
 		DropRate:   0.30,
+		Seed:       0x5eed_2,
 	})
 	cl := &Client{
 		BaseURL: srv.URL,
@@ -123,6 +124,7 @@ func TestClient_SubmitRetryDoesNotDuplicateAcceptedWork(t *testing.T) {
 		MinLatency: 50 * time.Millisecond,
 		MaxLatency: 120 * time.Millisecond,
 		DropRate:   0.20,
+		Seed:       0x5eed_1,
 	})
 	cl := &Client{
 		BaseURL: srv.URL,

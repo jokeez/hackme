@@ -657,7 +657,17 @@ func SafeHarnessFetchURL(raw string) bool {
 		return false
 	}
 	if strings.EqualFold(u.Scheme, "http") {
-		allowHTTP := falsyEnv("HACKME_HUNT_HARNESS_REQUIRE_TLS") == false &&
+		// HACKME_HUNT_HARNESS_REQUIRE_TLS=1 clamps this shut: refuse http even when the
+		// coordinator itself is plain http.
+		//
+		// This used to read `falsyEnv("...REQUIRE_TLS") == false`, which is true both
+		// when the variable is unset and when it is set to 1 — so setting it to 1 to
+		// turn the requirement on did nothing at all, and 0, which reads like turning
+		// it off, was the only value that enforced anything. An operator hardening the
+		// harness the obvious way got silence. Nothing in the repo or on the hub sets
+		// it, so correcting the sense changes no live behaviour: unset still allows
+		// http only when the coordinator is itself http.
+		allowHTTP := !truthyEnv("HACKME_HUNT_HARNESS_REQUIRE_TLS") &&
 			(strings.EqualFold(cu.Scheme, "http") || truthyEnv("HACKME_HUNT_HARNESS_ALLOW_HTTP"))
 		if !allowHTTP {
 			return false

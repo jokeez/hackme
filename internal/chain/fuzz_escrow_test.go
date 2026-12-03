@@ -80,12 +80,11 @@ func TestFuzzEscrowFinalizeRefundsUnpaidRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	paid := opened.RunsPoolHMC * 3 / 100 // approximate; use row after pays
 	rowMid, err := svc.GetFuzzEscrow(ctx, "camp-fin-runs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	paid = rowMid.RunsPaidHMC
+	paid := rowMid.RunsPaidHMC
 	final, err := svc.FinalizeFuzzEscrow(ctx, "camp-fin-runs")
 	if err != nil {
 		t.Fatal(err)

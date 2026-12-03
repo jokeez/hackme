@@ -496,8 +496,8 @@ func TestOrdersPublishOwnerRefGatesProgress(t *testing.T) {
 	req.RemoteAddr = "203.0.113.10:4444"
 	prog := httptest.NewRecorder()
 	mux.ServeHTTP(prog, req)
-	if prog.Code != http.StatusForbidden {
-		t.Fatalf("wrong owner want 403, got %d %s", prog.Code, prog.Body.String())
+	if prog.Code != http.StatusNotFound {
+		t.Fatalf("wrong owner want 404, got %d %s", prog.Code, prog.Body.String())
 	}
 	req.Header.Set("X-Hackme-Orders-Owner-Ref", "customer:acme")
 	prog = httptest.NewRecorder()
@@ -508,8 +508,53 @@ func TestOrdersPublishOwnerRefGatesProgress(t *testing.T) {
 	req.Header.Set("X-Hackme-Orders-Owner-Secret", "wrong-secret")
 	prog = httptest.NewRecorder()
 	mux.ServeHTTP(prog, req)
-	if prog.Code != http.StatusForbidden {
-		t.Fatalf("wrong secret want 403, got %d", prog.Code)
+	if prog.Code != http.StatusNotFound {
+		t.Fatalf("wrong secret want 404, got %d", prog.Code)
+	}
+}
+
+func TestOrdersPublishSettleOutboxHidesExistence(t *testing.T) {
+	mux := ordersPublishMux(t)
+	rec := publishReq(t, mux, "publish-tok", map[string]any{
+		"id": "camp-settle-own", "budget_runs": 8, "owner_ref": "customer:acme",
+		"config": map[string]any{"dig_package": "scan", "guard_pack": "secrets"},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	secret := publishOwnerSecretFromResp(t, rec)
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/settle/outbox?campaign_id=camp-settle-own", nil)
+	req.Header.Set("X-Hackme-Admin-Token", "publish-tok")
+	req.Header.Set("X-Hackme-Orders-Owner-Ref", "customer:evil")
+	req.Header.Set("X-Hackme-Orders-Owner-Secret", secret)
+	got := httptest.NewRecorder()
+	mux.ServeHTTP(got, req)
+	if got.Code != http.StatusNotFound {
+		t.Fatalf("wrong owner outbox want 404, got %d %s", got.Code, got.Body.String())
+	}
+	missing := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/settle/outbox?campaign_id=no-such-camp", nil)
+	missing.Header.Set("X-Hackme-Admin-Token", "publish-tok")
+	missing.Header.Set("X-Hackme-Orders-Owner-Ref", "customer:acme")
+	missing.Header.Set("X-Hackme-Orders-Owner-Secret", secret)
+	got = httptest.NewRecorder()
+	mux.ServeHTTP(got, missing)
+	if got.Code != http.StatusNotFound {
+		t.Fatalf("missing id outbox want 404, got %d %s", got.Code, got.Body.String())
+	}
+	raw, _ := json.Marshal(map[string]any{
+		"campaign_id": "camp-settle-own",
+		"ids":         []int64{1},
+		"receipts":    []any{map[string]any{"outbox_id": 1, "campaign_id": "camp-settle-own"}},
+	})
+	ack := httptest.NewRequest(http.MethodPost, "/api/fuzz/pool/settle/outbox/ack", bytes.NewReader(raw))
+	ack.Header.Set("Content-Type", "application/json")
+	ack.Header.Set("X-Hackme-Admin-Token", "publish-tok")
+	ack.Header.Set("X-Hackme-Orders-Owner-Ref", "customer:acme")
+	ack.Header.Set("X-Hackme-Orders-Owner-Secret", "wrong-secret")
+	got = httptest.NewRecorder()
+	mux.ServeHTTP(got, ack)
+	if got.Code != http.StatusNotFound {
+		t.Fatalf("wrong secret ack want 404, got %d %s", got.Code, got.Body.String())
 	}
 }
 

@@ -396,12 +396,6 @@ func (m *workManager) storeChainPoHMod(mod uint64) {
 	m.schedulerMu.Unlock()
 }
 
-func (m *workManager) chainPoHModNow() uint64 {
-	m.schedulerMu.Lock()
-	defer m.schedulerMu.Unlock()
-	return m.chainPoHModUnlocked()
-}
-
 // chainPoHModUnlocked reads chainPoHMod/targetMod; caller must hold schedulerMu.
 func (m *workManager) chainPoHModUnlocked() uint64 {
 	if m.chainPoHMod > 0 {

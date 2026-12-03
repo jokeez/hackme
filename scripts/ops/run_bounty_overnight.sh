@@ -20,7 +20,7 @@ CHECK_SEMANTICS="${CHECK_SEMANTICS:-detector}"
 FOUNDRY_FUZZ_RUNS="${FOUNDRY_FUZZ_RUNS:-2048}"
 WASM_SLEEP_SEC="${WASM_SLEEP_SEC:-3}"
 SKIP_RUST="${SKIP_RUST:-1}"
-SOLC="${SOLC:-/home/kapa/.local/bin/solc-0.8.25}"
+SOLC="${SOLC:-${HOME}/.local/bin/solc-0.8.25}"
 
 END_EPOCH="$(python3 -c "import time; print(int(time.time()) + int(float('${DURATION_HOURS}') * 3600))")"
 

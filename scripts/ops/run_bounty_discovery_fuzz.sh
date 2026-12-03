@@ -4,7 +4,7 @@
 #   bash scripts/ops/run_bounty_discovery_fuzz.sh
 #   FUZZ_RUNS=4096 bash scripts/ops/run_bounty_discovery_fuzz.sh
 set -euo pipefail
-export PATH="/home/kapa/.nvm/versions/node/v24.14.1/bin:/home/kapa/.local/bin:$HOME/.foundry/bin:$PATH"
+export PATH="${HOME}/.nvm/versions/node/v24.14.1/bin:${HOME}/.local/bin:$HOME/.foundry/bin:$PATH"
 export FOUNDRY_OFFLINE="${FOUNDRY_OFFLINE:-true}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

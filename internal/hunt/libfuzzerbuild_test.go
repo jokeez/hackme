@@ -408,6 +408,17 @@ func TestPublishedHarnessIsLibFuzzer(t *testing.T) {
 	if !PublishedHarnessIsLibFuzzer(real) {
 		t.Fatal("linked libFuzzer binary should run in-process")
 	}
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("ELF LLVMFuzzerRunDriver planted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planted := filepath.Join(dir, "planted")
+	if err := os.Symlink(outside, planted); err != nil {
+		t.Fatal(err)
+	}
+	if PublishedHarnessIsLibFuzzer(planted) {
+		t.Fatal("a symlink must not be classified as an in-process libFuzzer binary")
+	}
 }
 
 func TestInstallEngineSeedFilesCounted(t *testing.T) {

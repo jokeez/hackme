@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -68,18 +67,8 @@ func TestFuzzSubmitTamperedMinerRejected(t *testing.T) {
 	}
 	body := canonFuzzSign(payload)
 	sig := ed25519.Sign(priv, body)
-	reqBody, _ := json.Marshal(map[string]any{
-		"worker_id": "w-rt", "campaign_id": "c1", "item_id": 1, "input_n": 1, "actual_input": 2,
-		"check_result": 0, "submit_nonce": 1,
-		"miner_pubkey":  hex.EncodeToString(pub),
-		"miner_sig":     hex.EncodeToString(sig),
-		"miner_address": signerAddr(pub),
-	})
-	var decoded map[string]any
-	_ = json.Unmarshal(reqBody, &decoded)
-	decoded["miner_address"] = "HMC-ffffffffffffffff"
-	reqBody, _ = json.Marshal(decoded)
-
+	// The tampered address goes straight into the auth struct below. The JSON request
+	// body this test used to build and rewrite was never sent anywhere, so it is gone.
 	signBody := canonFuzzSign(payload)
 	ok, reason, _ := wm.validateFuzzHybridSignature(fuzzSubmitAuth{
 		WorkerID: "w-rt", MinerAddress: "HMC-ffffffffffffffff",
