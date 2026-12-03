@@ -80,7 +80,14 @@
     if(!list)return;
     list.innerHTML=rows.map((t)=>{
       const fb=t.first_blood;
-      const badge=fb?`<span class="ws-target-blood ws-claimed">taken${fb.by?' \u00b7 '+esc(fb.by):''}</span>`:'<span class="ws-target-blood">100 HMC open</span>';
+      // Price from the data, not hardcoded: targets are priced on how long
+      // our own nightly runs have failed to crack them.
+      const open=(typeof t.bounty_hmc==='number'?t.bounty_hmc:100)+' HMC open';
+      const badge=fb==='house'
+        ?`<span class="ws-target-blood ws-claimed" title="${esc(t.first_blood_note||'Found in house before the season.')}">found in house</span>`
+        :fb
+          ?`<span class="ws-target-blood ws-claimed">taken${fb.by?' \u00b7 '+esc(fb.by):''}</span>`
+          :`<span class="ws-target-blood" title="${esc(t.tier_note||'')}">${esc(open)}</span>`;
       return`<li class="ws-target${fb?' ws-target-done':''}"><a href="https://github.com/${esc(t.repo)}" rel="noopener noreferrer nofollow" target="_blank"><span class="ws-target-id">${esc(t.id)}</span><span class="ws-target-entry">${esc(t.entry)}</span><span class="ws-target-score" title="Queue score">score ${esc(t.score)}</span>${badge}</a></li>`;
     }).join('');
   }

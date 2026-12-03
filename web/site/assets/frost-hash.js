@@ -61,9 +61,23 @@
     if (list) {
       list.innerHTML = targets.map(function (t) {
         var fb = t.first_blood;
-        var badge = fb
-          ? '<span class="ws-target-blood ws-claimed">taken' + (fb.by ? ' · ' + esc(fb.by) : '') + '</span>'
-          : '<span class="ws-target-blood">100 HMC open</span>';
+        // The price comes from the data, not from this file. It used to be a
+        // hardcoded "100 HMC open", which would now contradict the season file:
+        // targets are priced on how long our own nightly runs have failed to
+        // crack them, so they are not all worth the same.
+        var open = (typeof t.bounty_hmc === 'number' ? t.bounty_hmc : 100) + ' HMC open';
+        var badge;
+        if (fb === 'house') {
+          // Found in house, so not open for a claim. Say that rather than
+          // "taken", which would read as though a participant had it.
+          badge = '<span class="ws-target-blood ws-claimed" title="' +
+            esc(t.first_blood_note || 'Found in house before the season.') +
+            '">found in house</span>';
+        } else if (fb) {
+          badge = '<span class="ws-target-blood ws-claimed">taken' + (fb.by ? ' · ' + esc(fb.by) : '') + '</span>';
+        } else {
+          badge = '<span class="ws-target-blood" title="' + esc(t.tier_note || '') + '">' + esc(open) + '</span>';
+        }
         return '<li class="ws-target' + (fb ? ' ws-target-done' : '') + '">' +
           '<a href="https://github.com/' + esc(t.repo) + '" rel="noopener noreferrer nofollow" target="_blank">' +
           '<span class="ws-target-id">' + esc(t.id) + '</span>' +
