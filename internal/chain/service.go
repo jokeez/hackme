@@ -183,10 +183,27 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 	}
 	minted := UnitsToHMC(mintedUnits)
 	burned := UnitsToHMC(burnedUnits)
-	circ := minted - burned
-	if circ < 0 {
-		circ = 0
+	// Circulating is what accounts actually hold plus the HMC this chain holds in
+	// order escrow — deliberately not minted-burned.
+	//
+	// The pre-Economics-v2 order path books a "counter-only" burn (order_tasks.go:
+	// "v1: counter-only burn (no units leave any balance)"): it raises the burn
+	// counter without debiting anybody. So minted-burned reports less coin than
+	// exists, by exactly the sum of those bookings — 61.48985163 HMC at height
+	// 600,356, unchanged since Economics v2 took over the order path, and every
+	// unit of it is sitting in somebody's balance. Publishing minted-burned told
+	// readers the supply was smaller than it is.
+	//
+	// Both figures stay in the payload: total_minted_hmc and total_burned_hmc are
+	// still the raw counters, and supply_counter_delta_hmc below is the difference,
+	// so anyone who recomputes minted-burned can see why it disagrees instead of
+	// concluding the books are being massaged.
+	circUnits, err := s.circulatingUnits(ctx, s.db)
+	if err != nil {
+		return EconomicsSnapshot{}, err
 	}
+	circ := UnitsToHMC(circUnits)
+	counterDelta := circ - (minted - burned)
 	remain := MaxSupplyHMC - minted
 	if remain < 0 {
 		remain = 0
@@ -204,6 +221,7 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 		TotalMinted:   minted,
 		TotalBurned:   burned,
 		Circulating:   circ,
+		CounterDelta:  counterDelta,
 		MintRemaining: mintRemain,
 		BurnRateOrder: OrderBurnRateAt(tipH),
 		OrderFeeRate:  OrderPlatformFeeRateAt(tipH),
@@ -212,6 +230,28 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 		DevFeeAddress: DevFeeAddress,
 		PolicyHash:    lockedPolicyHash(),
 	}, nil
+}
+
+// circulatingUnits returns every HMC unit that exists and is owed to somebody:
+// the sum of account balances plus the order escrow the chain holds against paid
+// campaigns. This is the quantity scripts/check_invariants.sh reconciles against
+// the mint and burn counters, so the published figure and the hourly invariant
+// now agree on what "circulating" means.
+func (s *Service) circulatingUnits(ctx context.Context, q interface {
+	queryRowContext
+}) (uint64, error) {
+	var balance sql.NullInt64
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(SUM(balance_units), 0) FROM accounts`).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if balance.Int64 < 0 {
+		return 0, fmt.Errorf("chain: negative account balance total %d", balance.Int64)
+	}
+	escrowUnits, err := s.metaUint(ctx, q, metaOrderEscrowUnits, 0)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(balance.Int64) + escrowUnits, nil
 }
 
 // PolicyHash returns the consensus-locked economics policy fingerprint.
