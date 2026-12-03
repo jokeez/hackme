@@ -64,8 +64,25 @@
   function renderSeason(){
     const box=document.querySelector('[data-ws-envelopes]');
     if(box)box.innerHTML=envelopes.map((e)=>`<article class="ws-envelope"><header><h3>${esc(e.name)}</h3><span class="ws-envelope-total">${esc(e.total)}</span></header><p class="ws-envelope-lead">${esc(e.lead)}</p><p class="ws-envelope-copy">${esc(e.copy)}</p></article>`).join('');
+    renderTargets(targets);
+  }
+  // The badge text is the only thing the season file drives. If the fetch fails the
+  // built-in list still renders every target as open, so a bad edit or a missing file
+  // cannot blank the board — it can only make it stale, which is visible.
+  function renderTargets(rows){
     const list=document.querySelector('[data-ws-targets]');
-    if(list)list.innerHTML=targets.map((t)=>`<li class="ws-target"><a href="https://github.com/${esc(t.repo)}" rel="noopener noreferrer nofollow" target="_blank"><span class="ws-target-id">${esc(t.id)}</span><span class="ws-target-entry">${esc(t.entry)}</span><span class="ws-target-score" title="Queue score">score ${esc(t.score)}</span><span class="ws-target-blood">100 HMC open</span></a></li>`).join('');
+    if(!list)return;
+    list.innerHTML=rows.map((t)=>{
+      const fb=t.first_blood;
+      const badge=fb?`<span class="ws-target-blood ws-claimed">taken${fb.by?' \u00b7 '+esc(fb.by):''}</span>`:'<span class="ws-target-blood">100 HMC open</span>';
+      return`<li class="ws-target${fb?' ws-target-done':''}"><a href="https://github.com/${esc(t.repo)}" rel="noopener noreferrer nofollow" target="_blank"><span class="ws-target-id">${esc(t.id)}</span><span class="ws-target-entry">${esc(t.entry)}</span><span class="ws-target-score" title="Queue score">score ${esc(t.score)}</span>${badge}</a></li>`;
+    }).join('');
+  }
+  function loadSeason(){
+    fetch('./assets/season-frost-27.json',{cache:'no-store'})
+      .then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status)))
+      .then(d=>{if(d&&Array.isArray(d.targets)&&d.targets.length)renderTargets(d.targets);})
+      .catch(()=>{});
   }
   let selectedMonth='all';
   const grid=document.querySelector('[data-ws-events]');
@@ -77,4 +94,5 @@
   document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-ws-month')){selectedMonth=b.dataset.wsMonth;renderEvents();}else if(b.hasAttribute('data-ws-event'))openEvent(b.dataset.wsEvent);else if(b.hasAttribute('data-ws-close'))closeDialog();});
   renderEvents();
   renderSeason();
+  loadSeason();
 })();

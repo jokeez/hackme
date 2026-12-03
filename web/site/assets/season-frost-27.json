@@ -1,0 +1,32 @@
+{
+  "season": "Frost Hash '27",
+  "opens": "2026-12-20",
+  "closes": "2027-01-10",
+  "ceiling_hmc": 3000,
+  "per_person_cap_hmc": 400,
+  "state": "announced",
+  "updated": "2026-12-03",
+  "note": "Edited by the operator as the season runs. The page falls back to its built-in list if this file is missing, so a bad edit cannot blank the section.",
+  "envelopes": [
+    {"id": "first-blood", "name": "First blood", "budget_hmc": 1200, "paid_hmc": 0, "rate": "100 HMC x 12"},
+    {"id": "upstream", "name": "Accepted upstream", "budget_hmc": 900, "paid_hmc": 0, "rate": "150 HMC x 6"},
+    {"id": "floor", "name": "Everyone who plays", "budget_hmc": 400, "paid_hmc": 0, "rate": "20 HMC each"},
+    {"id": "deep-run", "name": "Deep run", "budget_hmc": 200, "paid_hmc": 0, "rate": "25 HMC x 8"},
+    {"id": "credit", "name": "Pool credit", "budget_hmc": 300, "paid_hmc": 0, "rate": "6 x 50 HMC"}
+  ],
+  "targets": [
+    {"id": "duktape", "repo": "svaarala/duktape", "entry": "duk_pcompile", "score": 210, "first_blood": null},
+    {"id": "cfgpack", "repo": "Arsievert/cfgpack", "entry": "msgpack decode", "score": 200, "first_blood": null},
+    {"id": "redisx", "repo": "Sigmyne/redisx", "entry": "RESP parse", "score": 190, "first_blood": null},
+    {"id": "xchange", "repo": "Sigmyne/xchange", "entry": "xjsonParseString", "score": 190, "first_blood": null},
+    {"id": "libucl", "repo": "vstakhov/libucl", "entry": "ucl_parser", "score": 175, "first_blood": null},
+    {"id": "wren", "repo": "wren-lang/wren", "entry": "wrenInterpret VM", "score": 175, "first_blood": null},
+    {"id": "lz4", "repo": "lz4/lz4", "entry": "LZ4_decompress_safe", "score": 170, "first_blood": null},
+    {"id": "miniz", "repo": "richgel999/miniz", "entry": "mz_uncompress / tinfl", "score": 170, "first_blood": null},
+    {"id": "oniguruma", "repo": "kkos/oniguruma", "entry": "onig_match", "score": 170, "first_blood": null},
+    {"id": "pcre2", "repo": "PCRE2Project/pcre2", "entry": "pcre2_compile / match", "score": 170, "first_blood": null},
+    {"id": "zlib", "repo": "madler/zlib", "entry": "inflate / uncompress", "score": 170, "first_blood": null},
+    {"id": "cmp", "repo": "camgunz/cmp", "entry": "msgpack read_object", "score": 165, "first_blood": null}
+  ],
+  "payouts": []
+}

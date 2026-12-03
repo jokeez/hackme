@@ -150,9 +150,9 @@ elif ! command -v sqlite3 >/dev/null 2>&1; then
 else
   ledger_row="$(sqlite3 -readonly "$HACKME_DB" "
     SELECT (SELECT COALESCE(SUM(balance_units),0) FROM accounts)
-        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_order_escrow_units')
-        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_minted_units')
-        || '|' || (SELECT COALESCE(value,0) FROM meta WHERE key='econ_total_burned_units')
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_order_escrow_units'),0)
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_total_minted_units'),0)
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_total_burned_units'),0)
         || '|' || (SELECT COALESCE(MAX(block_index),0) FROM blocks);")"
   LEDGER_K_EXPECTED_UNITS="$LEDGER_K_EXPECTED_UNITS" \
   LEDGER_K_TOLERANCE_UNITS="$LEDGER_K_TOLERANCE_UNITS" \
@@ -177,6 +177,53 @@ if abs(delta) > tol:
 print("K unchanged")
 LEDGERPY
   pass "ledger invariant: K holds at ${LEDGER_K_EXPECTED_UNITS} units"
+
+  # The same identity for the other two assets. HMC needs a baseline because its
+  # v1 order path booked burns that debited nobody; HMS and SUP have no such path,
+  # so their books are expected to close exactly and any movement is a real find.
+  #
+  # Measured 2026-12-03 at height 600,356:
+  #   HMS  balances 10500000000000 = minted 10500000000000, burned 0      -> 0, exact
+  #   SUP  balances   343412104939 vs minted   343412332939, burned 0     -> -228000
+  #
+  # SUP is 228,000 units short: that much left account balances without the burn
+  # counter following, the mirror image of the HMC problem (there the counter moved
+  # and the balances did not). It is 0.00228 SUP and it is not growing, but it is
+  # unexplained, so it is pinned here rather than tolerated silently.
+  SUP_K_EXPECTED_UNITS="${SUP_K_EXPECTED_UNITS:--228000}"
+  HMS_K_EXPECTED_UNITS="${HMS_K_EXPECTED_UNITS:-0}"
+  alt_row="$(sqlite3 -readonly "$HACKME_DB" "
+    SELECT (SELECT COALESCE(SUM(balance_sup_units),0) FROM accounts)
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='sup_total_minted_units'),0)
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='sup_total_burned_units'),0)
+        || '|' || (SELECT COALESCE(SUM(balance_hms_units),0) FROM accounts)
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='hms_total_minted_units'),0)
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='hms_total_burned_units'),0);")"
+  SUP_K_EXPECTED_UNITS="$SUP_K_EXPECTED_UNITS" \
+  HMS_K_EXPECTED_UNITS="$HMS_K_EXPECTED_UNITS" \
+  python3 - "$alt_row" <<'ALTPY'
+import os, sys
+sb, sm, sbu, hb, hm, hbu = (int(x) for x in sys.argv[1].split("|"))
+bad = []
+for name, held, minted, burned, env in (
+    ("SUP", sb, sm, sbu, "SUP_K_EXPECTED_UNITS"),
+    ("HMS", hb, hm, hbu, "HMS_K_EXPECTED_UNITS"),
+):
+    if minted == 0:
+        print(f"{name}: no mint counter in meta, skipped")
+        continue
+    k = held - (minted - burned)
+    want = os.environ.get(env, "").strip()
+    print(f"{name}: balances {held} - (minted-burned) {minted - burned} = {k} units")
+    if want.lower() == "auto" or want == "":
+        continue
+    if k != int(want):
+        bad.append(f"{name} drifted to {k} units from the {want}-unit baseline "
+                   f"({k - int(want):+d})")
+if bad:
+    raise SystemExit("; ".join(bad))
+ALTPY
+  pass "ledger invariant: SUP and HMS hold at their baselines"
 fi
 
 if [[ "$LEDGER_ONLY" == "1" ]]; then
