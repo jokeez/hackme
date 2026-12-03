@@ -333,6 +333,7 @@ func (m *Miner) clearGPUPoHFleet() {
 	}
 }
 
+//lint:ignore U1000 called from mining_workers_gpu.go under //go:build cuda || opencl
 func (m *Miner) setGPUPoHFleet(labels, names, backs []string, backendSummary string) {
 	m.gpuFleetMu.Lock()
 	defer m.gpuFleetMu.Unlock()

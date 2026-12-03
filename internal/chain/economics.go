@@ -40,10 +40,13 @@ const (
 )
 
 type EconomicsSnapshot struct {
-	MaxSupplyHMC  float64 `json:"max_supply_hmc"`
-	TotalMinted   float64 `json:"total_minted_hmc"`
-	TotalBurned   float64 `json:"total_burned_hmc"`
-	Circulating   float64 `json:"circulating_hmc"`
+	MaxSupplyHMC float64 `json:"max_supply_hmc"`
+	TotalMinted  float64 `json:"total_minted_hmc"`
+	TotalBurned  float64 `json:"total_burned_hmc"`
+	Circulating  float64 `json:"circulating_hmc"`
+	// CounterDelta is Circulating - (TotalMinted - TotalBurned): the amount the
+	// burn counter over-reports because of the pre-v2 counter-only order burn.
+	CounterDelta  float64 `json:"supply_counter_delta_hmc"`
 	MintRemaining float64 `json:"mint_remaining_hmc"`
 	BurnRateOrder float64 `json:"burn_rate_order"`
 	OrderFeeRate  float64 `json:"order_fee_rate"`

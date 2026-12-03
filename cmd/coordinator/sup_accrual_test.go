@@ -1,8 +1,11 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
+
+	"hackme/internal/store"
 )
 
 func testWorkManagerForSUP() *workManager {
@@ -125,5 +128,35 @@ func TestSUPAccrualFailClosedWhenMintRetiredWithoutRatio(t *testing.T) {
 	}
 	if got := wm.computeSUPAccrual("w", 1, true, 1_800_000_000); got != 0 {
 		t.Fatalf("retired without ratio must pay 0 SUP, got %v (would have been legacy 0.08)", got)
+	}
+}
+
+func TestSUPDailyCapSurvivesReload(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "sup-day.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	now := time.Now().Unix()
+	wm := testWorkManagerForSUP()
+	wm.dedupDB = db
+	wm.supPolicy.RequireHybrid = false
+	wm.mu.Lock()
+	wm.supDayID = utcDayID(now)
+	wm.hmcAccruedDay = 10
+	wm.supAccruedDay = 10
+	wm.persistSupAccrualDayLocked(now)
+	wm.mu.Unlock()
+	wm.waitPoolPayDayPersisted()
+	wm2 := testWorkManagerForSUP()
+	wm2.dedupDB = db
+	wm2.supPolicy.RequireHybrid = false
+	wm2.loadSupAccrualDay()
+	wm2.mu.Lock()
+	got := wm2.computeSUPAccrual("w2", 1, true, now)
+	wm2.mu.Unlock()
+	if got != 0 {
+		t.Fatalf("restart must keep the daily cap, got %v", got)
 	}
 }

@@ -4,7 +4,7 @@
 #   bash scripts/ops/run_bounty_open_max.sh
 #   CUSTOM_FUZZ=16384 UPSTREAM_FUZZ=8192 bash scripts/ops/run_bounty_open_max.sh
 set -euo pipefail
-export PATH="/home/kapa/.nvm/versions/node/v24.14.1/bin:/home/kapa/.local/bin:$HOME/.foundry/bin:$HOME/.cargo/bin:$PATH"
+export PATH="${HOME}/.nvm/versions/node/v24.14.1/bin:${HOME}/.local/bin:$HOME/.foundry/bin:$HOME/.cargo/bin:$PATH"
 export FOUNDRY_OFFLINE="${FOUNDRY_OFFLINE:-true}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -16,7 +16,7 @@ LAB="$ROOT/bounty-lab"
 CUSTOM_FUZZ="${CUSTOM_FUZZ:-16384}"
 UPSTREAM_FUZZ="${UPSTREAM_FUZZ:-8192}"
 KLEIDI_FUZZ="${KLEIDI_FUZZ:-16384}"
-SOLC34="${SOLC34:-/home/kapa/.local/bin/solc-0.8.34}"
+SOLC34="${SOLC34:-${HOME}/.local/bin/solc-0.8.34}"
 
 mkdir -p "$OUT"
 log() { echo "[open-max $(date -u +%H:%M:%S)] $*" | tee -a "$OUT/sweep.log"; }

@@ -115,6 +115,19 @@ fi
 sup_econ="$(curl -fsS --max-time 8 "${CHAIN_BASE}/api/sup/economics" 2>/dev/null || true)"
 if [[ "$(jq -r '.economics.admin_mint_retired // false' <<<"$sup_econ" 2>/dev/null)" == "true" ]]; then
   echo "[settle-sup] economics v2: admin SUP mint retired — settling SUP by transfer (workersettle -asset sup)" >&2
+  # HMC settlement holds this flock for the whole payout pass and restarts about a
+  # minute after it finishes. A non-blocking try loses that race all day, so SUP
+  # accrual sits unpaid. Wait the pass out, then hand the lock to workersettle.
+  lock_file="${STATE_FILE}.flock"
+  mkdir -p "$(dirname "$lock_file")"
+  exec 9>"$lock_file"
+  wait_sec="${SUP_FLOCK_WAIT_SEC:-1200}"
+  if ! flock -w "$wait_sec" 9; then
+    echo "[settle-sup] skip: settlement flock still held after ${wait_sec}s" >&2
+    exit 0
+  fi
+  flock -u 9
+  exec 9>&-
   for b in "$ROOT_DIR/bin/workersettle" "$ROOT_DIR/workersettle"; do
     if [[ -x "$b" ]]; then
       ADMIN_TOKEN="$ADMIN_TOKEN" COORD_ADMIN_TOKEN="$COORD_ADMIN_TOKEN" STATE_FILE="$STATE_FILE" STATE_DB="$STATE_DB" exec "$b" -asset sup

@@ -15,6 +15,7 @@ func doHunt(base string, args []string) error {
 		return fmt.Errorf("HACKME_ADMIN_TOKEN required for hunt commands")
 	}
 	if len(args) < 1 {
+		//lint:ignore ST1005 usage line: the trailing ellipsis is the convention, not stray punctuation
 		return fmt.Errorf("usage: hackme-fuzzing hunt pin|inventory|template|build|create|pack-suggest|packages|targets ...")
 	}
 	switch args[0] {

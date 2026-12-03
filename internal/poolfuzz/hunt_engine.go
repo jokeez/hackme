@@ -162,11 +162,14 @@ func (s *Service) stampHuntProvenOnSubmit(ctx context.Context, campaignID string
 		UPDATE fuzz_work_items
 		   SET hunt_proven_edges=?,
 		       hunt_proven_seeds=?,
-		       hunt_proven_crashes=?,
+		       hunt_proven_crashes=CASE
+		         WHEN COALESCE(hunt_proven_crashes,0) > ? THEN hunt_proven_crashes
+		         ELSE ?
+		       END,
 		       hunt_proven_engine=?,
 		       hunt_proven_engine_ver=?
 		 WHERE campaign_id=? AND id=? AND status='leased' AND lease_owner=?`,
-		proven.ProvenEdges, proven.SeedsAccepted, proven.CrashesOK, eng, ver, campaignID, itemID, leaseOwner)
+		proven.ProvenEdges, proven.SeedsAccepted, proven.CrashesOK, proven.CrashesOK, eng, ver, campaignID, itemID, leaseOwner)
 }
 
 func peekLeaseProven(campaignID string, itemID int64) leaseProvenTrack {

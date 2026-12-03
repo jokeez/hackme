@@ -6,14 +6,14 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
-export PATH="/home/kapa/.local/bin:$HOME/.foundry/bin:$PATH"
+export PATH="${HOME}/.local/bin:$HOME/.foundry/bin:$PATH"
 export FOUNDRY_OFFLINE="${FOUNDRY_OFFLINE:-true}"
 
 STAMP="${STAMP:-$(date -u +%Y%m%dT%H%M%SZ)}"
 OUT="${OUT:-$ROOT/reports/bounty/hackenproof-lowtier-${STAMP}}"
 FUZZ="${FOUNDRY_FUZZ_RUNS:-8192}"
 FUZZ_LITE="${FOUNDRY_FUZZ_LITE:-4096}"
-SOLC34="${SOLC34:-/home/kapa/.local/bin/solc-0.8.34}"
+SOLC34="${SOLC34:-${HOME}/.local/bin/solc-0.8.34}"
 FORGE_TIMEOUT="${FORGE_TIMEOUT:-2400}"
 
 mkdir -p "$OUT"

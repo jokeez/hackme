@@ -392,3 +392,58 @@ func redactPoolSyncFailureDetail(m map[string]any) {
 		ps["metrics"] = snap
 	}
 }
+
+// redactPublicByWallet re-keys a coordinator /api/work/by-wallet body so the public
+// node never forwards raw worker ids. Keys that are already 16-hex pseudonyms stay.
+func redactPublicByWallet(out map[string]any) {
+	if out == nil {
+		return
+	}
+	raw, ok := out["workers"].(map[string]any)
+	if !ok || len(raw) == 0 {
+		out["workers_keys"] = "pseudonym_v1"
+		return
+	}
+	rekeyed := make(map[string]any, len(raw))
+	for id, row := range raw {
+		key := id
+		if !alreadyPublicWorkerKey(id) {
+			key = publicWorkerPseudoKey(id)
+		}
+		if key == "" {
+			continue
+		}
+		m, isMap := row.(map[string]any)
+		if !isMap {
+			rekeyed[key] = row
+			continue
+		}
+		cp := make(map[string]any, len(m))
+		for k, v := range m {
+			switch k {
+			case "last_client_ip", "client_ip", "ip", "worker_id":
+				continue
+			default:
+				cp[k] = v
+			}
+		}
+		rekeyed[key] = cp
+	}
+	out["workers"] = rekeyed
+	out["workers_count"] = len(rekeyed)
+	out["workers_keys"] = "pseudonym_v1"
+}
+
+func alreadyPublicWorkerKey(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for _, c := range id {
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f':
+		default:
+			return false
+		}
+	}
+	return true
+}

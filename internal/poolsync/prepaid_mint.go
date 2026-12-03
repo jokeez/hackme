@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"hackme/internal/netutil"
 )
 
 // OrdersAdminToken mirrors the coordinator's own resolution order (ordersAdminToken in
@@ -82,7 +84,10 @@ func MintHubPrepaidTicket(ctx context.Context, coordURL, adminToken, owner, camp
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Hackme-Admin-Token", adminToken)
-	resp, err := http.DefaultClient.Do(req)
+	// Never http.DefaultClient: it follows up to 10 redirects, and Go only strips
+	// Authorization/Cookie across hosts — a custom header like X-Hackme-Admin-Token
+	// rides along, handing the coordinator admin token to whatever a 302 names.
+	resp, err := netutil.HTTPClientNoRedirect(prepaidMintTimeout).Do(req)
 	if err != nil {
 		return "", "", err
 	}

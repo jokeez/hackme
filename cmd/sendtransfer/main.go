@@ -61,10 +61,13 @@ func main() {
 	}
 
 	tx := chain.TransferTx{
-		TxType:        "transfer_v1",
-		From:          from,
-		To:            strings.TrimSpace(*to),
-		AmountUnits:   uint64(*amountHMC * 1e8),
+		TxType: "transfer_v1",
+		From:   from,
+		To:     strings.TrimSpace(*to),
+		// chain.HMCToUnits rounds; a bare uint64(v*1e8) truncates. 0.29 HMC is
+		// 28999999.999999996 in float64, so truncation sent one unit less than the
+		// operator typed — for 147,553 of the first 2,000,000 two-decimal amounts.
+		AmountUnits:   chain.HMCToUnits(*amountHMC),
 		FeeUnits:      chain.DefaultTransferMinFee,
 		Nonce:         nonce,
 		TimestampUnix: time.Now().Unix(),

@@ -180,12 +180,8 @@ func BuildTargetAFL(ctx context.Context, repoRoot string, t Target) (binPath, cl
 	for _, inc := range t.IncludeDirs {
 		args = append(args, "-I", includeDir(repoRoot, clonePath, inc))
 	}
-	for _, src := range expandUpstreamSrc(clonePath, t.UpstreamSrc) {
-		args = append(args, src)
-	}
-	for _, flag := range t.BuildFlags {
-		args = append(args, flag)
-	}
+	args = append(args, expandUpstreamSrc(clonePath, t.UpstreamSrc)...)
+	args = append(args, t.BuildFlags...)
 
 	buildCtx, cancel := context.WithTimeout(ctx, buildTimeout(t))
 	defer cancel()
@@ -293,12 +289,8 @@ func buildTargetCSanitize(ctx context.Context, repoRoot string, t Target, saniti
 	for _, inc := range t.IncludeDirs {
 		args = append(args, "-I", includeDir(repoRoot, clonePath, inc))
 	}
-	for _, src := range expandUpstreamSrc(clonePath, t.UpstreamSrc) {
-		args = append(args, src)
-	}
-	for _, flag := range t.BuildFlags {
-		args = append(args, flag)
-	}
+	args = append(args, expandUpstreamSrc(clonePath, t.UpstreamSrc)...)
+	args = append(args, t.BuildFlags...)
 
 	buildCtx, cancel := context.WithTimeout(ctx, buildTimeout(t))
 	defer cancel()

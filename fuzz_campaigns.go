@@ -94,18 +94,6 @@ type fuzzFindingIngestRequest struct {
 	Findings []fuzzFinding `json:"findings"`
 }
 
-type fuzzTopIssue struct {
-	ID          string `json:"id"`
-	Severity    string `json:"severity"`
-	FindingType string `json:"finding_type"`
-	Title       string `json:"title"`
-	Impact      string `json:"impact"`
-	ReproCmd    string `json:"repro_cmd"`
-	Artifact    string `json:"artifact_path"`
-	TriageClass string `json:"triage_class"`
-	TriageNote  string `json:"triage_note"`
-}
-
 type fuzzReportAccessEvent struct {
 	ID         int64  `json:"id"`
 	CampaignID string `json:"campaign_id"`
@@ -1086,6 +1074,16 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		}
 	}
 	now := time.Now().Unix()
+	var prevSummary string
+	if err := a.db.QueryRowContext(r.Context(), `SELECT COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&prevSummary); err != nil {
+		if err == sql.ErrNoRows {
+			writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
+			return
+		}
+		writeAPIError(w, http.StatusInternalServerError, "campaign_load_failed", "campaign load failed", nil)
+		return
+	}
+	summary := mergeCampaignStatusSummary(parseMapJSON(prevSummary), req.Summary, status)
 	res, err := a.db.ExecContext(r.Context(),
 		`UPDATE fuzz_campaigns
 		 SET status=?,
@@ -1093,7 +1091,7 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		     started_at=CASE WHEN ?='running' AND started_at=0 THEN ? ELSE started_at END,
 		     completed_at=CASE WHEN ? IN ('completed','cancelled') THEN ? ELSE completed_at END
 		 WHERE id=?`,
-		status, marshalMapJSON(req.Summary), status, now, status, now, campaignID)
+		status, marshalMapJSON(summary), status, now, status, now, campaignID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "status_update_failed", "status update failed", nil)
 		return
@@ -1121,6 +1119,34 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "campaign": c})
+}
+
+// mergeCampaignStatusSummary keeps runtime counters (runs_done) when a running,
+// planned, or paused campaign is updated. A full replace used to drop them.
+// Completed and cancelled may replace the summary; cancelled stays reopenable.
+func mergeCampaignStatusSummary(prev, incoming map[string]any, status string) map[string]any {
+	switch status {
+	case "running", "planned", "paused":
+		if prev == nil {
+			prev = map[string]any{}
+		}
+		out := make(map[string]any, len(prev)+len(incoming))
+		for k, v := range prev {
+			out[k] = v
+		}
+		for k, v := range incoming {
+			if k == "runs_done" && v == nil {
+				continue
+			}
+			out[k] = v
+		}
+		return out
+	default:
+		if incoming == nil {
+			return prev
+		}
+		return incoming
+	}
 }
 
 func (a *app) fullCrashClassSeverityCounts(ctx context.Context, campaignID string) (critical, high, medium, low, info int, err error) {
@@ -2416,21 +2442,22 @@ func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Re
 		writeAPIError(w, http.StatusInternalServerError, "tx_commit_failed", "tx commit failed", map[string]any{"detail": err.Error()})
 		return
 	}
-	// Keep campaign summary in sync with latest findings snapshot.
-	summary := map[string]any{
-		"findings_total":          0,
-		"critical_count":          0,
-		"high_count":              0,
-		"medium_count":            0,
-		"low_count":               0,
-		"info_count":              0,
-		"updated_by":              "findings_ingest",
-		"updated_at":              now,
-		"last_ingest_received":    len(items),
-		"last_ingest_accepted":    inserted,
-		"last_ingest_dup_id":      dupID,
-		"last_ingest_dup_natural": dupNatural,
-	}
+	// Refresh finding counts without dropping runtime progress (runs_done, edges, pool counters).
+	var prevSummary string
+	_ = a.db.QueryRowContext(r.Context(), `SELECT COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&prevSummary)
+	summary := parseMapJSON(prevSummary)
+	summary["findings_total"] = 0
+	summary["critical_count"] = 0
+	summary["high_count"] = 0
+	summary["medium_count"] = 0
+	summary["low_count"] = 0
+	summary["info_count"] = 0
+	summary["updated_by"] = "findings_ingest"
+	summary["updated_at"] = now
+	summary["last_ingest_received"] = len(items)
+	summary["last_ingest_accepted"] = inserted
+	summary["last_ingest_dup_id"] = dupID
+	summary["last_ingest_dup_natural"] = dupNatural
 	rows, err := a.db.QueryContext(r.Context(),
 		`SELECT severity, COUNT(*) FROM fuzz_findings WHERE campaign_id=? GROUP BY severity`, campaignID)
 	if err == nil {
