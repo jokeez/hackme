@@ -237,21 +237,20 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 // campaigns. This is the quantity scripts/check_invariants.sh reconciles against
 // the mint and burn counters, so the published figure and the hourly invariant
 // now agree on what "circulating" means.
-func (s *Service) circulatingUnits(ctx context.Context, q interface {
-	queryRowContext
-}) (uint64, error) {
-	var balance sql.NullInt64
+func (s *Service) circulatingUnits(ctx context.Context, q queryRowContext) (uint64, error) {
+	// COALESCE makes the sum non-NULL on an empty table, so a plain int64 is enough.
+	var balance int64
 	if err := q.QueryRowContext(ctx, `SELECT COALESCE(SUM(balance_units), 0) FROM accounts`).Scan(&balance); err != nil {
 		return 0, err
 	}
-	if balance.Int64 < 0 {
-		return 0, fmt.Errorf("chain: negative account balance total %d", balance.Int64)
+	if balance < 0 {
+		return 0, fmt.Errorf("chain: negative account balance total %d", balance)
 	}
 	escrowUnits, err := s.metaUint(ctx, q, metaOrderEscrowUnits, 0)
 	if err != nil {
 		return 0, err
 	}
-	return uint64(balance.Int64) + escrowUnits, nil
+	return uint64(balance) + escrowUnits, nil
 }
 
 // PolicyHash returns the consensus-locked economics policy fingerprint.
