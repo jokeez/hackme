@@ -277,6 +277,14 @@ func (a *cudaAccel) SearchPoHCollect(ctx context.Context, req SearchRequest) (Se
 			if err == nil {
 				return res, nil
 			}
+			// A cancelled scan that already found a block still carries it. The
+			// host fallback below would re-run with the same dead context, find
+			// nothing, and report no hit - the worker then rescans the range on
+			// the CPU to recover it, which costs a chunk of lease time for
+			// nothing. Hand back what the device found.
+			if res.Found && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+				return res, nil
+			}
 			cudaBlake3DeviceErrOnce.Do(func() {
 				hotlog.Stderrf("gpupoh: cuda blake3 device error, host fallback: %v", err)
 			})
@@ -385,7 +393,16 @@ func (a *cudaAccel) searchBlake3Chunked(ctx context.Context, req SearchRequest) 
 			best = chunk.Nonce
 		}
 		if len(chunk.Shares) > 0 {
-			out.Shares = append(out.Shares, chunk.Shares...)
+			// The device applies MaxShares per launch, so two chunks can each
+			// return a full buffer; the caller asked for that many in total.
+			room := maxShares - len(out.Shares)
+			if room > 0 {
+				add := chunk.Shares
+				if len(add) > room {
+					add = add[:room]
+				}
+				out.Shares = append(out.Shares, add...)
+			}
 		}
 		cur += n
 		remain -= n

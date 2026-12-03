@@ -21,6 +21,15 @@ func TestCUDABlake3ChunkedScansTheWholeRange(t *testing.T) {
 	if err != nil || len(accs) == 0 {
 		t.Skipf("no accelerator: %v", err)
 	}
+	// Register cleanup for everything discovery returned, before selecting or
+	// skipping: the ones not picked hold contexts and device buffers too, and the
+	// skip path would otherwise leave them open for the rest of the run.
+	for _, a := range accs {
+		if a != nil {
+			acc := a
+			t.Cleanup(func() { _ = acc.Close() })
+		}
+	}
 	var cuda *cudaAccel
 	for _, a := range accs {
 		if c, ok := a.(*cudaAccel); ok && c.haveB3 {
@@ -31,7 +40,6 @@ func TestCUDABlake3ChunkedScansTheWholeRange(t *testing.T) {
 	if cuda == nil {
 		t.Skip("no CUDA accelerator with a Blake3 device kernel")
 	}
-	defer func() { _ = cuda.Close() }()
 
 	// Four chunks' worth, and a modulus far above the range so nothing is found
 	// and the scan cannot stop early.

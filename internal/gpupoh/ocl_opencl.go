@@ -672,7 +672,10 @@ func oclDeviceVendor(dev C.cl_device_id) string {
 // because -cl-nv-* is rejected outright by AMD and Intel drivers - which is the
 // hardware this OpenCL path exists for in the first place, CUDA being faster on
 // NVIDIA regardless.
-var oclTunedOptsRejectedOnce sync.Once
+var (
+	oclTunedOptsRejectedOnce sync.Once
+	oclOptsMacroRejectedOnce sync.Once
+)
 
 const oclNvidiaTunedOpts = "-cl-nv-opt-level=3 -cl-nv-maxrregcount=48"
 
@@ -706,6 +709,17 @@ func newOCLAccelerator(globalIndex int, dev C.cl_device_id) (Accelerator, error)
 		if strings.EqualFold(v, "none") {
 			extra = ""
 		}
+		// The host sizes its launch from tune.noncesPerThread and the kernel
+		// takes that value from -D. A second definition in the override would
+		// win on drivers that accept it, and the two would then disagree: every
+		// nonce past the smaller per-thread range would go unhashed while the
+		// scan reported the full count. Refuse rather than silently skip work.
+		if strings.Contains(extra, "BLAKE3_NONCES_PER_THREAD") {
+			oclOptsMacroRejectedOnce.Do(func() {
+				hotlog.Stderrf("gpupoh ocl: HACKME_OPENCL_BUILD_OPTS must not define BLAKE3_NONCES_PER_THREAD (use HACKME_OPENCL_NPT); ignoring the override")
+			})
+			extra = ""
+		}
 	}
 
 	var buildLog *C.char
@@ -717,12 +731,14 @@ func newOCLAccelerator(globalIndex int, dev C.cl_device_id) (Accelerator, error)
 		if prog != nil {
 			break
 		}
+		if opts == baseOpts {
+			// Last attempt: keep its log so the error below can quote the
+			// compiler, and let the deferred free release it.
+			break
+		}
 		if buildLog != nil {
 			C.free(unsafe.Pointer(buildLog))
 			buildLog = nil
-		}
-		if opts == baseOpts {
-			break
 		}
 		oclTunedOptsRejectedOnce.Do(func() {
 			hotlog.Stderrf("gpupoh ocl: driver rejected build opts %q, using %q", extra, baseOpts)

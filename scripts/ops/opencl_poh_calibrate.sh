@@ -38,15 +38,28 @@ run() { # run <label> <env assignments...>
   local label="$1"; shift
   local out
   out="$(env "$@" "$BIN" -backend "$BACKEND" -batch "$BATCH" -mod "$MOD" -samples "$SAMPLES" 2>&1 || true)"
-  local med spread
+  local med spread note=""
   med="$(grep -oE 'MEDIAN_GHS=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
   spread="$(grep -oE 'spread=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
-  printf '%-44s %8s GH/s  ±%s%%\n' "$label" "${med:-FAILED}" "${spread:-?}"
+  # The accelerator falls back to base options when the driver rejects the ones
+  # asked for. Printing that number under the rejected label would be reporting
+  # one configuration's speed as another's - the exact mistake this script
+  # exists to stop. Say so instead, and keep the row out of the comparison.
+  if grep -q "driver rejected build opts" <<<"$out"; then
+    note="  REJECTED by driver - this is the fallback, not the row's label"
+  fi
+  if grep -q "must not define BLAKE3_NONCES_PER_THREAD" <<<"$out"; then
+    note="  IGNORED - use HACKME_OPENCL_NPT, not -D in build opts"
+  fi
+  printf '%-44s %8s GH/s  ±%s%%%s\n' "$label" "${med:-FAILED}" "${spread:-?}" "$note"
 }
 
 if command -v nvidia-smi >/dev/null 2>&1; then
   echo "[calibrate] GPU state before: $(nvidia-smi --query-gpu=name,clocks.sm,temperature.gpu,utilization.gpu --format=csv,noheader 2>/dev/null | head -1)"
-  busy="$(nvidia-smi --query-compute-apps=process_name --format=csv,noheader 2>/dev/null | head -3)"
+  # nvidia-smi can be installed on a host whose NVIDIA device is absent or
+  # unreachable. Under set -euo pipefail a failing query here would end the run
+  # before it starts, on a machine whose OpenCL device works fine.
+  busy="$(nvidia-smi --query-compute-apps=process_name --format=csv,noheader 2>/dev/null | head -3 || true)"
   if [[ -n "$busy" ]]; then
     echo "[calibrate] WARNING: something else is on the GPU, numbers will be meaningless:" >&2
     echo "$busy" >&2

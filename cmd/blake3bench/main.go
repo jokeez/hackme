@@ -70,9 +70,12 @@ func main() {
 	case "cpu":
 		label = "CPU host Blake3Search"
 		search = func(ctx context.Context, r gpupoh.SearchRequest) (uint64, error) {
-			// The host scan walks the whole range, so scanned == requested.
-			_, _, err := gpupoh.Blake3Search(ctx, r.Base, r.Count, r.Mod, r.PrevHash, r.MinerAddress)
-			return r.Count, err
+			// Blake3SearchCollect, not Blake3Search: the host scan also stops at
+			// the chunk containing a hit, so returning r.Count here would inflate
+			// the CPU figure exactly the way the accelerator figure used to be
+			// inflated. Only the collector reports what it really walked.
+			res, err := gpupoh.Blake3SearchCollect(ctx, r)
+			return res.Scanned, err
 		}
 		cleanup = func() {}
 	case "cuda", "opencl":
