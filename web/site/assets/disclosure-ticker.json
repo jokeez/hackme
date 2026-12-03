@@ -6,10 +6,10 @@
     {
       "kind": "product",
       "badge": "FREE",
-      "title": "Free Fuzz Week — 23–30 Nov · top 3 repos",
-      "detail": "Public OSS repo. Dig/Hunt is free this week. 1st 300 · 2nd 150 · 3rd 50 HMC, on-chain 1 Dec. Three repos per person. Register at hackme.tech/fuzz-week.html.",
-      "cta": "Register",
-      "href": "/fuzz-week.html",
+      "title": "Free Fuzz Week — top three named",
+      "detail": "1st tinyexr 300 · 2nd protozero 150 · 3rd libfyaml 50 HMC, paid on-chain. mujs, gmime, Flatpack-sonc and cJSON are still being fuzzed.",
+      "cta": "Results",
+      "href": "/news.html#2026-12-01-free-fuzz-week-results",
       "accent": "success",
       "stats": [
         "300",

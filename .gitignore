@@ -144,3 +144,7 @@ scripts/release/pdf_pack/.venv/
 
 # Accidental local module mirror (never commit)
 /pkg/
+
+# Built helper binaries left in the tree by local runs.
+/corpus-gc
+/zz_asanhunt
