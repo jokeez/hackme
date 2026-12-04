@@ -33,9 +33,28 @@ func newWalletTestApp(t *testing.T) (*app, *sql.DB) {
 	if _, _, err := ch.InitGenesis(context.Background(), signer.Address()); err != nil {
 		t.Fatalf("init genesis: %v", err)
 	}
+	miner := chain.NewMiner(0.01, nil, nil, chain.InternalTaskProvider{})
+	// Registered after the db close above, so it runs before it: cleanups are LIFO.
+	//
+	// Any test that reaches a handler calling mining_start leaves a search
+	// goroutine writing the chain db. t.TempDir then removes the directory under
+	// it, and the run fails with "TempDir RemoveAll cleanup: directory not empty"
+	// - a flake with no assertion behind it, which is what it looks like in CI.
+	//
+	// Stop only cancels; the goroutine clears Running on its way out, so wait for
+	// that rather than assume cancellation is instant.
+	t.Cleanup(func() {
+		miner.Stop()
+		for i := 0; i < 500 && miner.Running(); i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if miner.Running() {
+			t.Log("miner still running after Stop; temp dir cleanup may be racy")
+		}
+	})
 	return &app{
 		chain:  ch,
-		miner:  chain.NewMiner(0.01, nil, nil, chain.InternalTaskProvider{}),
+		miner:  miner,
 		db:     db,
 		signer: signer,
 		rlHits: make(map[string]rateSlot),
