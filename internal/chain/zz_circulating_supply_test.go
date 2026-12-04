@@ -57,6 +57,29 @@ func TestEconomicsCirculatingCountsBalancesNotCounters(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Campaign escrow is the second pool the chain holds. Funding a campaign
+	// debits accounts but never touches the order counter, so a figure that
+	// omits it reports the funded amount as coin that vanished. One closed row
+	// too: its remainder has already been refunded into an account, so counting
+	// it here would publish the same coin twice.
+	const openCampaignUnits = 1800000000
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO fuzz_campaign_escrow
+		 (campaign_id, budget_units, runs_pool_units, bounty_pool_units, runs_paid_units,
+		  bounty_paid_units, runs_done, budget_runs, per_run_units, status, created_at)
+		 VALUES ('camp-open', ?, ?, ?, 0, 0, 0, 10, ?, 'open', 1),
+		        ('camp-closed', 500000000, 100000000, 400000000, 0, 0, 0, 10, 10000000, 'closed', 1)`,
+		openCampaignUnits, openCampaignUnits/2, openCampaignUnits/2, openCampaignUnits/10); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the books balanced: the open campaign's units were debited from the
+	// account when it was funded.
+	if _, err := db.ExecContext(ctx,
+		`UPDATE accounts SET balance_units = balance_units - ? WHERE address = ?`,
+		openCampaignUnits, "HMC-aaaaaaaaaaaaaaaa"); err != nil {
+		t.Fatal(err)
+	}
+
 	ec, err := svc.Economics(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -66,9 +89,14 @@ func TestEconomicsCirculatingCountsBalancesNotCounters(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT COALESCE(SUM(balance_units),0) FROM accounts`).Scan(&heldUnits); err != nil {
 		t.Fatal(err)
 	}
-	wantCirc := UnitsToHMC(heldUnits + escrowUnits)
+	wantCirc := UnitsToHMC(heldUnits + escrowUnits + openCampaignUnits)
 	if math.Abs(ec.Circulating-wantCirc) > 1e-9 {
-		t.Fatalf("circulating = %.8f, want balances+escrow = %.8f", ec.Circulating, wantCirc)
+		t.Fatalf("circulating = %.8f, want balances+order escrow+open campaign escrow = %.8f", ec.Circulating, wantCirc)
+	}
+	// The closed row must not be in it. Without this the figure double-counts a
+	// refunded campaign, which is the opposite error and just as wrong.
+	if math.Abs(ec.Circulating-UnitsToHMC(heldUnits+escrowUnits+openCampaignUnits+500000000)) < 1e-9 {
+		t.Fatal("circulating counts a closed campaign's escrow: that coin is already back in an account")
 	}
 
 	counterFigure := UnitsToHMC(mintedUnits) - UnitsToHMC(burnedUnits+phantom)
