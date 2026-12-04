@@ -102,6 +102,27 @@ fi
 # escrow counter: leave the term out and K swings by the open escrow, which looks like a
 # leak and is not one.
 #
+# There are two escrow pools, and this check only had one until 2026-12-04. Funding a
+# campaign debits accounts the same way (fuzz_escrow.go: "Dual-ledger: wallet + accounts
+# must both debit (same invariant as order escrow)") but parks the units in
+# fuzz_campaign_escrow without touching econ_order_escrow_units. So the term above was
+# incomplete, and the first campaign funded after the baseline was armed moved K by
+# exactly its budget:
+#
+#   2026-12-03 17:42 UTC, campaign hunt-20261203-cjson funded with 18.00000000 HMC
+#   2026-12-03 18:00 UTC  K = 6148985163 units   (last good)
+#   2026-12-03 19:00 UTC  K = 4348985163 units   (-1800000000, exactly the budget)
+#
+# The watch then failed hourly for eleven hours on coin that was never missing — it was
+# in escrow for a running campaign, and the open-escrow term now accounts for it. A money
+# alarm that cries wolf on ordinary operation is worse than none, because it teaches
+# everyone to scroll past it.
+#
+# Only 'closed' is terminal: finalizeFuzzEscrow refunds the unused run pool and the
+# unused bounty into an account and then closes the row, without adding the refund to
+# runs_paid_units. So a closed row's budget-minus-paid is already back in accounts and
+# counting it here would double it; 'bounty_paid' still holds its run pool and stays in.
+#
 # K is 6148985163 units (61.48985163 HMC) on hackme-mainnet-1 and holds to the unit across
 # blocks. What this check watches is whether it *moves*: a move means a mint, a burn or an
 # escrow leg that did not land in the accounts.
@@ -151,6 +172,9 @@ else
   ledger_row="$(sqlite3 -readonly "$HACKME_DB" "
     SELECT (SELECT COALESCE(SUM(balance_units),0) FROM accounts)
         || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_order_escrow_units'),0)
+        || '|' || COALESCE((SELECT SUM(budget_units - runs_paid_units - bounty_paid_units
+                                       - crash_bonus_paid_units - refunded_bounty_units)
+                            FROM fuzz_campaign_escrow WHERE status <> 'closed'),0)
         || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_total_minted_units'),0)
         || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_total_burned_units'),0)
         || '|' || (SELECT COALESCE(MAX(block_index),0) FROM blocks);")"
@@ -158,11 +182,12 @@ else
   LEDGER_K_TOLERANCE_UNITS="$LEDGER_K_TOLERANCE_UNITS" \
   python3 - "$ledger_row" <<'LEDGERPY'
 import os, sys
-acc, esc, minted, burned, height = (int(x) for x in sys.argv[1].split("|"))
+acc, esc, camp, minted, burned, height = (int(x) for x in sys.argv[1].split("|"))
 if minted == 0:
     raise SystemExit("econ_total_minted_units missing from meta")
-k = acc + esc - (minted - burned)
-print(f"height {height}: accounts {acc/1e8:.8f} + escrow {esc/1e8:.8f} "
+k = acc + esc + camp - (minted - burned)
+print(f"height {height}: accounts {acc/1e8:.8f} + order escrow {esc/1e8:.8f} "
+      f"+ campaign escrow {camp/1e8:.8f} "
       f"- (minted-burned) {(minted-burned)/1e8:.8f} = K {k/1e8:.8f} HMC ({k} units)")
 want = os.environ.get("LEDGER_K_EXPECTED_UNITS", "").strip()
 if want.lower() == "auto" or want == "":

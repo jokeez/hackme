@@ -34,11 +34,20 @@ claims to be stable, so this page says plainly what is and is not finished.
 
 ## Ledger and payouts
 
-- **Circulating supply is what accounts hold**, plus HMC held in order escrow — no
+- **Circulating supply is what accounts hold**, plus the HMC this chain holds in
+  escrow — both pools: the order escrow counter and open campaign escrow — no
   longer `minted - burned`. The two differ by 61.48985163 HMC because the
   pre-Economics-v2 order path incremented the burn counter without debiting a
   balance. That is a counter over-report, not missing coin, and the explorer now
   names it instead of quietly publishing a lower number.
+- **Campaign escrow counts as held coin.** Funding a campaign debits an account
+  and parks the units in `fuzz_campaign_escrow`, but the supply figure only knew
+  about the order escrow counter, so a funded campaign read as coin that had
+  vanished. Funding one 18 HMC Hunt campaign on 2026-12-03 moved the ledger
+  invariant by exactly that amount and the hourly watch failed for eleven hours
+  over money sitting safely in escrow. Both the published figure and the
+  invariant now include open campaign escrow, and the invariant holds at its
+  baseline to the unit again.
 - **SUP transfer fees are booked.** The burn share of each SUP transfer fee was
   destroyed without being counted (300 units a transfer), so held SUP drifted
   below `minted - burned` for as long as SUP transfers have existed. Fixed; the

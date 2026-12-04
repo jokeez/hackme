@@ -194,6 +194,12 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 	// unit of it is sitting in somebody's balance. Publishing minted-burned told
 	// readers the supply was smaller than it is.
 	//
+	// Escrow is in the sum because the chain is holding that coin on someone's
+	// behalf: it left an account but it has not been burned, and it comes back as
+	// payouts or refunds. Both escrow pools count — the order counter and open
+	// campaign escrow. Campaign escrow was missing here until 2026-12-04, which
+	// made funding a campaign read as coin disappearing.
+	//
 	// Both figures stay in the payload: total_minted_hmc and total_burned_hmc are
 	// still the raw counters, and supply_counter_delta_hmc below is the difference,
 	// so anyone who recomputes minted-burned can see why it disagrees instead of
@@ -250,7 +256,48 @@ func (s *Service) circulatingUnits(ctx context.Context, q queryRowContext) (uint
 	if err != nil {
 		return 0, err
 	}
-	return uint64(balance) + escrowUnits, nil
+	campaignUnits, err := s.openCampaignEscrowUnits(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(balance) + escrowUnits + campaignUnits, nil
+}
+
+// openCampaignEscrowUnits is the HMC this chain holds for campaigns that have
+// not closed.
+//
+// Funding a campaign debits accounts (fuzz_escrow.go: "Dual-ledger: wallet +
+// accounts must both debit (same invariant as order escrow)") and parks the
+// units in fuzz_campaign_escrow. Unlike the order path it never touches
+// metaOrderEscrowUnits, so leaving this term out made every open campaign look
+// like coin that had vanished: on 2026-12-03 funding one 18 HMC Hunt campaign
+// moved the ledger invariant by exactly -18.00000000 HMC and the hourly watch
+// failed for eleven hours on money that was never missing.
+//
+// Only 'closed' is terminal. finalizeFuzzEscrow refunds the unused run pool and
+// the unused bounty to the wallet and then sets 'closed', without adding the
+// refund to runs_paid_units — so for a closed row budget-minus-paid is already
+// back in an account and counting it here would double it. 'bounty_paid' still
+// holds the rest of the run pool, so it stays in.
+func (s *Service) openCampaignEscrowUnits(ctx context.Context, q queryRowContext) (uint64, error) {
+	var open int64
+	err := q.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(
+			budget_units - runs_paid_units - bounty_paid_units
+				- crash_bonus_paid_units - refunded_bounty_units
+		), 0)
+		FROM fuzz_campaign_escrow
+		WHERE status <> 'closed'`).Scan(&open)
+	if err != nil {
+		// Deliberately not tolerated: store.Open creates fuzz_campaign_escrow
+		// unconditionally, so a failure here is a real fault, and defaulting to
+		// zero would publish escrowed coin as missing - the bug this fixes.
+		return 0, err
+	}
+	if open < 0 {
+		return 0, fmt.Errorf("chain: negative open campaign escrow total %d", open)
+	}
+	return uint64(open), nil
 }
 
 // PolicyHash returns the consensus-locked economics policy fingerprint.
