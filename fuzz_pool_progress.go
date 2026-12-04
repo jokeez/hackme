@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -137,6 +138,47 @@ func (a *app) stampOrdersOwnerHeader(req *http.Request, campaignID string) {
 
 // fetchCoordinatorPoolCampaignProgressErr distinguishes "not on pool yet" (ok=false, err=nil)
 // from transport/auth/decode failures (err != nil) so customer gates can fail-closed.
+// recordPoolRuntimeSample stores one throughput sample for a pool campaign.
+//
+// runs_done is cumulative, so a rate is the difference between two consecutive
+// samples over the time between them. That is deliberately not computed here:
+// storing the counter keeps the row honest if a sync is missed, where a stored
+// rate would quietly be wrong.
+//
+// Skips a sample that would add nothing - same runs_done and same status as the
+// last one - so a quiet campaign polled every minute does not fill the table
+// with identical rows and push real history past the retention cap.
+func (a *app) recordPoolRuntimeSample(ctx context.Context, campaignID, status string, rc coordinatorPoolCampaign, now int64) {
+	if a == nil || a.db == nil || strings.TrimSpace(campaignID) == "" {
+		return
+	}
+	var lastRuns int64
+	var lastStatus string
+	err := a.db.QueryRowContext(ctx,
+		`SELECT runs_done, status FROM fuzz_runtime_samples
+		  WHERE campaign_id=? ORDER BY sampled_at DESC, id DESC LIMIT 1`,
+		campaignID).Scan(&lastRuns, &lastStatus)
+	switch {
+	case err == sql.ErrNoRows:
+		// First sample for this campaign: always record it, it is the baseline
+		// every later rate is measured from.
+	case err != nil:
+		return
+	default:
+		if lastRuns == int64(rc.RunsDone) && strings.EqualFold(lastStatus, status) {
+			return
+		}
+	}
+	if _, err := a.db.ExecContext(ctx,
+		`INSERT INTO fuzz_runtime_samples
+		 (campaign_id, sampled_at, status, runs_done, new_edges, new_paths, unique_crashes, heartbeat_at)
+		 VALUES (?, ?, ?, ?, 0, 0, ?, ?)`,
+		campaignID, now, status, rc.RunsDone, rc.Findings, now); err != nil {
+		// Telemetry must never break a progress sync or delay a settle.
+		log.Printf("pool runtime sample campaign=%s: %v", campaignID, err)
+	}
+}
+
 func (a *app) fetchCoordinatorPoolCampaignProgressErr(ctx context.Context, campaignID string) (coordinatorPoolCampaign, bool, error) {
 	base := strings.TrimRight(strings.TrimSpace(a.coordinatorBaseURL()), "/")
 	if base == "" || campaignID == "" {
@@ -454,6 +496,20 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 	if err != nil {
 		return err
 	}
+	// Throughput telemetry for pool campaigns.
+	//
+	// fuzz_runtime_samples had zero rows across 1165 campaigns. The only writer
+	// is recomputeCampaignProgress, reached from fuzzAutoRunnerTick - and that
+	// tick drops a campaign the moment it sees auto_runner="0", which is exactly
+	// what hunt/config.go sets on every pool_distributed campaign. So the one
+	// kind of campaign the pool actually runs was the one kind never sampled, and
+	// the pool could not answer "how much work did this do" at all.
+	//
+	// Written here because this is where live coordinator progress already
+	// lands. Best-effort: a telemetry row must never fail a progress sync or
+	// hold up a settle.
+	a.recordPoolRuntimeSample(ctx, campaignID, nextStatus, rc, now)
+
 	if closeEscrow && (nextStatus == "completed" || nextStatus == "cancelled") {
 		// Coordinator terminal status is enough to settle. tryClose still
 		// refuses finalize when the settle pull fails (report #12).
