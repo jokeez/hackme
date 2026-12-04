@@ -89,6 +89,17 @@ jobs:
       - name: Static content gates (public copy vs the data it describes)
         run: bash scripts/tests/static_content_gates.sh
 
+      # A vulnerable dependency or standard library is not a bug in this code, so
+      # no test here will ever fail on one, and a build can pass every check while
+      # shipping a known issue.
+      #
+      # Symbol-level: an advisory against a module nothing here calls does not fail
+      # the build, only something this code can actually reach.
+      - name: Vulnerability scan
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
   fuzzupstream-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
