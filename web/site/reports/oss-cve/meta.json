@@ -4,7 +4,7 @@
   "cve_candidates": [],
   "informational_targets": [],
   "clean_targets": [
-    "cyaml"
+    "microtar"
   ],
   "hold_disclosure": [
     "centijson",
@@ -30,8 +30,8 @@
     "gpslib",
     "jes"
   ],
-  "wave": "cyaml",
-  "started_at": "2026-12-03T14:54:13Z",
-  "finished_at": "2026-12-03T15:35:49Z",
+  "wave": "microtar",
+  "started_at": "2026-12-04T02:45:01Z",
+  "finished_at": "2026-12-04T03:15:47Z",
   "publish_allowed": true
 }
