@@ -1,6 +1,44 @@
 {
   "items": [
     {
+      "id": "2026-12-04-frost-hash-27-opens",
+      "date": "2026-12-04",
+      "title": "Frost Hash '27 opens on 5 December",
+      "summary": "A five-week fuzzing season on twelve upstream C libraries, 5 December to 10 January. Seven ways to earn against a 6,000 HMC ceiling, up to 600 HMC per person, and 50 HMC of Dig and Hunt credit for anyone who earns anything. Every payout is published here with its on-chain transaction id.",
+      "impact": "First blood is priced on our own evidence, not on a guess at difficulty. cfgpack, lz4 and cmp have each taken roughly 20 million iterations of our nightly runs without giving up a finding, so they pay 200 HMC. The other eight our rotation has never run, so we claim to know nothing about them and they pay 75. libucl is not open for first blood: we already found its one family (ubsan/misaligned-pointer) in November, and paying for it would be paying for something we have. HMC has no external market; what it buys today is Dig and Hunt time on the pool. Nothing here is a CVE claim.",
+      "action": "Targets, entry points, prices and the live payout table: https://hackme.tech/frost-hash-27.html . Every target is published with its repository and its entry point. Take one, place a Dig or Hunt on it from the pool, or build the harness yourself. Report with an input that reproduces. Upstream acknowledgement counts up to 2027-01-31 as long as the report went out inside the window, because a maintainer's holiday is not the participant's fault.",
+      "tags": [
+        "announcement",
+        "season",
+        "frost-hash-27",
+        "hunt",
+        "bounty"
+      ],
+      "status": "published",
+      "featured": true,
+      "social": {
+        "lead": "Frost Hash '27 opens 5 December: twelve upstream C libraries, 6,000 HMC ceiling, five weeks.",
+        "bullets": [
+          "First blood 200 HMC on cfgpack, lz4, cmp - each survived ~20M iterations of our nightly runs",
+          "75 HMC on the eight our rotation has never run",
+          "libucl is out: we already found its one family in November",
+          "A new harness pays 200 HMC and stays in the queue permanently",
+          "Up to 600 HMC per person, plus 50 HMC of pool credit for anyone who earns anything"
+        ],
+        "body": "**Frost Hash '27 - 5 December to 10 January**\n\nTwelve upstream C libraries, seven ways to earn, a 6,000 HMC ceiling, every payout published with its transaction id.\n\nFirst blood is priced on evidence: 200 HMC on cfgpack, lz4 and cmp, which have each taken around 20 million iterations of our own nightly runs without a finding; 75 HMC on the eight we have never run and therefore claim to know nothing about. libucl is not on the list - we found its one family in November, and paying for it would be paying for our own work.\n\nHMC has no external market yet. What it buys today is Dig and Hunt time on the pool.\n\nhttps://hackme.tech/frost-hash-27.html"
+      },
+      "telegram": {
+        "headline": "Frost Hash '27 opens 5 December",
+        "body": "**Frost Hash '27** - 5 Dec to 10 Jan\n\nTwelve upstream C libraries. 6,000 HMC ceiling, up to 600 per person, 50 HMC of pool credit for anyone who earns anything.\n\nFirst blood 200 HMC on cfgpack, lz4, cmp - each survived ~20M iterations of our nightly runs. 75 HMC on the eight we have never run. libucl is out: we already found its one family.\n\nEvery payout published with its transaction id.\n\nhttps://hackme.tech/frost-hash-27.html"
+      },
+      "links": {
+        "season": "https://hackme.tech/frost-hash-27.html",
+        "news": "https://hackme.tech/news.html#2026-12-04-frost-hash-27-opens",
+        "calendar": "https://hackme.tech/index.html#winter-events",
+        "downloads": "https://hackme.tech/downloads.html"
+      }
+    },
+    {
       "id": "2026-12-01-free-fuzz-week-results",
       "date": "2026-12-01",
       "title": "Free Fuzz Week — the top three repositories",
@@ -14,7 +52,7 @@
         "results"
       ],
       "status": "published",
-      "featured": true,
+      "featured": false,
       "social": {
         "lead": "Free Fuzz Week results: tinyexr, protozero, libfyaml. The other repos are still being fuzzed.",
         "bullets": [
@@ -477,44 +515,6 @@
         "orders": "https://hackme.tech/orders.html",
         "news": "https://hackme.tech/news.html",
         "telegram": "https://t.me/hackme_tech"
-      }
-    },
-    {
-      "id": "2026-10-11-coverage-hunt-live",
-      "date": "2026-10-11",
-      "title": "Coverage Hunt LIVE — libFuzzer fleet · AFL++ Deep · auto-install engines",
-      "summary": "Product Hunt is coverage-guided on the public pool: libFuzzer fleet default, AFL++ for Deep, coordinator ASAN + afl-showmap prove. Dig stays WASM; hybrid workers keep earning. Fresh 90s bench: standalone LF still leads raw exec/s; Hunt LF lease grew cjson corpus +85 — old byte 100-vs-700 charts are retired. Linux clang/AFL++/bubblewrap auto-install ships in 0.1.0-rc17.3.",
-      "impact": "Coverage-guided Hunt leases are live on the hub. Engine auto-install is in the 0.1.0-rc17.3 installer/update channel. Escape hatch: bash scripts/ops/install_hunt_engines.sh --desktop. Legacy byte-Hunt remains opt-in only.",
-      "action": "News: https://hackme.tech/news.html · Downloads: https://hackme.tech/downloads.html · Bench/docs: https://github.com/jokeez/hackme/blob/main/docs/HUNT_VS_LIBFUZZER.md · Engines: docs/HUNT_COVERAGE_ENGINES.md",
-      "tags": [
-        "hunt",
-        "libfuzzer",
-        "aflpp",
-        "coverage",
-        "pool"
-      ],
-      "status": "published",
-      "telegram": {
-        "headline": "Coverage Hunt LIVE — libFuzzer + AFL++ on the pool",
-        "lead": "Hunt is no longer a byte-mutator story. Fleet = libFuzzer. Deep = AFL++. Pay on proven edges. Engine auto-install is in rc17.3.",
-        "bullets": [
-          "libFuzzer fleet · AFL++ Deep · ASAN/showmap prove",
-          "Prove-or-floor pay · Dig hybrid unchanged",
-          "rc17.3: Linux update auto-installs clang/AFL++/bwrap",
-          "Old 100-vs-700 chart retired — HUNT_VS_LIBFUZZER.md"
-        ],
-        "footer": "hackme.tech/downloads.html · not financial advice"
-      },
-      "discord": {
-        "title": "Coverage Hunt LIVE",
-        "body": "**HackMe Coverage Hunt is LIVE**\n\n• Fleet **libFuzzer** · Deep **AFL++**\n• Pay on **proven edges / ASAN**\n• Dig hybrid unchanged\n• Engine auto-install in **rc17.3**\n\nhttps://hackme.tech/downloads.html",
-        "ping": "#announcements"
-      },
-      "links": {
-        "downloads": "https://hackme.tech/downloads.html",
-        "news": "https://hackme.tech/news.html",
-        "telegram": "https://t.me/hackme_tech",
-        "bitcointalk": "https://bitcointalk.org/index.php?topic=5583373.0"
       }
     }
   ],
