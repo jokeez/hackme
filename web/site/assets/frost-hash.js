@@ -57,9 +57,25 @@
     if (unitEl && ceiling) unitEl.textContent = 'HMC PAID OF ' + num(ceiling);
     var upd = q('[data-fh-updated]');
     if (upd) {
-      upd.textContent = d.state === 'announced'
-        ? 'Season opens ' + esc(d.opens || '') + ' · updated ' + esc(d.updated || '')
-        : 'Updated ' + esc(d.updated || '');
+      // state is set by hand, so it goes stale the moment nobody edits it. The
+      // dates cannot: once the season has opened, "Season opens 5 December" is
+      // simply false, and it would have read that way all season. The calendar
+      // wins over the field, and the field still decides the wording before the
+      // season starts.
+      var today = new Date().toISOString().slice(0, 10);
+      var opens = String(d.opens || '');
+      var closes = String(d.closes || '');
+      var notYet = d.state === 'announced' && opens && today < opens;
+      var over = closes && today > closes;
+      if (notYet) {
+        upd.textContent = 'Season opens ' + esc(opens) + ' · updated ' + esc(d.updated || '');
+      } else if (over) {
+        upd.textContent = 'Season closed ' + esc(closes) + ' · updated ' + esc(d.updated || '');
+      } else if (closes) {
+        upd.textContent = 'Season open · closes ' + esc(closes) + ' · updated ' + esc(d.updated || '');
+      } else {
+        upd.textContent = 'Updated ' + esc(d.updated || '');
+      }
     }
 
     var box = q('[data-fh-envelopes]');
