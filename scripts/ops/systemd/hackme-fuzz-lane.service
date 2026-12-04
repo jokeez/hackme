@@ -1,0 +1,11 @@
+[Unit]
+Description=HackMe fuzz lane watch (work table integrity + dispatch)
+After=hackme-coordinator.service
+Wants=hackme-coordinator.service
+
+[Service]
+Type=oneshot
+User=hackme
+Group=hackme
+Environment=HOME=/home/hackme
+ExecStart=/opt/hackme/scripts/ops/fuzz_lane_watch.sh
