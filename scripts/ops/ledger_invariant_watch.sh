@@ -11,9 +11,15 @@
 # Read-only: it opens the node DB with sqlite3 -readonly and touches nothing else.
 #
 # Baseline: LEDGER_K_EXPECTED_UNITS in the env file below (6148985163 units = 61.48985163 HMC
-# on hackme-mainnet-1 as of 2026-12-02). That number is a frozen historical offset which is
-# still unexplained; when it is explained and corrected, update the baseline here in the same
-# change that corrects it.
+# on hackme-mainnet-1 as of 2026-12-02). Almost all of it is explained: the pre-Economics-v2
+# order path booked counter-only burns that debited no balance, so the burn counter
+# over-reports by exactly that sum. 0.56 HMC of it is still unattributed to single events and
+# needs the per-event journal. When that is closed and corrected, update the baseline here in
+# the same change that corrects it.
+#
+# K counts both escrow pools. Campaign escrow was missing from the formula until 2026-12-04,
+# which made funding an 18 HMC campaign read as 18 HMC vanishing and failed this check hourly
+# for eleven hours over money that was never missing.
 #
 # Telegram is optional. Without credentials the unit still fails, which `systemctl --failed`
 # and the existing health checks pick up.

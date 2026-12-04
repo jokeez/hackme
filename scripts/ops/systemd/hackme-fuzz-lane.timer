@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly HackMe fuzz lane check
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=240
+Persistent=true
+Unit=hackme-fuzz-lane.service
+
+[Install]
+WantedBy=timers.target
