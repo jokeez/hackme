@@ -53,7 +53,7 @@ Live balances: [token-transparency.html](https://hackme.tech/token-transparency.
 
 | Category | % of max | Amount (HMS) | Vesting |
 |----------|----------|--------------|---------|
-| Genesis treasury float | **0.5%** | **105,000** | At lane genesis (not live on hub yet) |
+| Genesis treasury float | **0.5%** | **105,000** | Minted at lane genesis — **already on the hub chain**, held by the treasury, not circulating |
 | Storage + seal emission | **99.5%** | ~20,895,000 | Per-epoch budget after seal |
 
 See [HMS_TOKENOMICS.md](HMS_TOKENOMICS.md). **Do not trade HMS** until lane is live and genesis is announced.
