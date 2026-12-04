@@ -32,7 +32,7 @@
   resize();applySnow();addEventListener('resize',()=>{resize();applySnow();},{passive:true});document.addEventListener('visibilitychange',applySnow);reduced.addEventListener('change',applySnow);
   document.querySelectorAll('[data-ws-snow]').forEach(b=>b.addEventListener('click',()=>{if(reduced.matches)return;snowOn=!snowOn;try{localStorage.setItem(KEY,snowOn?'on':'off');}catch{}applySnow();}));
   const events=[
-    {id:'opening',date:'2026-12-20',title:'Targets go live',category:'Season opening',month:'dec',icon:'snowflake',description:'Twelve targets open at once, taken from the ranked queue the pool already works from. Each one is published with its entry point and its score. Take one, place a Dig or Hunt on it, and the pool runs it for the season. First reproducible crash on a target takes that target\u2019s first blood.'},
+    {id:'opening',date:'2026-12-05',title:'Targets go live',category:'Season opening',month:'dec',icon:'snowflake',description:'Twelve targets open at once, taken from the ranked queue the pool already works from. Each one is published with its entry point and its score. Take one, place a Dig or Hunt on it, and the pool runs it for the season. First reproducible crash on a target takes that target\u2019s first blood.'},
     {id:'community',date:'2026-12-24',title:'Open bench',category:'Community',month:'dec',icon:'people',description:'One target taken end to end in the open: the build, the corpus, the first crash triage, and writing the report a maintainer will actually accept. Questions answered as they come. The evening the platform stops being a black box.'},
     {id:'recap',date:'2026-12-28',title:'The year, in numbers',category:'Network stories',month:'dec',icon:'note',description:'The real ones: chain height, supply, signed checkpoints, every security report accepted this year and what it was paid, what broke and what got fixed. No marketing figures.'},
     {id:'newyear',date:'2027-01-01',title:'Hello, 2027',category:'New Year',month:'jan',icon:'star',description:'A winter badge for everyone who landed a verified result, tied to the wallet that earned it. Mid-season standings go up the same night: which targets have fallen, which are still untouched.'},
@@ -42,11 +42,11 @@
   const esc=(v)=>String(v).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const envelopes=[
     {name:"Bring something we didn't ask for",total:"1,000 HMC",lead:"500 wildcard + 200 x 2 + 100",copy:"No brief, no checklist. 500 HMC, awarded once at the wrap-up, to the single contribution that changes what HackMe can do and that nobody put on a list: a tool, a client, an integration, a view of the data, a lane nobody tried. 200 HMC each for up to two pull requests we merge that add a real capability or a measurable improvement. 100 HMC for hackme-fuzz-action running as a live CI gate in a public repository.",featured:true},
-    {name:"First blood",total:"1,200 HMC",lead:"100 HMC x 12",copy:"The first reproducible crash, leak or assert on each of the twelve targets, with an input that reproduces it. One per target. When a target falls it is marked and the next one is still open."},
-    {name:"A faster miner",total:"1,200 HMC",lead:"400 or 800 HMC",copy:"A measurable speedup in the PoH search, shown on blake3bench and reproduced by us on the same hardware. 400 HMC for 10% or better, 800 for 40% or better. CUDA, OpenCL or the CPU path \u2014 the kernels are in internal/gpupoh and the bench is one command."},
-    {name:"A new target",total:"900 HMC",lead:"150 HMC x 6",copy:"A fuzz harness for a library nobody here has touched, with a build, an entry point and a seed corpus the pool can run. It joins the queue permanently and keeps finding bugs long after the season closes."},
-    {name:"Accepted upstream",total:"800 HMC",lead:"200 HMC x 4",copy:"Paid when a maintainer acknowledges the report or lands a patch. The hardest part of the job and the part most people skip, so it pays the most per head."},
-    {name:"Everyone who plays",total:"500 HMC",lead:"20 HMC each",copy:"One verified result of any kind, up to twenty-five people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."},
+    {name:"First blood",total:"1,200 HMC",lead:"200 HMC x 3 held + 75 HMC x 8 untested",copy:"The first reproducible crash, leak or assert on a target, with an input that reproduces it. One per target. Priced on evidence rather than a flat guess: cfgpack, lz4 and cmp have each taken around 20 million iterations of our own nightly runs without giving up a finding, so they pay 200. The other eight our rotate has never run, so we claim to know nothing about them and they pay 75. libucl is off the list because we already found its one family (ubsan/misaligned-pointer) in November, and paying for it would be paying for something we already have."},
+    {name:"A faster miner",total:"800 HMC",lead:"400 HMC at 10%, 400 more at 25%",copy:"A measurable speedup in the PoH search, shown on blake3bench and reproduced by us on the same hardware. 400 HMC for 10% or better, another 400 at 25% or better. The 40% tier is gone: we spent a day on this kernel ourselves and four of five attempts measured flat, because the vendor compiler was already doing them. The 13% that did land came from build flags, and those are merged already — so the easy part of this lane is gone, and pricing it as if it were still there would be dishonest. Read how it is measured before you start: the bench used to inflate its own numbers by up to 40x and now reports what it actually scanned."},
+    {name:"A new target",total:"1,200 HMC",lead:"200 HMC x 6",copy:"A fuzz harness for a library nobody here has touched, with a build, an entry point and a seed corpus the pool can run. It joins the queue permanently and keeps finding bugs long after the season closes."},
+    {name:"Accepted upstream",total:"800 HMC",lead:"200 HMC x 4",copy:"Paid when a maintainer acknowledges the report or lands a patch. The hardest part of the job and the part most people skip, so it pays the most per head. An acknowledgement that arrives after the season closes still counts, up to 2027-01-31, as long as the report went out inside the window — a maintainer's holiday is not the participant's fault."},
+    {name:"Everyone who plays",total:"600 HMC",lead:"20 HMC each, up to 30",copy:"One verified result of any kind, up to thirty people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."},
     {name:"The storage lane",total:"400 HMC",lead:"100 HMC x 4",copy:"HMS proof-of-storage is prelaunch and nobody outside this project has ever run it. Bring up hmscoordinator and workerstorage on your own machine and file what breaks, with the steps to reproduce it."},
   ];
   const targets=[
@@ -80,15 +80,45 @@
     if(!list)return;
     list.innerHTML=rows.map((t)=>{
       const fb=t.first_blood;
-      const badge=fb?`<span class="ws-target-blood ws-claimed">taken${fb.by?' \u00b7 '+esc(fb.by):''}</span>`:'<span class="ws-target-blood">100 HMC open</span>';
+      // Price from the data, not hardcoded: targets are priced on how long
+      // our own nightly runs have failed to crack them.
+      const open=(typeof t.bounty_hmc==='number'?t.bounty_hmc:100)+' HMC open';
+      const badge=fb==='house'
+        ?`<span class="ws-target-blood ws-claimed" title="${esc(t.first_blood_note||'Found in house before the season.')}">found in house</span>`
+        :fb
+          ?`<span class="ws-target-blood ws-claimed">taken${fb.by?' \u00b7 '+esc(fb.by):''}</span>`
+          :`<span class="ws-target-blood" title="${esc(t.tier_note||'')}">${esc(open)}</span>`;
       return`<li class="ws-target${fb?' ws-target-done':''}"><a href="https://github.com/${esc(t.repo)}" rel="noopener noreferrer nofollow" target="_blank"><span class="ws-target-id">${esc(t.id)}</span><span class="ws-target-entry">${esc(t.entry)}</span><span class="ws-target-score" title="Queue score">score ${esc(t.score)}</span>${badge}</a></li>`;
     }).join('');
+  }
+  // Dates live in the season file. The pages ship the same values as static text
+  // so the ribbon still reads correctly with JS off or the fetch down, but when the
+  // file loads it wins - otherwise an operator moving the season has to remember
+  // four hand-written strings across three pages, which is how this drifted before.
+  const WS_SHORT={'01':'Jan','02':'Feb','03':'Mar','04':'Apr','05':'May','06':'Jun','07':'Jul','08':'Aug','09':'Sep','10':'Oct','11':'Nov','12':'Dec'};
+  const WS_LONG={'01':'January','02':'February','03':'March','04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December'};
+  function wsDatePart(iso,names){
+    const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso||''));
+    if(!m||!names[m[2]])return null;
+    return String(Number(m[3]))+' '+names[m[2]];
+  }
+  function applySeasonDates(opens,closes){
+    const sh=[wsDatePart(opens,WS_SHORT),wsDatePart(closes,WS_SHORT)];
+    const lg=[wsDatePart(opens,WS_LONG),wsDatePart(closes,WS_LONG)];
+    if(sh[0]&&sh[1])document.querySelectorAll('[data-ws-season-dates]').forEach((el)=>{el.textContent=sh[0]+' \u2014 '+sh[1];});
+    if(lg[0]&&lg[1])document.querySelectorAll('[data-ws-season-range]').forEach((el)=>{el.textContent=lg[0]+' \u2013 '+lg[1];});
   }
   function loadSeason(){
     fetch('./assets/season-frost-27.json',{cache:'no-store'})
       .then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status)))
       .then(d=>{
         if(!d)return;
+        applySeasonDates(d.opens,d.closes);
+        // The opening card is the season's first date; keep it on the file's value.
+        if(/^\d{4}-\d{2}-\d{2}$/.test(String(d.opens||''))){
+          const ev=events.find((e)=>e.id==='opening');
+          if(ev&&ev.date!==d.opens){ev.date=d.opens;ev.month=d.opens.slice(5,7)==='12'?'dec':'jan';renderEvents();}
+        }
         if(Array.isArray(d.targets)&&d.targets.length)renderTargets(d.targets);
         if(Array.isArray(d.envelopes)&&d.envelopes.length){
           renderEnvelopes(d.envelopes.map(e=>({name:e.name,total:Number(e.budget_hmc).toLocaleString('en-US')+' HMC',lead:e.rate,copy:e.copy,featured:!!e.featured})));
