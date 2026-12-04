@@ -228,8 +228,20 @@ for f in "$ROOT_DIR"/web/site/*.html; do
   # Some pages are deliberate redirects (developer-console.html -> downloads.html), so a
   # 3xx is routing working, not a missing file. Only a 200 can hide the try_files
   # fallback this check exists to catch.
-  body="$(curl -sS --max-time 12 -w '\n%{http_code}' "https://hackme.tech/${name}" 2>/dev/null || true)"
-  status="${body##*$'\n'}"
+  # Retry a transport failure before calling it a bad page. This loop fires 32
+  # requests back to back through Cloudflare; a couple time out on most runs and
+  # come back as HTTP 000, and the pages are then provably 200 on a retry. A
+  # deploy that reports two false failures every time is one nobody reads.
+  #
+  # Only a transport failure is retried. A real status - 404, 502, a title
+  # mismatch - is reported on the first answer, because those do not heal.
+  body=""; status=""
+  for attempt in 1 2 3; do
+    body="$(curl -sS --max-time 12 -w '\n%{http_code}' "https://hackme.tech/${name}" 2>/dev/null || true)"
+    status="${body##*$'\n'}"
+    [[ "$status" != "000" && -n "$status" ]] && break
+    sleep 2
+  done
   case "$status" in
     3*) continue ;;
     200) ;;
