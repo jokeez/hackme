@@ -1,13 +1,13 @@
 {
   "season": "Frost Hash '27",
-  "opens": "2026-12-20",
+  "opens": "2026-12-05",
   "closes": "2027-01-10",
   "ceiling_hmc": 6000,
   "per_person_cap_hmc": 600,
   "per_person_credit_hmc": 50,
   "state": "announced",
   "updated": "2026-12-03",
-  "note": "Edited by the operator as the season runs. Pages fall back to their built-in copy if this file is missing, so a bad edit cannot blank a section.",
+  "note": "Edited by the operator as the season runs. Pages fall back to their built-in copy if this file is missing, so a bad edit cannot blank a section. Target prices come from our own nightly hunt reports, not from a guess at difficulty.",
   "envelopes": [
     {
       "id": "wildcard",
@@ -23,23 +23,23 @@
       "name": "First blood",
       "budget_hmc": 1200,
       "paid_hmc": 0,
-      "rate": "100 HMC x 12",
-      "copy": "The first reproducible crash, leak or assert on each of the twelve targets, with an input that reproduces it. One per target. When a target falls it is marked and the next one is still open."
+      "rate": "200 HMC x 3 held + 75 HMC x 8 untested",
+      "copy": "The first reproducible crash, leak or assert on a target, with an input that reproduces it. One per target. Priced on evidence rather than a flat guess: cfgpack, lz4 and cmp have each taken around 20 million iterations of our own nightly runs without giving up a finding, so they pay 200. The other eight our rotate has never run, so we claim to know nothing about them and they pay 75. libucl is off the list because we already found its one family (ubsan/misaligned-pointer) in November, and paying for it would be paying for something we already have."
     },
     {
       "id": "faster-miner",
       "name": "A faster miner",
-      "budget_hmc": 1200,
+      "budget_hmc": 800,
       "paid_hmc": 0,
-      "rate": "400 or 800 HMC",
-      "copy": "A measurable speedup in the PoH search, shown on blake3bench and reproduced by us on the same hardware. 400 HMC for 10% or better, 800 for 40% or better. CUDA, OpenCL or the CPU path — the kernels are in internal/gpupoh and the bench is one command."
+      "rate": "400 HMC at 10%, 400 more at 25%",
+      "copy": "A measurable speedup in the PoH search, shown on blake3bench and reproduced by us on the same hardware. 400 HMC for 10% or better, another 400 at 25% or better. The 40% tier is gone: we spent a day on this kernel ourselves and four of five attempts measured flat, because the vendor compiler was already doing them. The 13% that did land came from build flags, and those are merged already — so the easy part of this lane is gone, and pricing it as if it were still there would be dishonest. Read how it is measured before you start: the bench used to inflate its own numbers by up to 40x and now reports what it actually scanned."
     },
     {
       "id": "new-target",
       "name": "A new target",
-      "budget_hmc": 900,
+      "budget_hmc": 1200,
       "paid_hmc": 0,
-      "rate": "150 HMC x 6",
+      "rate": "200 HMC x 6",
       "copy": "A fuzz harness for a library nobody here has touched, with a build, an entry point and a seed corpus the pool can run. It joins the queue permanently and keeps finding bugs long after the season closes."
     },
     {
@@ -48,15 +48,15 @@
       "budget_hmc": 800,
       "paid_hmc": 0,
       "rate": "200 HMC x 4",
-      "copy": "Paid when a maintainer acknowledges the report or lands a patch. The hardest part of the job and the part most people skip, so it pays the most per head."
+      "copy": "Paid when a maintainer acknowledges the report or lands a patch. The hardest part of the job and the part most people skip, so it pays the most per head. An acknowledgement that arrives after the season closes still counts, up to 2027-01-31, as long as the report went out inside the window — a maintainer's holiday is not the participant's fault."
     },
     {
       "id": "floor",
       "name": "Everyone who plays",
-      "budget_hmc": 500,
+      "budget_hmc": 600,
       "paid_hmc": 0,
-      "rate": "20 HMC each",
-      "copy": "One verified result of any kind, up to twenty-five people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."
+      "rate": "20 HMC each, up to 30",
+      "copy": "One verified result of any kind, up to thirty people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."
     },
     {
       "id": "storage",
@@ -73,84 +73,119 @@
       "repo": "svaarala/duktape",
       "entry": "duk_pcompile",
       "score": 210,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "cfgpack",
       "repo": "Arsievert/cfgpack",
       "entry": "msgpack decode",
       "score": 200,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 200,
+      "tier": "held",
+      "tier_note": "About 20 million iterations of our own nightly runs, no finding yet."
     },
     {
       "id": "redisx",
       "repo": "Sigmyne/redisx",
       "entry": "RESP parse",
       "score": 190,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "xchange",
       "repo": "Sigmyne/xchange",
       "entry": "xjsonParseString",
       "score": 190,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "libucl",
       "repo": "vstakhov/libucl",
       "entry": "ucl_parser",
       "score": 175,
-      "first_blood": null
+      "first_blood": "house",
+      "first_blood_note": "Already found in house: ubsan/misaligned-pointer, one family, on 61 nightly runs since 2026-11-11. Not open for first blood — a finding in a different family still counts under Everyone who plays.",
+      "bounty_hmc": 0
     },
     {
       "id": "wren",
       "repo": "wren-lang/wren",
       "entry": "wrenInterpret VM",
       "score": 175,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "lz4",
       "repo": "lz4/lz4",
       "entry": "LZ4_decompress_safe",
       "score": 170,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 200,
+      "tier": "held",
+      "tier_note": "About 20 million iterations of our own nightly runs, no finding yet."
     },
     {
       "id": "miniz",
       "repo": "richgel999/miniz",
       "entry": "mz_uncompress / tinfl",
       "score": 170,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "oniguruma",
       "repo": "kkos/oniguruma",
       "entry": "onig_match",
       "score": 170,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "pcre2",
       "repo": "PCRE2Project/pcre2",
       "entry": "pcre2_compile / match",
       "score": 170,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "zlib",
       "repo": "madler/zlib",
       "entry": "inflate / uncompress",
       "score": 170,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 75,
+      "tier": "untested",
+      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
     },
     {
       "id": "cmp",
       "repo": "camgunz/cmp",
       "entry": "msgpack read_object",
       "score": 165,
-      "first_blood": null
+      "first_blood": null,
+      "bounty_hmc": 200,
+      "tier": "held",
+      "tier_note": "About 20 million iterations of our own nightly runs, no finding yet."
     }
   ],
   "payouts": []

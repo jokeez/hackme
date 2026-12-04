@@ -86,6 +86,9 @@ jobs:
           RUN_ID: ci-${{ github.run_id }}
         run: MODE=lang_static bash scripts/tests/run_daily.sh
 
+      - name: Static content gates (public copy vs the data it describes)
+        run: bash scripts/tests/static_content_gates.sh
+
   fuzzupstream-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
