@@ -4,9 +4,16 @@
 <title>HackMe Network News</title>
 <link>https://hackme.tech/news.html</link>
 <description>Official HackMe pool, release, and research notices.</description>
-<lastBuildDate>Fri, 04 Dec 2026 04:41:56 +0000</lastBuildDate>
+<lastBuildDate>Fri, 04 Dec 2026 13:20:49 +0000</lastBuildDate>
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
+<item>
+<title>Frost Hash &#x27;27 opens on 5 December</title>
+<link>https://hackme.tech/news.html#2026-12-04-frost-hash-27-opens</link>
+<guid isPermaLink="false">2026-12-04-frost-hash-27-opens</guid>
+<pubDate>Fri, 04 Dec 2026 00:00:00 +0000</pubDate>
+<description>A five-week fuzzing season on twelve upstream C libraries, 5 December to 10 January. Seven ways to earn against a 6,000 HMC ceiling, up to 600 HMC per person, and 50 HMC of Dig and Hunt credit for anyone who earns anything. Every payout is published here with its on-chain transaction id.</description>
+</item>
 <item>
 <title>Free Fuzz Week — the top three repositories</title>
 <link>https://hackme.tech/news.html#2026-12-01-free-fuzz-week-results</link>
@@ -279,13 +286,6 @@
 <guid isPermaLink="false">2026-07-22-oss-cve-watch-libheif-day01-libfuzzer</guid>
 <pubDate>Wed, 22 Jul 2026 00:00:00 +0000</pubDate>
 <description>libheif Day 1: 8.0h libFuzzer, 2,107,814 exec at ~73/s. Corpus 1935, 7529 coverage edges. ASAN=0 — CLEAN.</description>
-</item>
-<item>
-<title>OSS CVE Watch Day 14/14 · nghttp2 · 3.03B libFuzzer exec · CLEAN</title>
-<link>https://hackme.tech/news.html#2026-07-20-oss-cve-watch-day14-nghttp2-libfuzzer</link>
-<guid isPermaLink="false">2026-07-20-oss-cve-watch-day14-nghttp2-libfuzzer</guid>
-<pubDate>Mon, 20 Jul 2026 00:00:00 +0000</pubDate>
-<description>Day 14 on nghttp2: 17.0h libFuzzer depth, 3,029,631,004 executions at ~49,622 exec/s. Corpus 420 (305KB), 467 coverage edges. ASAN heap crashes: 0 — verdict CLEAN.</description>
 </item>
 </channel>
 </rss>
