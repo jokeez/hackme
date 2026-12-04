@@ -17,12 +17,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 fail=0
 
+# Matching runs over whole paragraphs, not lines: an editor re-wrapping one of
+# these sentences across two lines would otherwise walk straight past the gate.
+CLAIM="$ROOT/scripts/tests/lib/docs_claim_check.py"
+
 bad_claim() { # bad_claim <file> <regex> <why>
-  if grep -qiE "$2" "$1" 2>/dev/null; then
-    echo "[docs-hms] FAIL: $1 claims $3" >&2
-    grep -niE "$2" "$1" | head -3 >&2
-    fail=1
+  local out
+  if out="$(python3 "$CLAIM" forbid "$2" "$1")"; then
+    return 0
   fi
+  echo "[docs-hms] FAIL: $1 claims $3" >&2
+  [[ -n "$out" ]] && printf '%s\n' "$out" >&2
+  fail=1
 }
 
 # "not deployed" / "not on the hub" are the wrong claims; "not enabled" is right.
@@ -36,8 +42,8 @@ for f in docs/HMS_BACKEND.md docs/HMS_PUBLIC_ROADMAP.md docs/HMS_TOKENOMICS.md \
 done
 
 # And the true claim must still be stated somewhere, or the docs lose the point.
-if ! grep -qiE 'lane is \*\*not enabled\*\*|not enabled on hackme\.tech|HACKME_HMS_LANE_ENABLED` is unset' \
-     docs/HMS_BACKEND.md docs/HMS_PUBLIC_ROADMAP.md 2>/dev/null; then
+if ! python3 "$CLAIM" require 'lane is \*\*not enabled\*\*|not enabled on hackme\.tech|HACKME_HMS_LANE_ENABLED` is unset' \
+     docs/HMS_BACKEND.md docs/HMS_PUBLIC_ROADMAP.md >/dev/null; then
   echo "[docs-hms] FAIL: no document says the HMS lane is not enabled" >&2
   fail=1
 fi
