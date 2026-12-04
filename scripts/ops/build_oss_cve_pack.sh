@@ -18,5 +18,10 @@ else
   echo "[oss-cve-pack] compile drivers for all targets"
 fi
 
-HACKME_REPO_ROOT="$ROOT" go test ./internal/fuzzupstream/... -count=1 -run "$RUN" -timeout 25m
+# 50m, not 25m: the build step now also warms each target's persistent-batch
+# binary, which roughly doubles the work. Every caller in this tree passes a
+# specific TARGETS= and finishes in seconds, so this only matters for a manual
+# full run - where the old budget would have been the thing that failed, not
+# the build.
+HACKME_REPO_ROOT="$ROOT" go test ./internal/fuzzupstream/... -count=1 -run "$RUN" -timeout 50m
 echo "[oss-cve-pack] PASS"
