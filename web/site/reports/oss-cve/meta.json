@@ -4,7 +4,7 @@
   "cve_candidates": [],
   "informational_targets": [],
   "clean_targets": [
-    "microtar"
+    "inih"
   ],
   "hold_disclosure": [
     "centijson",
@@ -30,8 +30,8 @@
     "gpslib",
     "jes"
   ],
-  "wave": "microtar",
-  "started_at": "2026-12-04T02:45:01Z",
-  "finished_at": "2026-12-04T03:15:47Z",
+  "wave": "inih",
+  "started_at": "2026-12-04T12:48:48Z",
+  "finished_at": "2026-12-04T13:20:46Z",
   "publish_allowed": true
 }
