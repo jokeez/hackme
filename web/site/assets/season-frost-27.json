@@ -56,7 +56,7 @@
       "budget_hmc": 600,
       "paid_hmc": 0,
       "rate": "20 HMC each, up to 30",
-      "copy": "One verified result of any kind, up to twenty-five people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."
+      "copy": "One verified result of any kind, up to thirty people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."
     },
     {
       "id": "storage",

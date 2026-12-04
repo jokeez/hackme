@@ -59,7 +59,7 @@
   <main class="container">
     <aside class="ws-ribbon" aria-label="Winter season">
       <div class="ws-ribbon-title"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><strong>Frost Hash ’27</strong><span class="ws-ribbon-copy">A little winter on the network.</span></div>
-      <div class="ws-ribbon-actions"><span class="ws-season-dates">20 Dec &mdash; 10 Jan</span><a class="ws-events-link" href="#winter-events">Events</a><a class="ws-events-link" href="#winter-run">The run</a><button class="ws-snow-toggle" type="button" data-ws-snow aria-pressed="true"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><span data-ws-snow-label>Snow on</span></button></div>
+      <div class="ws-ribbon-actions"><span class="ws-season-dates" data-ws-season-dates>5 Dec &mdash; 10 Jan</span><a class="ws-events-link" href="#winter-events">Events</a><a class="ws-events-link" href="#winter-run">The run</a><button class="ws-snow-toggle" type="button" data-ws-snow aria-pressed="true"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg><span data-ws-snow-label>Snow on</span></button></div>
     </aside>
     <section class="hero glass home-hero" data-home-screen aria-label="HackMe hero">
       <div class="home-hero-shine" aria-hidden="true"></div>
@@ -190,9 +190,9 @@
         <div>
           <p class="ws-kicker"><svg class="ws-icon" aria-hidden="true"><use href="#ws-snowflake"></use></svg> FROST HASH ’27</p>
           <h2 id="ws-calendar-title">Winter calendar</h2>
-          <p class="subtle">Six evenings from 20 December to 10 January, and a fuzzing run going on between them.</p>
+          <p class="subtle">Six evenings, <span data-ws-season-range>5 December &ndash; 10 January</span>, and a fuzzing run going on between them.</p>
         </div>
-        <div class="ws-calendar-side"><span class="ws-draft-label">20 Dec &mdash; 10 Jan</span><div class="ws-month-tabs" role="group" aria-label="Filter events by month"><button type="button" data-ws-month="all" aria-pressed="true">Season</button><button type="button" data-ws-month="dec" aria-pressed="false">December</button><button type="button" data-ws-month="jan" aria-pressed="false">January</button></div></div>
+        <div class="ws-calendar-side"><span class="ws-draft-label" data-ws-season-dates>5 Dec &mdash; 10 Jan</span><div class="ws-month-tabs" role="group" aria-label="Filter events by month"><button type="button" data-ws-month="all" aria-pressed="true">Season</button><button type="button" data-ws-month="dec" aria-pressed="false">December</button><button type="button" data-ws-month="jan" aria-pressed="false">January</button></div></div>
       </div>
       <div class="ws-event-grid" data-ws-events></div>
       <p class="ws-calendar-note">Six evenings across the season. Open a card for what happens on it.</p>
@@ -283,6 +283,6 @@
   <script src="./assets/site-shell.js?v=20261123ffw"></script>
   <script src="./assets/app.js?v=20261117rc20"></script>
   <script src="./assets/home-hero.js?v=20261117rc20"></script>
-  <script src="./assets/winter.js?v=20261203open"></script>
+  <script src="./assets/winter.js?v=20261204dates"></script>
 </body>
 </html>

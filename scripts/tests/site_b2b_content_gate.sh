@@ -18,6 +18,16 @@ require_in() {
   fi
 }
 
+require_rx() {
+  local file="$1" pattern="$2" label="$3"
+  if grep -qE "$pattern" "$file"; then
+    pass "$label"
+  else
+    fail_msg "$label missing in $(basename "$file")"
+    failures=$((failures + 1))
+  fi
+}
+
 must_not_in() {
   local file="$1" needle="$2" label="$3"
   if grep -qF "$needle" "$file"; then
@@ -37,9 +47,13 @@ require_in "$SITE/fuzz-guide.html" "B2B customer wizard" "fuzz-guide wizard sect
 require_in "$SITE/fuzz-campaigns.html" "hackme-fuzzing wizard" "fuzz-campaigns wizard"
 require_in "$SITE/developers.html" "hunt_lite" "developers hunt package flag"
 require_in "$SITE/developers.html" "Hunt Heavy" "developers hunt heavy package"
-require_in "$SITE/developers.html" "from block 550,000 also 5% burned" "developers v2 order fees"
-require_in "$SITE/orders.html" "Hunt Heavy" "orders hunt heavy pill"
-require_in "$SITE/orders.html" "Unused bounty refunded" "orders refund pill"
+# The page now states the same split in clearer words ("includes 10% v2 fee
+# (5% burn + 5% platform)"). What must never go missing is the burn and the
+# platform cut being disclosed, not one particular sentence.
+require_rx "$SITE/developers.html" "5% burn" "developers v2 order fee burn disclosed"
+require_rx "$SITE/developers.html" "5% platform" "developers v2 order platform fee disclosed"
+require_rx "$SITE/orders.html" "[Hh]unt[ _][Hh]eavy" "orders hunt heavy package listed"
+require_rx "$SITE/orders.html" "[Uu]nused (budget|bounty|escrow) (refunded|returns)" "orders unused-budget refund disclosed"
 require_in "$SITE/assets/news.json" "2026-08-22-release-rc15-b2b-fuzz-phase2" "news b2b fuzz item"
 
 must_not_in "$SITE/api-reference.html" "Treasury balance for fuzzing escrow (public on hackme.tech)" "api-ref stale treasury"

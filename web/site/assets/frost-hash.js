@@ -25,11 +25,30 @@
     if (u) u.textContent = 'Could not load the season file';
   }
 
+  // Dates live in the season file. The pages ship the same values as static text so
+  // the ribbon still reads correctly with JS off or the fetch down, but when the file
+  // loads it wins - otherwise moving the season means remembering four hand-written
+  // strings across three pages, which is exactly how this drifted before.
+  var WS_SHORT = {'01':'Jan','02':'Feb','03':'Mar','04':'Apr','05':'May','06':'Jun','07':'Jul','08':'Aug','09':'Sep','10':'Oct','11':'Nov','12':'Dec'};
+  var WS_LONG = {'01':'January','02':'February','03':'March','04':'April','05':'May','06':'June','07':'July','08':'August','09':'September','10':'October','11':'November','12':'December'};
+  function wsDatePart(iso, names) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!m || !names[m[2]]) return null;
+    return String(Number(m[3])) + ' ' + names[m[2]];
+  }
+  function applySeasonDates(opens, closes) {
+    var a = wsDatePart(opens, WS_SHORT), b = wsDatePart(closes, WS_SHORT);
+    if (a && b) document.querySelectorAll('[data-ws-season-dates]').forEach(function (el) { el.textContent = a + ' \u2014 ' + b; });
+    var c = wsDatePart(opens, WS_LONG), e = wsDatePart(closes, WS_LONG);
+    if (c && e) document.querySelectorAll('[data-ws-season-range]').forEach(function (el) { el.textContent = c + ' \u2013 ' + e; });
+  }
+
   function render(d) {
     var envelopes = Array.isArray(d.envelopes) ? d.envelopes : [];
     var targets = Array.isArray(d.targets) ? d.targets : [];
     var payouts = Array.isArray(d.payouts) ? d.payouts : [];
 
+    applySeasonDates(d.opens, d.closes);
     var paid = envelopes.reduce(function (a, e) { return a + (Number(e.paid_hmc) || 0); }, 0);
     var ceiling = Number(d.ceiling_hmc) || 0;
     var paidEl = q('[data-fh-paid]');
