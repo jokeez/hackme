@@ -3,6 +3,8 @@ package fuzzupstream
 import (
 	"context"
 	"errors"
+
+	"hackme/internal/hotlog"
 )
 
 // batchScreen clears inputs in bulk through a persistent-batch binary so the hunt
@@ -43,6 +45,17 @@ func newBatchScreen(ctx context.Context, repoRoot string, t Target, maxInput int
 	}
 	bin, err := BuildTargetPersistent(ctx, repoRoot, t)
 	if err != nil || bin == "" {
+		// Say so. Falling back is correct - the hunt still runs, and nothing is
+		// misclassified - but it costs roughly two orders of magnitude: the
+		// nightly rotate measured 55-81 exec/s on the one-shot path against
+		// ~16k for the same driver batched. A silent 100x is indistinguishable
+		// from a slow target, and on this project it hid for weeks: every
+		// driver except cjson had no cached persistent binary, so every run
+		// rebuilt, failed, and fell back without a word.
+		if err == nil {
+			err = errors.New("no binary produced")
+		}
+		hotlog.Stderrf("hunt persistent batch off for %s: %v (one-shot path is ~100x slower)", t.ID, err)
 		s.off = true
 		return s
 	}
