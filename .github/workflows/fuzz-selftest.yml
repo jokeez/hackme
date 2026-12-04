@@ -58,7 +58,7 @@ jobs:
             -wall "${{ github.event.inputs.wall || '240' }}"
       - name: Keep the session artifacts when it fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-selftest-session
           path: |
