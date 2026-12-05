@@ -105,14 +105,17 @@
         One node produces every HackMe block today. Without something else in place, you would
         simply have to trust the operator not to quietly rewrite the past. Once a day the node
         signs a <strong>checkpoint</strong> &mdash; the newest block hash plus a fingerprint of every
-        balance on the chain &mdash; publishes it to a separate public repository, and anchors that
-        checkpoint&rsquo;s hash in Bitcoin through
-        <a href="https://opentimestamps.org/" target="_blank" rel="noreferrer">OpenTimestamps</a>.
+        balance on the chain &mdash; publishes it to a separate public repository, and submits its hash
+        to <a href="https://opentimestamps.org/" target="_blank" rel="noreferrer">OpenTimestamps</a>
+        to be anchored in Bitcoin. A proof starts out pending and firms up once Bitcoin confirms it;
+        publication never waits on that, so a very recent checkpoint may not carry a usable proof yet.
       </p>
       <p>
-        From then on, history before that point cannot be changed without it showing: the live
-        chain would stop matching the repository, and the Bitcoin timestamp proves when each
-        checkpoint already existed. Published daily at 00:10&nbsp;UTC.
+        Once a checkpoint is out, the state it records cannot be altered without it showing: the live
+        chain would stop matching the repository, and the timestamp proves when that checkpoint
+        already existed. The job runs daily from 00:10&nbsp;UTC (up to five minutes of jitter) and
+        publishes only when the chain has advanced at least 100 blocks since the last one, so some
+        days produce no new checkpoint.
       </p>
       <ul class="list">
         <li>
@@ -121,12 +124,15 @@
         </li>
         <li>
           Verify the whole chain of checkpoints yourself:
-          <code>go run ./cmd/checkpoint verify -dir ../hackme-checkpoints/checkpoints -signer HMC-dfc143732a1fc3bc</code>
+          <code>go run ./cmd/checkpoint verify -dir ../hackme-checkpoints/checkpoints -signer HMC-dfc143732a1fc3bc -api https://hackme.tech/pool/api</code>
+          <span class="muted">The <code>-api</code> part is what compares the checkpoints against the live chain. Without it you only confirm the files agree with each other, which a node serving a different history would also pass.</span>
         </li>
         <li>Step-by-step guide, the file format and the signer identity live in that repository.</li>
       </ul>
       <p class="muted" style="margin-top:1rem">
-        Honest limit: a checkpoint makes the <em>past</em> tamper-evident. It does not make HackMe
+        Honest limits: a checkpoint makes the state it records tamper-evident from that point on.
+        It says nothing about anything that happened before the first checkpoint, and a change made
+        and then undone between two checkpoints would not show up. It does not make HackMe
         decentralized, and it does not prove a block was correct when it was written &mdash; only that
         nobody altered it afterwards.
       </p>
