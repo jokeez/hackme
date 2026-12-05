@@ -63,6 +63,44 @@ func TestPoolRuntimeSampleRecordsProgress(t *testing.T) {
 		t.Fatalf("status change: got %d rows, want 3", got)
 	}
 
+	// 15 was never recorded, so only the stale guard can refuse it - a duplicate
+	// check would let it through. A slow poll can return a counter lower than one
+	// already stored: inserting
+	// it would make the difference between consecutive rows negative, i.e. a
+	// throughput that went backwards in the table meant to measure throughput.
+	a.recordPoolRuntimeSample(ctx, "camp-1", "running", coordinatorPoolCampaign{RunsDone: 15}, 1600)
+	if got := count(); got != 3 {
+		t.Fatalf("stale counter must be refused: got %d rows, want 3", got)
+	}
+
+	// Forward progress after that still records.
+	a.recordPoolRuntimeSample(ctx, "camp-1", "completed", coordinatorPoolCampaign{RunsDone: 40}, 1700)
+	if got := count(); got != 4 {
+		t.Fatalf("after real progress: got %d rows, want 4", got)
+	}
+
+	// The series must never step backwards.
+	rows, err := db.QueryContext(ctx,
+		`SELECT runs_done FROM fuzz_runtime_samples WHERE campaign_id='camp-1' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	prev := int64(-1)
+	for rows.Next() {
+		var v int64
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		if v < prev {
+			t.Fatalf("runs_done went backwards: %d after %d", v, prev)
+		}
+		prev = v
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+
 	var runs int64
 	var status string
 	if err := db.QueryRowContext(ctx,
@@ -70,7 +108,7 @@ func TestPoolRuntimeSampleRecordsProgress(t *testing.T) {
 		Scan(&runs, &status); err != nil {
 		t.Fatal(err)
 	}
-	if runs != 25 || status != "completed" {
-		t.Fatalf("last sample runs=%d status=%s, want 25/completed", runs, status)
+	if runs != 40 || status != "completed" {
+		t.Fatalf("last sample runs=%d status=%s, want 40/completed", runs, status)
 	}
 }

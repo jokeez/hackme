@@ -152,30 +152,29 @@ func (a *app) recordPoolRuntimeSample(ctx context.Context, campaignID, status st
 	if a == nil || a.db == nil || strings.TrimSpace(campaignID) == "" {
 		return
 	}
-	var lastRuns int64
-	var lastStatus string
-	err := a.db.QueryRowContext(ctx,
-		`SELECT runs_done, status FROM fuzz_runtime_samples
-		  WHERE campaign_id=? ORDER BY sampled_at DESC, id DESC LIMIT 1`,
-		campaignID).Scan(&lastRuns, &lastStatus)
-	switch {
-	case err == sql.ErrNoRows:
-		// First sample for this campaign: always record it, it is the baseline
-		// every later rate is measured from.
-	case err != nil:
-		return
-	default:
-		if lastRuns == int64(rc.RunsDone) && strings.EqualFold(lastStatus, status) {
-			return
-		}
-	}
+	// One statement, so two overlapping syncs cannot interleave a read and a
+	// write. Polls do overlap: a slow fetch can return runs_done=10 after a
+	// later poll already stored 25, and inserting that 10 afterwards makes the
+	// difference between consecutive rows negative - a rate going backwards in
+	// the one table meant to measure throughput.
+	//
+	// The guard refuses a counter below anything already recorded, and skips a
+	// row that would repeat an existing counter with the same status. A status
+	// change at an unchanged counter still records: that is how completion
+	// appears in the series.
 	if _, err := a.db.ExecContext(ctx,
 		`INSERT INTO fuzz_runtime_samples
 		 (campaign_id, sampled_at, status, runs_done, new_edges, new_paths, unique_crashes, heartbeat_at)
-		 VALUES (?, ?, ?, ?, 0, 0, ?, ?)`,
-		campaignID, now, status, rc.RunsDone, rc.Findings, now); err != nil {
-		// Telemetry must never break a progress sync or delay a settle.
-		log.Printf("pool runtime sample campaign=%s: %v", campaignID, err)
+		 SELECT ?, ?, ?, ?, 0, 0, ?, ?
+		  WHERE NOT EXISTS (
+		        SELECT 1 FROM fuzz_runtime_samples
+		         WHERE campaign_id = ?
+		           AND (runs_done > ? OR (runs_done = ? AND status = ?)))`,
+		campaignID, now, status, rc.RunsDone, rc.Findings, now,
+		campaignID, rc.RunsDone, rc.RunsDone, status); err != nil {
+		// %q: the campaign id comes from the coordinator, and an unquoted value
+		// with a newline in it would forge log lines (CodeQL 222).
+		log.Printf("pool runtime sample campaign=%q: %v", campaignID, err)
 	}
 }
 
@@ -508,13 +507,16 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 	// Written here because this is where live coordinator progress already
 	// lands. Best-effort: a telemetry row must never fail a progress sync or
 	// hold up a settle.
-	a.recordPoolRuntimeSample(ctx, campaignID, nextStatus, rc, now)
-
 	if closeEscrow && (nextStatus == "completed" || nextStatus == "cancelled") {
 		// Coordinator terminal status is enough to settle. tryClose still
 		// refuses finalize when the settle pull fails (report #12).
 		a.tryCloseFuzzEscrowForStatus(ctx, campaignID, nextStatus)
 	}
+
+	// After the settle attempt, not before it. Sampling is a SELECT and maybe an
+	// INSERT; putting it first makes a slow telemetry write delay money, which
+	// is the opposite of what this is allowed to cost.
+	a.recordPoolRuntimeSample(ctx, campaignID, nextStatus, rc, now)
 	// Best-effort row mirror so customer report.findings[] is not empty when
 	// coordinator already recorded crash-class findings.
 	if rc.FindingsTotal > 0 || rc.Findings > 0 {
