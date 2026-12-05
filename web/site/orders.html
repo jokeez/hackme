@@ -145,6 +145,37 @@
       </p>
     </section>
 
+    <section class="panel glass" id="closed-source">
+      <div class="panel-head"><h2>Closed source</h2></div>
+      <p>
+        Your source never reaches us in either mode below. You build the harness on your own
+        machine and send only the compiled binary. What differs is where that binary then runs,
+        and we would rather you choose on the facts than find out afterwards.
+      </p>
+      <h3>On the pool &mdash; faster</h3>
+      <p>
+        The harness binary is distributed to pool workers, which are <strong>other people&rsquo;s
+        machines</strong>. Your source stays private; the compiled binary does not, and a binary can
+        be reverse-engineered. That is how distributed fuzzing works everywhere, not a quirk of
+        ours. Right for teams whose secret is the product rather than the harness.
+      </p>
+      <h3>Confidential &mdash; nothing leaves</h3>
+      <p>
+        The harness is never published to the coordinator and no worker ever fetches it. It runs on
+        a single machine inside our perimeter. Slower in principle than thirty workers, though less
+        than you might expect: one machine on our batch rail runs roughly
+        <strong>16,000 executions per second</strong>, against about 70 when the same driver is
+        spawned once per input.
+      </p>
+      <p class="subtle">
+        Either way you get every crash with an input that reproduces it, the report behind an access
+        token, and a log of who opened it and when. What we do not yet offer is deletion on request
+        &mdash; findings are kept under a per-campaign cap, and we will not pretend that is the same
+        thing. The confidential tier is quoted per job rather than from the table above, because one
+        machine is not thirty. <a href="./contacts.html">Talk to us</a> before you send anything.
+      </p>
+    </section>
+
     <section class="panel glass">
       <div class="panel-head"><h2>Questions</h2></div>
       <details>
