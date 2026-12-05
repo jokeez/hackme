@@ -136,9 +136,10 @@ func RunMSANCorpusSession(ctx context.Context, repoRoot string, t Target, outDir
 		mex := crashexplain.Explain(info.Raw, crashexplain.Options{SourceRoot: clonePath})
 		cf.Explanation = &mex
 		cf.Brief = mex.Report(crashexplain.ReportOptions{
-			Target: t.ID,
-			Repo:   t.Repo,
-			Input:  seed,
+			Target:     t.ID,
+			Repo:       t.Repo,
+			Input:      seed,
+			SourceRoot: clonePath,
 		})
 		p, _ := SaveCrashArtifact(crashDir, cf)
 		cf.ArtifactPath = p

@@ -10,14 +10,18 @@ import (
 
 // ReportOptions carries the context the parsed sanitizer text does not have.
 type ReportOptions struct {
-	Target   string // target id, e.g. "cfgpack"
-	Repo     string // upstream repo url
-	Input    []byte // the bytes that reproduce
-	Trimmed  bool   // true when Input is a minimised form of a larger case
-	FullLen  int    // original length before trimming, 0 when not trimmed
-	Repro    string // command a reader can paste; optional
-	Context  int    // source lines either side of the fault; 0 means 3
-	ReadFile func(string) ([]byte, error)
+	Target  string // target id, e.g. "cfgpack"
+	Repo    string // upstream repo url
+	Input   []byte // the bytes that reproduce
+	Trimmed bool   // true when Input is a minimised form of a larger case
+	FullLen int    // original length before trimming, 0 when not trimmed
+	Repro   string // command a reader can paste; optional
+	Context int    // source lines either side of the fault; 0 means 3
+
+	// SourceRoot is the checkout the frame paths were made relative to. It is
+	// needed to read the snippet back off disk, and is never printed.
+	SourceRoot string
+	ReadFile   func(string) ([]byte, error)
 }
 
 const maxHexDump = 256
@@ -192,7 +196,7 @@ func (e Explanation) Report(opt ReportOptions) string {
 		default:
 			fmt.Fprintf(&sb, "  %s\n", nonEmpty(e.Crash.Raw, "(unsymbolized frame)"))
 		}
-		if snip := SourceSnippet(e.Crash.File, e.Crash.Line, opt.Context, opt.ReadFile); snip != "" {
+		if snip := SourceSnippet(resolve(e.Crash.File, opt.SourceRoot), e.Crash.Line, opt.Context, opt.ReadFile); snip != "" {
 			sb.WriteString(snip + "\n")
 		}
 	}
@@ -266,6 +270,14 @@ func (e Explanation) why() string {
 			strings.ReplaceAll(e.Kind, "-", " "), e.Access.Size, e.Access.Op)
 	}
 	return ""
+}
+
+// resolve turns a project-relative frame path back into one on disk.
+func resolve(p, root string) string {
+	if p == "" || root == "" || strings.HasPrefix(p, "/") {
+		return p
+	}
+	return strings.TrimSuffix(root, "/") + "/" + p
 }
 
 func nonEmpty(s, fallback string) string {

@@ -56,6 +56,11 @@ type Explanation struct {
 	// carry enough to say anything true.
 	Headline string `json:"headline,omitempty"`
 
+	// Detail is the sanitizer's own one-line diagnosis, when it writes one.
+	// UBSan's "runtime error: ..." is the whole explanation of a UB finding and
+	// no derived sentence beats it, so it is quoted rather than paraphrased.
+	Detail string `json:"detail,omitempty"`
+
 	// Unknowns names what could not be determined, so a reader is never left
 	// assuming a blank field means "fine".
 	Unknowns []string `json:"unknowns,omitempty"`
@@ -72,6 +77,14 @@ var (
 	// "#0 0x… in parse_value /src/foo/parser.c:412:9"  — col optional, file optional
 	reFrame    = regexp.MustCompile(`^\s*#(\d+)\s+0x[0-9a-fA-F]+\s+(?:in\s+(\S+)\s+)?(.*)$`)
 	reFileLine = regexp.MustCompile(`^(.*?):(\d+)(?::(\d+))?$`)
+	// "SUMMARY: AddressSanitizer: heap-buffer-overflow /src/f.c:412:9 in cfg_read_u32".
+	// This line matters more than it looks: stored tails are truncated from the front,
+	// so the banner and the first frames are often gone while SUMMARY survives — and
+	// it names the real fault site, not a caller.
+	reSummary  = regexp.MustCompile(`(?m)^\s*SUMMARY:\s*(\w+):\s*([a-zA-Z0-9_-]+)(?:\s+(\S+?))?(?:\s+in\s+(\S+))?\s*$`)
+	reFrameIdx = regexp.MustCompile(`(?m)^\s*#(\d+)\s`)
+	// "src/cutils.c:119:19: runtime error: signed integer overflow: ..."
+	reRuntimeErr = regexp.MustCompile(`(?m)^.*?runtime error:\s*(.+?)\s*$`)
 )
 
 // sanitizerName maps ASAN's banner word to a short label.
@@ -89,6 +102,20 @@ func sanitizerName(s string) string {
 		return "ubsan"
 	}
 	return strings.ToLower(s)
+}
+
+// relTo makes a build-machine absolute path project-relative. Besides shortening
+// it, this keeps the local checkout path — which contains a home directory and a
+// username — out of a report that may be sent to an upstream maintainer.
+func relTo(p, root string) string {
+	if p == "" || root == "" {
+		return p
+	}
+	root = strings.TrimSuffix(root, "/")
+	if strings.HasPrefix(p, root+"/") {
+		return p[len(root)+1:]
+	}
+	return p
 }
 
 // Options tunes which frame counts as "the code under test".
@@ -217,8 +244,15 @@ func Explain(raw string, opt Options) Explanation {
 	if m := reError.FindStringSubmatch(raw); m != nil {
 		e.Sanitizer = sanitizerName(m[1])
 		e.Kind = strings.ToLower(m[2])
-	} else {
-		e.Unknowns = append(e.Unknowns, "no sanitizer error banner, so the fault kind is unknown")
+	}
+	sum := reSummary.FindStringSubmatch(raw)
+	if e.Kind == "" && sum != nil {
+		// A truncated tail loses the banner; SUMMARY carries the same two facts.
+		e.Sanitizer = sanitizerName(sum[1])
+		e.Kind = strings.ToLower(sum[2])
+	}
+	if e.Kind == "" {
+		e.Unknowns = append(e.Unknowns, "neither an error banner nor a SUMMARY line, so the fault kind is unknown")
 	}
 
 	if m := reAccess.FindStringSubmatch(raw); m != nil {
@@ -256,9 +290,52 @@ func Explain(raw string, opt Options) Explanation {
 
 	faultBlk, allocBlk, freedBlk := splitStacks(raw)
 	e.Stack = parseFrames(faultBlk)
-	e.Crash = pick(e.Stack, opt.SourceRoot)
 	e.Allocated = pick(parseFrames(allocBlk), opt.SourceRoot)
 	e.Freed = pick(parseFrames(freedBlk), opt.SourceRoot)
+
+	// A tail cut from the front keeps the deepest frames and drops the fault itself.
+	// Presenting the earliest surviving frame as "where the bug is" would name a
+	// caller, so detect the cut and prefer SUMMARY's own fault location.
+	truncated := false
+	if idx := reFrameIdx.FindAllStringSubmatch(raw, -1); len(idx) > 0 {
+		low := -1
+		for _, m := range idx {
+			n, _ := strconv.Atoi(m[1])
+			if low < 0 || n < low {
+				low = n
+			}
+		}
+		truncated = low > 0
+	}
+
+	e.Crash = pick(e.Stack, opt.SourceRoot)
+	if sum != nil && sum[3] != "" {
+		if fm := reFileLine.FindStringSubmatch(sum[3]); fm != nil {
+			sf := Frame{File: strings.TrimSpace(fm[1]), Function: sum[4]}
+			sf.Line, _ = strconv.Atoi(fm[2])
+			if fm[3] != "" {
+				sf.Col, _ = strconv.Atoi(fm[3])
+			}
+			// Trust SUMMARY over a surviving caller frame, and when nothing symbolized.
+			if truncated || e.Crash == nil || !e.Crash.Symbolized() {
+				e.Crash = &sf
+			}
+		}
+	}
+	if truncated && e.Crash == nil {
+		e.Unknowns = append(e.Unknowns,
+			"the sanitizer output was truncated before the faulting frame, so the fault site is not in this report")
+	}
+
+	// Keep the local checkout path out of the finding.
+	for i := range e.Stack {
+		e.Stack[i].File = relTo(e.Stack[i].File, opt.SourceRoot)
+	}
+	for _, f := range []*Frame{e.Crash, e.Allocated, e.Freed} {
+		if f != nil {
+			f.File = relTo(f.File, opt.SourceRoot)
+		}
+	}
 
 	if e.Crash == nil {
 		e.Unknowns = append(e.Unknowns, "no stack frames in the report")
@@ -266,7 +343,12 @@ func Explain(raw string, opt Options) Explanation {
 		e.Unknowns = append(e.Unknowns,
 			"the stack did not symbolize, so there is no function or line — rebuild the target with -g and llvm-symbolizer on PATH")
 	}
-	if e.Access.Op == "" && e.Kind != "" && e.Kind != "memory-leak" {
+	if m := reRuntimeErr.FindStringSubmatch(raw); m != nil {
+		e.Detail = strings.TrimSpace(m[1])
+	}
+	// Only a memory error has a read/write to be missing. UBSan and leaks do not,
+	// and listing it for them turns the honest-gaps section into noise.
+	if e.Access.Op == "" && memoryFault(e.Kind) {
 		e.Unknowns = append(e.Unknowns, "the report did not say whether the access was a read or a write")
 	}
 
@@ -281,6 +363,7 @@ func headline(e Explanation) string {
 		return ""
 	}
 	kind := strings.ReplaceAll(e.Kind, "-", " ")
+	phrase := kindPhrase(e.Kind)
 
 	var where string
 	if e.Crash != nil && e.Crash.Function != "" {
@@ -314,12 +397,45 @@ func headline(e Explanation) string {
 	}
 
 	if what == "" {
-		if where == "" {
-			return fmt.Sprintf("The target hit a %s.", kind)
+		if e.Detail != "" {
+			// The sanitizer said it better than a template can.
+			return fmt.Sprintf("%s%s: %s.", upperFirst(phrase), where, e.Detail)
 		}
-		return fmt.Sprintf("The target hit a %s%s.", kind, where)
+		if where == "" {
+			return fmt.Sprintf("The target hit %s.", phrase)
+		}
+		return fmt.Sprintf("The target hit %s%s.", phrase, where)
 	}
 	return fmt.Sprintf("The code%s %s (%s).", where, what, kind)
+}
+
+// memoryFault reports whether the kind is an out-of-bounds or lifetime error,
+// the only family where a read/write and a region size exist to be reported.
+func memoryFault(kind string) bool {
+	for _, s := range []string{"overflow", "use-after", "double-free", "out-of-bounds", "invalid-free", "wild"} {
+		if strings.Contains(kind, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// kindPhrase writes the fault kind as English prose. "undefined-behavior" and
+// the leak kinds are mass nouns and take no article.
+func kindPhrase(kind string) string {
+	k := strings.ReplaceAll(kind, "-", " ")
+	switch {
+	case strings.Contains(k, "undefined behavior"), strings.Contains(k, "leak"),
+		strings.Contains(k, "data race"), strings.Contains(k, "uninitialized"):
+		return k
+	}
+	if k == "" {
+		return k
+	}
+	if strings.ContainsRune("aeiou", rune(k[0])) {
+		return "an " + k
+	}
+	return "a " + k
 }
 
 func plural(n int) string {
@@ -331,6 +447,13 @@ func plural(n int) string {
 
 // shortPath trims a build-machine prefix so the reader sees the project-relative
 // path they would open, not /tmp/hunt-xxxx/clone/....
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
 func shortPath(p string) string {
 	for _, marker := range []string{"/src/", "/clone/", "/source/"} {
 		if i := strings.LastIndex(p, marker); i >= 0 {

@@ -124,6 +124,7 @@ func TestEmptyInputIsNotAnError(t *testing.T) {
 func TestReportShowsSourceAndInput(t *testing.T) {
 	src := "line1\nline2\n" + strings.Repeat("x\n", 408) + "  v = buf[idx];\nafter\n"
 	read := func(p string) ([]byte, error) {
+		// Frame paths are stored project-relative; the renderer rejoins SourceRoot.
 		if p != "/src/cfgpack/reader.c" {
 			t.Fatalf("unexpected read of %q", p)
 		}
@@ -131,18 +132,19 @@ func TestReportShowsSourceAndInput(t *testing.T) {
 	}
 	e := Explain(heapOverflow, Options{SourceRoot: "/src/cfgpack"})
 	out := e.Report(ReportOptions{
-		Target:   "cfgpack",
-		Repo:     "https://example.invalid/cfgpack",
-		Input:    []byte("key=\x00\xff\xfe long"),
-		Trimmed:  true,
-		FullLen:  900,
-		Repro:    "./harness < case.bin",
-		ReadFile: read,
+		Target:     "cfgpack",
+		Repo:       "https://example.invalid/cfgpack",
+		Input:      []byte("key=\x00\xff\xfe long"),
+		Trimmed:    true,
+		FullLen:    900,
+		Repro:      "./harness < case.bin",
+		SourceRoot: "/src/cfgpack",
+		ReadFile:   read,
 	})
 
 	for _, want := range []string{
 		"cfgpack",
-		"cfg_read_u32 at cfgpack/reader.c:412:9",
+		"cfg_read_u32 at reader.c:412:9",
 		"> ",            // the faulting line is marked
 		"v = buf[idx];", // and it is the right line
 		"Why",
@@ -183,5 +185,62 @@ func TestHarnessAndLibcFramesAreSkipped(t *testing.T) {
 	}
 	if e.Allocated == nil || strings.Contains(e.Allocated.File, "compiler-rt") {
 		t.Fatalf("allocation frame should skip asan's malloc, got %+v", e.Allocated)
+	}
+}
+
+// A stored tail is cut from the front: the banner and the faulting frames are
+// gone, the deepest callers survive. Naming the earliest surviving frame as the
+// bug site would point a maintainer at a caller thirty frames away, so SUMMARY
+// — which survives the cut and names the real site — must win.
+func TestTruncatedTailUsesSummaryNotASurvivingCaller(t *testing.T) {
+	tail := strings.Join([]string{
+		"37319:11",
+		"    #10 0x5eb in JS_EvalThis /clones/quickjs/quickjs.c:37352:11",
+		"    #11 0x5eb in JS_Eval /clones/quickjs/quickjs.c:37360:12",
+		"SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /clones/quickjs/cutils.c:119:19",
+	}, "\n")
+
+	e := Explain(tail, Options{SourceRoot: "/clones/quickjs"})
+
+	if e.Kind != "undefined-behavior" || e.Sanitizer != "ubsan" {
+		t.Fatalf("SUMMARY should supply kind and sanitizer: %q %q", e.Kind, e.Sanitizer)
+	}
+	if e.Crash == nil || e.Crash.File != "cutils.c" || e.Crash.Line != 119 {
+		t.Fatalf("fault site should come from SUMMARY, got %+v", e.Crash)
+	}
+	if e.Crash.Function == "JS_EvalThis" {
+		t.Fatal("a surviving caller was presented as the fault site")
+	}
+	// Local checkout paths must not travel with the finding.
+	for _, f := range e.Stack {
+		if strings.Contains(f.File, "/clones/") {
+			t.Fatalf("frame kept an absolute checkout path: %q", f.File)
+		}
+	}
+	// UBSan has no read/write, so that must not be listed as a gap.
+	if strings.Contains(strings.Join(e.Unknowns, " "), "read or a write") {
+		t.Fatalf("read/write gap is meaningless for ubsan: %v", e.Unknowns)
+	}
+	if strings.Contains(e.Headline, "a undefined") {
+		t.Fatalf("headline grammar: %q", e.Headline)
+	}
+}
+
+// When the sanitizer states the cause itself, quote it instead of deriving a
+// weaker sentence from the kind alone.
+func TestRuntimeErrorLineIsQuoted(t *testing.T) {
+	raw := strings.Join([]string{
+		"/clones/cfgpack/msgpack.c:294:16: runtime error: left shift of 7 by 8 places cannot be represented in type 'int64_t'",
+		"    #0 0x4f1 in cfgpack_msgpack_decode_int64 /clones/cfgpack/msgpack.c:294:16",
+		"SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior /clones/cfgpack/msgpack.c:294:16 in cfgpack_msgpack_decode_int64",
+	}, "\n")
+
+	e := Explain(raw, Options{SourceRoot: "/clones/cfgpack"})
+	if !strings.Contains(e.Detail, "left shift of 7 by 8 places") {
+		t.Fatalf("detail: %q", e.Detail)
+	}
+	if !strings.Contains(e.Headline, "left shift") ||
+		!strings.Contains(e.Headline, "cfgpack_msgpack_decode_int64") {
+		t.Fatalf("headline should carry the sanitizer's own words and the function: %q", e.Headline)
 	}
 }
