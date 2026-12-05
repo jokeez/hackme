@@ -77,6 +77,7 @@
             <li>Policy hash &amp; economics API</li>
             <li>Public treasury address</li>
             <li>HMS preview economics (hub API)</li>
+            <li><a href="#checkpoints">Daily signed checkpoints</a>, anchored in Bitcoin</li>
           </ul>
         </article>
         <article class="card glass">
@@ -96,6 +97,39 @@
           </ul>
         </article>
       </div>
+    </section>
+
+    <section class="panel glass" id="checkpoints">
+      <div class="panel-head"><h2>Daily checkpoints &mdash; verify our history yourself</h2></div>
+      <p>
+        One node produces every HackMe block today. Without something else in place, you would
+        simply have to trust the operator not to quietly rewrite the past. Once a day the node
+        signs a <strong>checkpoint</strong> &mdash; the newest block hash plus a fingerprint of every
+        balance on the chain &mdash; publishes it to a separate public repository, and anchors that
+        checkpoint&rsquo;s hash in Bitcoin through
+        <a href="https://opentimestamps.org/" target="_blank" rel="noreferrer">OpenTimestamps</a>.
+      </p>
+      <p>
+        From then on, history before that point cannot be changed without it showing: the live
+        chain would stop matching the repository, and the Bitcoin timestamp proves when each
+        checkpoint already existed. Published daily at 00:10&nbsp;UTC.
+      </p>
+      <ul class="list">
+        <li>
+          Public repository, CC0, write-limited to a deploy key:
+          <a href="https://github.com/jokeez/hackme-checkpoints" target="_blank" rel="noreferrer">jokeez/hackme-checkpoints</a>
+        </li>
+        <li>
+          Verify the whole chain of checkpoints yourself:
+          <code>go run ./cmd/checkpoint verify -dir ../hackme-checkpoints/checkpoints -signer HMC-dfc143732a1fc3bc</code>
+        </li>
+        <li>Step-by-step guide, the file format and the signer identity live in that repository.</li>
+      </ul>
+      <p class="muted" style="margin-top:1rem">
+        Honest limit: a checkpoint makes the <em>past</em> tamper-evident. It does not make HackMe
+        decentralized, and it does not prove a block was correct when it was written &mdash; only that
+        nobody altered it afterwards.
+      </p>
     </section>
 
     <section class="panel glass" id="bootstrap-demand">
