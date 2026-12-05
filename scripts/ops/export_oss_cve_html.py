@@ -74,8 +74,8 @@ def main() -> int:
         "cve_candidates": [],
         "informational_targets": r.get("informational_targets", []),
         "clean_targets": r.get("clean_targets", []),
-        "hold_disclosure": ["centijson", "csonh"],
-        "disclosed_closed": ["libucl", "cfgpack", "lua", "quickjs"],
+        "hold_disclosure": ["csonh"],
+        "disclosed_closed": ["libucl", "cfgpack", "lua", "quickjs", "centijson"],
         "informational": ["mxml", "nghttp2", "duktape"],
         "wave": report.name,
         "started_at": r.get("started_at"),
@@ -90,7 +90,9 @@ def main() -> int:
                 if k in prev:
                     meta[k] = prev[k]
             # Always keep known disclosure holds.
-            holds = list(dict.fromkeys(list(meta.get("hold_disclosure") or []) + ["centijson", "csonh"]))
+            # centijson came off this list on 2026-12-05: issues #13 and #16 are closed and
+            # the fix merged as PR #14, so there is nothing left to embargo.
+            holds = list(dict.fromkeys(list(meta.get("hold_disclosure") or []) + ["csonh"]))
             meta["hold_disclosure"] = holds
             if r.get("informational_targets"):
                 info = list(dict.fromkeys(prev.get("informational", []) + r.get("informational_targets", [])))

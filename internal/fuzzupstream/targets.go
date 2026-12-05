@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"hackme/internal/crashexplain"
 )
 
 //go:embed oss_cve_targets.json
@@ -136,6 +138,13 @@ type CrashFinding struct {
 	CWE              []string `json:"cwe,omitempty"`
 	Disclosure       string   `json:"disclosure"`
 	ArtifactPath     string   `json:"artifact_path,omitempty"`
+
+	// Explanation is the sanitizer report parsed into facts: which function, what
+	// access, how far past which allocation. Brief is that rendered for a person.
+	// Both are produced where the crash happens, because the source tree the
+	// snippet quotes only exists on the machine that built the target.
+	Explanation *crashexplain.Explanation `json:"explanation,omitempty"`
+	Brief       string                    `json:"brief,omitempty"`
 }
 
 // HuntReport is written per target or rollup.

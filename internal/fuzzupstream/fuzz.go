@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+
+	"hackme/internal/crashexplain"
 )
 
 // RunInput executes bin with stdin data; returns crash info.
@@ -271,6 +273,11 @@ type HuntRunOptions struct {
 	CorpusDir     string   // persist growing corpus here (optional)
 	ExtraSeedDirs []string // additional dirs to load seeds from (libFuzzer cache, etc.)
 	MaxCorpus     int      // live corpus cap (default 512)
+	// ClonePath is the upstream checkout under test. It is needed during the run,
+	// not after it: the crash brief quotes source from it and makes frame paths
+	// relative to it, and HuntReport.ClonePath is only filled in by the caller
+	// once this function has already returned.
+	ClonePath string
 	// PersistentBatch pre-screens inputs through a persistent-batch binary
 	// instead of a process per input. It only applies to this project's own C
 	// drivers: see internal/fuzzupstream/persist.go for why customer harnesses
@@ -482,6 +489,18 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 			CWE:              t.CWE,
 			Disclosure:       "HOLD — responsible disclosure to upstream maintainer before publish",
 		}
+		// Explain here rather than at render time: the source the snippet quotes is
+		// checked out on this machine and gone by the time anyone reads the report.
+		ex := crashexplain.Explain(info.Raw, crashexplain.Options{SourceRoot: opts.ClonePath})
+		cf.Explanation = &ex
+		cf.Brief = ex.Report(crashexplain.ReportOptions{
+			Target:     t.ID,
+			Repo:       t.Repo,
+			Input:      input,
+			Trimmed:    cf.Trimmed,
+			FullLen:    origLen,
+			SourceRoot: opts.ClonePath,
+		})
 		rep.Crashes = append(rep.Crashes, cf)
 	}
 	rep.ElapsedSec = time.Since(start).Seconds()
