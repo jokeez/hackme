@@ -185,6 +185,11 @@ func ClassifySanitizerOutput(blob string) (info SanitizerInfo, ok bool) {
 	}{
 		{"heap-buffer-overflow", "heap-buffer-overflow"},
 		{"stack-buffer-overflow", "stack-buffer-overflow"},
+		// Was missing, so a global overflow fell through to the guess below and
+		// came back labelled "stack-buffer-overflow" - a different bug class,
+		// with a different fix and different exploitability. crash_bucket.go
+		// already knew this class; the two classifiers simply disagreed.
+		{"global-buffer-overflow", "global-buffer-overflow"},
 		{"heap-use-after-free", "use-after-free"},
 		{"use-after-free", "use-after-free"},
 		{"double-free", "double-free"},
@@ -205,11 +210,19 @@ func ClassifySanitizerOutput(blob string) (info SanitizerInfo, ok bool) {
 	}
 
 	if strings.Contains(low, "summary: addresssanitizer") {
+		// A bare word is not evidence. Every ASAN report carries stack traces,
+		// so "stack" appears in all of them and this guess used to name a stack
+		// overflow for anything it could not place. Only an explicit
+		// "<kind>-buffer-overflow" counts; otherwise say address-sanitizer and
+		// let triage decide, which is honest rather than confidently wrong.
 		sub := "address-sanitizer"
-		if strings.Contains(low, "stack") {
+		switch {
+		case strings.Contains(low, "stack-buffer-overflow"):
 			sub = "stack-buffer-overflow"
-		} else if strings.Contains(low, "heap") {
+		case strings.Contains(low, "heap-buffer-overflow"):
 			sub = "heap-buffer-overflow"
+		case strings.Contains(low, "global-buffer-overflow"):
+			sub = "global-buffer-overflow"
 		}
 		return SanitizerInfo{Class: "asan", Subtype: sub, Raw: "SUMMARY: AddressSanitizer", Security: true}, true
 	}
