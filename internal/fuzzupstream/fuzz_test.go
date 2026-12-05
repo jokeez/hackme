@@ -5,9 +5,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+// warmPersistentRequested reports whether the caller wants persistent-batch
+// binaries built alongside the one-shot ones. build_oss_cve_pack.sh sets it;
+// a plain `go test` does not, and must not pay for it.
+func warmPersistentRequested() bool {
+	v := strings.TrimSpace(os.Getenv("HACKME_PACK_WARM_PERSISTENT"))
+	return v != "" && v != "0" && !strings.EqualFold(v, "false")
+}
 
 func TestBuildAllTargets(t *testing.T) {
 	root := repoRoot(t)
@@ -55,7 +64,11 @@ func TestBuildAllTargets(t *testing.T) {
 			// Building it in the pack step, where there is no run deadline to
 			// lose, is what stops that cycle. Not fatal: a driver that cannot
 			// build as a batch variant must still ship its one-shot binary.
-			if TargetLanguage(tgt) != "rust" {
+			//
+			// Only when the pack step asks. An ordinary `go test ./...` must not
+			// start 45 more clang builds at 70-155 s each: that is how this test
+			// went from fitting the default 10-minute budget to panicking on it.
+			if warmPersistentRequested() && TargetLanguage(tgt) != "rust" {
 				if pbin, perr := BuildTargetPersistent(ctx, root, tgt); perr != nil {
 					t.Logf("persistent batch unavailable for %s: %v (hunt will run ~100x slower)", tgt.ID, perr)
 				} else if _, err := os.Stat(pbin); err != nil {

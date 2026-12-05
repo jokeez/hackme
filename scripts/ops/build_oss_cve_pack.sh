@@ -23,5 +23,5 @@ fi
 # specific TARGETS= and finishes in seconds, so this only matters for a manual
 # full run - where the old budget would have been the thing that failed, not
 # the build.
-HACKME_REPO_ROOT="$ROOT" go test ./internal/fuzzupstream/... -count=1 -run "$RUN" -timeout 50m
+HACKME_REPO_ROOT="$ROOT" HACKME_PACK_WARM_PERSISTENT=1 go test ./internal/fuzzupstream/... -count=1 -run "$RUN" -timeout 50m
 echo "[oss-cve-pack] PASS"
