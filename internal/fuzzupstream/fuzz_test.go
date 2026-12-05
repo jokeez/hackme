@@ -5,9 +5,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+// warmPersistentRequested reports whether the caller wants persistent-batch
+// binaries built alongside the one-shot ones. build_oss_cve_pack.sh sets it;
+// a plain `go test` does not, and must not pay for it.
+func warmPersistentRequested() bool {
+	v := strings.TrimSpace(os.Getenv("HACKME_PACK_WARM_PERSISTENT"))
+	return v != "" && v != "0" && !strings.EqualFold(v, "false")
+}
 
 func TestBuildAllTargets(t *testing.T) {
 	root := repoRoot(t)
@@ -40,6 +49,31 @@ func TestBuildAllTargets(t *testing.T) {
 			}
 			if _, err := os.Stat(clone); err != nil {
 				t.Fatalf("clone: %v", err)
+			}
+
+			// Warm the persistent-batch binary here too.
+			//
+			// The hunt builds it lazily on first use, inside the run's own
+			// deadline. On a busy machine that build does not finish, the batch
+			// screen turns itself off, the hunt falls back to one process spawn
+			// per input - 55-81 exec/s against ~16k - and because the build never
+			// completed, nothing is cached and the next run repeats it. The cache
+			// held exactly one persistent binary, cjson, while every other driver
+			// had run slow for weeks.
+			//
+			// Building it in the pack step, where there is no run deadline to
+			// lose, is what stops that cycle. Not fatal: a driver that cannot
+			// build as a batch variant must still ship its one-shot binary.
+			//
+			// Only when the pack step asks. An ordinary `go test ./...` must not
+			// start 45 more clang builds at 70-155 s each: that is how this test
+			// went from fitting the default 10-minute budget to panicking on it.
+			if warmPersistentRequested() && TargetLanguage(tgt) != "rust" {
+				if pbin, perr := BuildTargetPersistent(ctx, root, tgt); perr != nil {
+					t.Logf("persistent batch unavailable for %s: %v (hunt will run ~100x slower)", tgt.ID, perr)
+				} else if _, err := os.Stat(pbin); err != nil {
+					t.Logf("persistent batch binary missing for %s: %v", tgt.ID, err)
+				}
 			}
 		})
 	}

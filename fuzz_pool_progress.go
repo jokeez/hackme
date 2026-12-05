@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -137,6 +138,46 @@ func (a *app) stampOrdersOwnerHeader(req *http.Request, campaignID string) {
 
 // fetchCoordinatorPoolCampaignProgressErr distinguishes "not on pool yet" (ok=false, err=nil)
 // from transport/auth/decode failures (err != nil) so customer gates can fail-closed.
+// recordPoolRuntimeSample stores one throughput sample for a pool campaign.
+//
+// runs_done is cumulative, so a rate is the difference between two consecutive
+// samples over the time between them. That is deliberately not computed here:
+// storing the counter keeps the row honest if a sync is missed, where a stored
+// rate would quietly be wrong.
+//
+// Skips a sample that would add nothing - same runs_done and same status as the
+// last one - so a quiet campaign polled every minute does not fill the table
+// with identical rows and push real history past the retention cap.
+func (a *app) recordPoolRuntimeSample(ctx context.Context, campaignID, status string, rc coordinatorPoolCampaign, now int64) {
+	if a == nil || a.db == nil || strings.TrimSpace(campaignID) == "" {
+		return
+	}
+	// One statement, so two overlapping syncs cannot interleave a read and a
+	// write. Polls do overlap: a slow fetch can return runs_done=10 after a
+	// later poll already stored 25, and inserting that 10 afterwards makes the
+	// difference between consecutive rows negative - a rate going backwards in
+	// the one table meant to measure throughput.
+	//
+	// The guard refuses a counter below anything already recorded, and skips a
+	// row that would repeat an existing counter with the same status. A status
+	// change at an unchanged counter still records: that is how completion
+	// appears in the series.
+	if _, err := a.db.ExecContext(ctx,
+		`INSERT INTO fuzz_runtime_samples
+		 (campaign_id, sampled_at, status, runs_done, new_edges, new_paths, unique_crashes, heartbeat_at)
+		 SELECT ?, ?, ?, ?, 0, 0, ?, ?
+		  WHERE NOT EXISTS (
+		        SELECT 1 FROM fuzz_runtime_samples
+		         WHERE campaign_id = ?
+		           AND (runs_done > ? OR (runs_done = ? AND status = ?)))`,
+		campaignID, now, status, rc.RunsDone, rc.Findings, now,
+		campaignID, rc.RunsDone, rc.RunsDone, status); err != nil {
+		// %q: the campaign id comes from the coordinator, and an unquoted value
+		// with a newline in it would forge log lines (CodeQL 222).
+		log.Printf("pool runtime sample campaign=%q: %v", campaignID, err)
+	}
+}
+
 func (a *app) fetchCoordinatorPoolCampaignProgressErr(ctx context.Context, campaignID string) (coordinatorPoolCampaign, bool, error) {
 	base := strings.TrimRight(strings.TrimSpace(a.coordinatorBaseURL()), "/")
 	if base == "" || campaignID == "" {
@@ -454,11 +495,28 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 	if err != nil {
 		return err
 	}
+	// Throughput telemetry for pool campaigns.
+	//
+	// fuzz_runtime_samples had zero rows across 1165 campaigns. The only writer
+	// is recomputeCampaignProgress, reached from fuzzAutoRunnerTick - and that
+	// tick drops a campaign the moment it sees auto_runner="0", which is exactly
+	// what hunt/config.go sets on every pool_distributed campaign. So the one
+	// kind of campaign the pool actually runs was the one kind never sampled, and
+	// the pool could not answer "how much work did this do" at all.
+	//
+	// Written here because this is where live coordinator progress already
+	// lands. Best-effort: a telemetry row must never fail a progress sync or
+	// hold up a settle.
 	if closeEscrow && (nextStatus == "completed" || nextStatus == "cancelled") {
 		// Coordinator terminal status is enough to settle. tryClose still
 		// refuses finalize when the settle pull fails (report #12).
 		a.tryCloseFuzzEscrowForStatus(ctx, campaignID, nextStatus)
 	}
+
+	// After the settle attempt, not before it. Sampling is a SELECT and maybe an
+	// INSERT; putting it first makes a slow telemetry write delay money, which
+	// is the opposite of what this is allowed to cost.
+	a.recordPoolRuntimeSample(ctx, campaignID, nextStatus, rc, now)
 	// Best-effort row mirror so customer report.findings[] is not empty when
 	// coordinator already recorded crash-class findings.
 	if rc.FindingsTotal > 0 || rc.Findings > 0 {
