@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -692,11 +693,35 @@ func (s *Service) SetCampaignStatus(ctx context.Context, id, status string) erro
 			 SET status='cancelled', updated_at=?
 			 WHERE campaign_id=? AND status IN ('pending','leased','replay_pending')`,
 			now, id)
-		_, _ = s.DB.ExecContext(ctx,
+		// Keep the rows that carry a crash signature. Everything else in this
+		// queue is routine verification of a shard that did not trap, and
+		// finishing it after the campaign ends buys nothing.
+		//
+		// A row with a worker_trap is different: it is the pending native
+		// confirmation of a real crash, and it is what releases the bounty. The
+		// old statement failed it along with the rest, so a short campaign could
+		// find a genuine bug, record the finding, and still refund the bounty
+		// because the evidence was thrown away a moment before it was read.
+		// Measured on the hub: 76 rows failed this way, 2 of them carrying a
+		// crash signature, both with last_error "campaign completed".
+		if _, err := s.DB.ExecContext(ctx,
 			`UPDATE fuzz_hunt_replay_queue
 			 SET status='failed', last_error=?, verifier_id='', updated_at=?
-			 WHERE campaign_id=? AND status IN ('pending','processing')`,
-			"campaign "+status, now, id)
+			 WHERE campaign_id=? AND status IN ('pending','processing')
+			   AND TRIM(COALESCE(worker_trap,'')) = ''`,
+			"campaign "+status, now, id); err != nil &&
+			!strings.Contains(strings.ToLower(err.Error()), "no such") {
+			return err
+		}
+		// Say when confirmations are left outstanding, so a bounty that does not
+		// pay has a reason somebody can read instead of a silence.
+		var heldOpen int
+		if err := s.DB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM fuzz_hunt_replay_queue
+			  WHERE campaign_id=? AND status IN ('pending','processing')
+			    AND TRIM(COALESCE(worker_trap,'')) <> ''`, id).Scan(&heldOpen); err == nil && heldOpen > 0 {
+			log.Printf("poolfuzz: campaign %s went %s with %d crash verification(s) still pending — bounty settlement depends on them", id, status, heldOpen)
+		}
 	}
 	s.invalidateSchedCache()
 	return nil
