@@ -3,6 +3,7 @@ package fuzzupstream
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"hackme/internal/hotlog"
 )
@@ -35,6 +36,12 @@ type batchScreen struct {
 	// discarding it would lose a finding that only one of those inputs provokes.
 	unscreened [][]byte
 	upos       int
+
+	// offReason is why screening gave up, empty when it is running. The log
+	// line below is printed from this exact string, so a test can assert the
+	// diagnostic without racing hotlog's asynchronous writer - and the two
+	// cannot drift apart into a log that says one thing and a field another.
+	offReason string
 }
 
 func newBatchScreen(ctx context.Context, repoRoot string, t Target, maxInput int, opts HuntRunOptions) *batchScreen {
@@ -55,7 +62,8 @@ func newBatchScreen(ctx context.Context, repoRoot string, t Target, maxInput int
 		if err == nil {
 			err = errors.New("no binary produced")
 		}
-		hotlog.Stderrf("hunt persistent batch off for %s: %v (one-shot path is ~100x slower)", t.ID, err)
+		s.offReason = fmt.Sprintf("hunt persistent batch off for %s: %v (one-shot path is ~100x slower)", t.ID, err)
+		hotlog.Stderrf("%s", s.offReason)
 		s.off = true
 		return s
 	}
