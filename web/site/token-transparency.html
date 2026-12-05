@@ -11,6 +11,17 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./assets/styles.css?v=20261024eco1" />
   <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+  <style>
+    /* The HMC/SUP/HMS tables are injected from the live API, and one explanatory row is a long
+       sentence. With table-layout:auto that row set the table's min-content width to ~1160px,
+       which propagated up and gave the whole page 455px of sideways scroll at 768px. Because the
+       table only exists after the fetch, this never shows up on a static copy of the page. */
+    [id^="transparency-"] { overflow-x: auto; max-width: 100%; min-width: 0; }
+    .panel, .eco-panel, .hero { min-width: 0; max-width: 100%; }
+    [id^="transparency-"] .pool-table { width: 100%; table-layout: fixed; }
+    [id^="transparency-"] .pool-table th,
+    [id^="transparency-"] .pool-table td { overflow-wrap: anywhere; }
+  </style>
 </head>
 <body>
   <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
