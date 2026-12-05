@@ -406,7 +406,18 @@
       /* fallback */
     }
 
-    state.slides = Array.isArray(data.slides) && data.slides.length ? data.slides : FALLBACK.slides;
+    // A slide may carry "expires" (ISO date/datetime). Past that moment it drops out on its own,
+    // so a finished campaign stops leading the ticker without anyone remembering to edit the JSON.
+    const unexpired = (list) => {
+      const now = Date.now();
+      return (list || []).filter((sl) => {
+        if (!sl || !sl.expires) return true;
+        const t = Date.parse(sl.expires);
+        return Number.isNaN(t) ? true : t > now;
+      });
+    };
+    const live = Array.isArray(data.slides) ? unexpired(data.slides) : [];
+    state.slides = live.length ? live : unexpired(FALLBACK.slides).length ? unexpired(FALLBACK.slides) : FALLBACK.slides;
     state.interval = Number(data.interval_ms) > 2000 ? Number(data.interval_ms) : 6500;
     state.poolPollMs = Number(data.pool_poll_ms) >= 10000 ? Number(data.pool_poll_ms) : 30000;
 
