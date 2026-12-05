@@ -720,7 +720,7 @@ func (s *Service) SetCampaignStatus(ctx context.Context, id, status string) erro
 			`SELECT COUNT(*) FROM fuzz_hunt_replay_queue
 			  WHERE campaign_id=? AND status IN ('pending','processing')
 			    AND TRIM(COALESCE(worker_trap,'')) <> ''`, id).Scan(&heldOpen); err == nil && heldOpen > 0 {
-			log.Printf("poolfuzz: campaign %s went %s with %d crash verification(s) still pending — bounty settlement depends on them", id, status, heldOpen)
+			log.Printf("poolfuzz: campaign %q went %q with %d crash verification(s) still pending — bounty settlement depends on them", id, status, heldOpen)
 		}
 	}
 	s.invalidateSchedCache()
