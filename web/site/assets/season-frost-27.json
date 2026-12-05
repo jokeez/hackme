@@ -16,7 +16,7 @@
       "paid_hmc": 0,
       "rate": "500 wildcard + 200 x 2 + 100",
       "featured": true,
-      "copy": "No brief, no checklist. 500 HMC, awarded once at the wrap-up, to the single contribution that changes what HackMe can do and that nobody put on a list: a tool, a client, an integration, a view of the data, a lane nobody tried. 200 HMC each for up to two pull requests we merge that add a real capability or a measurable improvement. 100 HMC for hackme-fuzz-action running as a live CI gate in a public repository."
+      "copy": "For people who write code but do not hunt bugs. Half this season pays for finding crashes; this envelope pays for building the thing that was missing. Each award has its own bar, so nobody has to guess in January. 500 HMC, awarded once at the wrap-up, to the single contribution that changes what HackMe can do: a client in a language we do not have, an exporter that puts pool or chain data where you already look, a dashboard for your own repository's runs, a bot, a plugin for an editor or a CI we do not support. It does not have to live in our repository - it has to exist, be public, and work for somebody other than you. 200 HMC each for up to two pull requests we merge that add a real capability or a measurable improvement: merged means merged into our main branch. 100 HMC for hackme-fuzz-action running as a live CI gate in a public repository - live means we can see it run on a real commit, not a copied config. No brief and no checklist, because a checklist would only describe what we already thought of."
     },
     {
       "id": "first-blood",
