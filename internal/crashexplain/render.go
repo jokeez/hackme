@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode"
 )
 
 // ReportOptions carries the context the parsed sanitizer text does not have.
@@ -99,19 +98,28 @@ func InputView(b []byte) string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
-// visible makes control characters show up instead of disappearing into the page.
+// visible escapes every byte that is not printable ASCII.
+//
+// It walks bytes, not runes, on purpose. Ranging over a string decodes UTF-8 and
+// yields U+FFFD for any byte that is not valid UTF-8 — and fuzzer input usually
+// is not. That would print "v\ufffdlue" for a 0xed byte, losing the one detail
+// that matters: a maintainer who copies the input back has to get the same bytes
+// or the crash does not reproduce. Escaped, the rendering stays lossless.
 func visible(s string) string {
 	var sb strings.Builder
-	for _, r := range s {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		switch {
-		case r == '\t':
+		case c == '\t':
 			sb.WriteString("\\t")
-		case r == '\r':
+		case c == '\r':
 			sb.WriteString("\\r")
-		case unicode.IsControl(r):
-			fmt.Fprintf(&sb, "\\x%02x", r)
+		case c == '\\':
+			sb.WriteString("\\\\")
+		case c >= 0x20 && c < 0x7f:
+			sb.WriteByte(c)
 		default:
-			sb.WriteRune(r)
+			fmt.Fprintf(&sb, "\\x%02x", c)
 		}
 	}
 	return sb.String()

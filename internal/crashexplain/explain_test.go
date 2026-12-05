@@ -244,3 +244,23 @@ func TestRuntimeErrorLineIsQuoted(t *testing.T) {
 		t.Fatalf("headline should carry the sanitizer's own words and the function: %q", e.Headline)
 	}
 }
+
+// Fuzzer input is rarely valid UTF-8. Ranging over a string would decode it and
+// yield U+FFFD, so the rendered input would not be the input — a maintainer who
+// copies it back gets different bytes and no crash. Found on a real libucl
+// finding, where a 0xed byte printed as a replacement character.
+func TestTextInputRenderingIsLossless(t *testing.T) {
+	in := []byte("key: v\xedlue\n")
+	got := InputView(in)
+
+	if strings.ContainsRune(got, '�') {
+		t.Fatalf("input rendering lost a byte to U+FFFD: %q", got)
+	}
+	if !strings.Contains(got, `v\xedlue`) {
+		t.Fatalf("the invalid byte should be escaped, got %q", got)
+	}
+	// A backslash in the input must not be confusable with an escape we added.
+	if !strings.Contains(InputView([]byte(`a\xff`)), `a\\xff`) {
+		t.Fatalf("literal backslash must be escaped: %q", InputView([]byte(`a\xff`)))
+	}
+}
