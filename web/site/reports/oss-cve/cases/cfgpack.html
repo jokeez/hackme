@@ -2,53 +2,171 @@
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>HackMe · OSS case · Arsievert/cfgpack — fixed upstream</title>
 <link rel="canonical" href="https://hackme.tech/reports/oss-cve/cases/cfgpack.html"/>
-<meta name="description" content="HackMe Tier-D fuzz: cfgpack MessagePack int64 UBSan reported, fixed in b5e7cff. Not CVE-class — real upstream win."/>
+<meta name="description" content="HackMe Tier-D fuzz: signed left-shift UB in cfgpack MessagePack int64 decode. Reported, fixed in b5e7cff. Full report and reproducing input published."/>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#070b12;color:#c8d6e8;line-height:1.65}
-.wrap{max-width:720px;margin:0 auto;padding:2.5rem 1.25rem 4rem}
-h1{font-size:1.45rem;color:#00d1ff;margin:0 0 .35rem}
+*{box-sizing:border-box}
+body{margin:0;font-family:'IBM Plex Sans',system-ui,sans-serif;background:#070b12;color:#c8d6e8;line-height:1.65}
+.wrap{max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 4rem;min-width:0}
+h1{font-size:1.45rem;color:#4de4ff;margin:0 0 .35rem}
 .sub{color:#6b8099;font-size:.88rem;margin-bottom:1.25rem}
-.badge{display:inline-block;padding:.35rem .95rem;border-radius:999px;border:2px solid #00d1ff;color:#00d1ff;font-weight:600;font-size:.8rem}
-.win-box{background:rgba(0,209,255,.07);border:1px solid rgba(0,209,255,.35);border-radius:12px;padding:1.15rem 1.25rem;margin:1.5rem 0}
-.win-box strong{color:#7ee8ff}
-.fact-grid{display:grid;gap:.75rem;margin:1.25rem 0;font-size:.9rem}
-.fact-grid div{padding:.65rem .85rem;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}
-.fact-grid span{display:block;color:#6b8099;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;margin-bottom:.2rem}
+.badge{display:inline-block;padding:.35rem .95rem;border-radius:999px;border:2px solid #4ade80;color:#4ade80;font-weight:600;font-size:.8rem}
+.win-box{background:rgba(74,222,128,.07);border:1px solid rgba(74,222,128,.3);border-radius:12px;padding:1.15rem 1.25rem;margin:1.5rem 0}
+.win-box strong{color:#9df5bd}
+.not-cve{color:#ffc857;font-size:.85rem;margin-top:.5rem}
+h2.sec{font-family:'Space Grotesk',system-ui,sans-serif;font-size:.78rem;letter-spacing:.11em;text-transform:uppercase;color:#6b8099;margin:2.25rem 0 .75rem}
 code{font-size:.85rem;background:rgba(0,0,0,.35);padding:.15rem .4rem;border-radius:4px}
-.meta{color:#6b8099;font-size:.88rem}a{color:#00d1ff}.timeline{padding-left:1.2rem}
-.not-cve{color:#ffc107;font-size:.85rem;margin-top:.5rem}
+.meta{color:#6b8099;font-size:.88rem}a{color:#4de4ff}
+.timeline{padding-left:1.2rem}.timeline li{margin:.2rem 0}
 footer{margin-top:2.5rem;font-size:.75rem;color:#6b8099}
+
+.cx-report{--cx-fg:#e8f4ff;--cx-muted:#8aa4bd;--cx-dim:#6b8099;--cx-accent:#4de4ff;
+  --cx-warn:#ffc857;--cx-bad:#ff6b6b;--cx-good:#4ade80;--cx-line:rgba(77,228,255,.22);
+  --cx-bg:rgba(0,0,0,.35);
+  color:var(--cx-fg);min-width:0;max-width:100%;
+  font-family:'IBM Plex Sans',system-ui,-apple-system,sans-serif;line-height:1.55}
+.cx-report *{min-width:0;box-sizing:border-box}
+.cx-head{display:flex;flex-wrap:wrap;gap:.6rem;align-items:baseline;margin:0 0 .35rem}
+.cx-badge{display:inline-block;padding:.2rem .6rem;border-radius:999px;border:1px solid;
+  font-size:.68rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.cx-badge.is-fixed{color:var(--cx-good);border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.08)}
+.cx-badge.is-reported,.cx-badge.is-closed{color:var(--cx-accent);border-color:var(--cx-line);background:rgba(77,228,255,.07)}
+.cx-badge.is-hold{color:var(--cx-warn);border-color:rgba(255,200,87,.45);background:rgba(255,200,87,.07)}
+.cx-lede{font-size:1.02rem;margin:.1rem 0 1rem;color:var(--cx-fg)}
+.cx-lede code{color:var(--cx-accent)}
+.cx-facts{display:grid;gap:.5rem .9rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));
+  margin:0 0 1.1rem;padding:0;list-style:none}
+.cx-facts div{border:1px solid var(--cx-line);border-radius:.7rem;padding:.55rem .7rem;background:var(--cx-bg)}
+.cx-facts dt{font-size:.66rem;letter-spacing:.07em;text-transform:uppercase;color:var(--cx-dim)}
+.cx-facts dd{margin:.15rem 0 0;font-size:.9rem;font-weight:600;overflow-wrap:anywhere}
+.cx-sec{margin:1.3rem 0 0}
+.cx-sec>h3{font-family:'Space Grotesk',system-ui,sans-serif;font-size:.74rem;letter-spacing:.11em;
+  text-transform:uppercase;color:var(--cx-dim);margin:0 0 .45rem;font-weight:700}
+.cx-where{font-size:.9rem;margin:0 0 .5rem;overflow-wrap:anywhere}
+.cx-where b{color:var(--cx-accent);font-weight:600}
+.cx-code{margin:0;border:1px solid var(--cx-line);border-radius:.7rem;background:rgba(0,0,0,.5);
+  overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.cx-code table{border-collapse:collapse;width:100%;font:500 .82rem/1.65 'JetBrains Mono',ui-monospace,
+  SFMono-Regular,Menlo,Consolas,monospace}
+.cx-code td{padding:.05rem .7rem;border:0;white-space:pre;vertical-align:top}
+.cx-code td.cx-ln{width:1%;text-align:right;color:var(--cx-dim);user-select:none;
+  border-right:1px solid var(--cx-line);background:rgba(0,0,0,.25);position:sticky;left:0}
+.cx-code tr.cx-hit{background:rgba(255,107,107,.1)}
+.cx-code tr.cx-hit td.cx-ln{color:var(--cx-bad);background:rgba(255,107,107,.14);font-weight:700}
+.cx-code tr.cx-hit td.cx-src{color:#fff}
+.cx-why{margin:0;font-size:.92rem;color:var(--cx-fg)}
+.cx-why p{margin:0 0 .45rem}
+.cx-why p:last-child{margin-bottom:0}
+.cx-why .cx-sub{color:var(--cx-muted);font-size:.87rem}
+.cx-dump{margin:0;padding:.65rem .8rem;border:1px solid var(--cx-line);border-radius:.7rem;
+  background:rgba(0,0,0,.5);overflow-x:auto;max-width:100%;
+  font:500 .8rem/1.6 'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color:#cfe6f5;white-space:pre}
+.cx-dump .cx-np{color:var(--cx-warn)}
+.cx-meta{font-size:.78rem;color:var(--cx-dim);margin:.4rem 0 0;overflow-wrap:anywhere}
+.cx-gaps{margin:1.3rem 0 0;padding:.7rem .85rem;border:1px solid rgba(255,200,87,.3);
+  border-radius:.7rem;background:rgba(255,200,87,.05)}
+.cx-gaps h3{color:var(--cx-warn)}
+.cx-gaps ul{margin:0;padding-left:1.1rem;font-size:.86rem;color:#d8c9a8}
+.cx-gaps li+li{margin-top:.25rem}
+.cx-raw{margin:1.1rem 0 0;font-size:.82rem}
+.cx-raw summary{cursor:pointer;color:var(--cx-muted);font-weight:600}
+.cx-raw summary:hover{color:var(--cx-accent)}
+.cx-raw pre{margin:.5rem 0 0;padding:.65rem .8rem;border:1px solid var(--cx-line);border-radius:.7rem;
+  background:rgba(0,0,0,.5);overflow-x:auto;max-width:100%;color:var(--cx-muted);
+  font:500 .76rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}
+@media (max-width:560px){
+  .cx-code table{font-size:.76rem}
+  .cx-dump{font-size:.72rem}
+}
+@media (prefers-reduced-motion:no-preference){
+  .cx-raw[open] pre{animation:cx-in .18s ease-out}
+  @keyframes cx-in{from{opacity:0}to{opacity:1}}
+}
 </style></head><body><div class="wrap">
-<p><a href="../index.html">← OSS CVE cases</a></p>
+<p><a href="../index.html">&larr; OSS CVE cases</a></p>
 <h1>Arsievert/cfgpack</h1>
-<p class="sub">MessagePack int64 decode · Fix merged — not CVE-class</p>
-<span class="badge">Fixed upstream ✓</span>
+<p class="sub">MessagePack int64 decode &middot; fix merged upstream &middot; not CVE-class</p>
+<span class="badge">Fixed upstream &#10003;</span>
 
 <div class="win-box">
-  <p><strong>Real win:</strong> HackMe mutation fuzz hit <code>cfgpack_msgpack_decode_int64()</code> with a malformed <code>0xd3</code> payload. UBSan fired on signed left-shift overflow (<code>msgpack.c:294</code>). We reported <a href="https://github.com/Arsievert/cfgpack/issues/1">cfgpack#1</a>; maintainer <strong>@Arsievert</strong> closed it <em>completed</em> with fix <a href="https://github.com/Arsievert/cfgpack/commit/b5e7cff">b5e7cff</a>.</p>
-  <p class="not-cve">No CVE assigned — no ASAN heap corruption. This is UB hardening: exactly what Tier-D hunts are for before memory bugs ship.</p>
+  <p><strong>Landed upstream.</strong> A Tier-D mutation hunt hit <code>cfgpack_msgpack_decode_int64()</code> with a malformed <code>0xd3</code> payload; UBSan fired on a signed left-shift overflow. We reported <a href="https://github.com/Arsievert/cfgpack/issues/1">cfgpack#1</a>, and the maintainer closed it <em>completed</em> with fix <a href="https://github.com/Arsievert/cfgpack/commit/b5e7cff">b5e7cff</a> &mdash; accumulating in <code>uint64_t</code> before the cast, which is what the report recommended.</p>
+  <p class="not-cve">No CVE assigned: undefined behavior, not memory corruption. This is the hardening a Tier-D hunt is for &mdash; caught before it becomes a memory bug.</p>
 </div>
 
-<div class="fact-grid">
-  <div><span>Finding</span>UBSan — signed integer overflow on int64 decode</div>
-  <div><span>Hunt</span>HackMe oss_cve tier · wave2 · clang + ASAN/UBSan</div>
-  <div><span>Reported</span>2026-06-25 · jokeez → upstream</div>
-  <div><span>Resolved</span>2026-06-28 · issue closed completed</div>
-</div>
+<h2 class="sec">The report, as generated</h2>
+<p class="meta" style="margin:0 0 1rem">This is the finding exactly as our tooling renders it &mdash; function, source line, cause and reproducing bytes, derived from the sanitizer&rsquo;s own output. Published in full because the bug is fixed and the issue is closed.</p>
+<article class="cx-report">
+  <div class="cx-head">
+    <h2 style="margin:0;font-size:1.15rem">Signed left-shift overflow decoding a MessagePack int64</h2>
+    <span class="cx-badge is-fixed">fixed</span>
+  </div>
+  <p class="cx-lede">Undefined behavior in cfgpack_msgpack_decode_int64 (src/msgpack.c:294): left shift of 56199766575023060 by 8 places cannot be represented in type &#39;int64_t&#39; (aka &#39;long&#39;).</p>
 
-<h2>Timeline</h2>
+  <dl class="cx-facts">
+    <div><dt>Target</dt><dd>cfgpack</dd></div><div><dt>Fault</dt><dd>undefined behavior</dd></div><div><dt>Sanitizer</dt><dd>UBSAN</dd></div><div><dt>Input</dt><dd>23 bytes</dd></div><div><dt>Revision</dt><dd>957385a</dd></div>
+  </dl>
+
+  
+  <section class="cx-sec">
+    <h3>Where</h3>
+    <p class="cx-where">cfgpack_msgpack_decode_int64 — src/msgpack.c:294</p>
+    
+    <div class="cx-code"><table>
+      <tr><td class="cx-ln">291</td><td class="cx-src">            return (CFGPACK_ERR_DECODE);</td></tr>
+      <tr><td class="cx-ln">292</td><td class="cx-src">        }</td></tr>
+      <tr><td class="cx-ln">293</td><td class="cx-src">        for (int i = 0; i &lt; 8; &#43;&#43;i) {</td></tr>
+      <tr class="cx-hit"><td class="cx-ln">294</td><td class="cx-src">            res = (res &lt;&lt; 8) | v[i];</td></tr>
+      <tr><td class="cx-ln">295</td><td class="cx-src">        }</td></tr>
+      <tr><td class="cx-ln">296</td><td class="cx-src">        *out = res;</td></tr>
+      <tr><td class="cx-ln">297</td><td class="cx-src">        return (CFGPACK_OK);</td></tr>
+      
+    </table></div>
+    
+  </section>
+  
+
+  
+
+  
+  <section class="cx-sec">
+    <h3>Input &mdash; 23 bytes</h3>
+    <pre class="cx-dump">00000000  <span class="cx-np">d4</span> <span class="cx-np">d6</span> <span class="cx-np">f7</span> <span class="cx-np">9f</span> <span class="cx-np">d6</span> <span class="cx-np">91</span> <span class="cx-np">b3</span> <span class="cx-np">1d</span>  73 <span class="cx-np">d3</span> <span class="cx-np">c7</span> <span class="cx-np">a9</span> 63 <span class="cx-np">d3</span> 2a <span class="cx-np">03</span>  |<span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span>s<span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span>c<span class="cx-np">.</span>*<span class="cx-np">.</span>|
+00000010  <span class="cx-np">d4</span> <span class="cx-np">d6</span> <span class="cx-np">f7</span> <span class="cx-np">9f</span> <span class="cx-np">d6</span> <span class="cx-np">91</span> <span class="cx-np">b3</span>                              |<span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span><span class="cx-np">.</span>|</pre>
+    <p class="cx-meta">Reproduce: <code>printf d4d6f79fd691b31d73d3c7a963d32a03d4d6f79fd691b3 | xxd -r -p | ./cfgpack_stdin</code></p>
+  </section>
+  
+
+  
+
+  
+  <details class="cx-raw"><summary>Sanitizer output, verbatim</summary><pre>src/msgpack.c:294:24: runtime error: left shift of 56199766575023060 by 8 places cannot be represented in type &#39;int64_t&#39; (aka &#39;long&#39;)
+    #0 0x6092aa9500d9 in cfgpack_msgpack_decode_int64 src/msgpack.c:294:24
+    #1 0x6092aa94b998 in main tasks/sources/fuzz/oss/cfgpack_stdin.c:28:7
+    #2 0x72ac5f22a1c9 in __libc_start_call_main csu/../sysdeps/nptl/libc_start_call_main.h:58:16
+    #3 0x72ac5f22a28a in __libc_start_main csu/../csu/libc-start.c:360:3
+    #4 0x6092aa921404 in _start (cfg_vuln&#43;0xc404) (BuildId: ecef350cbd58d7fa252f57df330360a08618e236)
+
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior src/msgpack.c:294:24</pre></details>
+  
+</article>
+
+<h2 class="sec">Timeline</h2>
 <ul class="timeline">
-  <li><strong>Discovered:</strong> 2026-06-25 — Tier-D stdin fuzz, mutation on msgpack int64 tag</li>
-  <li><strong>Reported:</strong> 2026-06-25 — <a href="https://github.com/Arsievert/cfgpack/issues/1">GitHub #1</a></li>
-  <li><strong>Fix merged:</strong> 2026-06-28 — <a href="https://github.com/Arsievert/cfgpack/commit/b5e7cff">b5e7cff</a></li>
+  <li><strong>Discovered</strong> 2026-06-25 &mdash; Tier-D stdin fuzz, mutation on the msgpack int64 tag</li>
+  <li><strong>Reported</strong> 2026-06-25 &mdash; <a href="https://github.com/Arsievert/cfgpack/issues/1">GitHub #1</a></li>
+  <li><strong>Fix merged</strong> 2026-06-28 &mdash; <a href="https://github.com/Arsievert/cfgpack/commit/b5e7cff">b5e7cff</a></li>
+  <li><strong>Report published</strong> 2026-12-05 &mdash; repro released after the fix</li>
 </ul>
 
-<p class="meta">Severity: low · Class: undefined behavior (not memory corruption) · CVE: none</p>
-<p style="margin-top:1.5rem">
-  <a href="https://github.com/Arsievert/cfgpack">Upstream repo</a> ·
-  <a href="https://github.com/Arsievert/cfgpack/issues/1">Tracker #1</a> ·
-  <a href="https://github.com/Arsievert/cfgpack/commit/b5e7cff">Fix commit</a> ·
-  <a href="https://github.com/jokeez/hackme/blob/main/docs/OSS_CVE_HUNT.md">HackMe methodology</a>
+<h2 class="sec">Verify it yourself</h2>
+<p class="meta">The reproducing input is above. It only fires on the pre-fix revision <code>957385a</code>; on current master the accumulator is <code>uint64_t</code> and the same bytes decode cleanly &mdash; which is how you can check the fix is real rather than take our word for it.</p>
+
+<p class="meta" style="margin-top:1.5rem">Severity: low &middot; class: undefined behavior &middot; CVE: none</p>
+<p style="margin-top:1rem">
+  <a href="https://github.com/Arsievert/cfgpack">Upstream repo</a> &middot;
+  <a href="https://github.com/Arsievert/cfgpack/issues/1">Tracker #1</a> &middot;
+  <a href="https://github.com/Arsievert/cfgpack/commit/b5e7cff">Fix commit</a> &middot;
+  <a href="https://github.com/jokeez/hackme/blob/main/docs/OSS_CVE_HUNT.md">Methodology</a>
 </p>
-<footer>HackMe Network · coordinated disclosure · research that lands upstream</footer>
+<footer>HackMe Network &middot; coordinated disclosure &middot; research that lands upstream</footer>
 </div></body></html>

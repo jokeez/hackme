@@ -48,14 +48,14 @@
     <section class="hero glass hero-small oss-hub-hero">
       <p class="kicker">Tier-D · coordinated disclosure</p>
       <h1>OSS CVE case studies</h1>
-      <p class="hero-copy">Real upstream Tier-D ASAN hunts. Cases move from <em>hold</em> → <em>triage</em> → <em>fixed</em> → <em>published</em>.
-        Repro and CVE IDs appear only after coordinated disclosure.</p>
-      <div class="oss-policy"><strong>Public policy:</strong> We show pipeline activity and case status now; technical PoC and CVE numbers only after maintainer fix or agreed publish window.</div>
+      <p class="hero-copy">Real upstream Tier-D hunts. Cases move from <em>hold</em> → <em>triage</em> → <em>fixed</em> → <em>published</em>.
+        Two are published in full &mdash; function, source line, cause and the reproducing bytes &mdash; because the fixes landed.</p>
+      <div class="oss-policy"><strong>Public policy:</strong> status is public from the start; a reproducing input is published only once a fix has landed &mdash; not merely when a report is closed. One case here was closed by its maintainer without a fix, so its repro stays withheld.</div>
       <div class="oss-hub-stats">
         <span><b>5</b> tracked cases</span>
-        <span><b>2</b> in disclosure</span>
-        <span><b>1</b> closed wontfix</span>
-        <span><b>0</b> published</span>
+        <span><b>2</b> fixed upstream</span>
+        <span><b>2</b> reports published</span>
+        <span><b>1</b> declined by maintainer</span>
       </div>
     </section>
 
@@ -63,36 +63,36 @@
       <div class="oss-case-grid">
 <article class="case-card status-fixed">
   <div class="case-head">
-    <span class="badge" style="border-color:#00d1ff;color:#00d1ff">Fix merged — publishing soon</span>
+    <span class="badge" style="border-color:#4ade80;color:#4ade80">Fixed &mdash; report published</span>
     <span class="tier">oss_cve</span>
   </div>
   <h2><a href="./cases/cfgpack.html">Arsievert/cfgpack</a></h2>
   <p class="component">MessagePack decode (int64)</p>
-  <p class="summary">HackMe Tier-D fuzz found UBSan on MessagePack int64 decode (0xd3 path): signed left-shift overflow in msgpack.c:294. Reported as cfgpack#1; maintainer fixed in b5e7cff. No ASAN heap corruption — UB hardening, not a CVE.</p>
+  <p class="summary">Signed left-shift overflow decoding a MessagePack int64 (<code>0xd3</code> path) at msgpack.c:294. Reported as cfgpack#1; fixed in b5e7cff by accumulating in <code>uint64_t</code>. The full report, including the 23 reproducing bytes, is on the case page.</p>
   
   <p class="meta">UBSan — signed integer overflow in cfgpack_msgpack_decode_int64 (not CVE-class) · wave wave2</p>
   <a class="case-link" href="./cases/cfgpack.html">Case page →</a>
 </article>
-<article class="case-card status-triage">
+<article class="case-card status-fixed">
   <div class="case-head">
-    <span class="badge" style="border-color:#ffc107;color:#ffc107">Awaiting maintainer</span>
+    <span class="badge" style="border-color:#4ade80;color:#4ade80">Fixed &mdash; report published</span>
     <span class="tier">oss_cve</span>
   </div>
   <h2><a href="./cases/centijson.html">mity/centijson</a></h2>
   <p class="component">JSON DOM parser</p>
-  <p class="summary">Upstream JSON parse edge case identified via Tier-D ASAN hunt. Maintainer contacted; full repro withheld until triage.</p>
+  <p class="summary">Two findings in the DOM value path: a null pointer passed to <code>memcpy</code> for an empty string value. Reported as #13 and #16, both closed completed; the fix merged as PR #14. Trigger is <code>{"":1}</code>.</p>
   
-  <p class="meta">UBSan — memory safety (null deref class) · wave wave1</p>
+  <p class="meta">UBSan — null pointer passed to memcpy (no CVE) · waves wave1, wave9</p>
   <a class="case-link" href="./cases/centijson.html">Case page →</a>
 </article>
-<article class="case-card status-triage">
+<article class="case-card status-closed_declined">
   <div class="case-head">
-    <span class="badge" style="border-color:#ffc107;color:#ffc107">Awaiting maintainer</span>
+    <span class="badge" style="border-color:#ffc107;color:#ffc107">Closed &mdash; declined</span>
     <span class="tier">oss_cve</span>
   </div>
   <h2><a href="./cases/libucl.html">vstakhov/libucl</a></h2>
   <p class="component">UCL/JSON configuration parser</p>
-  <p class="summary">Tier-D hunt surfaced UBSan on parser teardown path. Reported upstream as libucl#396; maintainer closed as not CVE-class. Full repro withheld until publish window.</p>
+  <p class="summary">A destructor called through a function pointer of the wrong type in <code>ucl_hash_destroy</code>. Reported as libucl#396; closed by the maintainer as not CVE-class, with no fix. Still reproduces, so the repro stays withheld.</p>
   
   <p class="meta">UBSan — C undefined behavior (callback typing) · wave wave2</p>
   <a class="case-link" href="./cases/libucl.html">Case page →</a>

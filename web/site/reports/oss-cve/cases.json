@@ -1,20 +1,20 @@
 {
-  "updated": "2026-06-30",
+  "updated": "2026-12-05",
   "cases": [
     {
       "id": "centijson",
       "slug": "centijson",
       "project": "mity/centijson",
-      "status": "triage",
+      "status": "fixed",
       "severity": "medium",
       "cve_id": null,
-      "published_at": null
+      "published_at": "2026-12-05"
     },
     {
       "id": "libucl",
       "slug": "libucl",
       "project": "vstakhov/libucl",
-      "status": "triage",
+      "status": "closed_declined",
       "severity": "low",
       "cve_id": null,
       "published_at": null
@@ -26,7 +26,7 @@
       "status": "fixed",
       "severity": "low",
       "cve_id": null,
-      "published_at": null
+      "published_at": "2026-12-05"
     },
     {
       "id": "mxml",

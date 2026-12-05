@@ -264,3 +264,28 @@ func TestTextInputRenderingIsLossless(t *testing.T) {
 		t.Fatalf("literal backslash must be escaped: %q", InputView([]byte(`a\xff`)))
 	}
 }
+
+// With no llvm-symbolizer installed — the common case on a plain machine — UBSan
+// prints one line and nothing else: no banner, no frames, no SUMMARY. That line
+// has to carry the whole finding on its own.
+func TestBareUBSanLineStandsAlone(t *testing.T) {
+	raw := "/clones/cfgpack/src/msgpack.c:294:24: runtime error: " +
+		"left shift of 56199766575023060 by 8 places cannot be represented in type 'int64_t' (aka 'long')\n"
+
+	e := Explain(raw, Options{SourceRoot: "/clones/cfgpack"})
+
+	if e.Sanitizer != "ubsan" || e.Kind != "undefined-behavior" {
+		t.Fatalf("a runtime error line implies ubsan: %q %q", e.Sanitizer, e.Kind)
+	}
+	if e.Crash == nil || e.Crash.File != "src/msgpack.c" || e.Crash.Line != 294 || e.Crash.Col != 24 {
+		t.Fatalf("location should come from the line itself: %+v", e.Crash)
+	}
+	if !strings.Contains(e.Headline, "left shift of 56199766575023060") {
+		t.Fatalf("headline: %q", e.Headline)
+	}
+	for _, u := range e.Unknowns {
+		if strings.Contains(u, "fault kind is unknown") {
+			t.Fatalf("kind was established, it must not still be listed as a gap: %v", e.Unknowns)
+		}
+	}
+}

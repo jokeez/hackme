@@ -84,7 +84,10 @@ var (
 	reSummary  = regexp.MustCompile(`(?m)^\s*SUMMARY:\s*(\w+):\s*([a-zA-Z0-9_-]+)(?:\s+(\S+?))?(?:\s+in\s+(\S+))?\s*$`)
 	reFrameIdx = regexp.MustCompile(`(?m)^\s*#(\d+)\s`)
 	// "src/cutils.c:119:19: runtime error: signed integer overflow: ..."
-	reRuntimeErr = regexp.MustCompile(`(?m)^.*?runtime error:\s*(.+?)\s*$`)
+	// Group 1 is the location when the line carries one, group 2 the message.
+	// Plain UBSan output is often ONLY this line: with no symbolizer installed
+	// there is no stack and no SUMMARY, so it has to stand on its own.
+	reRuntimeErr = regexp.MustCompile(`(?m)^\s*(\S+?:\d+(?::\d+)?)?:?\s*runtime error:\s*(.+?)\s*$`)
 )
 
 // sanitizerName maps ASAN's banner word to a short label.
@@ -344,7 +347,28 @@ func Explain(raw string, opt Options) Explanation {
 			"the stack did not symbolize, so there is no function or line — rebuild the target with -g and llvm-symbolizer on PATH")
 	}
 	if m := reRuntimeErr.FindStringSubmatch(raw); m != nil {
-		e.Detail = strings.TrimSpace(m[1])
+		e.Detail = strings.TrimSpace(m[2])
+		// UBSan names neither itself nor the fault kind on this line, but the line
+		// only exists because UBSan printed it.
+		if e.Sanitizer == "" {
+			e.Sanitizer = "ubsan"
+		}
+		if e.Kind == "" {
+			e.Kind = "undefined-behavior"
+			// This was counted as a gap a moment ago; it no longer is.
+			e.Unknowns = dropUnknown(e.Unknowns, "fault kind is unknown")
+		}
+		if m[1] != "" && (e.Crash == nil || !e.Crash.Symbolized()) {
+			if fm := reFileLine.FindStringSubmatch(m[1]); fm != nil {
+				rf := Frame{File: strings.TrimSpace(fm[1])}
+				rf.Line, _ = strconv.Atoi(fm[2])
+				if fm[3] != "" {
+					rf.Col, _ = strconv.Atoi(fm[3])
+				}
+				rf.File = relTo(rf.File, opt.SourceRoot)
+				e.Crash = &rf
+			}
+		}
 	}
 	// Only a memory error has a read/write to be missing. UBSan and leaks do not,
 	// and listing it for them turns the honest-gaps section into noise.
@@ -407,6 +431,17 @@ func headline(e Explanation) string {
 		return fmt.Sprintf("The target hit %s%s.", phrase, where)
 	}
 	return fmt.Sprintf("The code%s %s (%s).", where, what, kind)
+}
+
+// dropUnknown removes a gap that a later, better source has since filled.
+func dropUnknown(list []string, substr string) []string {
+	out := list[:0]
+	for _, u := range list {
+		if !strings.Contains(u, substr) {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // memoryFault reports whether the kind is an out-of-bounds or lifetime error,

@@ -14,15 +14,14 @@ footer{margin-top:2.5rem;font-size:.75rem;color:#6b8099}
 </style></head><body><div class="wrap">
 <p><a href="../index.html">← OSS CVE cases</a></p>
 <h1>vstakhov/libucl</h1>
-<p class="sub">UCL/JSON configuration parser · Reported — awaiting maintainer</p>
-<span class="badge">Awaiting maintainer</span>
-<p style="margin-top:1.25rem">Tier-D hunt surfaced UBSan on parser teardown path. Reported upstream as libucl#396; maintainer closed as not CVE-class. Full repro withheld until publish window.</p>
+<p class="sub">UCL/JSON configuration parser &middot; reported &middot; closed by maintainer, not CVE-class</p>
+<span class="badge">Closed &mdash; declined</span>
+<p style="margin-top:1.25rem">A Tier-D hunt surfaced UBSan on the parser teardown path: <code>ucl_hash_destroy</code> calls a destructor through a function pointer of the wrong type. Reported as <a href="https://github.com/vstakhov/libucl/issues/396">libucl#396</a>; the maintainer closed it as not CVE-class. No fix was applied, and the finding still reproduces on a checkout from 2026-10-07.</p>
 <p class="meta">UBSan — C undefined behavior (callback typing) · severity low · oss_cve</p>
 
-<h2>Timeline</h2><ul class="timeline"><li><strong>Reported:</strong> 2026-06-25</li></ul>
+<h2>Timeline</h2><ul class="timeline"><li><strong>Reported</strong> 2026-06-25 &mdash; <a href="https://github.com/vstakhov/libucl/issues/396">#396</a></li><li><strong>Closed by maintainer</strong> 2026-06-26 &mdash; declined as not CVE-class</li><li><strong>Re-checked</strong> 2026-12-05 &mdash; still reproduces on the current checkout</li></ul>
 <div class="hold-box">
-  <p><strong>Reproduction withheld</strong> — coordinated disclosure. Full PoC, stack traces, and CVE assignment
-  appear here after upstream fix or agreed publish date.</p>
+  <p><strong>Repro withheld.</strong> The maintainer declined this as not security-class and no fix was applied, so the behaviour is still present upstream. We publish the location and the class, not a reproducing input: the embargo ends when a fix lands, not when a report is closed.</p>
 </div>
 <p style="margin-top:1.5rem"><a href="https://github.com/vstakhov/libucl">Upstream repo</a> · <a href="https://github.com/vstakhov/libucl/issues/396">Tracker issue</a></p>
 <footer>HackMe Network · <a href="https://github.com/jokeez/hackme/blob/main/docs/OSS_CVE_HUNT.md">methodology</a></footer>
