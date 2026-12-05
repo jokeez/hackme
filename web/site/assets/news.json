@@ -1,6 +1,47 @@
 {
   "items": [
     {
+      "id": "2026-12-05-what-hackme-offers",
+      "date": "2026-12-05",
+      "title": "Everything HackMe offers, including what is not ready",
+      "summary": "Most people arrive through the fuzzing and assume that is the whole product. It is not. You can mine HMC on the public pool and accrue SUP on top of it, take a standing bug bounty, join the winter season, buy Dig and Hunt against your own C/C++ library, or trade on the soft-launch desk. HMS proof-of-storage exists but is prelaunch.",
+      "impact": "Two things are said here rather than discovered later. HMC has no external market: it is not listed anywhere you can sell it, and what it buys today is Dig and Hunt time on our own pool. And the volume on the desk is our own market maker — real ledger fills, but operator inventory, not organic user flow, and we do not advertise it as market volume. The bug bounty pays 500 HMC a month for Low, Medium and Informational, with High and Critical paid outside that cap so a serious finding never waits for next month's budget.",
+      "action": "Mining and SUP: https://hackme.tech/coins.html . Bug bounty policy and the hall: https://hackme.tech/security-rewards.html . The winter season, open now until 10 January: https://hackme.tech/frost-hash-27.html . Fuzzing as a service, including the closed-source path where you compile the harness and your source never reaches us: https://hackme.tech/orders.html . HMS is prelaunch — the season pays 100 HMC x 4 to the first people who bring it up and file what breaks.",
+      "tags": [
+        "announcement",
+        "programme",
+        "mining",
+        "sup",
+        "bounty",
+        "orders",
+        "hms"
+      ],
+      "status": "published",
+      "featured": true,
+      "social": {
+        "lead": "HackMe is not only a fuzzer. Mining, SUP, a standing bug bounty, the winter season, fuzzing as a service, and a soft-launch desk.",
+        "bullets": [
+          "Mine HMC on the public pool, accrue SUP only while mining honestly",
+          "Bug bounty 500 HMC/month — High and Critical paid outside the cap",
+          "Frost Hash ’27 open now through 10 January, 6,000 HMC",
+          "Buy Dig and Hunt on your own library — closed source supported",
+          "HMS proof-of-storage is prelaunch and nothing circulates"
+        ],
+        "body": "**Everything HackMe offers**\n\nMine HMC on the public pool and accrue SUP on top of it. Take the standing bug bounty: 500 HMC a month, with High and Critical paid outside the cap. Join Frost Hash '27, open now to 10 January. Buy Dig and Hunt against your own C/C++ library — closed source included, you compile the harness and we never see your code. Trade HMC, SUP and USDT on the soft-launch desk.\n\nSaid plainly: HMC has no external market, and the desk's volume is our own market maker.\n\nhttps://hackme.tech"
+      },
+      "telegram": {
+        "headline": "Everything HackMe offers",
+        "body": "**HackMe is not only a fuzzer**\n\n⛏️ Mine HMC on the public pool · 🎁 accrue SUP only while mining honestly · 🔎 bug bounty 500 HMC/month, High and Critical outside the cap · ❄️ Frost Hash '27 open to 10 January · 🧪 buy Dig and Hunt on your own library, closed source supported · 💱 soft-launch desk for HMC, SUP, USDT.\n\n⚠️ HMC has no external market, and desk volume is our own market maker. HMS is prelaunch.\n\nhttps://hackme.tech"
+      },
+      "links": {
+        "coins": "https://hackme.tech/coins.html",
+        "bounty": "https://hackme.tech/security-rewards.html",
+        "season": "https://hackme.tech/frost-hash-27.html",
+        "orders": "https://hackme.tech/orders.html",
+        "news": "https://hackme.tech/news.html#2026-12-05-what-hackme-offers"
+      }
+    },
+    {
       "id": "2026-12-04-frost-hash-27-opens",
       "date": "2026-12-04",
       "title": "Frost Hash '27 opens on 5 December",
@@ -15,7 +56,7 @@
         "bounty"
       ],
       "status": "published",
-      "featured": true,
+      "featured": false,
       "social": {
         "lead": "Frost Hash '27 opens 5 December: twelve upstream C libraries, 6,000 HMC ceiling, five weeks.",
         "bullets": [

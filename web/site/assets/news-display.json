@@ -1,6 +1,24 @@
 {
   "items": [
     {
+      "id": "2026-12-05-what-hackme-offers",
+      "date": "2026-12-05",
+      "title": "Everything HackMe offers, including what is not ready",
+      "summary": "Most people arrive through the fuzzing and assume that is the whole product. It is not. You can mine HMC on the public pool and accrue SUP on top of it, take a standing bug bounty, join the winter season, buy Dig and Hunt against your own C/C++ library, or trade on the soft-launch desk. HMS proof-of-storage exists but is prelaunch.",
+      "impact": "Two things are said here rather than discovered later. HMC has no external market: it is not listed anywhere you can sell it, and what it buys today is Dig and Hunt time on our own pool. And the volume on the desk is our own market maker — real ledger fills, but operator inventory, not organic user flow, and we do not advertise it as market volume. The bug bounty pays 500 HMC a month for Low, Medium and Informational, with High and Critical paid outside that cap so a serious finding never waits for next month's budget.",
+      "action": "Mining and SUP: https://hackme.tech/coins.html . Bug bounty policy and the hall: https://hackme.tech/security-rewards.html . The winter season, open now until 10 January: https://hackme.tech/frost-hash-27.html . Fuzzing as a service, including the closed-source path where you compile the harness and your source never reaches us: https://hackme.tech/orders.html . HMS is prelaunch — the season pays 100 HMC x 4 to the first people who bring it up and file what breaks.",
+      "tags": [
+        "announcement",
+        "programme",
+        "mining",
+        "sup",
+        "bounty",
+        "orders",
+        "hms"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-12-04-frost-hash-27-opens",
       "date": "2026-12-04",
       "title": "Frost Hash '27 opens on 5 December",
