@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"hackme/internal/fuzzupstream"
+
+	"hackme/internal/crashexplain"
 )
 
 // localInventoryTickWallSec is one libFuzzer session per autorun tick for a customer's own
@@ -94,6 +96,10 @@ func localInventoryTick(ctx context.Context, repoRoot string, cfg map[string]any
 			cf.SanitizerSubtype = info.Subtype
 			cf.SanitizerLabel = info.Label
 			cf.Tail = tail
+			// tail is the replayed sanitizer text here; cf.Sanitizer holds only the class.
+			ex := crashexplain.Explain(tail, crashexplain.Options{})
+			cf.Explanation = &ex
+			cf.Brief = ex.Report(crashexplain.ReportOptions{Target: targetID, Input: data})
 		}
 		rep.Crashes = append(rep.Crashes, cf)
 	}

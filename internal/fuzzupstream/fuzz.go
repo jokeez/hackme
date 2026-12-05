@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+
+	"hackme/internal/crashexplain"
 )
 
 // RunInput executes bin with stdin data; returns crash info.
@@ -482,6 +484,17 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 			CWE:              t.CWE,
 			Disclosure:       "HOLD — responsible disclosure to upstream maintainer before publish",
 		}
+		// Explain here rather than at render time: the source the snippet quotes is
+		// checked out on this machine and gone by the time anyone reads the report.
+		ex := crashexplain.Explain(info.Raw, crashexplain.Options{SourceRoot: rep.ClonePath})
+		cf.Explanation = &ex
+		cf.Brief = ex.Report(crashexplain.ReportOptions{
+			Target:  t.ID,
+			Repo:    t.Repo,
+			Input:   input,
+			Trimmed: cf.Trimmed,
+			FullLen: origLen,
+		})
 		rep.Crashes = append(rep.Crashes, cf)
 	}
 	rep.ElapsedSec = time.Since(start).Seconds()
