@@ -39,6 +39,27 @@ Shadow bytes around the buggy address:`
 		}
 	}
 
+	// A source path is evidence about where, not about what. Review on #181
+	// caught this: a use-after-free whose stack frame happens to sit in a file
+	// named global-buffer-overflow.cc must keep its own diagnosis.
+	framed := `==1==ERROR: AddressSanitizer: heap-use-after-free on address 0x1
+    #0 0x55 in parse /src/global-buffer-overflow.cc:12
+SUMMARY: AddressSanitizer: heap-use-after-free (/bin/x+0x1) in parse`
+	got, ok = ClassifySanitizerOutput(framed)
+	if !ok || got.Subtype != "use-after-free" {
+		t.Fatalf("subtype = %q (ok=%v), want use-after-free — a filename must not rename the diagnosis", got.Subtype, ok)
+	}
+
+	// The same trick in the other direction: a genuine global overflow whose
+	// frame sits in a file named after another class.
+	framed2 := `==1==ERROR: AddressSanitizer: global-buffer-overflow on address 0x1
+    #0 0x55 in copy /src/heap-use-after-free.c:7
+SUMMARY: AddressSanitizer: global-buffer-overflow (/bin/x+0x1) in copy`
+	got, ok = ClassifySanitizerOutput(framed2)
+	if !ok || got.Subtype != "global-buffer-overflow" {
+		t.Fatalf("subtype = %q (ok=%v), want global-buffer-overflow", got.Subtype, ok)
+	}
+
 	// And an ASAN report it cannot place must say so rather than guess "stack"
 	// off the trace.
 	vague := "SUMMARY: AddressSanitizer: something-new-we-do-not-know\n    #0 in frame\nstack trace follows"

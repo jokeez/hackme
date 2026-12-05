@@ -172,12 +172,53 @@ func asanOptions(detectLeaks bool) string {
 }
 
 // ClassifySanitizerOutput parses full harness output into class/subtype/tier.
+// asanDiagnosticKinds returns what AddressSanitizer named on its own ERROR and
+// SUMMARY lines, lowercased - "heap-use-after-free", "global-buffer-overflow"
+// and so on. Everything else in a report, stack frames and source paths
+// included, is evidence about where, not about what.
+func asanDiagnosticKinds(low string) []string {
+	const marker = "addresssanitizer:"
+	var out []string
+	for i := 0; ; {
+		j := strings.Index(low[i:], marker)
+		if j < 0 {
+			break
+		}
+		rest := low[i+j+len(marker):]
+		rest = strings.TrimLeft(rest, " \t")
+		end := strings.IndexAny(rest, " \t\r\n")
+		if end < 0 {
+			end = len(rest)
+		}
+		if kind := strings.TrimSpace(rest[:end]); kind != "" {
+			out = append(out, kind)
+		}
+		i += j + len(marker)
+	}
+	return out
+}
+
 func ClassifySanitizerOutput(blob string) (info SanitizerInfo, ok bool) {
 	blob = strings.TrimSpace(blob)
 	if blob == "" {
 		return SanitizerInfo{}, false
 	}
 	low := strings.ToLower(blob)
+
+	// What the sanitizer actually called it, taken from its own diagnostic
+	// lines rather than from anywhere in the blob. A stack frame can carry a
+	// path like /src/global-buffer-overflow.cc, and a whole-blob substring
+	// match would read that filename as the diagnosis and rename somebody
+	// else's use-after-free.
+	kinds := asanDiagnosticKinds(low)
+	kindHas := func(sig string) bool {
+		for _, k := range kinds {
+			if strings.Contains(k, sig) {
+				return true
+			}
+		}
+		return false
+	}
 
 	// ASAN memory safety first (bounty lane).
 	for _, pair := range []struct {
@@ -196,7 +237,14 @@ func ClassifySanitizerOutput(blob string) (info SanitizerInfo, ok bool) {
 		{"attempting double-free", "double-free"},
 		{"segv on unknown address", "segv-unknown"},
 	} {
-		if strings.Contains(low, pair.sig) {
+		// Prefer the diagnostic kind; fall back to the blob only when the
+		// report carries no recognisable ASAN diagnostic line at all, which is
+		// how older captures and trimmed logs arrive.
+		hit := kindHas(pair.sig)
+		if len(kinds) == 0 {
+			hit = strings.Contains(low, pair.sig)
+		}
+		if hit {
 			return SanitizerInfo{
 				Class: "asan", Subtype: pair.subtype, Raw: pair.sig, Security: true,
 			}, true
