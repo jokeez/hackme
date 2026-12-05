@@ -34,6 +34,7 @@ import collections
 import hashlib
 import json
 import os
+import subprocess
 import re
 import sys
 from pathlib import Path
@@ -49,7 +50,35 @@ skip_dirs = {
     "adapters", "bounty-lab", ".venv-deploy", ".wip", ".deps", ".idea", ".vscode",
 }
 source_ext = {".go", ".sh", ".md", ".html", ".js", ".ts", ".css", ".json", ".yml", ".yaml"}
+
+def git_ignored(paths):
+    """Paths git ignores, asked once.
+
+    skip_dirs carries two-component entries like "scripts/local", and the filter
+    below compares against single path components, so those entries never matched
+    anything: the stated intent - "never fail the public quality gate on
+    local-only trees" - was not happening. A developer with a local copy of an
+    ignored script got a FAIL that CI never sees, which is the fastest way to
+    teach people to stop running the gate.
+
+    Asking git is also the honest test. A file the repository ignores is not part
+    of the public tree this gate judges, whatever its path looks like.
+    """
+    if not paths:
+        return set()
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "--stdin"],
+            input="\n".join(paths), capture_output=True, text=True, timeout=120,
+        )
+    except Exception:
+        return set()   # no git, or it failed: judge everything, as before
+    if proc.returncode not in (0, 1):   # 1 = nothing ignored
+        return set()
+    return {ln.strip() for ln in proc.stdout.splitlines() if ln.strip()}
+
 def walk_source_files():
+    cand = []
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in skip_dirs]
         for fn in fns:
@@ -59,7 +88,12 @@ def walk_source_files():
                 continue
             if p.suffix.lower() not in source_ext:
                 continue
-            yield p, rel
+            cand.append((p, rel))
+    ignored = git_ignored([rel for _, rel in cand])
+    for p, rel in cand:
+        if rel in ignored:
+            continue
+        yield p, rel
 
 files = list(walk_source_files())
 
