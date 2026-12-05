@@ -336,6 +336,11 @@
     .dl-after .subtle { font-size: 0.84rem; }
     .dl-after code { color: var(--dl-mint); font-size: 0.8rem; }
 
+    /* Grid/flex children default to min-width:auto, so one wide child pushed these
+       sections past the container and gave the page a 26px sideways scroll at ~768px. */
+    .dl-hero,
+    .dl-section { min-width: 0; max-width: 100%; }
+
     .dl-section {
       margin-top: 1.15rem;
       padding: 1.25rem 1.3rem 1.35rem;

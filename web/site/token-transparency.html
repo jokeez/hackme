@@ -124,8 +124,13 @@
         </li>
         <li>
           Verify the whole chain of checkpoints yourself:
-          <code>go run ./cmd/checkpoint verify -dir ../hackme-checkpoints/checkpoints -signer HMC-dfc143732a1fc3bc -api https://hackme.tech/pool/api</code>
-          <span class="muted">The <code>-api</code> part is what compares the checkpoints against the live chain. Without it you only confirm the files agree with each other, which a node serving a different history would also pass.</span>
+<pre class="code-block"><code>go run ./cmd/checkpoint verify \
+  -dir ../hackme-checkpoints/checkpoints \
+  -signer HMC-dfc143732a1fc3bc \
+  -api https://hackme.tech/pool/api</code></pre>
+          <span class="muted">The <code>-api</code> part is what compares the checkpoints against the
+          live chain. Without it you only confirm the files agree with each other, which a node
+          serving a different history would also pass.</span>
         </li>
         <li>Step-by-step guide, the file format and the signer identity live in that repository.</li>
       </ul>
