@@ -4,9 +4,16 @@
 <title>HackMe Network News</title>
 <link>https://hackme.tech/news.html</link>
 <description>Official HackMe pool, release, and research notices.</description>
-<lastBuildDate>Fri, 04 Dec 2026 13:20:49 +0000</lastBuildDate>
+<lastBuildDate>Sat, 05 Dec 2026 05:51:50 +0000</lastBuildDate>
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
+<item>
+<title>Everything HackMe offers, including what is not ready</title>
+<link>https://hackme.tech/news.html#2026-12-05-what-hackme-offers</link>
+<guid isPermaLink="false">2026-12-05-what-hackme-offers</guid>
+<pubDate>Sat, 05 Dec 2026 00:00:00 +0000</pubDate>
+<description>Most people arrive through the fuzzing and assume that is the whole product. It is not. You can mine HMC on the public pool and accrue SUP on top of it, take a standing bug bounty, join the winter season, buy Dig and Hunt against your own C/C++ library, or trade on the soft-launch desk. HMS proof-of-storage exists but is prelaunch.</description>
+</item>
 <item>
 <title>Frost Hash &#x27;27 opens on 5 December</title>
 <link>https://hackme.tech/news.html#2026-12-04-frost-hash-27-opens</link>
@@ -279,13 +286,6 @@
 <guid isPermaLink="false">2026-07-22-github-release-rc12w</guid>
 <pubDate>Wed, 22 Jul 2026 00:00:00 +0000</pubDate>
 <description>New download channel: wallet Activity tab (counterparty rollup, In/Out filter, CSV export, address labels), cleaner HMC/SUP/Transfer/Earnings UX, audit remediation on hub (dual-ledger, payout lock, admin bind, Stratum HMAC). Win/Linux + fuzz CLI + HackMe OS ISO rebuilt; SHA256 on GitHub + hackme.tech.</description>
-</item>
-<item>
-<title>OSS CVE Watch · libheif Day 1/14 · 2.11M libFuzzer exec · CLEAN</title>
-<link>https://hackme.tech/news.html#2026-07-22-oss-cve-watch-libheif-day01-libfuzzer</link>
-<guid isPermaLink="false">2026-07-22-oss-cve-watch-libheif-day01-libfuzzer</guid>
-<pubDate>Wed, 22 Jul 2026 00:00:00 +0000</pubDate>
-<description>libheif Day 1: 8.0h libFuzzer, 2,107,814 exec at ~73/s. Corpus 1935, 7529 coverage edges. ASAN=0 — CLEAN.</description>
 </item>
 </channel>
 </rss>
