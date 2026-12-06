@@ -15,17 +15,32 @@ mkdir -p "$INSTALL/logs/bootstrap" "$(dirname "$STATE")"
 
 # Rotate ASAN-shaped Hunt targets — prefer high-yield / media / interpreters / parsers.
 # Timer places package defaults (omit tiny shards); bots still pass shards for lite.
-# Rotation criterion: the target must NOT already be fuzzed continuously by OSS-Fuzz.
-# Measured 2026-11-25 against github.com/google/oss-fuzz/projects: 5 of the previous 12
-# (pcre2, hiredis, libucl, miniz, lz4) are OSS-Fuzz projects, so 42% of the hub's own
-# fuzzing budget was spent where Google's fleet runs around the clock. A 400 s libxml2
-# session here produced 2297 edges and zero findings — that is the expected outcome on a
-# saturated target, and it is not where this network can earn anything.
-# The replacements are uncovered, reuse-ready and vendored widely (uriparser in distros;
-# mxml, jsmn, tinycbor, yyjson copied into countless projects). Re-check with the
-# projects listing before editing: coverage changes when someone upstreams a target.
-TARGETS=(minimp3 stb_image oniguruma picohttpparser heatshrink duktape quickjs uriparser mxml yyjson jsmn tinycbor)
-PKGS=(hunt_heavy hunt_heavy hunt_heavy hunt_heavy hunt_standard hunt_standard hunt_heavy hunt_heavy hunt_heavy hunt_standard hunt_standard hunt_standard)
+#
+# Two rotation criteria, in this order:
+#
+#  1. The target must NOT already be fuzzed continuously by OSS-Fuzz. The 2026-11-25 pass
+#     dropped pcre2, hiredis, libucl, miniz and lz4 for this reason, but put uriparser,
+#     yyjson, quickjs and stb_image in their place and called them uncovered. Re-measured
+#     2026-12-06 against the live projects tree of github.com/google/oss-fuzz (1416
+#     projects; `stb` covers both stb_image and stb_vorbis): all four ARE OSS-Fuzz
+#     projects, so a third of the rotation was still spending this pool's budget where
+#     Google's fleet runs around the clock. Do not take the previous list's word for
+#     coverage — read the tree. Uncovered today, and kept: mjson, parson, cwalk, minimp3,
+#     cj5, gpslib, wren, mxml, picohttpparser, heatshrink, mpack, microtar.
+#
+#  2. The harness must be known to execute real code. A catalog entry that builds is not
+#     enough: on 2026-12-06 thirteen cached `*-libfuzzer-asan` binaries were byte-identical
+#     in size (1995744) and every one of them reported `cov: 3 ft: 3` after 50k runs — a
+#     driver that compiles and exercises nothing. Those are stub builds, not evidence.
+#     Each target below either measured live coverage locally (mjson 461 edges, parson 465,
+#     cwalk 213, cj5 394, minimp3) or has completed thousands of paid pool shards. Never
+#     add a target to this rotation on the strength of a build alone — it would place a
+#     funded campaign that no worker can make progress on.
+#
+# Never-hunted-before targets lead the list: mjson, parson and cwalk had zero pool runs
+# across all 1166 campaigns before 2026-12-06.
+TARGETS=(mjson parson cwalk minimp3 cj5 gpslib wren mxml picohttpparser heatshrink mpack microtar)
+PKGS=(hunt_standard hunt_standard hunt_standard hunt_standard hunt_standard hunt_standard hunt_heavy hunt_heavy hunt_heavy hunt_standard hunt_standard hunt_standard)
 SHARDS=(0 0 0 0 0 0 0 0 0 0 0 0)
 IDX=0
 if [[ -f "$STATE" ]]; then
