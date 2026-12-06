@@ -10,6 +10,13 @@ on:
 permissions:
   contents: read
 
+# A second push to the same pull request supersedes the first. Without this the
+# old run keeps all five jobs going to completion and nobody ever reads them.
+# Never cancel on main: those runs are the record for a merged commit.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-test-static-lang:
     # Pin 24.04: ubuntu-latest floated to 26.04 where Playwright has no chromium builds.
@@ -56,15 +63,6 @@ jobs:
       - name: Go vet
         run: go vet ./...
 
-      - name: govulncheck
-        env:
-          # Allow downloading the go.mod toolchain patch if runner pins older 1.26.x.
-          GOTOOLCHAIN: auto
-        run: |
-          go version
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
-
       - name: Go test + coverage (gate, exclude fuzzupstream)
         env:
           # Hermetic Hunt lease math even if runner env bleeds coverage-engine=0.
@@ -95,8 +93,16 @@ jobs:
       #
       # Symbol-level: an advisory against a module nothing here calls does not fail
       # the build, only something this code can actually reach.
+      #
+      # This used to run twice in this job, under two names, installing the tool
+      # from @latest both times.
       - name: Vulnerability scan
+        env:
+          # Allow downloading the go.mod toolchain patch if the runner pins an
+          # older 1.26.x.
+          GOTOOLCHAIN: auto
         run: |
+          go version
           go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
 
@@ -119,6 +125,7 @@ jobs:
         run: go test ./internal/fuzzupstream/ -count=1 -timeout 35m
   coordinator-unit:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -135,6 +142,7 @@ jobs:
   ui-e2e:
     # Playwright chromium packages are not published for ubuntu26 yet.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -153,6 +161,7 @@ jobs:
 
   windows-ootb:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Windows Dig/PoH OOTB honesty (no Hunt engines promised)
