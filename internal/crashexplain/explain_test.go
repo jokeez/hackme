@@ -289,3 +289,74 @@ func TestBareUBSanLineStandsAlone(t *testing.T) {
 		}
 	}
 }
+
+// The stored tail is the last 800 bytes of output. On a deep stack that window
+// holds frames and nothing else — no banner, no SUMMARY — while the finding
+// record already carries the classification. A real wren UBSan finding rendered
+// as "the sanitizer output could not be read" next to sanitizer_class=ubsan.
+func TestKnownClassificationFillsATruncatedTail(t *testing.T) {
+	framesOnly := `    #8 0x5ca200441a25  (/home/x/.cache/oss-cve-bin/wren.bin+0x158a25)
+    #9 0x729ec322a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)
+    #10 0x72`
+
+	bare := Explain(framesOnly, Options{})
+	if bare.Kind != "" {
+		t.Fatalf("precondition: the text alone should not name a kind, got %q", bare.Kind)
+	}
+
+	e := Explain(framesOnly, Options{
+		KnownSanitizer: "SUMMARY: UndefinedBehaviorSanitizer",
+		KnownKind:      "misaligned-pointer-use",
+	})
+	if e.Kind != "misaligned-pointer-use" {
+		t.Fatalf("kind should come from the caller: %q", e.Kind)
+	}
+	if !strings.Contains(strings.ToLower(e.Sanitizer), "undefinedbehavior") {
+		t.Fatalf("sanitizer should come from the caller: %q", e.Sanitizer)
+	}
+	// Where the fact came from must be stated — it is not in the text below it.
+	var said bool
+	for _, u := range e.Unknowns {
+		if strings.Contains(u, "run's own classification") {
+			said = true
+		}
+	}
+	if !said {
+		t.Fatalf("provenance of the kind must be declared: %v", e.Unknowns)
+	}
+	// And it must not also claim the kind is unknown.
+	for _, u := range e.Unknowns {
+		if strings.Contains(u, "fault kind is unknown") {
+			t.Fatalf("contradictory unknown kept: %v", e.Unknowns)
+		}
+	}
+}
+
+// A caller that hands Explain a classification line instead of the sanitizer
+// output gets an empty report. internal/fuzzupstream did exactly that — it
+// passed info.Raw ("SUMMARY: UndefinedBehaviorSanitizer", 35 characters) while
+// the stack sat in the adjacent tail field — so every upstream crash report read
+// "the sanitizer output could not be read". This pins the difference.
+func TestClassificationLineAloneExplainsNothing(t *testing.T) {
+	justTheLabel := Explain("SUMMARY: UndefinedBehaviorSanitizer", Options{})
+	if justTheLabel.Crash != nil {
+		t.Fatalf("a bare label cannot yield a fault site: %+v", justTheLabel.Crash)
+	}
+
+	realOutput := `    #0 0x4f1a2b in wrenCompile /src/wren/src/vm/wren_compiler.c:963:47
+    #1 0x4f2c3d in wrenInterpret /src/wren/src/vm/wren_vm.c:1204:9`
+	full := Explain(realOutput, Options{
+		SourceRoot:     "/src/wren",
+		KnownSanitizer: "SUMMARY: UndefinedBehaviorSanitizer",
+		KnownKind:      "null-deref",
+	})
+	if full.Crash == nil || full.Crash.File != "src/vm/wren_compiler.c" || full.Crash.Line != 963 {
+		t.Fatalf("the output should name the fault site: %+v", full.Crash)
+	}
+	if full.Crash.Function != "wrenCompile" {
+		t.Fatalf("function: %q", full.Crash.Function)
+	}
+	if full.Kind != "null-deref" {
+		t.Fatalf("kind should come from the caller's classification: %q", full.Kind)
+	}
+}

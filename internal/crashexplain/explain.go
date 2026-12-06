@@ -127,6 +127,15 @@ type Options struct {
 	// own code. Frames outside it (libc, the sanitizer runtime, the fuzz driver)
 	// are skipped when choosing the crash frame.
 	SourceRoot string
+
+	// KnownSanitizer and KnownKind carry a classification the caller already
+	// holds. The stored tail is the last 800 bytes of output, so on a deep stack
+	// the banner and the SUMMARY line are both cut off and nothing in the text
+	// names the fault — while the pipeline has already classified it. Without
+	// these, a real wren UBSan finding rendered as "the sanitizer output could
+	// not be read" next to a record that said sanitizer_class=ubsan.
+	KnownSanitizer string
+	KnownKind      string
 }
 
 // noiseFrame reports whether a frame belongs to machinery rather than the code
@@ -254,6 +263,18 @@ func Explain(raw string, opt Options) Explanation {
 		e.Sanitizer = sanitizerName(sum[1])
 		e.Kind = strings.ToLower(sum[2])
 	}
+	// Fall back to what the caller already knows before declaring the kind
+	// unknown: an 800-byte tail of a deep stack can contain frames and nothing
+	// else, while the finding record carries the classification.
+	if e.Sanitizer == "" && opt.KnownSanitizer != "" {
+		e.Sanitizer = sanitizerName(opt.KnownSanitizer)
+	}
+	if e.Kind == "" && opt.KnownKind != "" {
+		e.Kind = strings.ToLower(strings.TrimSpace(opt.KnownKind))
+		e.Unknowns = append(e.Unknowns,
+			"the stored output was truncated past the banner and SUMMARY line; the fault kind comes "+
+				"from the run's own classification, not from the text below")
+	}
 	if e.Kind == "" {
 		e.Unknowns = append(e.Unknowns, "neither an error banner nor a SUMMARY line, so the fault kind is unknown")
 	}
@@ -341,7 +362,17 @@ func Explain(raw string, opt Options) Explanation {
 	}
 
 	if e.Crash == nil {
-		e.Unknowns = append(e.Unknowns, "no stack frames in the report")
+		// "No stack frames" and "frames with no symbols" are different answers for
+		// whoever has to act on this. Raw frame lines still carry addresses and a
+		// BuildId, which a maintainer can symbolize themselves; saying there are
+		// none tells them not to bother.
+		if n := len(reFrameIdx.FindAllStringIndex(raw, -1)); n > 0 {
+			e.Unknowns = append(e.Unknowns, fmt.Sprintf(
+				"%d stack frames are present but none carry a file or function — addresses and BuildId "+
+					"are in the raw output below and can be symbolized against the same build", n))
+		} else {
+			e.Unknowns = append(e.Unknowns, "no stack frames in the report")
+		}
 	} else if !e.Crash.Symbolized() {
 		e.Unknowns = append(e.Unknowns,
 			"the stack did not symbolize, so there is no function or line — rebuild the target with -g and llvm-symbolizer on PATH")

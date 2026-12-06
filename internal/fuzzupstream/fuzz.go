@@ -491,7 +491,16 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 		}
 		// Explain here rather than at render time: the source the snippet quotes is
 		// checked out on this machine and gone by the time anyone reads the report.
-		ex := crashexplain.Explain(info.Raw, crashexplain.Options{SourceRoot: opts.ClonePath})
+		// tail, not info.Raw: Raw is the one-line classification ("SUMMARY:
+		// UndefinedBehaviorSanitizer") that also lands in cf.Sanitizer, while tail
+		// holds the sanitizer's actual output. Explaining Raw meant parsing 35
+		// characters and reporting "no stack frames" about a finding whose stack
+		// was sitting in the very next field.
+		ex := crashexplain.Explain(tail, crashexplain.Options{
+			SourceRoot:     opts.ClonePath,
+			KnownSanitizer: info.Raw,
+			KnownKind:      info.Subtype,
+		})
 		cf.Explanation = &ex
 		cf.Brief = ex.Report(crashexplain.ReportOptions{
 			Target:     t.ID,

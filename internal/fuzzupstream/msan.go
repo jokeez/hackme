@@ -133,7 +133,12 @@ func RunMSANCorpusSession(ctx context.Context, repoRoot string, t Target, outDir
 			CWE:              t.CWE,
 			Disclosure:       disclosure,
 		}
-		mex := crashexplain.Explain(info.Raw, crashexplain.Options{SourceRoot: clonePath})
+		// tail carries the sanitizer output; info.Raw is only the classification line.
+		mex := crashexplain.Explain(tail, crashexplain.Options{
+			SourceRoot:     clonePath,
+			KnownSanitizer: info.Raw,
+			KnownKind:      info.Subtype,
+		})
 		cf.Explanation = &mex
 		cf.Brief = mex.Report(crashexplain.ReportOptions{
 			Target:     t.ID,
