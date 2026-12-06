@@ -205,10 +205,30 @@ func BuildTargetAFL(ctx context.Context, repoRoot string, t Target) (binPath, cl
 	return binPath, clonePath, nil
 }
 
+// resolveToolPath follows symlinks so a build cage binds the directory that really
+// holds the compiler. install_hunt_engines.sh links /usr/local/bin/afl-clang-fast →
+// $HACKME_PREFIX/aflpp/bin/afl-clang-fast, and PATH lookup returns the link. Binding
+// only the link's directory leaves a dangling symlink inside the cage: the build dies
+// with "execvp …: No such file or directory", and AFL_PATH points at a directory with
+// no AFL++ runtime objects in it either.
+//
+// This is not cosmetic. ProveHuntCorpusSeedEdges discards the build error, so a
+// coverage-guided campaign whose harness cannot be built proves zero edges and pays
+// every shard the floor instead of the edge rate. Measured on the hub 2026-12-06: no
+// catalog AFL harness had been built since 2026-11-08, four live campaigns had 0
+// proven edges across 337 shards, and the only campaigns still proving coverage were
+// the ones whose afl-cc binary was already in the cache from October.
+func resolveToolPath(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil && strings.TrimSpace(resolved) != "" {
+		return resolved
+	}
+	return p
+}
+
 func lookAFLClangFast() (string, error) {
 	for _, name := range []string{"afl-clang-fast", "afl-cc", "afl-clang"} {
 		if p, err := exec.LookPath(name); err == nil {
-			return p, nil
+			return resolveToolPath(p), nil
 		}
 	}
 	prefixes := []string{
@@ -226,7 +246,7 @@ func lookAFLClangFast() (string, error) {
 		} {
 			p := filepath.Join(pref, rel)
 			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				return p, nil
+				return resolveToolPath(p), nil
 			}
 		}
 	}

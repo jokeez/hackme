@@ -13,6 +13,13 @@ permissions:
   contents: read
   security-events: write
 
+# Supersede the previous run on the same pull request instead of letting both
+# finish. Runs on the default branch are the record for a merged commit — never
+# cancel those.
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   analyze:
     name: Analyze Go

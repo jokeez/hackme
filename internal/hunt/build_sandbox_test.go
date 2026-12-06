@@ -278,3 +278,83 @@ func TestRunBareBuildSeesEphemeralWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The Hunt build cage never binds the operator prefix itself — that tree holds
+// .env.vps — so it enumerates the toolchain subdirectories under it instead. On
+// 2026-12-06 that enumeration was missing the one AFL++ is installed into, and
+// every afl-cc build inside the cage failed with
+// "bwrap: execvp .../afl-clang-fast: No such file or directory". Nothing failed
+// loudly: the coordinator discarded the build error and coverage-guided campaigns
+// quietly proved zero edges for a month, paying every shard the floor rate.
+//
+// bwrap cannot run on a CI runner (no network namespace), so the cage itself is
+// untestable here. The bind list is not, and it is where the bug lived.
+func TestBuildToolchainRoBindsIncludesAFLPlusPlus(t *testing.T) {
+	prefix := t.TempDir()
+	t.Setenv("HACKME_PREFIX", prefix)
+	aflBin := filepath.Join(prefix, "aflpp", "bin")
+	if err := os.MkdirAll(aflBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Where the LLVM passes and afl-compiler-rt.o actually live. Binding only
+	// aflpp/bin is not enough for afl-clang-fast to compile anything.
+	if err := os.MkdirAll(filepath.Join(prefix, "aflpp", "lib", "afl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	binds := buildToolchainRoBinds()
+
+	wantAFL := filepath.Join(prefix, "aflpp")
+	var gotAFL bool
+	for _, b := range binds {
+		if b == wantAFL {
+			gotAFL = true
+		}
+		// The security property this list exists for: never the prefix root.
+		if b == filepath.Clean(prefix) {
+			t.Fatalf("bind list contains the operator prefix root %q — .env.vps would be inside the cage", b)
+		}
+	}
+	if !gotAFL {
+		t.Fatalf("bind list is missing the AFL++ install %q; afl-cc cannot build in the cage without it\ngot: %v", wantAFL, binds)
+	}
+}
+
+// resolveToolPath exists because PATH lookup finds /usr/local/bin/afl-clang-fast,
+// which install_hunt_engines.sh leaves as a symlink into the prefix. Binding the
+// link's own directory puts a dangling symlink in the cage, and AFL_PATH — derived
+// from the same path — points at a directory holding no AFL++ runtime.
+func TestResolveToolPathFollowsSymlinkToRealDirectory(t *testing.T) {
+	real := filepath.Join(t.TempDir(), "aflpp", "bin")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tool := filepath.Join(real, "afl-clang-fast")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := t.TempDir()
+	link := filepath.Join(linkDir, "afl-clang-fast")
+	if err := os.Symlink(tool, link); err != nil {
+		t.Fatal(err)
+	}
+
+	got := resolveToolPath(link)
+	wantDir, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(got) != wantDir {
+		t.Fatalf("resolveToolPath(%q) = %q, want something under %q so the cage binds the real toolchain", link, got, wantDir)
+	}
+
+	// A plain path must come back untouched, and a path that cannot be resolved
+	// must not turn into an empty string (that would bind "" into the cage).
+	if got := resolveToolPath(tool); got != tool {
+		t.Fatalf("resolveToolPath on a real file changed it: %q", got)
+	}
+	missing := filepath.Join(linkDir, "does-not-exist")
+	if got := resolveToolPath(missing); got != missing {
+		t.Fatalf("resolveToolPath on a missing path = %q, want it returned unchanged", got)
+	}
+}

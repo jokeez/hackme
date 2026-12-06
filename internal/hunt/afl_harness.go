@@ -41,11 +41,21 @@ func CoverageHarnessHash(asanHash string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// resolveToolPath follows symlinks so the build cage binds the directory that really
+// holds the compiler — see the twin in internal/fuzzupstream/build.go for why a
+// dangling symlink inside the cage silently costs a campaign all of its coverage pay.
+func resolveToolPath(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil && strings.TrimSpace(resolved) != "" {
+		return resolved
+	}
+	return p
+}
+
 // LookAFLClangFast resolves afl-clang-fast / afl-cc for instrumented Hunt builds.
 func LookAFLClangFast() (string, error) {
 	for _, name := range []string{"afl-clang-fast", "afl-cc", "afl-clang"} {
 		if p, err := exec.LookPath(name); err == nil {
-			return p, nil
+			return resolveToolPath(p), nil
 		}
 	}
 	prefixes := []string{
@@ -65,7 +75,7 @@ func LookAFLClangFast() (string, error) {
 		} {
 			p := filepath.Join(pref, rel)
 			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				return p, nil
+				return resolveToolPath(p), nil
 			}
 		}
 	}

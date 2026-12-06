@@ -422,3 +422,50 @@ func researchDeltaHuntCamp(t *testing.T) (*Service, string, int64) {
 	}
 	return svc, id, itemID
 }
+
+// A confirmed sanitizer hit that is not a memory-safety crash — an LSan leak, a
+// UBSan signal — must still reach the customer. Until 2026-12-06 this path
+// replayed it, confirmed it, credited the shard for it, and then returned early
+// without writing a finding: no row, no artifact, no repro command. One live
+// mjson shard was paid that way the same day.
+//
+// It must be recorded as sanitizer_informational, which the product report has a
+// lane for, and it must stay out of the bounty: huntBountyEligible pays high and
+// critical only.
+func TestAcceptResearchCorpusDeltaRecordsInformationalSanitizerHit(t *testing.T) {
+	svc, id, itemID := researchDeltaHuntCamp(t)
+	ctx := context.Background()
+	leaseWorkItemForTest(t, ctx, svc.DB, id, itemID, "w1")
+	prev := researchCrashReplayer
+	t.Cleanup(func() { researchCrashReplayer = prev })
+	researchCrashReplayer = func(ctx context.Context, s *Service, campaignID string, cfg map[string]any, input []byte) (bool, string, error) {
+		return true, "hunt_sanitizer:lsan/direct-leak", nil
+	}
+	out, err := svc.AcceptResearchCorpusDelta(ctx, ResearchCorpusDeltaRequest{
+		WorkerID: "w1", CampaignID: id, ItemID: itemID, Namespace: "research:jsmn",
+		MinerAddr: "HMC-test",
+		Crashes:   [][]byte{[]byte("leaky-input")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.CrashesReplayOK != 1 || out.Findings != 1 {
+		t.Fatalf("confirmed leak must be accepted and recorded, out=%+v", out)
+	}
+
+	var ft, sev, artifact, repro string
+	if err := svc.DB.QueryRowContext(ctx,
+		`SELECT finding_type, severity, COALESCE(artifact_path,''), COALESCE(repro_cmd,'')
+		   FROM fuzz_findings WHERE campaign_id=?`, id).Scan(&ft, &sev, &artifact, &repro); err != nil {
+		t.Fatalf("no finding row written: %v", err)
+	}
+	if ft != "sanitizer_informational" {
+		t.Fatalf("finding_type=%q, want sanitizer_informational", ft)
+	}
+	if huntBountyEligible(map[string]any{"campaign_kind": "hunt"}, sev) {
+		t.Fatalf("severity %q would pay a bounty for a leak", sev)
+	}
+	if strings.TrimSpace(repro) == "" {
+		t.Fatal("finding has no repro command — the customer cannot act on it")
+	}
+}

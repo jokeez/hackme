@@ -15,6 +15,13 @@ on:
 permissions:
   contents: read
 
+# Supersede the previous run on the same pull request instead of letting both
+# finish. Runs on the default branch are the record for a merged commit — never
+# cancel those.
+concurrency:
+  group: fuzz-action-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   dry-run:
     runs-on: ubuntu-24.04
