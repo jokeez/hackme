@@ -80,8 +80,21 @@ epochs=()
 if [[ -n "$EPOCH_ID" ]]; then
   epochs=("$EPOCH_ID")
 else
+  # Distinguish "service is down" from "this endpoint does not exist". The
+  # coordinator registers /api/seal/payouts and /api/seal/register but has never
+  # registered /api/seal/epochs, so this call 404s on a perfectly healthy
+  # service — and reporting that as "cannot reach" sent whoever read the journal
+  # looking for a network fault that was not there.
+  epochs_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time "$CURL_MAX_TIME" \
+    "${HMS_COORD_URL}/api/seal/epochs?limit=${EPOCH_LIMIT}" || echo 000)"
+  if [[ "$epochs_code" == "404" ]]; then
+    echo "[settle-hms] ERROR: ${HMS_COORD_URL}/api/seal/epochs returned 404 — the coordinator does not" >&2
+    echo "[settle-hms]        implement this endpoint. Pass EPOCH_ID=<id> to settle one epoch directly," >&2
+    echo "[settle-hms]        or stop the timer until the endpoint exists. The service itself is up." >&2
+    exit 1
+  fi
   if ! epochs_json="$(curl -fsS --max-time "$CURL_MAX_TIME" "${HMS_COORD_URL}/api/seal/epochs?limit=${EPOCH_LIMIT}")"; then
-    echo "[settle-hms] ERROR: cannot reach ${HMS_COORD_URL}/api/seal/epochs" >&2
+    echo "[settle-hms] ERROR: cannot reach ${HMS_COORD_URL}/api/seal/epochs (http ${epochs_code})" >&2
     exit 1
   fi
   while IFS= read -r eid; do
