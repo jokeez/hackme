@@ -34,6 +34,19 @@ echo "old-binary" >"$INSTALL/hackme"
 chmod +x "$INSTALL/hackme"
 echo "version=0.0.0-old" >"$INSTALL/BUILD_INFO.txt"
 
+# The updater defaults to HACKME_UPDATE_SIG_MODE=require, so this synthetic
+# latest.json needs a signature or the gate would only ever prove that an
+# unsigned update is refused. Sign it with an ephemeral key and point the
+# verifier at the matching pubkey: that exercises the real verify path without
+# the production private key ever being on a test machine.
+echo "[gate] sign synthetic latest.json (ephemeral key)"
+openssl genpkey -algorithm ed25519 -out "${TMP}/test_update.key" 2>/dev/null
+openssl pkey -in "${TMP}/test_update.key" -pubout -out "${TMP}/test_update.pub.pem" 2>/dev/null
+openssl pkeyutl -sign -inkey "${TMP}/test_update.key" -rawin \
+  -in "${TMP}/latest.json" -out "${TMP}/latest.json.sig"
+[[ -s "${TMP}/latest.json.sig" ]] || { echo "[gate] FAIL could not sign latest.json" >&2; exit 1; }
+export HACKME_UPDATE_PUBKEY="${TMP}/test_update.pub.pem"
+
 echo "[gate] dry-run"
 HACKME_LATEST_URL="file://${TMP}/latest.json" \
   bash "$ROOT/scripts/ops/update_hackme_miner.sh" --install-dir "$INSTALL" --dry-run --force
@@ -41,6 +54,19 @@ HACKME_LATEST_URL="file://${TMP}/latest.json" \
 echo "[gate] real update"
 HACKME_LATEST_URL="file://${TMP}/latest.json" \
   bash "$ROOT/scripts/ops/update_hackme_miner.sh" --install-dir "$INSTALL" --force
+
+# And prove the default actually fails closed: a tampered signature must stop it.
+echo "[gate] tampered signature must be refused"
+printf 'x' | dd of="${TMP}/latest.json.sig" bs=1 seek=3 conv=notrunc status=none
+if HACKME_LATEST_URL="file://${TMP}/latest.json" \
+   bash "$ROOT/scripts/ops/update_hackme_miner.sh" --install-dir "$INSTALL" --dry-run --force >/dev/null 2>&1; then
+  echo "[gate] FAIL updater accepted a bad signature" >&2
+  exit 1
+fi
+echo "[gate] PASS bad signature refused"
+# Restore a valid signature so the remaining steps test the normal path.
+openssl pkeyutl -sign -inkey "${TMP}/test_update.key" -rawin \
+  -in "${TMP}/latest.json" -out "${TMP}/latest.json.sig"
 
 [[ -x "$INSTALL/hackme" ]] || { echo "[gate] FAIL hackme missing" >&2; exit 1; }
 grep -q 'SECRET_SHOULD_SURVIVE=1' "$INSTALL/.env" || { echo "[gate] FAIL .env wiped" >&2; exit 1; }
