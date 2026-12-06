@@ -343,9 +343,23 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 				}
 				s.noteLeaseProvenPersist(ctx, campaignID, req.ItemID, workerID, 0, 0, 1, eng, strings.TrimSpace(req.EngineVersion))
 			}
+			// A sanitizer hit that is not a memory-safety crash — an LSan leak, a
+			// UBSan signal — used to be dropped right here, after the coordinator had
+			// already replayed it, confirmed it and paid the shard for it. The customer
+			// never heard about it: no finding row, no artifact, no repro command.
+			//
+			// There is nothing to protect here. classifyHuntFinding already turns such
+			// a trap into a `sanitizer_informational` finding, fuzz_report_product.go
+			// has a lane for exactly that type, and triage calls it not bounty-eligible
+			// in so many words — huntBountyEligible pays only high/critical, while
+			// InformationalSeverity never returns more than "low". Recording it moves no
+			// money; dropping it only loses the deliverable the campaign exists to
+			// produce. Measured 2026-12-06: one mjson shard had a confirmed trap, was
+			// paid for it, and left nothing behind to reproduce it with.
 			info, _ := fuzzupstream.ParseHuntTrap(trap)
+			findingTypeHint := "native_crash"
 			if !info.Security {
-				return nil
+				findingTypeHint = "sanitizer_informational"
 			}
 			sem := fuzzengine.ParseCheckSemantics(cfg)
 			findingReq := SubmitRequest{
@@ -363,7 +377,7 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 				return err
 			}
 			out.Findings++
-			_ = s.observePoolCorpusNovelty(ctx, campaignID, u, crashB, true, now, true, true, true, "native_crash")
+			_ = s.observePoolCorpusNovelty(ctx, campaignID, u, crashB, true, now, true, true, true, findingTypeHint)
 			return nil
 		})
 		if lockErr != nil {
