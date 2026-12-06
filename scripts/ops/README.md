@@ -54,3 +54,28 @@ DRY_RUN=1 bash scripts/ops/<script>.sh
 ```
 
 `prune_oss_cve_reports.sh` defaults to dry-run; use `APPLY=1` to delete.
+
+## Alerting on the hub: Telegram only, never mail
+
+Anything that needs to reach a human from the pool VPS goes through Telegram
+(`OPS_ALERT_TG_TOKEN` / `OPS_ALERT_TG_CHAT`, as `ledger_invariant_watch.sh` and
+`failed_units_watch.sh` do). Do not add a check that reports by mail, and do not
+rely on cron's `MAILTO`.
+
+Local mail delivery on that host has never worked. Checked 2026-12-06: the exim
+log and every rotated archive hold **zero** successful deliveries and 522
+`retry timeout exceeded`. The hosting panel's config routes every address
+through a `local_domains` redirect router whose lookup files
+(`/etc/exim4/domains`, `passwd`, `aliases`) are all empty and untouched since
+2026-04-27, so delivery fails, the bounce fails too, and the pair is logged as
+`Completed` — which is why a glance at the log looks healthy.
+
+`MAILTO=root` is set and 17 root cron jobs run under it, several of them ours.
+Their failure output has gone nowhere this whole time. Fixing it means working
+inside the panel's mail config and is not done; moving those jobs to systemd
+timers is the better path, because `failed_units_watch.sh` already covers the 21
+hackme timers and nothing covers cron.
+
+Inbound mail ports (25/465/587/110/143/993/995) are firewalled off and dovecot
+is stopped and disabled — no MX record points here and no real user ever logged
+in, only brute force. Outbound is unrestricted, which is all Telegram needs.
