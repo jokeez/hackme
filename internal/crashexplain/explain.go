@@ -121,6 +121,30 @@ func relTo(p, root string) string {
 	return p
 }
 
+// reHomePath matches an operator's home directory inside a frame line.
+var reHomePath = regexp.MustCompile(`(?:/home/[^/\s:)]+|/Users/[^/\s:)]+|/root)(/[^\s:)]*)?`)
+
+// scrubLocalPaths removes the machine an artifact was produced on from text that
+// leaves it. Frame.Raw keeps the whole unparsed line, so an unsymbolized stack
+// carried "/home/<user>/Desktop/…/.cache/oss-cve-bin/wren-….bin" into the
+// explanation — and the explanation is attached to crash artifacts that go to an
+// upstream maintainer. Only the leading home prefix goes; the rest of the line,
+// including the offset and BuildId a maintainer needs, is kept.
+func scrubLocalPaths(s string) string {
+	if s == "" {
+		return s
+	}
+	return reHomePath.ReplaceAllStringFunc(s, func(m string) string {
+		if i := strings.Index(m, "/.cache/"); i >= 0 {
+			return "<local>" + m[i:]
+		}
+		if i := strings.LastIndex(m, "/"); i >= 0 {
+			return "<local>/" + m[i+1:]
+		}
+		return "<local>"
+	})
+}
+
 // Options tunes which frame counts as "the code under test".
 type Options struct {
 	// SourceRoot, when set, marks frames whose file sits under it as the target's
@@ -354,10 +378,12 @@ func Explain(raw string, opt Options) Explanation {
 	// Keep the local checkout path out of the finding.
 	for i := range e.Stack {
 		e.Stack[i].File = relTo(e.Stack[i].File, opt.SourceRoot)
+		e.Stack[i].Raw = scrubLocalPaths(e.Stack[i].Raw)
 	}
 	for _, f := range []*Frame{e.Crash, e.Allocated, e.Freed} {
 		if f != nil {
 			f.File = relTo(f.File, opt.SourceRoot)
+			f.Raw = scrubLocalPaths(f.Raw)
 		}
 	}
 

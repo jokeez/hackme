@@ -360,3 +360,28 @@ func TestClassificationLineAloneExplainsNothing(t *testing.T) {
 		t.Fatalf("kind should come from the caller's classification: %q", full.Kind)
 	}
 }
+
+// An explanation is attached to crash artifacts that go to upstream maintainers,
+// so it must not carry the machine it was produced on. Frame.File was already
+// relativised; Frame.Raw kept the whole line and leaked the operator's home.
+func TestFrameRawDoesNotCarryTheOperatorsHome(t *testing.T) {
+	out := `    #5 0x62831620fa25  (/home/kapa/Desktop/HackMe/.cache/oss-cve-bin/wren-bf663.bin+0x158a25) (BuildId: 97cff889)
+    #6 0x62831620fb11  (/Users/someone/work/build/t.bin+0x1234) (BuildId: deadbeef)`
+
+	e := Explain(out, Options{})
+	for _, f := range e.Stack {
+		if strings.Contains(f.Raw, "/home/") || strings.Contains(f.Raw, "/Users/") {
+			t.Fatalf("operator path survived: %q", f.Raw)
+		}
+	}
+	joined := ""
+	for _, f := range e.Stack {
+		joined += f.Raw + "\n"
+	}
+	// What a maintainer actually needs must survive: the offset and the BuildId.
+	for _, keep := range []string{"+0x158a25", "BuildId: 97cff889", "wren-bf663.bin"} {
+		if !strings.Contains(joined, keep) {
+			t.Fatalf("scrubbing removed something useful (%s): %q", keep, joined)
+		}
+	}
+}

@@ -97,3 +97,22 @@ func TestRedactInputForReportStillReturnsTextForValidUTF8(t *testing.T) {
 		t.Fatalf("printable utf-8 should stay readable, got %q", out)
 	}
 }
+
+// Requiring valid UTF-8 before returning the text form must not let a secret
+// out through the hex branch. A corpus entry derived from a real config with one
+// mutated byte is printable, not valid UTF-8, and still holds the credential —
+// hex is trivially decodable, so skipping redaction there leaks it.
+func TestRedactionWinsOverExactnessForNonUTF8Secrets(t *testing.T) {
+	raw := []byte("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCY\xedEXAMPLEKEY")
+	out := RedactInputForReport(hex.EncodeToString(raw))
+
+	if strings.Contains(out, "wJalrXUtnFEMI") {
+		t.Fatalf("secret returned verbatim: %q", out)
+	}
+	// And not as hex either, which decodes straight back to the secret.
+	if decoded, err := hex.DecodeString(strings.TrimSuffix(out, " (binary truncated)")); err == nil {
+		if strings.Contains(string(decoded), "wJalrXUtnFEMI") {
+			t.Fatalf("secret returned as decodable hex: %q", out)
+		}
+	}
+}
