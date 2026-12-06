@@ -184,37 +184,9 @@ fi
 
 echo "[settlement-health] sweep_eta_sec=${eta_sec} threshold_ready=${threshold_ready}"
 
-# Stranded outbox rows.
-#
-# This check only ever looked at totals and sweep ETA, so an individual payout
-# row could sit pending indefinitely without anything noticing: on 2026-12-06
-# the oldest was 44 days old, and the stranded-intent resolver cannot clear them
-# because the payer's nonce has moved too far past the intent's own slot
-# ("nonce range N..M too wide"). Totals stay small, so no threshold fires. Age
-# is the signal that was missing.
-#
-# Skipped where the databases are not present, so a desktop run is unaffected.
-MAX_OUTBOX_PENDING_AGE_DAYS="${MAX_OUTBOX_PENDING_AGE_DAYS:-7}"
-OUTBOX_DBS="${OUTBOX_DBS:-/opt/hackme/data/worker_settlement.db /opt/hackme/data/worker_settlement_state.db}"
-outbox_bad=0
-for odb in $OUTBOX_DBS; do
-  [[ -f "$odb" ]] || continue
-  command -v sqlite3 >/dev/null 2>&1 || break
-  row="$(sqlite3 -readonly "$odb" \
-    "SELECT COUNT(*)||'|'||COALESCE(MAX((strftime('%s','now')-created_at)/86400),0)||'|'||COALESCE(ROUND(SUM(delta_hmc),8),0)
-       FROM settle_outbox WHERE status='pending';" 2>/dev/null || echo "")"
-  [[ -n "$row" ]] || continue
-  n="${row%%|*}"; rest="${row#*|}"; age="${rest%%|*}"; amt="${rest##*|}"
-  echo "[settlement-health] outbox $(basename "$odb"): pending=${n} oldest=${age}d total=${amt} HMC"
-  if (( n > 0 && age > MAX_OUTBOX_PENDING_AGE_DAYS )); then
-    echo "[settlement-health] ERROR: $(basename "$odb") has a pending payout ${age} days old (limit ${MAX_OUTBOX_PENDING_AGE_DAYS})." >&2
-    echo "[settlement-health]        These do not self-heal once the payer nonce has moved on — check each row's own" >&2
-    echo "[settlement-health]        nonce slot via /api/tx/by-nonce before paying, or it is a double pay." >&2
-    outbox_bad=1
-  fi
-done
-if (( outbox_bad )); then
-  exit 7
-fi
+# Stranded outbox rows are checked by outbox_staleness_check.sh on its own daily
+# timer, not here. A row 44 days old does not become newsworthy again every five
+# minutes: failing this unit on each run would put ~288 error lines a day in the
+# journal, which is how the last silent failure stayed hidden.
 
 echo "[settlement-health] OK"
