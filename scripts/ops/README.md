@@ -79,3 +79,32 @@ hackme timers and nothing covers cron.
 Inbound mail ports (25/465/587/110/143/993/995) are firewalled off and dovecot
 is stopped and disabled — no MX record points here and no real user ever logged
 in, only brute force. Outbound is unrestricted, which is all Telegram needs.
+
+## Which coordinator URL the fleet should use
+
+Use the HTTPS endpoint:
+
+    COORD_URL=https://hackme.tech/pool/coordinator
+
+It is the documented default in `cmd/workerpoh` and `cmd/workerfuzz`, it carries
+every route a worker needs (`/health`, `/api/work/*`, `/api/fuzz/work/*`,
+`/api/fuzz/pool/*` — verified 2026-12-06), and it is TLS with a Let's Encrypt
+certificate.
+
+Port 18083 (`pool-direct`) is the same coordinator over **cleartext HTTP**, for
+operators who deliberately bypass Cloudflare. A worker there sends its bearer
+token in the clear on every claim and submit, so anyone on the path can replay
+it. Prefer 443. 18443 is the same vhost over TLS, but with a self-signed origin
+certificate (`CN=hackme.tech`, self-issued, valid to 2028), so a client has to
+skip verification or pin it — which is why it is not a drop-in replacement and
+why 18083 is still in use.
+
+What is *not* exposed on the direct ports: the coordinator itself binds
+127.0.0.1:18081 and nginx proxies an explicit allowlist of routes, with
+`/api/fuzz/pool/settle/outbox` and `.../ack` restricted to loopback. Work routes
+require a bearer token — verified from outside, 401 both with no token and with
+a wrong one.
+
+A publicly verifiable certificate on the direct port needs an A record for
+`pool-direct.hackme.tech` (none exists today) pointing at the host, DNS-only,
+since Cloudflare does not proxy 18443.
