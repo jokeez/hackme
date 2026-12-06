@@ -15,7 +15,7 @@
 #                       fallbacks tried automatically (GitHub release latest.json)
 #   HACKME_INSTALL_DIR  default: script's parent if it looks like an install, else /opt/hackme
 #   HACKME_UPDATE_RESTART=1  stop/start via stop_hackme_miner.sh + start_hackme_miner.sh when present
-#   HACKME_UPDATE_SIG_MODE  warn (default) | require | off — ed25519 latest.json.sig verify
+#   HACKME_UPDATE_SIG_MODE  require (default) | warn | off — ed25519 latest.json.sig verify
 #   HACKME_UPDATE_PUBKEY    path to hackme_update_ed25519.pub.pem (optional override)
 set -euo pipefail
 
@@ -25,7 +25,11 @@ die() { echo "[hackme-update] ERROR: $*" >&2; exit 1; }
 
 # SEC-STABLE-01: detached ed25519 signature over latest.json (OpenSSL rawin).
 # Default warn for rc; set require (or claim stable with require default) for fail-closed.
-SIG_MODE="${HACKME_UPDATE_SIG_MODE:-warn}"
+# SEC-STABLE-01: fail closed. An unverified latest.json is how a compromised
+# download host pushes a binary to every miner, and "warn" installed it anyway.
+# Verified before flipping: hackme.tech/dist and the GitHub release fallback both
+# serve a 64-byte latest.json.sig that validates against the shipped pubkey.
+SIG_MODE="${HACKME_UPDATE_SIG_MODE:-require}"
 case "$SIG_MODE" in warn|require|off) ;; *) die "HACKME_UPDATE_SIG_MODE must be warn|require|off" ;; esac
 
 DRY_RUN=0
