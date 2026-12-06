@@ -42,7 +42,13 @@ mkdir -p "$STATE_DIR" 2>/dev/null || true
 notify() {
   local text="$1"
   local token="${OPS_ALERT_TG_TOKEN:-}" chat="${OPS_ALERT_TG_CHAT:-}"
-  [[ -z "$token" || -z "$chat" ]] && return 0
+  if [[ -z "$token" || -z "$chat" ]]; then
+    # Neither is set on the hub (checked 2026-12-06), so this guard has never
+    # actually paged anyone. Log the message instead of dropping it silently.
+    echo "[ledger-watch] NOTE: no OPS_ALERT_TG_TOKEN/OPS_ALERT_TG_CHAT — alert not sent:" >&2
+    echo "[ledger-watch]       ${text}" >&2
+    return 0
+  fi
   curl -fsS -m 20 -o /dev/null \
     -X POST "https://api.telegram.org/bot${token}/sendMessage" \
     --form-string "chat_id=${chat}" \
