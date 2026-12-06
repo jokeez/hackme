@@ -3,6 +3,7 @@ package poolfuzz
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -282,5 +283,89 @@ func TestForceCompleteSkipsFinalizeWhileUnpaidFloor(t *testing.T) {
 		`SELECT settle_run_status FROM fuzz_work_items WHERE campaign_id=?`, id).Scan(&runSt)
 	if runSt != "queued_floor" {
 		t.Fatalf("settle_run_status=%q want queued_floor after enqueue-only flush", runSt)
+	}
+}
+
+// A force-completed item must not throw away a pending crash confirmation.
+//
+// forceCompleteWorkItem drops the item's hunt replay row so an async worker
+// cannot resurrect the shard. It used to drop every row, including one carrying
+// a worker_trap — the pending native confirmation of a real crash, and the thing
+// that releases the bounty. A campaign could therefore find a genuine bug and
+// still refund the bounty, because the evidence was failed a moment before it
+// was read. Measured on the hub: 76 rows failed this way, 2 of them carrying a
+// crash signature.
+func TestForceCompleteKeepsReplayRowCarryingTrap(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "co.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	now := time.Now().Unix()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "detector",
+		"wasm_check_hex":   "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
+	}, "property")
+
+	for _, tc := range []struct {
+		name     string
+		trap     string
+		wantKept bool
+	}{
+		{"carries a sanitizer trap", "hunt_sanitizer:ubsan/misaligned-pointer", true},
+		{"no trap, routine verification", "", false},
+		{"whitespace only is not a trap", "   ", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := "camp-trap-" + strings.ReplaceAll(tc.name, " ", "-")
+			if err := svc.RegisterCampaign(ctx, Campaign{
+				ID: id, CampaignType: "property", Title: "trap", Status: "running",
+				BudgetRuns: 1, Config: cfg,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var itemID int64
+			if err := db.QueryRowContext(ctx,
+				`SELECT id FROM fuzz_work_items WHERE campaign_id=? LIMIT 1`, id).Scan(&itemID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.ExecContext(ctx,
+				`INSERT INTO fuzz_hunt_replay_queue
+				   (campaign_id, item_id, worker_id, miner_address, worker_check_result, worker_trap, status, created_at, updated_at)
+				 VALUES (?,?,?,?,?,?,'pending',?,?)`,
+				id, itemID, "w1", "HMC-test", 1, tc.trap, now, now); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := svc.forceCompleteWorkItem(ctx, id, itemID, false, "lease churn", now); err != nil {
+				t.Fatalf("forceComplete: %v", err)
+			}
+
+			var status string
+			if err := db.QueryRowContext(ctx,
+				`SELECT status FROM fuzz_hunt_replay_queue WHERE campaign_id=? AND item_id=?`,
+				id, itemID).Scan(&status); err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantKept && status != "pending" {
+				t.Fatalf("replay row carrying a trap was dropped: status=%q, want pending — the bounty would refund instead of paying", status)
+			}
+			if !tc.wantKept && status != "failed" {
+				t.Fatalf("replay row without a trap should be dropped so the shard is not resurrected: status=%q, want failed", status)
+			}
+			// The work item itself must be terminal either way.
+			var workStatus string
+			if err := db.QueryRowContext(ctx,
+				`SELECT status FROM fuzz_work_items WHERE id=? AND campaign_id=?`, itemID, id).Scan(&workStatus); err != nil {
+				t.Fatal(err)
+			}
+			if workStatus != "done" {
+				t.Fatalf("work item status=%q, want done", workStatus)
+			}
+		})
 	}
 }

@@ -3,6 +3,7 @@ package poolfuzz
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -220,12 +221,35 @@ func (s *Service) forceCompleteWorkItem(ctx context.Context, campaignID string, 
 		if aff == 0 {
 			return nil
 		}
-		// Drop any stale hunt replay row so async workers do not resurrect the shard.
+		// Drop any stale hunt replay row so async workers do not resurrect the shard —
+		// but not one that carries a crash signature. Such a row is the pending native
+		// confirmation of a real crash and it is what releases the bounty, so failing it
+		// here throws away the evidence a moment before it is read, and the bounty
+		// refunds instead of paying. The same guard is on the campaign-status path in
+		// service.go; this path did not have it, and it is the one that fires on lease
+		// churn, which is far more frequent than a campaign ending.
+		//
+		// Keeping the row cannot resurrect the shard: the submit path only replays an
+		// item whose work status is replay_pending, and this item is now done, while the
+		// async verifier handles an already-done item explicitly (settle-only, never
+		// flipping result_ok).
 		if _, err := s.DB.ExecContext(ctx,
 			`UPDATE fuzz_hunt_replay_queue SET status='failed', last_error=?, updated_at=?
-		 WHERE campaign_id=? AND item_id=? AND status IN ('pending','processing')`,
+		 WHERE campaign_id=? AND item_id=? AND status IN ('pending','processing')
+		   AND TRIM(COALESCE(worker_trap,'')) = ''`,
 			reason, now, campaignID, itemID); err != nil && !strings.Contains(strings.ToLower(err.Error()), "no such table") {
 			return err
+		}
+		// Say when a confirmation is left outstanding, so a bounty that has not paid yet
+		// has a reason somebody can read instead of a silence.
+		var heldOpen int
+		if err := s.DB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM fuzz_hunt_replay_queue
+			  WHERE campaign_id=? AND item_id=? AND status IN ('pending','processing')
+			    AND TRIM(COALESCE(worker_trap,'')) <> ''`,
+			campaignID, itemID).Scan(&heldOpen); err == nil && heldOpen > 0 {
+			log.Printf("poolfuzz: %s item %d of campaign %q kept %d crash verification(s) — bounty settlement depends on them",
+				reason, itemID, campaignID, heldOpen)
 		}
 
 		var cfgJSON string
