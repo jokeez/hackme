@@ -1,6 +1,6 @@
 # `scripts/ops` — operator scripts (public repo)
 
-Production and CI-supported helpers only. Lab / one-shot / marathon scripts live under `scripts/local/` on operator machines (`ops/`, `tests/`, `vast/`) — that tree is **gitignored** and is not on GitHub. Spent one-shots that used to live here are in [`../archive/ops/`](../archive/ops/).
+Production and CI-supported helpers only. Lab / one-shot / marathon scripts live under `scripts/local/` on operator machines (`ops/`, `tests/`, `vast/`) — that tree is **gitignored** and is not on GitHub. Spent one-shots that used to live here were deleted rather than archived — recover one from git history (`git log --diff-filter=D -- scripts/ops/`).
 
 ## Supported (production / miners)
 
@@ -43,7 +43,7 @@ Docs: [../../docs/internal/BOUNTY_AUTOPILOT.md](../../docs/internal/BOUNTY_AUTOP
 
 Historical marathons, OSS CVE Watch day scripts, Vast.ai matrix, mega-gates, and VPS one-shots stay on the operator machine under gitignored `scripts/local/`. Never `git add -f` that tree.
 
-Retired tracked one-shots: [`../archive/README.md`](../archive/README.md).
+Archived notes and verdicts: [`docs/archive/README.md`](../../docs/archive/README.md).
 
 ## Dangerous defaults
 

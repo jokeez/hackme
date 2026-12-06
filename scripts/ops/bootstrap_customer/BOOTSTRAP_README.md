@@ -26,19 +26,26 @@ No miner binary update for the PoH rail. Deep fuzz corpus work is still a separa
 - Bot spends **local fuzz escrow**; PoH attach prepaid is debited on the **command node** (`ORDERS_URL`) when the coordinator attach runs
 
 
-## Live status (ops snapshot · 2026-10-12)
+## Live status
 
-| Item | Value |
-|------|--------|
-| VPS | `root@89.150.41.40` · `/opt/hackme-bootstrap` |
-| Node | `hackme-bootstrap-node` **active** · `0.1.0-rc18` |
-| Dig bot | `hackme-bootstrap-bot.timer` · ~every 6h (next ~22:01 UTC) |
-| Hunt bot | `hackme-bootstrap-hunt.timer` · ~every 6h (next ~22:10 UTC) |
-| workerfuzz | `bootstrap-fuzz-01..04` **active** |
-| Wallet | `HMC-23336d92da342724` |
-| On-chain | ~**2851.67 HMC** · spendable for orders ~**1369 HMC** · ~**229 SUP** |
-| Plan window | Dig/Hunt rotate until **2026-10-23** |
-| Latest Dig | `campaign-bootstrap-cjson-20261012t150055z` · escrow **closed** · runs_paid ≈10 HMC · bounty refunded |
+This section used to pin a table of balances, timer ticks, the node version and a
+plan window. Every one of those is a value that changes without anyone editing this
+file, and by 2026-12-06 all of them were wrong — the node line still said `0.1.0-rc18`
+against a live `0.1.0-rc20`, and the plan window had closed six weeks earlier. Read the
+live values instead:
+
+| Want | Read it from |
+|------|--------------|
+| Host, paths | `BOOTSTRAP_VPS` / `deploy_bootstrap_vps.sh` (defaults in the script) |
+| Node version | `ssh "$BOOTSTRAP_VPS" 'hackme-node --version'` · channel in `scripts/release/CURRENT_VERSION` |
+| Timers, services | `ssh "$BOOTSTRAP_VPS" 'systemctl list-timers "hackme-bootstrap-*"'` |
+| Wallet balance | `GET /api/balance/{address}` on the canonical node |
+| Latest campaign | `GET /api/fuzz/campaigns` · escrow state on the coordinator |
+| Listing disclosure | [token-transparency.html#bootstrap-demand](https://hackme.tech/token-transparency.html#bootstrap-demand) |
+
+Durable facts, which do not rot: this is operator-seeded demand placed through the same
+escrow APIs as any customer; the bot spends **local fuzz escrow**, while PoH attach
+prepaid is debited on the **command node**; the wallet is derived from the VPS node seed.
 
 Timers show `inactive dead` between ticks — that is normal; only the node + workerfuzz stay running.
 

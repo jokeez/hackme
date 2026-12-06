@@ -66,7 +66,7 @@ Tier **oss_cve** runs mutation fuzz on **cloned upstream repos** with stdin ASAN
 
 ## Targets
 
-Canonical catalog: `upstream/oss_cve_targets.json` (**56** targets as of **2026-09-06**).
+Canonical catalog: `upstream/oss_cve_targets.json` (**68** targets as of **2026-12-06**). Count it from the file rather than trusting this line — it is the number that drifts first.
 
 | Class | Examples |
 |-------|----------|
@@ -93,12 +93,25 @@ TARGETS=memchr,quick_xml BUDGET=5000 TIME_LIMIT=120 bash scripts/ops/run_oss_cve
 # CI gate
 bash scripts/ops/oss_cve_gate.sh
 
-# Nightly rotation (2 targets/day, skips centijson until disclosed)
+# Nightly rotation (2 targets/day)
 bash scripts/ops/run_oss_cve_nightly.sh
 
-# Priority-2 sweep (excludes centijson)
+# Priority-2 sweep
 TARGETS=jsmn,mjson,yyjson,parson,jansson,tomlc99,expat BUDGET=50000 TIME_LIMIT=300 bash scripts/ops/run_oss_cve_hunt.sh
 ```
+
+## Disclosure state (2026-12-06)
+
+The embargo list lives in `scripts/ops/export_oss_cve_html.py` (`hold_disclosure`), not here;
+this is a snapshot of it. A hold ends when a **fix lands**, not when a report is closed.
+
+| Target | State |
+|--------|-------|
+| **cfgpack** | Fixed upstream · report published — [case](https://hackme.tech/reports/oss-cve/cases/cfgpack.html) |
+| **centijson** | Fixed upstream · report published, embargo lifted — [case](https://hackme.tech/reports/oss-cve/cases/centijson.html) |
+| **libucl** | Closed by maintainer as declined · still reproduces on re-check · held |
+| **csonh** | **Held** — unfixed, do not disclose |
+| lua, quickjs | Closed, disclosed |
 
 ## Verdicts
 

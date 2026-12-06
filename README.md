@@ -69,9 +69,11 @@ Payout follows **accepted work**, not lottery blocks. Model: [NETWORK_MODEL.md](
 | **Settlement** | Go settler + SQLite units · day budget persisted · `/api/settlement/canonical.json` for desktop merge |
 | **Checkpoints** | Daily signed tip+ledger · OpenTimestamps · [hackme-checkpoints](https://github.com/jokeez/hackme-checkpoints) · [ops note](docs/internal/CHECKPOINTS.md) |
 | **Dig / Hunt** | **Paid pool Orders** (hub prepaid escrow) · coverage-guided Hunt fleet · hub report proxy · CI gate |
+| **Customer reports** | Per finding: what ran · the customer's own guard rule quoted from source · the input exactly · what it means · one next step. Semantics and triage disagreements are stated, not resolved silently — [deliverables](docs/CUSTOMER_FUZZ_DELIVERABLES.md) |
 | **Exchange desk** | Soft-launch live · **not** a CEX, **not** financial advice |
 | **Hunt Watch 2026sep** | **12/12 closed** · [ledger](https://hackme.tech/reports/hunt-watch-2026sep/) |
-| **OSS CVE Watch** | nghttp2 **14/14** · libheif **14/14** CLEAN ledgers |
+| **OSS CVE Watch** | nghttp2 **14/14** · libheif **14/14** CLEAN ledgers · **2 reports published** on bugs fixed upstream (cfgpack, centijson) · 1 declined by maintainer — [ledger](https://hackme.tech/reports/oss-cve/) · [disclosure state](docs/OSS_CVE_HUNT.md#disclosure-state-2026-12-06) |
+| **Frost Hash '27** | **Open** 2026-12-05 → **closes 10 Jan 2027** · 6,000 HMC · 12 upstream C libraries · 600 HMC cap per person — [rules](https://hackme.tech/frost-hash-27.html) |
 | **HMS storage** | Preview only — not a miner lane |
 | **Economics v2** | **Live since** block **550,000** (first shipped in 0.1.0-rc19): 0.1 HMC/block · ~4y halvings · 0.002 tail · 5% order burn · SUP 0.002/block (cap 21,000) · `HMC-` + 64-hex addresses — [RFC](docs/RFC_ECONOMICS_V2.md) · [news](https://hackme.tech/news.html#2026-11-06-rc19) |
 | **D1 pool mint** | **Live on hub:** empty PoH finds → `solve-baseline` → settlement float (`LOCAL_POH=0`, `BASELINE_RELAY=on`) — v2 height switch at block 550,000 |
