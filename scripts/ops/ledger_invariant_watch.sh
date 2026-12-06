@@ -49,10 +49,15 @@ notify() {
     echo "[ledger-watch]       ${text}" >&2
     return 0
   fi
-  curl -fsS -m 20 -o /dev/null \
-    -X POST "https://api.telegram.org/bot${token}/sendMessage" \
-    --form-string "chat_id=${chat}" \
-    --form-string "text=${text}" >/dev/null 2>&1 || true
+  # The URL carries the bot token, so it must not go in argv: any local user
+  # running `ps` while the request is open would read it. curl takes the URL from
+  # a config file on stdin instead, the same way fuzzweek_set_telegram.sh does.
+  # This stopped being theoretical on 2026-12-06, when a real token was finally
+  # set here.
+  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" \
+    | curl -fsS -m 20 -o /dev/null --config - \
+        --form-string "chat_id=${chat}" \
+        --form-string "text=${text}" >/dev/null 2>&1 || true
 }
 
 out="$(bash "$REPO/scripts/check_invariants.sh" 2>&1)" && rc=0 || rc=$?
