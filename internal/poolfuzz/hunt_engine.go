@@ -3,6 +3,7 @@ package poolfuzz
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -388,6 +389,26 @@ var proveBudget = func() time.Duration {
 // bitmaps. Structural/fingerprint buckets alone never unlock pay (audit H1).
 // Miner edges_touched is never consulted.
 // Cap: HACKME_HUNT_ENGINE_PROVE_MAX (default 32) — extra seeds still store, may not all pay edges (L1).
+var coverageHarnessMissOnce sync.Map // campaignID → struct{}
+
+// logCoverageHarnessMiss reports an unusable coverage harness once per campaign per
+// process. Rate-limited on purpose: this runs on the claim-upload path, which a busy
+// fleet hits several times a second.
+func logCoverageHarnessMiss(campaignID, targetID, covHarness string, err error) {
+	if _, dup := coverageHarnessMissOnce.LoadOrStore(campaignID, struct{}{}); dup {
+		return
+	}
+	reason := "no instrumented harness"
+	if err != nil {
+		reason = err.Error()
+	} else if covHarness != "" {
+		reason = "harness " + covHarness + " is not afl-instrumented"
+	}
+	log.Printf("poolfuzz: hunt coverage prove DISABLED campaign=%s target=%s: %s "+
+		"(every shard will settle at the floor rate until this builds)",
+		campaignID, targetID, reason)
+}
+
 func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID string, cfg map[string]any, seeds []fuzzengine.PoolCorpusSeed, now int64) (provenEdges int, err error) {
 	if s == nil || !IsHuntCampaign(cfg) {
 		return 0, nil
@@ -410,7 +431,7 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 	}
 	targetID := strings.TrimSpace(jsonString(cfg["upstream_target_id"]))
 	hash := strings.TrimSpace(jsonString(cfg["harness_hash"]))
-	covHarness, instrumented, _ := resolveCoverageHarness(ctx, hunt.RepoRoot(), targetID, hunt.CoverageHarnessOpts{
+	covHarness, instrumented, covErr := resolveCoverageHarness(ctx, hunt.RepoRoot(), targetID, hunt.CoverageHarnessOpts{
 		HarnessHash:          hash,
 		HarnessFetchURL:      huntHarnessFetchURL(cfg),
 		HarnessContentSHA256: huntHarnessContentSHA256(ctx, s, hash, cfg),
@@ -420,6 +441,16 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 		SourceRel:            strings.TrimSpace(jsonString(cfg["hunt_source_rel"])),
 		TemplateAccept:       true,
 	})
+	// Say it out loud, once per campaign. A campaign that cannot resolve an
+	// instrumented harness proves no edges, so every shard settles at the floor
+	// instead of the edge rate — the customer pays for coverage work that is never
+	// measured and the miner is paid a tenth of the package price. That failure was
+	// invisible for a month (2026-11-08 → 2026-12-06) because this error was dropped
+	// on the floor and the only symptom was a column of zeroes in hunt_proven_edges.
+	if !instrumented || covHarness == "" {
+		logCoverageHarnessMiss(campaignID, targetID, covHarness, covErr)
+	}
+
 	// One upload must not run maxProve showmaps (8s each) on the HTTP handler.
 	// There is no background queue: past the budget we stop and keep the seeds.
 	deadline := time.Now().Add(proveBudget())

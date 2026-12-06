@@ -155,6 +155,13 @@ func buildToolchainRoBinds() []string {
 			filepath.Join(".rustup", "toolchains"), filepath.Join(".cargo", "bin"),
 			"tinygo", "wabt", "nodejs", "bin",
 			".npm-global", "zig", "toolchains",
+			// install_hunt_engines.sh puts AFL++ in $HACKME_PREFIX/aflpp, and
+			// afl-clang-fast needs more than its own bin directory: the LLVM passes
+			// and afl-compiler-rt.o live in aflpp/lib/afl and at the aflpp root. With
+			// this subdir missing, every afl-cc build inside the cage failed, so no
+			// catalog coverage harness had been produced since 2026-11-08 and the
+			// campaigns that needed one proved zero edges and paid the floor rate.
+			"aflpp",
 		} {
 			p := filepath.Join(prefix, sub)
 			if buildPathExists(p) {
