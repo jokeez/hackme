@@ -4,17 +4,17 @@
   "cve_candidates": [],
   "informational_targets": [],
   "clean_targets": [
-    "microtar"
+    "cyaml"
   ],
   "hold_disclosure": [
-    "centijson",
     "csonh"
   ],
   "disclosed_closed": [
     "libucl",
     "cfgpack",
     "lua",
-    "quickjs"
+    "quickjs",
+    "centijson"
   ],
   "informational": [
     "mxml",
@@ -30,8 +30,8 @@
     "gpslib",
     "jes"
   ],
-  "wave": "microtar",
-  "started_at": "2026-12-05T15:20:00Z",
-  "finished_at": "2026-12-05T15:56:24Z",
+  "wave": "cyaml",
+  "started_at": "2026-12-05T16:46:19Z",
+  "finished_at": "2026-12-05T17:58:18Z",
   "publish_allowed": true
 }

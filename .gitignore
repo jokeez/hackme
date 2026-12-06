@@ -147,4 +147,5 @@ scripts/release/pdf_pack/.venv/
 
 # Built helper binaries left in the tree by local runs.
 /corpus-gc
+/crashreport
 /zz_asanhunt

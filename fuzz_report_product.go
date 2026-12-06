@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/fuzzexplain"
 	"hackme/internal/fuzzingcli"
 	"hackme/internal/poolfuzz"
 )
@@ -28,24 +29,31 @@ type fuzzReproBlock struct {
 }
 
 type fuzzProductTopIssue struct {
-	ID               string         `json:"id"`
-	Severity         string         `json:"severity"`
-	FindingType      string         `json:"finding_type"`
-	Title            string         `json:"title"`
-	Impact           string         `json:"impact"`
-	ReproCmd         string         `json:"repro_cmd"`
-	Artifact         string         `json:"artifact_path"`
-	InputSHA256      string         `json:"input_sha256,omitempty"`
-	TriageClass      string         `json:"triage_class"`
-	TriageNote       string         `json:"triage_note"`
-	FindingFamily    string         `json:"finding_family,omitempty"`
-	FamilyCount      int            `json:"family_member_count,omitempty"`
-	SanitizerClass   string         `json:"sanitizer_class,omitempty"`
-	SanitizerSubtype string         `json:"sanitizer_subtype,omitempty"`
-	SanitizerLabel   string         `json:"sanitizer_label,omitempty"`
-	GuardPack        string         `json:"guard_pack,omitempty"`
-	Explain          string         `json:"explain,omitempty"`
-	Repro            fuzzReproBlock `json:"repro"`
+	ID               string `json:"id"`
+	Severity         string `json:"severity"`
+	FindingType      string `json:"finding_type"`
+	Title            string `json:"title"`
+	Impact           string `json:"impact"`
+	ReproCmd         string `json:"repro_cmd"`
+	Artifact         string `json:"artifact_path"`
+	InputSHA256      string `json:"input_sha256,omitempty"`
+	TriageClass      string `json:"triage_class"`
+	TriageNote       string `json:"triage_note"`
+	FindingFamily    string `json:"finding_family,omitempty"`
+	FamilyCount      int    `json:"family_member_count,omitempty"`
+	SanitizerClass   string `json:"sanitizer_class,omitempty"`
+	SanitizerSubtype string `json:"sanitizer_subtype,omitempty"`
+	SanitizerLabel   string `json:"sanitizer_label,omitempty"`
+	GuardPack        string `json:"guard_pack,omitempty"`
+	Explain          string `json:"explain,omitempty"`
+
+	// Brief answers the three questions a paying customer actually has: what did
+	// you run against my code, what did you feed it, and what does the result
+	// mean for me. Explain above is a canned hint keyed off the pack; this is
+	// derived from the finding itself.
+	Brief *fuzzexplain.Explanation `json:"brief,omitempty"`
+
+	Repro fuzzReproBlock `json:"repro"`
 }
 
 func findingInputHex(f fuzzFinding) string {
@@ -189,6 +197,7 @@ func toProductTopIssue(f fuzzFinding) fuzzProductTopIssue {
 		SanitizerLabel:   findingSanitizerField(f, "sanitizer_label"),
 		GuardPack:        packID,
 		Explain:          explain,
+		Brief:            buildFindingBrief(reportRepoRoot(), f, packID),
 		Repro:            repro,
 	}
 }

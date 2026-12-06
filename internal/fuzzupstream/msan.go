@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"hackme/internal/crashexplain"
 )
 
 // MSANReport is a triage-only MemorySanitizer pass over a seed corpus.
@@ -131,6 +133,19 @@ func RunMSANCorpusSession(ctx context.Context, repoRoot string, t Target, outDir
 			CWE:              t.CWE,
 			Disclosure:       disclosure,
 		}
+		// tail carries the sanitizer output; info.Raw is only the classification line.
+		mex := crashexplain.Explain(tail, crashexplain.Options{
+			SourceRoot:     clonePath,
+			KnownSanitizer: info.Raw,
+			KnownKind:      info.Subtype,
+		})
+		cf.Explanation = &mex
+		cf.Brief = mex.Report(crashexplain.ReportOptions{
+			Target:     t.ID,
+			Repo:       t.Repo,
+			Input:      seed,
+			SourceRoot: clonePath,
+		})
 		p, _ := SaveCrashArtifact(crashDir, cf)
 		cf.ArtifactPath = p
 		rep.Hits = append(rep.Hits, cf)

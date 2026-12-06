@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>HackMe · OSS case · mity/centijson</title>
+<title>HackMe · OSS case · mity/centijson — fixed upstream</title>
 <link rel="canonical" href="https://hackme.tech/reports/oss-cve/cases/centijson.html"/>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#070b12;color:#c8d6e8;line-height:1.55}
@@ -11,19 +11,146 @@ h1{font-size:1.35rem;color:#00d1ff;margin:0 0 .25rem}
 .hold-box{background:rgba(255,152,0,.08);border:1px solid rgba(255,152,0,.35);border-radius:10px;padding:1rem;margin:1.5rem 0}
 .meta{color:#6b8099;font-size:.9rem}a{color:#00d1ff}.timeline{padding-left:1.2rem}
 footer{margin-top:2.5rem;font-size:.75rem;color:#6b8099}
+
+.cx-report{--cx-fg:#e8f4ff;--cx-muted:#8aa4bd;--cx-dim:#6b8099;--cx-accent:#4de4ff;
+  --cx-warn:#ffc857;--cx-bad:#ff6b6b;--cx-good:#4ade80;--cx-line:rgba(77,228,255,.22);
+  --cx-bg:rgba(0,0,0,.35);
+  color:var(--cx-fg);min-width:0;max-width:100%;
+  font-family:'IBM Plex Sans',system-ui,-apple-system,sans-serif;line-height:1.55}
+.cx-report *{min-width:0;box-sizing:border-box}
+.cx-head{display:flex;flex-wrap:wrap;gap:.6rem;align-items:baseline;margin:0 0 .35rem}
+.cx-badge{display:inline-block;padding:.2rem .6rem;border-radius:999px;border:1px solid;
+  font-size:.68rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.cx-badge.is-fixed{color:var(--cx-good);border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.08)}
+.cx-badge.is-reported,.cx-badge.is-closed{color:var(--cx-accent);border-color:var(--cx-line);background:rgba(77,228,255,.07)}
+.cx-badge.is-hold{color:var(--cx-warn);border-color:rgba(255,200,87,.45);background:rgba(255,200,87,.07)}
+.cx-lede{font-size:1.02rem;margin:.1rem 0 1rem;color:var(--cx-fg)}
+.cx-lede code{color:var(--cx-accent)}
+.cx-facts{display:grid;gap:.5rem .9rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));
+  margin:0 0 1.1rem;padding:0;list-style:none}
+.cx-facts div{border:1px solid var(--cx-line);border-radius:.7rem;padding:.55rem .7rem;background:var(--cx-bg)}
+.cx-facts dt{font-size:.66rem;letter-spacing:.07em;text-transform:uppercase;color:var(--cx-dim)}
+.cx-facts dd{margin:.15rem 0 0;font-size:.9rem;font-weight:600;overflow-wrap:anywhere}
+.cx-sec{margin:1.3rem 0 0}
+.cx-sec>h3{font-family:'Space Grotesk',system-ui,sans-serif;font-size:.74rem;letter-spacing:.11em;
+  text-transform:uppercase;color:var(--cx-dim);margin:0 0 .45rem;font-weight:700}
+.cx-where{font-size:.9rem;margin:0 0 .5rem;overflow-wrap:anywhere}
+.cx-where b{color:var(--cx-accent);font-weight:600}
+.cx-code{margin:0;border:1px solid var(--cx-line);border-radius:.7rem;background:rgba(0,0,0,.5);
+  overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.cx-code table{border-collapse:collapse;width:100%;font:500 .82rem/1.65 'JetBrains Mono',ui-monospace,
+  SFMono-Regular,Menlo,Consolas,monospace}
+.cx-code td{padding:.05rem .7rem;border:0;white-space:pre;vertical-align:top}
+.cx-code td.cx-ln{width:1%;text-align:right;color:var(--cx-dim);user-select:none;
+  border-right:1px solid var(--cx-line);background:rgba(0,0,0,.25);position:sticky;left:0}
+.cx-code tr.cx-hit{background:rgba(255,107,107,.1)}
+.cx-code tr.cx-hit td.cx-ln{color:var(--cx-bad);background:rgba(255,107,107,.14);font-weight:700}
+.cx-code tr.cx-hit td.cx-src{color:#fff}
+.cx-why{margin:0;font-size:.92rem;color:var(--cx-fg)}
+.cx-why p{margin:0 0 .45rem}
+.cx-why p:last-child{margin-bottom:0}
+.cx-why .cx-sub{color:var(--cx-muted);font-size:.87rem}
+.cx-dump{margin:0;padding:.65rem .8rem;border:1px solid var(--cx-line);border-radius:.7rem;
+  background:rgba(0,0,0,.5);overflow-x:auto;max-width:100%;
+  font:500 .8rem/1.6 'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color:#cfe6f5;white-space:pre}
+.cx-dump .cx-np{color:var(--cx-warn)}
+.cx-meta{font-size:.78rem;color:var(--cx-dim);margin:.4rem 0 0;overflow-wrap:anywhere}
+.cx-gaps{margin:1.3rem 0 0;padding:.7rem .85rem;border:1px solid rgba(255,200,87,.3);
+  border-radius:.7rem;background:rgba(255,200,87,.05)}
+.cx-gaps h3{color:var(--cx-warn)}
+.cx-gaps ul{margin:0;padding-left:1.1rem;font-size:.86rem;color:#d8c9a8}
+.cx-gaps li+li{margin-top:.25rem}
+.cx-raw{margin:1.1rem 0 0;font-size:.82rem}
+.cx-raw summary{cursor:pointer;color:var(--cx-muted);font-weight:600}
+.cx-raw summary:hover{color:var(--cx-accent)}
+.cx-raw pre{margin:.5rem 0 0;padding:.65rem .8rem;border:1px solid var(--cx-line);border-radius:.7rem;
+  background:rgba(0,0,0,.5);overflow-x:auto;max-width:100%;color:var(--cx-muted);
+  font:500 .76rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}
+@media (max-width:560px){
+  .cx-code table{font-size:.76rem}
+  .cx-dump{font-size:.72rem}
+}
+@media (prefers-reduced-motion:no-preference){
+  .cx-raw[open] pre{animation:cx-in .18s ease-out}
+  @keyframes cx-in{from{opacity:0}to{opacity:1}}
+}
 </style></head><body><div class="wrap">
 <p><a href="../index.html">← OSS CVE cases</a></p>
 <h1>mity/centijson</h1>
-<p class="sub">JSON DOM parser · Reported — awaiting maintainer</p>
-<span class="badge">Awaiting maintainer</span>
-<p style="margin-top:1.25rem">Upstream JSON parse edge case identified via Tier-D ASAN hunt. Maintainer contacted; full repro withheld until triage.</p>
-<p class="meta">UBSan — memory safety (null deref class) · severity medium · oss_cve</p>
+<p class="sub">JSON DOM parser &middot; two findings reported &middot; fix merged upstream</p>
+<span class="badge" style="border-color:#4ade80;color:#4ade80">Fixed upstream &#10003;</span>
+<p style="margin-top:1.25rem">Two Tier-D findings in the DOM value path, both a null pointer passed to <code>memcpy</code> on an empty string value. Reported as <a href="https://github.com/mity/centijson/issues/13">#13</a> and <a href="https://github.com/mity/centijson/issues/16">#16</a>; both closed completed. The fix landed as <a href="https://github.com/mity/centijson/pull/14">PR #14</a> &mdash; <em>Guard memcpy against NULL when storing an empty string value</em> &mdash; contributed by another developer after the report.</p>
+<p class="meta">UBSan &mdash; null pointer passed to <code>memcpy</code> &middot; severity medium &middot; no CVE assigned</p>
 
-<h2>Timeline</h2><ul class="timeline"><li><strong>Reported:</strong> 2026-06-25</li></ul>
-<div class="hold-box">
-  <p><strong>Reproduction withheld</strong> — coordinated disclosure. Full PoC, stack traces, and CVE assignment
-  appear here after upstream fix or agreed publish date.</p>
+<h2>Timeline</h2><ul class="timeline"><li><strong>Reported</strong> 2026-06-25 &mdash; <a href="https://github.com/mity/centijson/issues/13">#13</a>, empty string key (<code>{"":1}</code>)</li><li><strong>Fix merged</strong> 2026-08-09 &mdash; <a href="https://github.com/mity/centijson/pull/14">PR #14</a>, issue closed completed</li><li><strong>Second finding</strong> 2026-09-02 &mdash; <a href="https://github.com/mity/centijson/issues/16">#16</a>, same class on empty input; closed 2026-09-04</li></ul>
+<div class="hold-box" style="border-color:rgba(74,222,128,.3);background:rgba(74,222,128,.06)">
+  <p><strong>Embargo lifted.</strong> Both issues are closed and the fix is merged, so there is nothing left to withhold. The trigger is a JSON object with an empty string value &mdash; <code>{"":1}</code> on the pre-fix revision.</p>
 </div>
+
+<h2 class="sec" style="font-family:'Space Grotesk',system-ui,sans-serif;font-size:.78rem;letter-spacing:.11em;text-transform:uppercase;color:#6b8099;margin:2.25rem 0 .75rem">The report, as generated</h2>
+<p class="meta" style="margin:0 0 1rem">The first of the two findings, exactly as our tooling renders it &mdash; function, source line, cause and reproducing input, all derived from the sanitizer&rsquo;s own output. Reproduced on <code>9339538</code>, the revision immediately before the fix.</p>
+<article class="cx-report">
+  <div class="cx-head">
+    <h2 style="margin:0;font-size:1.15rem">Null pointer passed to memcpy for an empty string value</h2>
+    <span class="cx-badge is-fixed">fixed</span>
+  </div>
+  <p class="cx-lede">Undefined behavior in value_init_string_ (src/value.c:438): null pointer passed as argument 2, which is declared to never be null.</p>
+
+  <dl class="cx-facts">
+    <div><dt>Target</dt><dd>centijson</dd></div><div><dt>Fault</dt><dd>undefined behavior</dd></div><div><dt>Sanitizer</dt><dd>UBSAN</dd></div><div><dt>Input</dt><dd>6 bytes</dd></div><div><dt>Revision</dt><dd>9339538</dd></div>
+  </dl>
+
+  
+  <section class="cx-sec">
+    <h3>Where</h3>
+    <p class="cx-where">value_init_string_ — src/value.c:438</p>
+    
+    <div class="cx-code"><table>
+      <tr><td class="cx-ln">435</td><td class="cx-src">    }</td></tr>
+      <tr><td class="cx-ln">436</td><td class="cx-src">    payload[off&#43;&#43;] = tmplen &amp; 0x7f;</td></tr>
+      <tr><td class="cx-ln">437</td><td class="cx-src"></td></tr>
+      <tr class="cx-hit"><td class="cx-ln">438</td><td class="cx-src">    memcpy(payload &#43; off, str, len);</td></tr>
+      <tr><td class="cx-ln">439</td><td class="cx-src">    payload[off &#43; len] = &#39;\0&#39;;</td></tr>
+      <tr><td class="cx-ln">440</td><td class="cx-src">    return 0;</td></tr>
+      <tr><td class="cx-ln">441</td><td class="cx-src">}</td></tr>
+      
+    </table></div>
+    
+  </section>
+  
+
+  
+
+  
+  <section class="cx-sec">
+    <h3>Input &mdash; 6 bytes</h3>
+    <pre class="cx-dump">00000000  7b 22 22 3a 31 7d                                 |{&#34;&#34;:1}|</pre>
+    <p class="cx-meta">Reproduce: <code>printf %s &#34;{\&#34;\&#34;:1}&#34; | ./centijson_stdin</code></p>
+  </section>
+  
+
+  
+
+  
+  <details class="cx-raw"><summary>Sanitizer output, verbatim</summary><pre>src/value.c:438:27: runtime error: null pointer passed as argument 2, which is declared to never be null
+/usr/include/string.h:44:28: note: nonnull attribute specified here
+    #0 0x582e360b67d1 in value_init_string_ src/value.c:438:5
+    #1 0x582e360d6510 in json_dom_process src/json-dom.c:76:12
+    #2 0x582e360c82b2 in json_process src/json.c:217:23
+    #3 0x582e360d074f in json_string_automaton src/json.c:498:17
+    #4 0x582e360c7745 in json_dispatch src/json.c:761:40
+    #5 0x582e360c590d in json_feed src/json.c:807:24
+    #6 0x582e360d7180 in json_dom_feed src/json-dom.c:173:12
+    #7 0x582e360d7441 in json_dom_parse src/json-dom.c:208:5
+    #8 0x582e360b393d in main tasks/sources/fuzz/oss/centijson_stdin.c:13:6
+    #9 0x7ac471e2a1c9 in __libc_start_call_main csu/../sysdeps/nptl/libc_start_call_main.h:58:16
+    #10 0x7ac471e2a28a in __libc_start_main csu/../csu/libc-start.c:360:3
+    #11 0x582e360894c4 in _start (cj_ubsan&#43;0x1b4c4) (BuildId: 53990e2c2e8e060268edb635673f3662185b11b1)
+
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior src/value.c:438:27</pre></details>
+  
+</article>
 <p style="margin-top:1.5rem"><a href="https://github.com/mity/centijson">Upstream repo</a></p>
 <footer>HackMe Network · <a href="https://github.com/jokeez/hackme/blob/main/docs/OSS_CVE_HUNT.md">methodology</a></footer>
 </div></body></html>

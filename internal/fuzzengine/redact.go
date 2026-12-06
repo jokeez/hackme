@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var secretPatterns = []*regexp.Regexp{
@@ -90,7 +91,23 @@ func RedactInputForReport(inputHex string) string {
 		return RedactSensitiveString(inputHex)
 	}
 	if mostlyPrintableASCII(raw) {
-		return RedactSensitiveString(string(raw))
+		red := RedactSensitiveString(string(raw))
+		// Redaction decides first. Falling through to hex for an input that is
+		// printable but not valid UTF-8 would ship an unredacted secret in a
+		// trivially decodable form — a corpus entry derived from a real config
+		// with one mutated byte is exactly that case. A redacted input cannot
+		// reproduce anyway, so there is nothing to trade away here.
+		if red != string(raw) {
+			return red
+		}
+		// Nothing sensitive. Hand back text only when it is valid UTF-8: this is
+		// about to be marshalled into detail_json, and encoding/json replaces
+		// every invalid byte with U+FFFD, so a half-binary input reached the
+		// customer corrupted and would not reproduce if copied back. Hex costs
+		// readability on those and keeps them exact.
+		if utf8.Valid(raw) {
+			return red
+		}
 	}
 	if len(inputHex) > 48 {
 		return inputHex[:24] + "…" + inputHex[len(inputHex)-12:] + " (binary truncated)"

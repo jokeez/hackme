@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+
+	"hackme/internal/crashexplain"
 )
 
 // RunInput executes bin with stdin data; returns crash info.
@@ -271,6 +273,11 @@ type HuntRunOptions struct {
 	CorpusDir     string   // persist growing corpus here (optional)
 	ExtraSeedDirs []string // additional dirs to load seeds from (libFuzzer cache, etc.)
 	MaxCorpus     int      // live corpus cap (default 512)
+	// ClonePath is the upstream checkout under test. It is needed during the run,
+	// not after it: the crash brief quotes source from it and makes frame paths
+	// relative to it, and HuntReport.ClonePath is only filled in by the caller
+	// once this function has already returned.
+	ClonePath string
 	// PersistentBatch pre-screens inputs through a persistent-batch binary
 	// instead of a process per input. It only applies to this project's own C
 	// drivers: see internal/fuzzupstream/persist.go for why customer harnesses
@@ -482,6 +489,27 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 			CWE:              t.CWE,
 			Disclosure:       "HOLD — responsible disclosure to upstream maintainer before publish",
 		}
+		// Explain here rather than at render time: the source the snippet quotes is
+		// checked out on this machine and gone by the time anyone reads the report.
+		// tail, not info.Raw: Raw is the one-line classification ("SUMMARY:
+		// UndefinedBehaviorSanitizer") that also lands in cf.Sanitizer, while tail
+		// holds the sanitizer's actual output. Explaining Raw meant parsing 35
+		// characters and reporting "no stack frames" about a finding whose stack
+		// was sitting in the very next field.
+		ex := crashexplain.Explain(tail, crashexplain.Options{
+			SourceRoot:     opts.ClonePath,
+			KnownSanitizer: info.Raw,
+			KnownKind:      info.Subtype,
+		})
+		cf.Explanation = &ex
+		cf.Brief = ex.Report(crashexplain.ReportOptions{
+			Target:     t.ID,
+			Repo:       t.Repo,
+			Input:      input,
+			Trimmed:    cf.Trimmed,
+			FullLen:    origLen,
+			SourceRoot: opts.ClonePath,
+		})
 		rep.Crashes = append(rep.Crashes, cf)
 	}
 	rep.ElapsedSec = time.Since(start).Seconds()

@@ -126,6 +126,7 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 		if extra := loadExtraSeedDirs(opts.RepoRoot, t.ID); len(extra) > 0 {
 			runOpts.ExtraSeedDirs = extra
 		}
+		runOpts.ClonePath = clone
 		rep, herr := HuntWithOptions(ctx, opts.RepoRoot, t, bin, seeds, opts.BudgetIterations, opts.MaxInputBytes, perTarget, runOpts)
 		if herr != nil {
 			rollup.BuildErrors = append(rollup.BuildErrors, fmt.Sprintf("%s hunt: %v", t.ID, herr))
