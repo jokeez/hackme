@@ -552,6 +552,11 @@ func (a *app) insertWorkerFindingClassified(ctx context.Context, campaignID stri
 		"triage_label":  triage.Label,
 		"zero_day_hint": triage.ZeroDayHint,
 	}
+	// The semantics a finding was produced under decides what it MEANS: under
+	// detector semantics a non-zero check is the signal, under pow_gate a zero
+	// one is. Recording it with the finding is the only way a report can say so
+	// later — the campaign config is long gone by then.
+	detail["check_semantics"] = string(fuzzengine.ParseCheckSemantics(cfg))
 	op, itemID, qty := wasmCheckInputParts(actualInput)
 	detail["op_type"] = op
 	detail["item_id"] = itemID

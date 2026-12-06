@@ -27,6 +27,17 @@ type GuardPack struct {
 	ExplainHints     []ExplainHint
 	DefaultPackage   string // scan|audit|deep suggestion
 	WasmEdgeCoverage bool   // instrumented guard writes edge counters at mem offset 8192
+
+	// CheckSemantics is what the guard's return value means: "detector" when a
+	// non-zero return is a match worth reporting (secrets scanning), "property"
+	// when a zero return means the stated invariant failed (bounds, overflow,
+	// state guards). Empty means unstated.
+	//
+	// It matters because a campaign that runs a property guard under detector
+	// semantics inverts every finding: a correct accept is reported as a
+	// security violation. Declaring it per pack lets a report say so instead of
+	// explaining an inverted result with confidence.
+	CheckSemantics string
 	// Per-package budget overrides when > 0 (pack-aware presets).
 	ScanRuns     int
 	AuditRuns    int
@@ -45,6 +56,7 @@ type ExplainHint struct {
 var guardPacks = map[string]GuardPack{
 	"secrets": {
 		ID:               "secrets",
+		CheckSemantics:   "detector", // returns 1 when a secret pattern is detected
 		Title:            "Secrets & supply-chain patterns",
 		Summary:          "Detects AWS/GitHub/Slack-style secrets, :latest tags, ENV+SECRET, curl|sh — byte mode",
 		WasmRelPath:      "tasks/artifacts/security/rust_tracefuse_detector_bytes_guard.wasm",
@@ -82,6 +94,7 @@ var guardPacks = map[string]GuardPack{
 	},
 	"script_bounds": {
 		ID:               "script_bounds",
+		CheckSemantics:   "detector", // returns 1 when the push bound is violated
 		Title:            "Script push bounds (consensus-class)",
 		Summary:          "OP_PUSHDATA1 with claimed length > 520 — packed u64 layout (Bitcoin-style property)",
 		WasmRelPath:      "tasks/artifacts/security/rust_script_push_bounds_guard.wasm",
@@ -106,6 +119,7 @@ var guardPacks = map[string]GuardPack{
 	},
 	"bounds_smoke": {
 		ID:             "bounds_smoke",
+		CheckSemantics: "property", // returns 1 when the value is inside the accepted window
 		Title:          "Scan · numeric bounds smoke",
 		Summary:        "Fast WASM range/stride guard — CI smoke for protocol numeric gates",
 		WasmRelPath:    "tasks/artifacts/security/rust_bounds_smoke_guard.wasm",
@@ -125,6 +139,7 @@ var guardPacks = map[string]GuardPack{
 	},
 	"overflow_smoke": {
 		ID:             "overflow_smoke",
+		CheckSemantics: "property", // returns 1 when the wrapping transform stays safe
 		Title:          "Scan · overflow wrap smoke",
 		Summary:        "Wrapping-multiply guard — quick CI for overflow-class property checks",
 		WasmRelPath:    "tasks/artifacts/security/rust_overflow_smoke_guard.wasm",
@@ -142,6 +157,7 @@ var guardPacks = map[string]GuardPack{
 	},
 	"state_smoke": {
 		ID:             "state_smoke",
+		CheckSemantics: "property", // returns 1 when the transition is allowed
 		Title:          "Scan · state transition smoke",
 		Summary:        "FSM-style transition guard — cheap Scan for state-machine protocols",
 		WasmRelPath:    "tasks/artifacts/security/rust_state_smoke_guard.wasm",
@@ -159,6 +175,7 @@ var guardPacks = map[string]GuardPack{
 	},
 	"filter_utf8": {
 		ID:               "filter_utf8",
+		CheckSemantics:   "detector", // returns 1 when a malformed filter expression is detected
 		Title:            "Malformed filter / UTF-8 skew",
 		Summary:          "Catches invalid-UTF-8 + operator index skew (FluxTap-class display filter panic)",
 		WasmRelPath:      "tasks/artifacts/security/rust_fluxtap_filter_bytes_guard.wasm",
@@ -188,6 +205,7 @@ var guardPacks = map[string]GuardPack{
 	},
 	"parser_expat": {
 		ID:             "parser_expat",
+		CheckSemantics: "detector", // returns 1 when malformed XML is detected
 		Title:          "Parser · expat (XML)",
 		Summary:        "Byte corpus + parser token dict for expat-class XML fuzz; native ASAN primary, WASM portable verify",
 		WasmRelPath:    "tasks/artifacts/security/rust_parser_expat_bytes_guard.wasm",

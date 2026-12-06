@@ -131,6 +131,7 @@ func renderFuzzReportHTML(report map[string]any) string {
 		}
 	}
 	issueRows := renderFuzzIssueRows(report)
+	briefSection := renderFuzzBriefSection(report)
 	familySection := renderFuzzFamilySection(report)
 	sanitizerSection := renderFuzzSanitizerHygieneSection(report)
 	noiseRows := renderFuzzNoiseRows(report)
@@ -217,7 +218,7 @@ h1{font-size:1.4rem;font-weight:700;letter-spacing:.14em;text-transform:uppercas
 .lbl{color:#00d1ff;font-size:.68rem;text-transform:uppercase;letter-spacing:.1em}
 code{color:#39ff14;font-size:.82rem;word-break:break-all}
 pre.repro{margin:.5rem 0 0;padding:.75rem 1rem;background:rgba(0,0,0,.45);border-radius:8px;border:1px solid rgba(57,255,20,.2);overflow-x:auto;font-size:.75rem;color:#a8e6cf}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.7rem;margin-top:1.1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.7rem;margin-top:1.1rem}`+escapeFormatPercent(briefCSS)+`
 .stat{border:1px solid rgba(57,255,20,.18);border-radius:10px;padding:.7rem .9rem;background:rgba(0,0,0,.38)}
 .stat b{display:block;font-size:.62rem;text-transform:uppercase;letter-spacing:.1em;color:#6b7c93;margin-bottom:.25rem}
 .tag{display:inline-block;padding:.15rem .5rem;border-radius:4px;font-size:.65rem;text-transform:uppercase;letter-spacing:.05em}
@@ -283,6 +284,7 @@ a{color:#00d1ff}
 %s
 %s
 %s
+%s
 <div class="card noise">
 <p class="lbl">Appendix · coverage noise (detector / property)</p>
 <table><thead><tr><th>Severity</th><th>Type</th><th>Title</th><th>Explain</th></tr></thead><tbody>%s</tbody></table>
@@ -341,6 +343,7 @@ a{color:#00d1ff}
 		html.EscapeString(toString(window["query_limit"])),
 		html.EscapeString(toString(window["full_campaign_findings"])),
 		issueRows,
+		briefSection,
 		familySection,
 		reproSection,
 		sanitizerSection,

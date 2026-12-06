@@ -1,6 +1,7 @@
 package fuzzengine
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
 )
@@ -62,4 +63,37 @@ func hexEncode(b []byte) string {
 		out[i*2+1] = hexdigits[v&0x0f]
 	}
 	return string(out)
+}
+
+// A finding's input is marshalled into detail_json, and encoding/json replaces
+// every invalid UTF-8 byte with U+FFFD. Returning the text form for half-binary
+// input therefore corrupted the reproducing input in the customer's report: the
+// bytes they copied back were not the bytes that triggered the finding.
+func TestRedactInputForReportKeepsNonUTF8Exact(t *testing.T) {
+	// Half printable, so mostlyPrintableASCII accepts it, but 0xed is not valid
+	// UTF-8 on its own.
+	raw := []byte("key=v\xedlue")
+	in := hex.EncodeToString(raw)
+
+	out := RedactInputForReport(in)
+
+	if strings.ContainsRune(out, '�') {
+		t.Fatalf("a byte was replaced: %q", out)
+	}
+	decoded, err := hex.DecodeString(strings.TrimSuffix(out, " (binary truncated)"))
+	if err != nil {
+		t.Fatalf("non-UTF8 input should come back as hex, got %q", out)
+	}
+	if string(decoded) != string(raw) {
+		t.Fatalf("hex round trip lost bytes: %x vs %x", decoded, raw)
+	}
+}
+
+// Valid UTF-8 text must still read as text — that is the whole point of the
+// redacted form.
+func TestRedactInputForReportStillReturnsTextForValidUTF8(t *testing.T) {
+	out := RedactInputForReport(hex.EncodeToString([]byte("name = value")))
+	if out != "name = value" {
+		t.Fatalf("printable utf-8 should stay readable, got %q", out)
+	}
 }

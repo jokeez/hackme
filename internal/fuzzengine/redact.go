@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var secretPatterns = []*regexp.Regexp{
@@ -89,7 +90,12 @@ func RedactInputForReport(inputHex string) string {
 	if err != nil {
 		return RedactSensitiveString(inputHex)
 	}
-	if mostlyPrintableASCII(raw) {
+	// Only hand back the text form when the bytes are valid UTF-8. They are
+	// about to be marshalled into a finding's detail_json, and encoding/json
+	// replaces every invalid byte with U+FFFD — so a half-binary input reached
+	// the customer's report corrupted, and an input they copy back would not
+	// reproduce. Hex costs readability on those inputs and keeps them exact.
+	if mostlyPrintableASCII(raw) && utf8.Valid(raw) {
 		return RedactSensitiveString(string(raw))
 	}
 	if len(inputHex) > 48 {
