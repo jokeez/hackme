@@ -2,6 +2,7 @@ package fuzzexplain
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 )
@@ -216,5 +217,24 @@ func TestTruncationMarkerIsRecorded(t *testing.T) {
 	}
 	if strings.Contains(e.Input.Text, "binary truncated") {
 		t.Fatalf("the marker is metadata, not input: %q", e.Input.Text)
+	}
+}
+
+// input_len comes from detail_json, which a worker writes. Narrowing it to int
+// without a bound check wraps, and a negative byte count would be printed in a
+// customer's report. Flagged by CodeQL as go/incorrect-integer-conversion.
+func TestAbsurdInputLenIsNotNarrowed(t *testing.T) {
+	for _, n := range []any{uint64(1) << 63, float64(1 << 62), uint64(math.MaxUint64)} {
+		e := Explain(Request{
+			FindingType: "crash", Severity: "low", Semantics: SemProperty,
+			Detail: map[string]any{"input_hex": "41", "input_len": n},
+		})
+		if e.Input.Len < 0 {
+			t.Fatalf("negative length from %v: %d", n, e.Input.Len)
+		}
+		// Falls back to the real decoded length rather than the bogus claim.
+		if e.Input.Len != 1 {
+			t.Fatalf("expected the decoded length for %v, got %d", n, e.Input.Len)
+		}
 	}
 }

@@ -185,6 +185,11 @@ func printable(b []byte) bool {
 	return float64(ok)/float64(len(b)) > 0.6
 }
 
+// maxInputLen bounds a length read out of a finding's detail before it is
+// narrowed to int. 64 MiB is orders of magnitude above any input a campaign
+// stores; anything larger is corrupt data, not a big input.
+const maxInputLen = 64 << 20
+
 // decodeInput builds the readable forms of the reproducing input.
 //
 // detail["input_hex"] is NOT always hex. The worker stores it through
@@ -196,7 +201,11 @@ func printable(b []byte) bool {
 func decodeInput(r Request) Input {
 	var in Input
 	shown := strings.TrimSpace(str(r.Detail, "input_hex"))
-	if n, ok := num(r.Detail, "input_len"); ok {
+	// input_len arrives from detail_json, which a worker writes. An unchecked
+	// uint64 -> int conversion wraps on a value past the int range and would put
+	// a negative byte count in a customer's report, so an implausible length is
+	// dropped rather than shown. maxInputLen is far above any real fuzz input.
+	if n, ok := num(r.Detail, "input_len"); ok && n <= maxInputLen {
 		in.Len = int(n)
 	}
 	if i := strings.Index(shown, " (binary truncated)"); i >= 0 {
