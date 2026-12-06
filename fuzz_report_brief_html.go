@@ -20,6 +20,7 @@ const briefCSS = `
 .fx-sev.s-critical,.fx-sev.s-high{color:#ff6b6b;border-color:rgba(255,107,107,.5)}
 .fx-sev.s-medium{color:#ffb020;border-color:rgba(255,176,32,.5)}
 .fx-sev.s-low,.fx-sev.s-info{color:#6b7c93;border-color:rgba(107,124,147,.5)}
+.fx-sev.s-noise,.fx-sev.s-hygiene{color:#6b7c93;border-color:rgba(107,124,147,.5)}
 .fx-rows{margin:.75rem 0 0;display:grid;gap:.5rem}
 .fx-row{display:grid;grid-template-columns:minmax(0,7.5rem) minmax(0,1fr);gap:.1rem .9rem;min-width:0}
 .fx-row>dt{color:#00d1ff;font-size:.64rem;text-transform:uppercase;letter-spacing:.1em;padding-top:.2rem}
@@ -66,10 +67,7 @@ func renderFuzzBriefSection(report map[string]any) string {
 			continue
 		}
 		e := i.Brief
-		sev := strings.ToLower(strings.TrimSpace(i.Severity))
-		if sev == "" {
-			sev = "info"
-		}
+		sev := badgeSeverity(i)
 
 		b.WriteString(`<div class="fx-item">`)
 		b.WriteString(fmt.Sprintf(
@@ -181,4 +179,26 @@ func localiseRepro(cmd string) string {
 		out = append(out, tok)
 	}
 	return strings.Join(out, " ")
+}
+
+// badgeSeverity decides what the badge next to an explanation says.
+//
+// The severity label follows the campaign's semantics, while triage_class is our
+// own assessment, and they disagree: a detector match on a smoke pack arrives
+// labelled "high security_violation" and triaged as coverage noise. The gate has
+// always ignored the label for non-crash findings (it counts crash-class only),
+// so the label was scaring customers about something we do not act on either.
+// The badge follows the triage class where there is one, which is what the
+// explanation already tells the reader to trust.
+func badgeSeverity(i fuzzProductTopIssue) string {
+	switch strings.ToLower(strings.TrimSpace(i.TriageClass)) {
+	case "coverage_noise":
+		return "noise"
+	case "sanitizer_hygiene":
+		return "hygiene"
+	}
+	if sev := strings.ToLower(strings.TrimSpace(i.Severity)); sev != "" {
+		return sev
+	}
+	return "info"
 }

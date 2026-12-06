@@ -71,9 +71,15 @@ func TestRealFindingBecomesActionable(t *testing.T) {
 	if !strings.Contains(joined, "triaged as coverage noise") {
 		t.Fatalf("severity vs triage disagreement must be surfaced: %v", e.Caveats)
 	}
-	// And the semantics mismatch, which inverts the meaning of the finding.
-	if !strings.Contains(joined, "inverts") {
-		t.Fatalf("semantics mismatch must be surfaced: %v", e.Caveats)
+	// An acceptor guard run as a detector must be explained as intentional.
+	if !strings.Contains(joined, "acceptor") || !strings.Contains(joined, "ACCEPTED the input") {
+		t.Fatalf("acceptor-as-detector must be explained: %v", e.Caveats)
+	}
+	// It must NOT tell the customer to re-run under acceptor semantics. Under
+	// pow_gate the finding is a rejection, and bounds_smoke rejects nearly every
+	// input in the u64 range — that advice would report almost every execution.
+	if strings.Contains(strings.ToLower(joined), "re-run") {
+		t.Fatalf("must not advise a re-run that would flood the customer: %v", e.Caveats)
 	}
 }
 

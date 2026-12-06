@@ -26,3 +26,26 @@ func TestLocaliseReproDropsServerPaths(t *testing.T) {
 		t.Fatalf("plain command altered: %q", localiseRepro(plain))
 	}
 }
+
+// A finding triaged as coverage noise must not wear a HIGH badge. The severity
+// label follows the campaign semantics; the gate counts crash-class only and has
+// always ignored this label, so showing it as HIGH scared customers about
+// something we do not act on either.
+func TestNoiseIsNotBadgedHigh(t *testing.T) {
+	noise := fuzzProductTopIssue{Severity: "high", TriageClass: "coverage_noise"}
+	if got := badgeSeverity(noise); got != "noise" {
+		t.Fatalf("coverage noise badged as %q", got)
+	}
+	hyg := fuzzProductTopIssue{Severity: "critical", TriageClass: "sanitizer_hygiene"}
+	if got := badgeSeverity(hyg); got != "hygiene" {
+		t.Fatalf("hygiene badged as %q", got)
+	}
+	// A real crash-class finding keeps its severity — this must not mute those.
+	crash := fuzzProductTopIssue{Severity: "critical", TriageClass: "crash"}
+	if got := badgeSeverity(crash); got != "critical" {
+		t.Fatalf("crash severity was muted to %q", got)
+	}
+	if got := badgeSeverity(fuzzProductTopIssue{}); got != "info" {
+		t.Fatalf("empty severity should fall back to info, got %q", got)
+	}
+}

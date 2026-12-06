@@ -324,10 +324,21 @@ func Explain(r Request) Explanation {
 			"Labelled %s, but triaged as %s. The label follows the campaign's semantics; the triage class is our "+
 				"assessment. Treat the triage class as the verdict.", sev, strings.ToLower(name)))
 	}
-	if r.DeclaredSemantics != "" && r.Semantics != "" && r.DeclaredSemantics != r.Semantics {
+	// A guard shaped as an acceptor, run as a detector, is deliberate and must not
+	// be reported as a misconfiguration. Under acceptor (pow_gate) semantics the
+	// finding is a REJECTION, and these guards reject almost every input — the
+	// campaign would report nearly every execution. Telling a customer to "re-run
+	// with the matching setting" was advice that would bury them in noise.
+	if r.DeclaredSemantics == SemProperty && r.Semantics == SemDetector {
+		e.Caveats = append(e.Caveats,
+			"This guard is written as an acceptor: it returns non-zero for input it considers valid. "+
+				"The campaign runs it as a detector, so this finding means your guard ACCEPTED the input, "+
+				"not that it found a problem. That is intentional — scoring the rejections instead would "+
+				"report nearly every execution. Read this as coverage, not as a defect.")
+	} else if r.DeclaredSemantics != "" && r.Semantics != "" && r.DeclaredSemantics != r.Semantics {
 		e.Caveats = append(e.Caveats, fmt.Sprintf(
-			"This pack is built for %s semantics but the campaign ran it as %s, which inverts what a finding means. "+
-				"Re-run with the matching setting before acting on this.", r.DeclaredSemantics, r.Semantics))
+			"This pack declares %s semantics but the campaign ran it as %s, which changes what a finding means. "+
+				"Confirm the campaign setting before acting on this.", r.DeclaredSemantics, r.Semantics))
 	}
 	if e.Invariant == "" {
 		e.Caveats = append(e.Caveats,
