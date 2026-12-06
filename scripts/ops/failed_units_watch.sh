@@ -31,7 +31,16 @@ IGNORE="${FAILED_UNITS_IGNORE:-}"
 notify() {
   local text="$1"
   local token="${OPS_ALERT_TG_TOKEN:-}" chat="${OPS_ALERT_TG_CHAT:-}"
-  [[ -z "$token" || -z "$chat" ]] && return 0
+  if [[ -z "$token" || -z "$chat" ]]; then
+    # Say so rather than returning quietly. Checked 2026-12-06: neither variable
+    # is set on the hub, so every notify() in this repo has always been a no-op
+    # and local mail does not work either — the only signal this host can give
+    # is its own failed state. An operator reading "page sent" into silence is
+    # how that stayed unnoticed.
+    echo "[failed-units] NOTE: no OPS_ALERT_TG_TOKEN/OPS_ALERT_TG_CHAT — alert not sent:" >&2
+    echo "[failed-units]       ${text}" >&2
+    return 0
+  fi
   curl -fsS -m 20 -o /dev/null \
     -X POST "https://api.telegram.org/bot${token}/sendMessage" \
     --form-string "chat_id=${chat}" \
