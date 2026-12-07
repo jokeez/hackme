@@ -241,6 +241,59 @@ What this path guarantees:
 - **Secrets stay out of argv and out of a dry-run.** Both are passed by environment,
   masked, and unset entirely unless the mode is publish.
 
+## Runner, toolchain and what to do when a job dies
+
+**Runner.** Exercised on `ubuntu-24.04` only — every job in `.github/workflows/fuzz-action.yml`
+runs there. Other Linux runners should work; Windows and macOS are untested, and
+`dig-preset`/`guard-pack` builds want a POSIX toolchain. A self-hosted runner is fine for
+`dry-run`; for `publish` prefer a hosted one, because the job holds a credential that can
+spend a budget.
+
+**Toolchain.** The action is composite and builds its own binary from the ref you pin, so
+the job needs:
+
+| | |
+|---|---|
+| Go | taken from this repository's `go.mod` (currently 1.26.11) and installed by the action's own `setup-go` step — you do not add it |
+| network | `go build` and `setup-go` both need it; an air-gapped runner will not work |
+| `rustup` + `wasm32-unknown-unknown` | added by the action when `language: rust` or when a shipped preset/pack has to be built. Already present on GitHub-hosted Ubuntu images |
+| `clang` | only for `language: c` or `cpp`. Present on hosted Ubuntu images |
+| `checkout` | pin it yourself with `persist-credentials: false`, as in the examples above |
+
+Nothing else: no Docker, no HackMe binary, no node on the runner.
+
+**When the job times out or the runner dies.** `gate-timeout` bounds the wait, not the
+campaign — a campaign the pool accepted keeps running and keeps your budget. The
+`campaign-id` output is written **before** the gate starts waiting, so even a job that
+later timed out has it in the step outputs and the job summary. To find a campaign after
+a job disappeared:
+
+1. Read `campaign-id` from the failed run's step outputs or its summary.
+2. If it is not there, nothing was created — the action writes it immediately after the
+   order is accepted.
+3. Re-run the job. For `publish-target: pool` the `Idempotency-Key` makes that return the
+   same campaign rather than ordering again, and the log says
+   `nothing was charged again`. For `publish-target: node` there is no idempotency yet, so
+   check the node for an existing order before re-running.
+4. To wait on it without re-ordering, call the action again with `mode: gate`,
+   `campaign-id` and a report token.
+
+**Your own Orders node (`publish-target: node`).** The route is off until you set a token,
+and every limit has a default you can lower:
+
+| Env | Default | What it does |
+|---|---|---|
+| `HACKME_CI_TOKEN` | unset | At least 32 characters, and must differ from the admin and developer tokens. Unset means the route does not exist |
+| `HACKME_CI_MAX_PER_HOUR` | 4 | Orders per hour |
+| `HACKME_CI_MAX_PER_DAY` | 12 | Orders per day |
+| `HACKME_CI_MAX_HMC_PER_DAY` | 10 | HMC per day |
+| `HACKME_CI_ALLOW_DEEP` | off | Whether `deep` may be ordered at all |
+| `HACKME_CI_ALLOW_POOL` | off | Off means CI orders run as a local Dig on your node. On sends them to the pool, where prepaid `hubv1` and `escrow_fingerprint` apply as for any Orders publish |
+
+Caps count every CI campaign in the window, cancelled and failed ones included, so a CI
+loop that keeps breaking burns its own budget instead of retrying for ever. The CI token
+reads nothing: results come from the per-campaign report token in the create response.
+
 ## Inputs
 
 | Input | Default | |
