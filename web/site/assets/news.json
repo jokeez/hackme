@@ -1,6 +1,44 @@
 {
   "items": [
     {
+      "id": "2026-12-07-fuzz-github-action",
+      "date": "2026-12-07",
+      "title": "HackMe Fuzz is now a GitHub Action",
+      "featured": true,
+      "status": "published",
+      "tags": [
+        "announcement",
+        "release",
+        "ci",
+        "fuzzing",
+        "orders"
+      ],
+      "summary": "Add one step to a GitHub workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and posts the Dig plan as a comment. uses: jokeez/hackme-fuzz-action@v1, listed on the GitHub Marketplace. It runs in dry-run by default, so it sends nothing and needs no secrets.",
+      "impact": "Said plainly: dry-run is the default and it neither spends credit nor touches a node — it builds and checks your guard and prints the plan. Two other modes are opt-in. gate waits on a campaign you already published. publish opens a capped Dig order and spends HMC Dig credit from your prepaid pool wallet, or from your own Orders node, and runs only on workflow_dispatch, a protected push, or a labelled same-repo PR, never on a pull request from a fork. The downloaded binary is static amd64/arm64 and is checked against a published SHA256 before it runs. Nothing here is a CVE claim, and HMC still has no external market — the credit buys Dig and Hunt time on the pool.",
+      "action": "Marketplace listing: https://github.com/marketplace/actions/hackme-fuzz-dig . How it works, including the pool path that needs no node: https://hackme.tech/fuzz-guide.html . Source and release: https://github.com/jokeez/hackme-fuzz-action . Presets and guard packs ship inside the binary, so the scan, bounds, parser and secrets guards run with nothing else checked out.",
+      "links": {
+        "marketplace": "https://github.com/marketplace/actions/hackme-fuzz-dig",
+        "guide": "https://hackme.tech/fuzz-guide.html",
+        "repo": "https://github.com/jokeez/hackme-fuzz-action",
+        "news": "https://hackme.tech/news.html#2026-12-07-fuzz-github-action"
+      },
+      "telegram": {
+        "headline": "HackMe Fuzz is now a GitHub Action",
+        "body": "🧪 **HackMe Fuzz is now a GitHub Action**\n\nDrop one step into your workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and comments back the Dig plan.\n\n`uses: jokeez/hackme-fuzz-action@v1` — live on the GitHub Marketplace.\n\n🟢 Dry-run by default: nothing is sent, no secrets needed.\n⚙️ `gate` and `publish` are opt-in — publish opens a capped Dig order and never runs on a fork.\n📦 One static binary (amd64/arm64), SHA256-verified before it runs.\n\n👉 https://github.com/marketplace/actions/hackme-fuzz-dig"
+      },
+      "social": {
+        "lead": "HackMe Fuzz is now a GitHub Action. One step in your workflow fuzzes every pull request against a WASM guard — dry-run by default, no node and no secrets required.",
+        "bullets": [
+          "uses: jokeez/hackme-fuzz-action@v1 — live on the GitHub Marketplace",
+          "Dry-run by default: builds and checks your guard, posts the Dig plan, sends nothing",
+          "gate and publish are opt-in; publish opens a capped Dig order and never runs on a fork",
+          "One static amd64/arm64 binary, SHA256-verified before it runs",
+          "Presets and guard packs ship inside the binary — nothing else to check out"
+        ],
+        "body": "**HackMe Fuzz is now a GitHub Action**\n\nDrop one step into your workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and comments back the Dig plan. It runs in dry-run by default — nothing is sent and no secrets are needed.\n\nOpt in to `gate` to wait on a campaign you already published, or `publish` to open a capped Dig order from your prepaid pool wallet or your own Orders node — publish never runs on a pull request from a fork.\n\nMarketplace: https://github.com/marketplace/actions/hackme-fuzz-dig\nGuide: https://hackme.tech/fuzz-guide.html"
+      }
+    },
+    {
       "id": "2026-12-05-what-hackme-offers",
       "date": "2026-12-05",
       "title": "Everything HackMe offers, including what is not ready",
