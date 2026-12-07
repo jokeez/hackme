@@ -24,18 +24,18 @@
       },
       "telegram": {
         "headline": "HackMe Fuzz is now a GitHub Action",
-        "body": "**HackMe Fuzz is now a GitHub Action**\n\n🧪 Add one step and every PR builds a WASM guard, checks it on the pool gate, and comments the Dig plan.\n\n`uses: jokeez/hackme-fuzz-action@v1` — on the GitHub Marketplace.\n\n🟢 dry-run by default: sends nothing, needs no secrets. `gate` and `publish` are opt-in; publish spends HMC Dig credit from your pool wallet or your own node, and never runs on a fork.\n\n⚠️ Not a CVE claim. HMC has no external market.\n\nhttps://github.com/marketplace/actions/hackme-fuzz-dig"
+        "body": "🧪 **HackMe Fuzz is now a GitHub Action**\n\nDrop one step into your workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and comments back the Dig plan.\n\n`uses: jokeez/hackme-fuzz-action@v1` — live on the GitHub Marketplace.\n\n🟢 Dry-run by default: nothing is sent, no secrets needed.\n⚙️ `gate` and `publish` are opt-in — publish opens a capped Dig order and never runs on a fork.\n📦 One static binary (amd64/arm64), SHA256-verified before it runs.\n\n👉 https://github.com/marketplace/actions/hackme-fuzz-dig"
       },
       "social": {
         "lead": "HackMe Fuzz is now a GitHub Action. One step in your workflow fuzzes every pull request against a WASM guard — dry-run by default, no node and no secrets required.",
         "bullets": [
-          "uses: jokeez/hackme-fuzz-action@v1 — on the GitHub Marketplace",
-          "dry-run is the default: builds and checks your guard, posts the Dig plan, sends nothing",
-          "gate and publish are opt-in; publish spends HMC Dig credit and never runs on a fork",
-          "static amd64/arm64 binary, verified against a published SHA256 before it runs",
-          "presets and guard packs ship inside the binary — nothing else to check out"
+          "uses: jokeez/hackme-fuzz-action@v1 — live on the GitHub Marketplace",
+          "Dry-run by default: builds and checks your guard, posts the Dig plan, sends nothing",
+          "gate and publish are opt-in; publish opens a capped Dig order and never runs on a fork",
+          "One static amd64/arm64 binary, SHA256-verified before it runs",
+          "Presets and guard packs ship inside the binary — nothing else to check out"
         ],
-        "body": "**HackMe Fuzz is now a GitHub Action**\n\nAdd one step to a workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and comments the Dig plan. It runs in dry-run by default — it sends nothing and needs no secrets. Opt in to `gate` to wait on a campaign you published, or `publish` to open a capped Dig order from your prepaid pool wallet or your own Orders node; publish never runs on a pull request from a fork.\n\nSaid plainly: nothing here is a CVE claim, and HMC has no external market — the credit buys Dig and Hunt time on the pool.\n\nhttps://github.com/marketplace/actions/hackme-fuzz-dig"
+        "body": "**HackMe Fuzz is now a GitHub Action**\n\nDrop one step into your workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and comments back the Dig plan. It runs in dry-run by default — nothing is sent and no secrets are needed.\n\nOpt in to `gate` to wait on a campaign you already published, or `publish` to open a capped Dig order from your prepaid pool wallet or your own Orders node — publish never runs on a pull request from a fork.\n\nMarketplace: https://github.com/marketplace/actions/hackme-fuzz-dig\nGuide: https://hackme.tech/fuzz-guide.html"
       }
     },
     {
