@@ -4,9 +4,16 @@
 <title>HackMe Network News</title>
 <link>https://hackme.tech/news.html</link>
 <description>Official HackMe pool, release, and research notices.</description>
-<lastBuildDate>Sat, 05 Dec 2026 05:51:50 +0000</lastBuildDate>
+<lastBuildDate>Mon, 07 Dec 2026 17:07:53 +0000</lastBuildDate>
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
+<item>
+<title>HackMe Fuzz is now a GitHub Action</title>
+<link>https://hackme.tech/news.html#2026-12-07-fuzz-github-action</link>
+<guid isPermaLink="false">2026-12-07-fuzz-github-action</guid>
+<pubDate>Mon, 07 Dec 2026 00:00:00 +0000</pubDate>
+<description>Add one step to a GitHub workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and posts the Dig plan as a comment. uses: jokeez/hackme-fuzz-action@v1, listed on the GitHub Marketplace. It runs in dry-run by default, so it sends nothing and needs no secrets.</description>
+</item>
 <item>
 <title>Everything HackMe offers, including what is not ready</title>
 <link>https://hackme.tech/news.html#2026-12-05-what-hackme-offers</link>
@@ -279,13 +286,6 @@
 <guid isPermaLink="false">2026-07-22-b2b-customer-crash-first-report</guid>
 <pubDate>Wed, 22 Jul 2026 00:00:00 +0000</pubDate>
 <description>Customer path is productized: register → wizard (Scan · Audit · Deep) → status → HTML report + CI gate. Crash-first triage means detector noise never fails the gate. Escrow 20/80 stays transparent; PoH miners auto-switch to orders while workerfuzz fleets dig pool fuzz. Example: HackMe Bootstrap Audit · cjson — runs progressing, gate crash-first, clean / no critical crash-class.</description>
-</item>
-<item>
-<title>HackMe 0.1.0-rc12w — wallet Activity · security hardening · miners &amp; devs</title>
-<link>https://hackme.tech/news.html#2026-07-22-github-release-rc12w</link>
-<guid isPermaLink="false">2026-07-22-github-release-rc12w</guid>
-<pubDate>Wed, 22 Jul 2026 00:00:00 +0000</pubDate>
-<description>New download channel: wallet Activity tab (counterparty rollup, In/Out filter, CSV export, address labels), cleaner HMC/SUP/Transfer/Earnings UX, audit remediation on hub (dual-ledger, payout lock, admin bind, Stratum HMAC). Win/Linux + fuzz CLI + HackMe OS ISO rebuilt; SHA256 on GitHub + hackme.tech.</description>
 </item>
 </channel>
 </rss>

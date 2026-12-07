@@ -199,7 +199,15 @@ func BuildPlan(ctx context.Context, o Options) (*Plan, error) {
 		plan.CustomerGuard = true
 		if havePack {
 			// Same rule as the node: equal bytes to the shipped pack = detector pack.
-			if shipped, err := readWasmUnder(o.HackmeRoot, pack.WasmRelPath); err == nil && bytes.Equal(shipped, raw) {
+			shipped, err := readWasmUnder(o.HackmeRoot, pack.WasmRelPath)
+			if err != nil {
+				// No shipped artifact on disk (the standalone binary): compare
+				// against the embedded copy so the classification still holds.
+				if emb, ok := fuzzingcli.EmbeddedPackWasm(pack.WasmRelPath); ok {
+					shipped, err = emb, nil
+				}
+			}
+			if err == nil && bytes.Equal(shipped, raw) {
 				plan.CustomerGuard = false
 			}
 		}

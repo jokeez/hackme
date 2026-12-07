@@ -420,18 +420,34 @@ func ResolvePackWasm(repoRoot string, p GuardPack) (string, error) {
 
 // LoadPackWasmHex reads the shipped pack WASM and returns lowercase hex + absolute path.
 func LoadPackWasmHex(repoRoot string, p GuardPack) (wasmHex string, absPath string, err error) {
-	path, err := ResolvePackWasm(repoRoot, p)
-	if err != nil {
-		return "", path, err
+	if strings.TrimSpace(repoRoot) == "" {
+		repoRoot = DiscoverRepoRoot()
 	}
-	raw, err := readConfinedPackWasm(repoRoot, path)
-	if err != nil {
-		return "", path, fmt.Errorf("pack %s: read wasm: %w", p.ID, err)
+	wasm, rerr := ResolvePackWasm(repoRoot, p)
+	if rerr == nil {
+		// An artifact present on disk is authoritative. Its security checks are
+		// too: a confinement / symlink-escape failure is fatal and must never
+		// fall through to a different (embedded) artifact.
+		raw, readErr := readConfinedPackWasm(repoRoot, wasm)
+		if readErr != nil {
+			return "", wasm, fmt.Errorf("pack %s: read wasm: %w", p.ID, readErr)
+		}
+		if len(raw) == 0 {
+			return "", wasm, fmt.Errorf("pack %s: empty wasm at %s", p.ID, wasm)
+		}
+		return hex.EncodeToString(raw), wasm, nil
 	}
-	if len(raw) == 0 {
-		return "", path, fmt.Errorf("pack %s: empty wasm at %s", p.ID, path)
+	// No built artifact on disk. Serve the shipped bytes compiled into the
+	// binary ONLY when there is also no source to build from — the standalone
+	// Marketplace binary, which carries no monorepo tree. A developer tree that
+	// still has the .rs source is told to build it (rerr), not silently handed
+	// the embedded copy, so an edited source is never masked.
+	if _, srcErr := os.Stat(filepath.Join(repoRoot, p.SourceRelPath)); srcErr != nil {
+		if raw, ok := embeddedPackWasm(p.WasmRelPath); ok && len(raw) > 0 {
+			return hex.EncodeToString(raw), "embedded:" + filepath.Base(p.WasmRelPath), nil
+		}
 	}
-	return hex.EncodeToString(raw), path, nil
+	return "", wasm, rerr
 }
 
 // readConfinedPackWasm reads a shipped guard WASM and refuses symlink escapes.

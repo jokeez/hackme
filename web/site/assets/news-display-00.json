@@ -1,6 +1,22 @@
 {
   "items": [
     {
+      "id": "2026-12-07-fuzz-github-action",
+      "date": "2026-12-07",
+      "title": "HackMe Fuzz is now a GitHub Action",
+      "summary": "Add one step to a GitHub workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and posts the Dig plan as a comment. uses: jokeez/hackme-fuzz-action@v1, listed on the GitHub Marketplace. It runs in dry-run by default, so it sends nothing and needs no secrets.",
+      "impact": "Said plainly: dry-run is the default and it neither spends credit nor touches a node — it builds and checks your guard and prints the plan. Two other modes are opt-in. gate waits on a campaign you already published. publish opens a capped Dig order and spends HMC Dig credit from your prepaid pool wallet, or from your own Orders node, and runs only on workflow_dispatch, a protected push, or a labelled same-repo PR, never on a pull request from a fork. The downloaded binary is static amd64/arm64 and is checked against a published SHA256 before it runs. Nothing here is a CVE claim, and HMC still has no external market — the credit buys Dig and Hunt time on the pool.",
+      "action": "Marketplace listing: https://github.com/marketplace/actions/hackme-fuzz-dig . How it works, including the pool path that needs no node: https://hackme.tech/fuzz-guide.html . Source and release: https://github.com/jokeez/hackme-fuzz-action . Presets and guard packs ship inside the binary, so the scan, bounds, parser and secrets guards run with nothing else checked out.",
+      "tags": [
+        "announcement",
+        "release",
+        "ci",
+        "fuzzing",
+        "orders"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-12-05-what-hackme-offers",
       "date": "2026-12-05",
       "title": "Everything HackMe offers, including what is not ready",
@@ -252,23 +268,6 @@
         "rc17.1",
         "hotpatch",
         "security"
-      ],
-      "status": "published"
-    },
-    {
-      "id": "2026-09-15-release-rc17-live",
-      "date": "2026-09-15",
-      "title": "0.1.0-rc17 LIVE — paper Exchange · SUP · Hunt · Dig · installers published",
-      "summary": "rc17 download channel is live: Windows installer, Linux tarball, signed apt deb, Dig/Hunt fuzz CLI, and HackMe OS ISO with SHA256SUMS. Paper Exchange desk on exchange.hackme.tech; hub #exchange + SUP activity on the public pool. Hunt Watch 12/12 ledger published.",
-      "impact": "Historical release note — historical note — current channel is 0.1.0-rc20 (share-PPS). Miners and operators should verify SHA256SUMS before upgrade. Installers now resolve to 0.1.0-rc17 (supersedes rc16 as published channel). Hub runtime already on rc17 from cutover.",
-      "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc17 · Exchange: https://exchange.hackme.tech/ · Hunt ledger: https://hackme.tech/reports/hunt-watch-2026sep/",
-      "tags": [
-        "release",
-        "rc17",
-        "exchange",
-        "sup",
-        "hunt",
-        "iso"
       ],
       "status": "published"
     }
