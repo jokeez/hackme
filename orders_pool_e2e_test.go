@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -365,4 +366,212 @@ func testE2EKey(t *testing.T) (seedHex, pubHex string) {
 		t.Fatal(err)
 	}
 	return hex.EncodeToString(priv.Seed()), hex.EncodeToString(pub)
+}
+
+// insertE2ECampaign creates a campaign the node's real report and gate handlers will
+// serve, and returns its report token.
+func insertE2ECampaign(t *testing.T, a *app, id, owner, status string, runsDone, budgetRuns int) string {
+	t.Helper()
+	token := newReportToken()
+	now := time.Now().Unix()
+	summary := fmt.Sprintf(`{"runs_done":%d,"budget_runs":%d}`, runsDone, budgetRuns)
+	if _, err := a.db.ExecContext(context.Background(), `
+		INSERT INTO fuzz_campaigns
+		  (id, campaign_type, status, title, owner_ref, budget_runs, budget_seconds,
+		   config_json, summary_json, created_at, started_at, completed_at,
+		   report_token_hash, report_token_issued_at)
+		VALUES (?, 'dig', ?, 'e2e guard', ?, ?, 900, '{"dig_package":"scan"}', ?, ?, ?, ?, ?, ?)`,
+		id, status, owner, budgetRuns, summary, now, now, now, reportTokenHash(token), now); err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func insertE2EFinding(t *testing.T, a *app, campaignID, findingType, severity string) {
+	t.Helper()
+	// Every column the product writes, written here too. The loader scans id into a
+	// string, so an autoincremented integer id fails the scan and the whole report
+	// answers 500 — the product always supplies a text id, and so must a fixture.
+	id := fmt.Sprintf("finding-%s-%s-%d", findingType, severity, time.Now().UnixNano())
+	if _, err := a.db.ExecContext(context.Background(), `
+		INSERT INTO fuzz_findings
+		  (id, campaign_id, finding_type, severity, title, input_sha256, artifact_path, repro_cmd, detail_json, created_at)
+		VALUES (?, ?, ?, ?, 'offset+len wraps in u16, span passes the bounds check', ?, ?, ?, '{}', ?)`,
+		id, campaignID, findingType, severity,
+		"4f1b9d2e3c5a7b8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+		"/tmp/e2e-artifacts/"+campaignID+".input",
+		"hackme dig repro --campaign "+campaignID,
+		time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runGateAction drives the compiled action in gate mode against the real node.
+func runGateAction(t *testing.T, bin, base, campaignID, token string) actionRun {
+	t.Helper()
+	outFile := filepath.Join(t.TempDir(), "github_output")
+	if err := os.WriteFile(outFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "-mode", "gate", "-hackme-url", base,
+		"-campaign-id", campaignID, "-gate-timeout", "40s", "-github-output", outFile)
+	cmd.Env = append(os.Environ(), "HACKME_REPORT_TOKEN="+token)
+	var sout, serr strings.Builder
+	cmd.Stdout = &sout
+	cmd.Stderr = &serr
+	err := cmd.Run()
+	run := actionRun{stdout: sout.String(), stderr: serr.String(), outputs: map[string]string{}}
+	if ee, ok := err.(*exec.ExitError); ok {
+		run.exit = ee.ExitCode()
+	} else if err != nil {
+		t.Fatalf("run gate: %v", err)
+	}
+	b, _ := os.ReadFile(outFile)
+	for _, line := range strings.Split(string(b), "\n") {
+		if i := strings.IndexByte(line, '='); i > 0 {
+			run.outputs[line[:i]] = line[i+1:]
+		}
+	}
+	return run
+}
+
+// A guard that fired is a guard_violation, which fuzzengine.IsCrashClass counts as
+// crash-class. A critical one must fail the job.
+func TestE2EGateFailsOnAGuardViolation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the action binary")
+	}
+	bin := buildActionBinary(t)
+	base, a, owner := e2eNode(t)
+
+	id := "campaign-20261207t130000z"
+	token := insertE2ECampaign(t, a, id, owner, "completed", 64, 64)
+	insertE2EFinding(t, a, id, "guard_violation", "critical")
+
+	run := runGateAction(t, bin, base, id, token)
+	if run.exit == 0 {
+		t.Fatalf("a critical guard violation passed the gate\nstdout: %s\nstderr: %s", run.stdout, run.stderr)
+	}
+	if got := run.outputs["gate-pass"]; got != "false" {
+		t.Fatalf("gate-pass=%q, want false", got)
+	}
+	if got := run.outputs["critical-count"]; got != "1" {
+		t.Fatalf("critical-count=%q, want 1", got)
+	}
+	t.Logf("exit=%d gate-pass=%s critical=%s status=%s",
+		run.exit, run.outputs["gate-pass"], run.outputs["critical-count"], run.outputs["campaign-status"])
+}
+
+func TestE2EGatePassesACleanCompletedCampaign(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the action binary")
+	}
+	bin := buildActionBinary(t)
+	base, a, owner := e2eNode(t)
+
+	id := "campaign-20261207t140000z"
+	token := insertE2ECampaign(t, a, id, owner, "completed", 64, 64)
+
+	run := runGateAction(t, bin, base, id, token)
+	if run.exit != 0 {
+		t.Fatalf("a clean completed campaign failed the gate: exit=%d\nstdout: %s\nstderr: %s",
+			run.exit, run.stdout, run.stderr)
+	}
+	if got := run.outputs["gate-pass"]; got != "true" {
+		t.Fatalf("gate-pass=%q, want true", got)
+	}
+	t.Logf("exit=0 gate-pass=true runs-done=%s", run.outputs["runs-done"])
+}
+
+// Which findings fail the job by default, and which do not. The informational case is
+// the interesting one: it fails, and that is deliberate. A guard_violation is the
+// customer's own predicate reporting the condition it was written to find, so the
+// severity label attached to it is not a reason to wave it through — the default
+// thresholds are all zero and the gate is fail-closed. A finding that is not
+// crash-class at all stays out of the decision however it is labelled, which is what
+// keeps coverage notes from failing anybody's build.
+func TestE2EGateSeverityBoundary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the action binary")
+	}
+	bin := buildActionBinary(t)
+	base, a, owner := e2eNode(t)
+
+	for _, tc := range []struct {
+		name     string
+		fType    string
+		severity string
+		wantFail bool
+	}{
+		{"critical guard violation", "guard_violation", "critical", true},
+		{"high guard violation", "guard_violation", "high", true},
+		{"medium guard violation", "guard_violation", "medium", true},
+		{"informational guard violation", "guard_violation", "info", true},
+		{"non-crash-class coverage note", "coverage_note", "critical", false},
+		{"non-crash-class hygiene note", "sanitizer_hygiene", "high", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := "campaign-" + strings.ReplaceAll(tc.name, " ", "-")
+			token := insertE2ECampaign(t, a, id, owner, "completed", 64, 64)
+			insertE2EFinding(t, a, id, tc.fType, tc.severity)
+			run := runGateAction(t, bin, base, id, token)
+			failed := run.exit != 0
+			if failed != tc.wantFail {
+				t.Fatalf("%s: exit=%d gate-pass=%q, want fail=%v\nstderr: %s",
+					tc.name, run.exit, run.outputs["gate-pass"], tc.wantFail, run.stderr)
+			}
+			t.Logf("%-32s exit=%d gate-pass=%s critical=%s high=%s",
+				tc.name, run.exit, run.outputs["gate-pass"],
+				run.outputs["critical-count"], run.outputs["high-count"])
+		})
+	}
+}
+
+// The server has always accepted max_severity_score; until the action passed it, a
+// crash-class finding below high had no tolerance setting reachable from a workflow and
+// failed the job with no way to say otherwise. This pins both halves: zero fails, and a
+// raised score lets a low-weight finding report without failing.
+func TestE2EGateSeverityScoreThresholdIsReachable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the action binary")
+	}
+	bin := buildActionBinary(t)
+	base, a, owner := e2eNode(t)
+
+	id := "campaign-score-threshold"
+	token := insertE2ECampaign(t, a, id, owner, "completed", 64, 64)
+	insertE2EFinding(t, a, id, "guard_violation", "info")
+
+	strict := runGateAction(t, bin, base, id, token)
+	if strict.exit == 0 {
+		t.Fatal("an informational crash-class finding passed the default gate")
+	}
+
+	outFile := filepath.Join(t.TempDir(), "github_output")
+	if err := os.WriteFile(outFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "-mode", "gate", "-hackme-url", base, "-campaign-id", id,
+		"-gate-timeout", "40s", "-max-severity-score", "50", "-github-output", outFile)
+	cmd.Env = append(os.Environ(), "HACKME_REPORT_TOKEN="+token)
+	var sout, serr strings.Builder
+	cmd.Stdout = &sout
+	cmd.Stderr = &serr
+	err := cmd.Run()
+	if err != nil {
+		t.Fatalf("a raised severity score still failed the gate: %v\nstdout: %s\nstderr: %s",
+			err, sout.String(), serr.String())
+	}
+	b, _ := os.ReadFile(outFile)
+	if !strings.Contains(string(b), "gate-pass=true") {
+		t.Fatalf("gate-pass was not true with a raised score: %s", b)
+	}
+	// And a negative value must be refused rather than silently meaning something.
+	bad := exec.Command(bin, "-mode", "gate", "-hackme-url", base, "-campaign-id", id,
+		"-max-severity-score", "-1")
+	bad.Env = append(os.Environ(), "HACKME_REPORT_TOKEN="+token)
+	if err := bad.Run(); err == nil {
+		t.Fatal("a negative max-severity-score was accepted")
+	}
+	t.Logf("default score 0: exit=%d  raised score 50: exit=0  negative: refused", strict.exit)
 }

@@ -91,6 +91,10 @@ inputs:
     description: "Gate mode: allowed crash-class high findings."
     required: false
     default: "0"
+  max-severity-score:
+    description: "Gate mode: allowed crash-class severity score. 0 fails the job on any crash-class finding, an informational one included."
+    required: false
+    default: "0"
   min-runs-done:
     description: "Gate mode: required runs; -1 means the full budget."
     required: false
@@ -200,6 +204,7 @@ runs:
         HFA_TIMEOUT: ${{ inputs.gate-timeout }}
         HFA_MAX_CRITICAL: ${{ inputs.max-critical }}
         HFA_MAX_HIGH: ${{ inputs.max-high }}
+        HFA_MAX_SCORE: ${{ inputs.max-severity-score }}
         HFA_MIN_RUNS: ${{ inputs.min-runs-done }}
         HFA_HACKME_ROOT: ${{ steps.root.outputs.dir }}
         HFA_WASM: ${{ inputs.wasm }}
@@ -241,7 +246,7 @@ runs:
           args+=(-hackme-url "$HFA_URL" -label "$HFA_LABEL" -publish-label "$HFA_PUBLISH_LABEL"
                  -publish-target "$HFA_PUBLISH_TARGET" -owner-ref "$HFA_OWNER_REF"
                  -gate-timeout "$HFA_TIMEOUT" -max-critical "$HFA_MAX_CRITICAL" -max-high "$HFA_MAX_HIGH"
-                 -min-runs-done "$HFA_MIN_RUNS")
+                 -max-severity-score "$HFA_MAX_SCORE" -min-runs-done "$HFA_MIN_RUNS")
         else
           # These are only for publish; don't hand any of them to a dry-run.
           unset HACKME_CI_TOKEN HACKME_ORDERS_PUBLISH_TOKEN HACKME_ORDERS_DELEGATE_KEY
@@ -269,6 +274,7 @@ runs:
         HFA_TIMEOUT: ${{ inputs.gate-timeout }}
         HFA_MAX_CRITICAL: ${{ inputs.max-critical }}
         HFA_MAX_HIGH: ${{ inputs.max-high }}
+        HFA_MAX_SCORE: ${{ inputs.max-severity-score }}
         HFA_MIN_RUNS: ${{ inputs.min-runs-done }}
       run: |
         set -uo pipefail
@@ -283,6 +289,7 @@ runs:
         code=0
         "$bin" -mode gate -hackme-url "$HFA_URL" -campaign-id "$HFA_CAMPAIGN" \
           -gate-timeout "$HFA_TIMEOUT" -max-critical "$HFA_MAX_CRITICAL" -max-high "$HFA_MAX_HIGH" \
+          -max-severity-score "$HFA_MAX_SCORE" \
           -min-runs-done "$HFA_MIN_RUNS" -markdown-out "$out/comment.md" -github-output "$GITHUB_OUTPUT" || code=$?
         if [ -f "$out/comment.md" ]; then
           cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"

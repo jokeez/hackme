@@ -313,6 +313,7 @@ reads nothing: results come from the per-campaign report token in the create res
 | `campaign-id` / `report-token` | | Gate: campaign to wait for and its report token. |
 | `gate-timeout` | `30m` | Gate/publish: max wait for the campaign to finish (≤ 6h). |
 | `max-critical` / `max-high` | `0` | Gate/publish: allowed crash-class findings. |
+| `max-severity-score` | `0` | Gate/publish: the crash-class severity score the job tolerates. `0` fails on **any** crash-class finding, an informational one included — a `guard_violation` is your own predicate reporting the condition you asked it to find, so its severity label is not a reason to wave it through. Raise it to let low-weight findings report without failing the build. |
 | `min-runs-done` | `-1` | Gate/publish: required runs, `-1` = full budget. |
 | `github-token` | `github.token` | Token for the comment. |
 

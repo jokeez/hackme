@@ -67,6 +67,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.DurationVar(&g.Timeout, "gate-timeout", 30*time.Minute, "gate mode: max wait for the campaign to finish")
 	fs.DurationVar(&g.Poll, "gate-poll", 20*time.Second, "gate mode: pulse poll interval")
 	fs.IntVar(&g.MaxCritical, "max-critical", 0, "gate mode: allowed crash-class critical findings")
+	fs.IntVar(&g.MaxSeverityScore, "max-severity-score", 0, "gate mode: allowed crash-class severity score (0 fails on any crash-class finding)")
 	fs.IntVar(&g.MaxHigh, "max-high", 0, "gate mode: allowed crash-class high findings")
 	fs.IntVar(&g.MinRunsDone, "min-runs-done", -1, "gate mode: required runs (-1 = full budget)")
 	if err := fs.Parse(args); err != nil {
@@ -247,8 +248,8 @@ func validateGateTiming(g GateOptions) error {
 	if g.Timeout <= 0 || g.Timeout > maxGateWait || g.Poll <= 0 || g.Poll > g.Timeout {
 		return fmt.Errorf("gate-timeout must be in (0, %s] and gate-poll in (0, gate-timeout]", maxGateWait)
 	}
-	if g.MaxCritical < 0 || g.MaxHigh < 0 || g.MinRunsDone < -1 {
-		return fmt.Errorf("max-critical/max-high must be >= 0, min-runs-done >= -1")
+	if g.MaxCritical < 0 || g.MaxHigh < 0 || g.MaxSeverityScore < 0 || g.MinRunsDone < -1 {
+		return fmt.Errorf("max-critical/max-high/max-severity-score must be >= 0, min-runs-done >= -1")
 	}
 	return nil
 }
