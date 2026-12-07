@@ -37,6 +37,10 @@ will open PRs to bump them.
 
 ## Usage
 
+A ready-to-copy dry-run workflow is in
+[`examples/github-actions/hackme-fuzz-dig.yml`](../../examples/github-actions/hackme-fuzz-dig.yml);
+the gate example sits beside it. The inline version:
+
 ```yaml
 # .github/workflows/hackme-dig.yml
 name: hackme-dig

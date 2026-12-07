@@ -1,0 +1,49 @@
+# Example: run a HackMe Dig on every pull request, in dry-run.
+#
+# Copy to .github/workflows/hackme-fuzz-dig.yml. This is the safe default: it builds
+# your guard, puts it through the same sandbox gate the pool uses, and posts what the
+# Dig order would look like as a sticky PR comment. Nothing is sent, no budget is
+# spent, and no secret is required — so it is safe on pull requests from forks.
+#
+# To actually order a Dig, see the "gate" and "publish" modes in actions/fuzz/README.md.
+# Publish needs either your own Orders node or a prepaid pool wallet and a capped
+# delegate key; keep it on workflow_dispatch or a labelled same-repo PR, never here.
+name: HackMe Dig
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dig:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write   # sticky comment; on a fork PR this is read-only → just a warning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pin a full 40-character commit SHA, not a branch: the action is composite and
+      # builds its binary from the source at the ref you pin, so the ref decides which
+      # code runs in your CI. Dependabot understands SHA-pinned actions and will bump it.
+      # Newest default-branch SHA:  gh api repos/jokeez/hackme/commits/main --jq .sha
+      - uses: jokeez/hackme/actions/fuzz@7ac5e12c3152a9c750c05f2436239ec00c506cea
+        with:
+          # Your guard: a Rust/C/C++ source compiled to wasm, or a prebuilt wasm.
+          source: fuzz/guard.rs
+          language: rust
+          # A shipped guard pack to combine with your guard (optional). See `packs`.
+          guard-pack: overflow_smoke
+          # scan | audit | deep — the package the order would request.
+          package: scan
+
+  # If you only want to confirm the pipeline works, drop the checkout and the guard
+  # inputs above and run a shipped preset instead:
+  #
+  #   - uses: jokeez/hackme/actions/fuzz@<sha>
+  #     with:
+  #       dig-preset: scan_smoke
