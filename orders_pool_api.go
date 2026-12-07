@@ -99,7 +99,12 @@ func (a *app) handleOrdersPoolPrepaidStatus(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	if !a.requireOrdersPoolOwnerProof(w, r, owner) {
+	// A publish delegate may read the balance of the owner it is registered to. It is a
+	// read of that owner's own figure, it moves nothing, and a delegate that could not
+	// see it would have to send the order to find out whether it was affordable — which
+	// is the opposite of what the preflight is for. Budget 0, so a read never consumes
+	// any of the delegate's daily cap.
+	if _, ok := a.verifyOrdersPoolDigProof(w, r, owner, 0); !ok {
 		return
 	}
 	hmc, err := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
