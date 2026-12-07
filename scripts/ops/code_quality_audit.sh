@@ -121,6 +121,13 @@ def is_intentional_mirror(group):
     for left, right in prefixes:
         if a.startswith(left) and b.startswith(right):
             return Path(a).name == Path(b).name
+    # Marketplace action seed: docs/marketplace-action/ is a staging copy of the
+    # standalone hackme-fuzz-action repo; files there that are byte-identical to
+    # their actions/fuzz/ origin are intentional (copied verbatim into that repo).
+    for a_, b_ in ((a, b), (b, a)):
+        if b_.startswith("docs/marketplace-action/") and a_.startswith("actions/fuzz/"):
+            if Path(a_).name == Path(b_).name:
+                return True
     # go:embed copy of upstream/oss_cve_targets.json (see internal/fuzzupstream/targets.go)
     embed_catalog = {
         "internal/fuzzupstream/oss_cve_targets.json",
