@@ -14,19 +14,18 @@ action.yml                      # composite action, root of the repo (Marketplac
 comment.sh                      # sticky PR-comment helper the action calls
 README.md                       # Marketplace-facing docs (badges, quickstart, pool path)
 LICENSE                         # AGPL-3.0, copied from the monorepo
-.github/workflows/release.yml   # builds the binary from the monorepo at a tag → release
+.github/workflows/release.yml   # builds the binary from a pinned monorepo commit → release
 ```
 
 ## Prerequisites (one-time, you)
 
-1. **Cut the monorepo `v1` tag.** The live delegate run is done (scan/audit/deep
-   settled and refunded correctly), so the paid path is proven. Tag the monorepo at the
-   commit that includes the embed change (PR #215):
-   ```sh
-   git tag -a v1.0.0 -m "hackme-fuzz-action v1.0.0" <sha-with-#215>
-   git push origin v1.0.0
-   ```
-2. **2FA** on the publishing GitHub account (Marketplace requires it).
+1. **2FA** on the publishing GitHub account (Marketplace requires it).
+
+> The binary source is **decoupled** from this repo's tag: `release.yml` pins the monorepo
+> commit it builds from (`DEFAULT_MONOREPO_REF`, currently the PR #215 merge on
+> `jokeez/hackme` main). You do **not** need a matching tag in the monorepo. To ship a new
+> source later, bump that SHA (or pass `monorepo_ref` on a manual run). The live delegate
+> run is done, so the paid path the binary drives is already proven.
 
 ## Create and seed the repo (you)
 
@@ -35,19 +34,19 @@ LICENSE                         # AGPL-3.0, copied from the monorepo
    - If the owner is not `jokeez`, edit the two literals in `action.yml`'s download step
      (`jokeez/hackme-fuzz-action` in the release URL) and in `release.yml`
      (`repository: jokeez/hackme`).
-5. **Tag the action repo** to fire the release build:
+5. **Tag the action repo** — this is the *only* tag you need, and it both versions the
+   action and fires the release build:
    ```sh
    git tag v1.0.0 && git push origin v1.0.0
    ```
-   `release.yml` checks out `jokeez/hackme@v1.0.0`, builds `linux-amd64` + `linux-arm64`,
-   writes `SHA256SUMS`, and attaches them to the `v1.0.0` release. Also move/create a
-   floating `v1` tag so `@v1` resolves:
+   `release.yml` builds `linux-amd64` + `linux-arm64` from the pinned monorepo commit,
+   writes `SHA256SUMS`, and publishes them on the `v1.0.0` release. Then move a floating
+   `v1` so `@v1` resolves, and release it too (the action's `binary-version` defaults to
+   `v1`, so that tag must carry assets):
    ```sh
    git tag -f v1 v1.0.0 && git push -f origin v1
    ```
-   (The action's `binary-version` defaults to `v1`, so the floating tag must have a
-   release with assets. Either release `v1` too, or set `binary-version` to the exact
-   tag.)
+   A `v1` push re-runs `release.yml`, which uploads the same assets to the `v1` release.
 
 ## Verify before listing
 
@@ -70,8 +69,9 @@ LICENSE                         # AGPL-3.0, copied from the monorepo
   do **not** take on AGPL obligations for their own code — AGPL binds redistribution of
   the action itself. Keep the LICENSE as-is unless you want a more permissive licence for
   the wrapper specifically.
-- **Keeping binaries current.** Each new monorepo `vX.Y.Z` tag → tag the action repo the
-  same and let `release.yml` rebuild. Dependabot in users' repos tracks the tag.
+- **Keeping binaries current.** To ship a new binary, bump `DEFAULT_MONOREPO_REF` in
+  `release.yml` to the new monorepo commit and tag the action repo `vX.Y.Z`; the release
+  rebuilds from that commit. Dependabot in users' repos tracks the action tag.
 - Until listed, the action already works as `uses: jokeez/hackme-fuzz-action@v1` once the
   repo and release exist; the Marketplace listing only adds discoverability and the
   version dropdown.
