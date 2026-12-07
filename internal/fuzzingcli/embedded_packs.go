@@ -30,6 +30,14 @@ func embeddedPackWasm(wasmRelPath string) (raw []byte, ok bool) {
 	return b, true
 }
 
+// EmbeddedPackWasm returns the shipped guard bytes compiled into the binary for
+// a pack's WasmRelPath, matched by file name. ok is false when none is embedded.
+// Callers use it as a last-resort source when no artifact and no source exist on
+// disk (the standalone binary with no monorepo tree).
+func EmbeddedPackWasm(wasmRelPath string) (raw []byte, ok bool) {
+	return embeddedPackWasm(wasmRelPath)
+}
+
 // EmbeddedPackWasmNames lists the embedded artifact file names (for tests and
 // release-time sync checks).
 func EmbeddedPackWasmNames() []string {
