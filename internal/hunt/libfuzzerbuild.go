@@ -890,6 +890,14 @@ func seedPersistentCorpus(repoRoot, targetID, corpusDir string) error {
 	if n, _ := countCorpusFiles(corpusDir); n > 0 {
 		return nil
 	}
+	// The target's own seeds from the repository first. The starters below are
+	// JSON-shaped, which suits the catalog's many JSON parsers and suits nothing else:
+	// to a scripting-language VM or an XML parser they are syntax errors, and a cold
+	// corpus of syntax errors is why a new campaign can burn thousands of shards
+	// before its first edge.
+	if n := writeRepoSeedsInto(corpusDir, corpusDir, repoRoot, targetID); n > 0 {
+		return nil
+	}
 	starters := [][]byte{[]byte("{}"), []byte("[]"), []byte("null"), {0x80}, {0x00}}
 	for i, b := range starters {
 		_ = writeFileBeneath(corpusDir, filepath.Join(corpusDir, fmt.Sprintf("seed-boot-%d.bin", i)), b, 0o600)

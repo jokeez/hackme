@@ -1,0 +1,6 @@
+str: "quoted"
+bool: true
+null_v: ~
+multi: |
+  line1
+  line2
