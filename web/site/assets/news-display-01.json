@@ -1,6 +1,23 @@
 {
   "items": [
     {
+      "id": "2026-09-15-release-rc17-live",
+      "date": "2026-09-15",
+      "title": "0.1.0-rc17 LIVE — paper Exchange · SUP · Hunt · Dig · installers published",
+      "summary": "rc17 download channel is live: Windows installer, Linux tarball, signed apt deb, Dig/Hunt fuzz CLI, and HackMe OS ISO with SHA256SUMS. Paper Exchange desk on exchange.hackme.tech; hub #exchange + SUP activity on the public pool. Hunt Watch 12/12 ledger published.",
+      "impact": "Historical release note — historical note — current channel is 0.1.0-rc20 (share-PPS). Miners and operators should verify SHA256SUMS before upgrade. Installers now resolve to 0.1.0-rc17 (supersedes rc16 as published channel). Hub runtime already on rc17 from cutover.",
+      "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc17 · Exchange: https://exchange.hackme.tech/ · Hunt ledger: https://hackme.tech/reports/hunt-watch-2026sep/",
+      "tags": [
+        "release",
+        "rc17",
+        "exchange",
+        "sup",
+        "hunt",
+        "iso"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-09-14-hunt-watch-2026sep-finale",
       "date": "2026-09-14",
       "title": "Hunt Watch 12/12 · ~192.5M Hunt Standard · public ledger",
@@ -260,22 +277,6 @@
         "fuzzing",
         "libheif",
         "day06"
-      ],
-      "status": "published"
-    },
-    {
-      "id": "2026-07-26-oss-cve-watch-libheif-day05-libfuzzer",
-      "date": "2026-07-26",
-      "title": "OSS CVE Watch · libheif Day 5/14 · 189.55M libFuzzer exec · CLEAN",
-      "summary": "libheif Day 5: ~23.6h libFuzzer across 40 sessions, 189,546,715 exec at ~2,233/s. Corpus 2718, 7107 coverage edges. ASAN=0 — CLEAN.",
-      "impact": "Cumulative Days 1–5: ~621.27M exec on persistent HEIF/AVIF corpus.",
-      "action": "Day 5: https://hackme.tech/reports/oss-cve-watch-libheif/day05.html",
-      "tags": [
-        "research",
-        "oss-cve",
-        "fuzzing",
-        "libheif",
-        "day05"
       ],
       "status": "published"
     }

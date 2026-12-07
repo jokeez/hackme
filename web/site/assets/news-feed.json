@@ -1,6 +1,44 @@
 {
   "items": [
     {
+      "id": "2026-12-07-fuzz-github-action",
+      "date": "2026-12-07",
+      "title": "HackMe Fuzz is now a GitHub Action",
+      "featured": true,
+      "status": "published",
+      "tags": [
+        "announcement",
+        "release",
+        "ci",
+        "fuzzing",
+        "orders"
+      ],
+      "summary": "Add one step to a GitHub workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and posts the Dig plan as a comment. uses: jokeez/hackme-fuzz-action@v1, listed on the GitHub Marketplace. It runs in dry-run by default, so it sends nothing and needs no secrets.",
+      "impact": "Said plainly: dry-run is the default and it neither spends credit nor touches a node — it builds and checks your guard and prints the plan. Two other modes are opt-in. gate waits on a campaign you already published. publish opens a capped Dig order and spends HMC Dig credit from your prepaid pool wallet, or from your own Orders node, and runs only on workflow_dispatch, a protected push, or a labelled same-repo PR, never on a pull request from a fork. The downloaded binary is static amd64/arm64 and is checked against a published SHA256 before it runs. Nothing here is a CVE claim, and HMC still has no external market — the credit buys Dig and Hunt time on the pool.",
+      "action": "Marketplace listing: https://github.com/marketplace/actions/hackme-fuzz-dig . How it works, including the pool path that needs no node: https://hackme.tech/fuzz-guide.html . Source and release: https://github.com/jokeez/hackme-fuzz-action . Presets and guard packs ship inside the binary, so the scan, bounds, parser and secrets guards run with nothing else checked out.",
+      "links": {
+        "marketplace": "https://github.com/marketplace/actions/hackme-fuzz-dig",
+        "guide": "https://hackme.tech/fuzz-guide.html",
+        "repo": "https://github.com/jokeez/hackme-fuzz-action",
+        "news": "https://hackme.tech/news.html#2026-12-07-fuzz-github-action"
+      },
+      "telegram": {
+        "headline": "HackMe Fuzz is now a GitHub Action",
+        "body": "**HackMe Fuzz is now a GitHub Action**\n\n🧪 Add one step and every PR builds a WASM guard, checks it on the pool gate, and comments the Dig plan.\n\n`uses: jokeez/hackme-fuzz-action@v1` — on the GitHub Marketplace.\n\n🟢 dry-run by default: sends nothing, needs no secrets. `gate` and `publish` are opt-in; publish spends HMC Dig credit from your pool wallet or your own node, and never runs on a fork.\n\n⚠️ Not a CVE claim. HMC has no external market.\n\nhttps://github.com/marketplace/actions/hackme-fuzz-dig"
+      },
+      "social": {
+        "lead": "HackMe Fuzz is now a GitHub Action. One step in your workflow fuzzes every pull request against a WASM guard — dry-run by default, no node and no secrets required.",
+        "bullets": [
+          "uses: jokeez/hackme-fuzz-action@v1 — on the GitHub Marketplace",
+          "dry-run is the default: builds and checks your guard, posts the Dig plan, sends nothing",
+          "gate and publish are opt-in; publish spends HMC Dig credit and never runs on a fork",
+          "static amd64/arm64 binary, verified against a published SHA256 before it runs",
+          "presets and guard packs ship inside the binary — nothing else to check out"
+        ],
+        "body": "**HackMe Fuzz is now a GitHub Action**\n\nAdd one step to a workflow and every pull request builds a WASM guard, checks it on the HackMe pool gate, and comments the Dig plan. It runs in dry-run by default — it sends nothing and needs no secrets. Opt in to `gate` to wait on a campaign you published, or `publish` to open a capped Dig order from your prepaid pool wallet or your own Orders node; publish never runs on a pull request from a fork.\n\nSaid plainly: nothing here is a CVE claim, and HMC has no external market — the credit buys Dig and Hunt time on the pool.\n\nhttps://github.com/marketplace/actions/hackme-fuzz-dig"
+      }
+    },
+    {
       "id": "2026-12-05-what-hackme-offers",
       "date": "2026-12-05",
       "title": "Everything HackMe offers, including what is not ready",
@@ -474,47 +512,6 @@
       "links": {
         "downloads": "https://hackme.tech/downloads.html",
         "listing": "https://hackme.tech/listing.html",
-        "news": "https://hackme.tech/news.html",
-        "telegram": "https://t.me/hackme_tech"
-      }
-    },
-    {
-      "id": "2026-10-22-rc17.4-live",
-      "date": "2026-10-22",
-      "title": "0.1.0-rc17.4 — Blake3 gate @ 485k · share-PPS · ISO · settle fix",
-      "summary": "Released the Blake3 PoH gate at height 485000 (was 500000). SHARE_STRICT share-PPS pays verified share_nonces (M/1024); pool GH/s from shares/wall. Settlement SQLite export no longer rolls back settled_sup. HackMe OS ISO + SHA256SUMS-iso on GitHub and hackme.tech/dist. GH/s dropped ~100–200× after activation (expected). RTX 50: CUDA ≥12.8 for compute_120.",
-      "impact": "Historical release note — gate is now LIVE (see 2026-10-24 item). Share-PPS path live (SHARE_STRICT); historical soft-mode underpay note archived.",
-      "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc17.4 · Notices: /api/miner/notices",
-      "tags": [
-        "release",
-        "rc17.4",
-        "blake3",
-        "shares",
-        "settle",
-        "iso",
-        "archive"
-      ],
-      "status": "published",
-      "telegram": {
-        "headline": "0.1.0-rc17.4 — Blake3 @ 485k + ISO",
-        "lead": "Update miners before height 485000. Share-PPS; shares are verified proofs that pay. ISO published.",
-        "bullets": [
-          "Blake3 gate 485000 (update workerpoh)",
-          "Share-PPS: verified shares pay",
-          "HackMe OS ISO + SHA256SUMS-iso live",
-          "Settle: SUP watermark no longer wiped by HMC export",
-          "GH/s cliff after Blake3 is expected"
-        ],
-        "footer": "hackme.tech/downloads.html · not financial advice"
-      },
-      "discord": {
-        "title": "0.1.0-rc17.4 LIVE",
-        "body": "**HackMe 0.1.0-rc17.4**\n\n• Blake3 @ **#485000** — update workers\n• Pool: **share-PPS** (verified shares)\n• **HackMe OS ISO** published\n• Settle SUP/HMC clobber **fixed**\n• Expect GH/s drop after Blake3\n\nhttps://hackme.tech/downloads.html",
-        "ping": "#announcements"
-      },
-      "links": {
-        "downloads": "https://hackme.tech/downloads.html",
-        "github": "https://github.com/jokeez/hackme/releases/tag/0.1.0-rc17.4",
         "news": "https://hackme.tech/news.html",
         "telegram": "https://t.me/hackme_tech"
       }
