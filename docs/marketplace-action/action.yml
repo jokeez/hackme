@@ -1,10 +1,5 @@
 name: HackMe Fuzz (Dig)
-description: >-
-  Build a guard wasm, check it with the same sandbox gate the HackMe pool
-  uses, and show the Dig plan as a PR comment. Default is dry-run: nothing
-  is sent and no secret is required. gate waits for an existing campaign.
-  publish creates one capped Dig order, and only on workflow_dispatch, a
-  protected-branch push, or a labelled same-repo pull request.
+description: Build a WASM guard, check it on the HackMe pool gate, and post the Dig plan. Dry-run sends nothing.
 author: HackMe contributors
 branding:
   icon: shield
