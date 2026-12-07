@@ -270,6 +270,7 @@ func main() {
 	addCorpusNamespaceRoute(mux, token, allowInsecure, pf)
 	addCorpusDeltaRoute(mux, token, workerToken, allowInsecure, pf)
 	startPoolFuzzTicker(context.Background(), pf)
+	startPoolFuzzHeartbeat(context.Background(), pf)
 
 	log.Printf("HackMe LAN coordinator → http://%s  (db=%s fuzz_db=%s)", addr, dbPath, fuzzDBPathLog)
 	log.Printf("perf: peer_flush=%s settle_enqueue_only=%v (HACKME_POOL_SETTLE_ENQUEUE_ONLY / HACKME_COORDINATOR_PEER_FLUSH_SEC)", peerFlushEvery, settleEnqueueOnly)
