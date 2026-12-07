@@ -2191,8 +2191,25 @@ func (s *Service) evalSubmitCheck(ctx context.Context, cfg map[string]any, sem f
 	if timeoutMS <= 0 {
 		timeoutMS = 5000
 	}
+	var sess *sandbox.CheckSession
 	runOne := func(runCtx context.Context, inU uint64, inB []byte) (int32, string, error, []byte) {
 		inB = fuzzengine.ClampInputBytes(inB, cfg)
+		if sess != nil {
+			var out sandbox.CheckOutcome
+			var execErr error
+			if len(inB) > 0 {
+				out, execErr = sess.OutcomeInput(runCtx, inB)
+			} else {
+				out, execErr = sess.Outcome(runCtx, inU)
+			}
+			if execErr != nil {
+				return 0, execErr.Error(), execErr, nil
+			}
+			if out.OK {
+				return 1, "", nil, out.EdgeBitmap
+			}
+			return 0, "", nil, out.EdgeBitmap
+		}
 		if len(inB) > 0 {
 			out, execErr := sandbox.InvokeCheckOutcomeInput(runCtx, wasm, inB)
 			if execErr != nil {
@@ -2232,6 +2249,12 @@ func (s *Service) evalSubmitCheck(ctx context.Context, cfg map[string]any, sem f
 	}
 	segCtx, cancel := context.WithTimeout(ctx, time.Duration(int(timeoutMS)*execPer)*time.Millisecond)
 	defer cancel()
+	sess, err = sandbox.OpenCheckSession(segCtx, wasm)
+	if err != nil {
+		return 0, "", false, false, inputU, inputB, seg, err
+	}
+	sess.SetPerCall(time.Duration(timeoutMS) * time.Millisecond)
+	defer sess.Close()
 	seg = fuzzengine.EvalSegment(segCtx, inputN, replayCfg, seeds, sem, runOne)
 	findingU = inputU
 	findingB = inputB

@@ -840,7 +840,38 @@ func RunSegmentCheck(ctx context.Context, cr ClaimResp, timeoutMS int) (checkRes
 		}
 		cfg["exec_per_unit"] = execPer
 	}
+	var sess *sandbox.CheckSession
+	if execPer > 1 {
+		var openErr error
+		sess, openErr = sandbox.OpenCheckSession(ctx, wasm)
+		if openErr != nil {
+			return 0, int(time.Since(start).Milliseconds()), openErr.Error(), 0, 0
+		}
+		sess.SetPerCall(time.Duration(timeoutMS) * time.Millisecond)
+		defer sess.Close()
+	}
 	runOne := func(runCtx context.Context, inU uint64, inputB []byte) (int32, string, error, []byte) {
+		if sess != nil {
+			// The per-exec timeout lives inside the session. Cancelling a
+			// child context here would close the shared instance.
+			var out sandbox.CheckOutcome
+			var execErr error
+			switch {
+			case len(inputB) > 0:
+				out, execErr = sess.OutcomeInput(runCtx, inputB)
+			case inU != 0:
+				out, execErr = sess.Outcome(runCtx, inU)
+			default:
+				out, execErr = sess.OutcomeInput(runCtx, InputForCheck(cr))
+			}
+			if execErr != nil {
+				return 0, execErr.Error(), execErr, nil
+			}
+			if out.OK {
+				return 1, "", nil, out.EdgeBitmap
+			}
+			return 0, "", nil, out.EdgeBitmap
+		}
 		cctx, cancel := context.WithTimeout(runCtx, time.Duration(timeoutMS)*time.Millisecond)
 		defer cancel()
 		if len(inputB) > 0 {
