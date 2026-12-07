@@ -120,10 +120,16 @@ func (s *CheckSession) Outcome(ctx context.Context, n uint64) (CheckOutcome, err
 	return CheckOutcome{OK: len(res) > 0 && res[0] != 0, EdgeBitmap: ReadCovBitmap(s.mem)}, nil
 }
 
-func (s *CheckSession) restore() error {
+func (s *CheckSession) restore() (err error) {
 	if s.mem == nil || len(s.snap) == 0 {
 		return nil
 	}
+	defer func() {
+		if recover() != nil {
+			s.drop()
+			err = errors.New("sandbox: memory restore failed")
+		}
+	}()
 	if s.mem.Size() != uint32(len(s.snap)) {
 		s.drop()
 		return errors.New("sandbox: wasm grew memory")
@@ -215,12 +221,28 @@ func (s *CheckSession) reopen(ctx context.Context) error {
 		s.drop()
 		return errors.New("sandbox: missing check export")
 	}
-	if mem := mod.Memory(); mem != nil {
+	if mem, snap, ok := snapshotModuleMemory(mod.Memory()); ok {
 		s.mem = mem
-		raw, ok := mem.Read(0, mem.Size())
-		if ok && len(raw) > 0 {
-			s.snap = append([]byte(nil), raw...)
-		}
+		s.snap = snap
 	}
 	return nil
+}
+
+// snapshotModuleMemory copies linear memory for later restore.
+// A module that only exports check(i64) can hand back a typed-nil memory;
+// Size on that panics, and a session must skip the snapshot instead.
+func snapshotModuleMemory(mem api.Memory) (api.Memory, []byte, bool) {
+	if mem == nil {
+		return nil, nil, false
+	}
+	defer func() { _ = recover() }()
+	n := mem.Size()
+	if n == 0 || n > 4<<20 {
+		return nil, nil, false
+	}
+	raw, ok := mem.Read(0, n)
+	if !ok || len(raw) == 0 {
+		return nil, nil, false
+	}
+	return mem, append([]byte(nil), raw...), true
 }

@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	_ "embed"
+	"encoding/hex"
 	"testing"
 )
 
@@ -38,6 +39,32 @@ func BenchmarkInvokeCheckSession(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		if _, err := sess.OutcomeInput(ctx, in); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestCheckSessionGateWithoutMemory(t *testing.T) {
+	raw, err := hex.DecodeString(MinimalGateWasmHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sess, err := OpenCheckSession(ctx, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	fresh, err := InvokeCheckOutcome(ctx, raw, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		got, err := sess.Outcome(ctx, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OK != fresh.OK {
+			t.Fatalf("gate session %v fresh %v", got.OK, fresh.OK)
 		}
 	}
 }
