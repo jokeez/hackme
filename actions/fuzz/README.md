@@ -114,6 +114,11 @@ dry-run plan.
 
 ## Publish mode (phase 2, preview)
 
+Two targets. `publish-target: node` (the default, described here) creates the order
+on a node you run yourself. `publish-target: pool` creates it on the public pool and
+bills a prepaid HMC wallet, so there is no node to operate — see
+[Publishing to the public pool](#publishing-to-the-public-pool) below.
+
 Creates a real, capped Dig order on **your Orders node** and waits for its
 gate. It needs the node's scoped CI token (`HACKME_CI_TOKEN`, endpoint
 `POST /api/ci/dig`, see [docs/API.md](../../docs/API.md)) — never the fleet
@@ -151,6 +156,74 @@ jobs:
   `scan` / `overflow_smoke`.
 - The campaign's report token stays inside the engine process — it is
   never written to outputs or logs. Output: `campaign-id` + the gate outputs.
+
+## Publishing to the public pool
+
+`publish-target: pool` removes the node from the picture: the order is created on the
+pool with `POST /api/orders/pool/dig` and paid out of the prepaid Orders balance of an
+HMC wallet you control.
+
+The pool will not take an order for a wallet without an Ed25519 proof that the caller
+holds that wallet — which is exactly the key a CI runner must never have. So CI signs
+with a **publish delegate** instead: a second keypair that may do one thing, create a
+pool Dig order, under a daily HMC cap you set.
+
+Setting it up is three steps, and only the last one touches CI:
+
+1. **Fund Orders** for your wallet (`POST /api/orders/pool/fund/confirm` with the
+   funding transfer, or the Orders page). `GET /api/orders/pool/prepaid` shows the
+   spendable balance.
+2. **Register a delegate, from your own machine, signing with the wallet.** Generate a
+   fresh Ed25519 key, keep the private half for CI, and register the public half:
+
+   ```
+   POST /api/orders/pool/delegate
+   Authorization: Bearer <orders publish token>
+   X-Hackme-Orders-Owner-Ref: <your HMC wallet>
+   X-Hackme-Orders-Owner-PubKey / -Sig / -Ts: proof signed by the WALLET key
+   {"pubkey_hex": "<delegate public key>", "max_hmc_per_day": 10, "note": "github ci"}
+   ```
+
+   `max_hmc_per_day` is required and capped at 50. A delegate cannot register another
+   delegate, and registering the wallet's own key is refused — that would just hide the
+   wallet key being in CI, which is the thing this avoids.
+3. **Put the delegate's private key and the publish token in CI secrets:**
+
+   ```yaml
+   on: workflow_dispatch
+   jobs:
+     dig:
+       runs-on: ubuntu-24.04
+       steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+           with:
+             persist-credentials: false
+         - uses: jokeez/hackme/actions/fuzz@<commit-sha>
+           with:
+             mode: publish
+             publish-target: pool
+             dig-preset: overflow_smoke
+             hackme-url: https://hackme.tech
+             owner-ref: HMC-your-wallet
+             orders-publish-token: ${{ secrets.HACKME_ORDERS_PUBLISH_TOKEN }}
+             delegate-key: ${{ secrets.HACKME_ORDERS_DELEGATE_KEY }}
+             gate-timeout: 45m
+   ```
+
+What this path guarantees:
+
+- **The same event guard as any publish.** `workflow_dispatch`, a protected-branch
+  push, or a same-repo PR with `publish-label`. Nothing else, fork PRs included.
+- **The balance is checked before the order is sent.** Too little prepaid and the job
+  fails with the figures, having sent nothing.
+- **A leaked delegate is bounded and revocable.** It can spend at most its daily cap,
+  it cannot fund, withdraw, run Hunt, or reach any admin route, and
+  `{"pubkey_hex": "…", "revoke": true}` signed by the wallet stops it immediately.
+  Spend is summed from an append-only log, so a restart does not reset the cap.
+- **The proof is short-lived.** Each request signs a fresh timestamp inside the pool's
+  five-minute window; a captured header is not reusable later.
+- **Secrets stay out of argv and out of a dry-run.** Both are passed by environment,
+  masked, and unset entirely unless the mode is publish.
 
 ## Inputs
 

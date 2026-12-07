@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/logsafe"
 	"hackme/internal/netutil"
 	"hackme/internal/poolsync"
 )
@@ -38,6 +40,8 @@ func (a *app) handleOrdersPoolAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleOrdersPoolFinalize(w, r)
 	case path == "prepaid" && r.Method == http.MethodGet:
 		a.handleOrdersPoolPrepaidStatus(w, r)
+	case path == "delegate" && r.Method == http.MethodPost:
+		a.handleOrdersPoolDelegate(w, r)
 	default:
 		writeAPIError(w, http.StatusNotFound, "not_found", "unknown orders pool route", nil)
 	}
@@ -196,9 +200,6 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !a.requireOrdersPoolOwnerProof(w, r, owner) {
-		return
-	}
 	if !a.ordersPoolHubCapable() {
 		writeAPIError(w, http.StatusServiceUnavailable, "pool_unavailable",
 			"hub pool Dig requires minting hub + prepaid secret", nil)
@@ -211,11 +212,83 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid json", nil)
 		return
 	}
+
+	// The owner proof is checked after the body is read, not before, because a delegate
+	// key is capped in HMC per day and the cap cannot be applied until the order's budget
+	// is known. The publish token was already required above, so an unauthenticated
+	// caller never reaches the decoder.
+	delegateKey, ok := a.verifyOrdersPoolDigProof(w, r, owner, req.BudgetHMC)
+	if !ok {
+		return
+	}
+	if delegateKey != "" && !(req.BudgetHMC > 0) {
+		writeAPIError(w, http.StatusBadRequest, "budget_required_for_delegate",
+			"a publish delegate must state budget_hmc so its daily cap can be applied", nil)
+		return
+	}
+
 	trueVal := true
 	req.PoolDistributed = &trueVal
 	req.PayerRef = owner
 	req.PayerWallet = owner
-	a.serveSecurityAuditPoolHub(w, r, req, owner)
+
+	if delegateKey == "" {
+		a.serveSecurityAuditPoolHub(w, r, req, owner)
+		return
+	}
+
+	// A delegate's spend is logged only for an order the server actually accepted, so a
+	// rejected or failed request never eats the cap.
+	rec := &statusCapturingWriter{ResponseWriter: w}
+	a.serveSecurityAuditPoolHub(rec, r, req, owner)
+	if rec.status >= 200 && rec.status < 300 {
+		if err := recordDelegateUse(r.Context(), a.db, delegateKey, owner, rec.campaignID(), req.BudgetHMC, time.Now()); err != nil {
+			// The order exists; failing to log it would let the cap be exceeded, so say so
+			// loudly rather than silently. There is no response left to change.
+			log.Printf("orders pool dig: delegate use not recorded for %s: %v",
+				logsafe.ID(delegateKey), err)
+		}
+	}
+}
+
+// statusCapturingWriter remembers the status code and enough of the body to find the
+// campaign id, so a handler that writes its own response can still be audited.
+type statusCapturingWriter struct {
+	http.ResponseWriter
+	status int
+	body   []byte
+}
+
+func (w *statusCapturingWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusCapturingWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	// Keep only the head: the campaign id is near the front and the rest can be large.
+	if room := 8 << 10; len(w.body) < room {
+		take := room - len(w.body)
+		if take > len(b) {
+			take = len(b)
+		}
+		w.body = append(w.body, b[:take]...)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusCapturingWriter) campaignID() string {
+	var out struct {
+		CampaignID string `json:"campaign_id"`
+	}
+	if err := json.Unmarshal(w.body, &out); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out.CampaignID)
 }
 
 func (a *app) handleOrdersPoolHunt(w http.ResponseWriter, r *http.Request) {

@@ -810,6 +810,9 @@ func migrateFuzzEscrow(db *sql.DB) error {
 	if err := migrateOrdersPrepaid(db); err != nil {
 		return err
 	}
+	if err := migrateOrdersPoolDelegates(db); err != nil {
+		return err
+	}
 	return migrateOrderFeeColumns(db, "fuzz_campaign_escrow")
 }
 
@@ -820,6 +823,49 @@ func migrateOrdersPrepaid(db *sql.DB) error {
 		balance_units INTEGER NOT NULL DEFAULT 0,
 		updated_at INTEGER NOT NULL DEFAULT 0
 	)`)
+	return err
+}
+
+// migrateOrdersPoolDelegates holds the CI publish delegates for pool Dig orders.
+//
+// A delegate is an Ed25519 public key that a customer registers once, from their own
+// machine, signing the registration with the wallet that owns the prepaid balance. The
+// delegate key may then sign the owner proof for ONE operation — creating a pool Dig
+// order — so a CI runner never needs the wallet key that can move the funds.
+//
+// max_hmc_per_day is mandatory and is the whole safety property: a leaked delegate can
+// spend at most that much of its owner's prepaid balance per day, and the owner can
+// revoke it without touching the wallet. Use is recorded append-only in
+// orders_pool_delegate_use so the cap survives a restart, exactly like the CI caps that
+// are counted from the campaigns table.
+func migrateOrdersPoolDelegates(db *sql.DB) error {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS orders_pool_delegates (
+		pubkey_hex TEXT PRIMARY KEY,
+		owner_addr TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT '',
+		max_hmc_per_day REAL NOT NULL,
+		created_at INTEGER NOT NULL DEFAULT 0,
+		revoked_at INTEGER NOT NULL DEFAULT 0,
+		last_used_at INTEGER NOT NULL DEFAULT 0
+	)`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_orders_pool_delegates_owner
+		ON orders_pool_delegates(owner_addr)`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS orders_pool_delegate_use (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		pubkey_hex TEXT NOT NULL,
+		owner_addr TEXT NOT NULL,
+		budget_units INTEGER NOT NULL,
+		campaign_id TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL
+	)`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_orders_pool_delegate_use_key_at
+		ON orders_pool_delegate_use(pubkey_hex, created_at)`)
 	return err
 }
 

@@ -43,8 +43,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var o Options
 	var planOut, markdownOut, githubOutput string
 	fs.StringVar(&o.Mode, "mode", modeDryRun, "dry-run | gate | publish")
-	var publishLabel, ciLabelFlag string
+	var publishLabel, ciLabelFlag, publishTargetFlag, ownerRefFlag string
 	fs.StringVar(&publishLabel, "publish-label", "", "publish mode: PR label that opts a same-repo PR in")
+	fs.StringVar(&publishTargetFlag, "publish-target", publishTargetNode,
+		"publish mode: node (your own Orders node, /api/ci/dig) | pool (the public pool, billed to prepaid)")
+	fs.StringVar(&ownerRefFlag, "owner-ref", "", "publish-target pool: HMC wallet whose prepaid balance pays")
 	fs.StringVar(&ciLabelFlag, "label", "", "publish mode: order label, e.g. owner/repo#12")
 	fs.StringVar(&o.Workspace, "workspace", os.Getenv("GITHUB_WORKSPACE"), "root the -wasm path must stay inside (default $GITHUB_WORKSPACE, else cwd)")
 	fs.StringVar(&o.HackmeRoot, "hackme-root", "", "hackme checkout with shipped guard packs (default: discover from cwd)")
@@ -80,6 +83,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	publish := mode == modePublish
 	var api *gateClient
+	var poolCreds poolPublishCreds
+	publishTarget, err := normalizePublishTarget(publishTargetFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
 	if publish {
 		// Everything that can refuse a publish is checked before any build work.
 		if err := checkPublishAllowed(PublishGuard{
@@ -94,9 +103,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "error:", err)
 			return 2
 		}
-		if strings.TrimSpace(os.Getenv(ciTokenEnv)) == "" {
-			fmt.Fprintf(stderr, "error: publish needs %s (scoped Orders CI token)\n", ciTokenEnv)
-			return 2
+		switch publishTarget {
+		case publishTargetNode:
+			if strings.TrimSpace(os.Getenv(ciTokenEnv)) == "" {
+				fmt.Fprintf(stderr, "error: publish needs %s (scoped Orders CI token)\n", ciTokenEnv)
+				return 2
+			}
+		case publishTargetPool:
+			// Resolved before any build work so a missing secret fails in seconds.
+			c, err := poolCredsFromEnv(ownerRefFlag, os.Getenv)
+			if err != nil {
+				fmt.Fprintln(stderr, "error:", err)
+				return 2
+			}
+			poolCreds = c
 		}
 		if err := validateGateTiming(g); err != nil {
 			fmt.Fprintln(stderr, "error:", err)
@@ -176,14 +196,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if publish {
-		return runPublish(api, plan, g, o.Title, ciLabelFlag, markdownOut, githubOutput, stdout, stderr)
+		return runPublish(api, plan, g, o.Title, ciLabelFlag, publishTarget, poolCreds, markdownOut, githubOutput, stdout, stderr)
 	}
 	return 0
 }
 
 // runPublish creates the Dig order and waits for its gate in one process, so
 // the per-campaign report token never leaves it (no output, no log).
-func runPublish(api *gateClient, plan *Plan, g GateOptions, title, label, markdownOut, githubOutput string, stdout, stderr io.Writer) int {
+func runPublish(api *gateClient, plan *Plan, g GateOptions, title, label, publishTarget string, poolCreds poolPublishCreds, markdownOut, githubOutput string, stdout, stderr io.Writer) int {
 	body, err := publishBody(plan, cleanTitle(title, fuzzingcli.GuardPack{}, false), label)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -191,7 +211,12 @@ func runPublish(api *gateClient, plan *Plan, g GateOptions, title, label, markdo
 	}
 	pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer pcancel()
-	created, err := publishDig(pctx, api, os.Getenv(ciTokenEnv), body)
+	var created *ciDigResp
+	if publishTarget == publishTargetPool {
+		created, err = publishPoolDig(pctx, api, poolCreds, body, planBudgetHMC(plan))
+	} else {
+		created, err = publishDig(pctx, api, os.Getenv(ciTokenEnv), body)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		if errors.Is(err, errUsage) {
