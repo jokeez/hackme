@@ -22,6 +22,14 @@ on:
         description: "wall seconds (leak detection needs >= 180)"
         default: "240"
 
+# One self-test at a time. The nightly cron and a manual dispatch can otherwise overlap and
+# fight over the same catalog clone and corpus cache, which shows up as a flaky known-answer
+# failure rather than as the contention it is. A queued run is never cancelled: the point of
+# this workflow is the answer, not the latest answer.
+concurrency:
+  group: fuzz-selftest-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
