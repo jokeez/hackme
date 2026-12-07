@@ -84,8 +84,13 @@ func TestWaitGatePassAfterCompletion(t *testing.T) {
 		t.Fatalf("res=%+v calls=%d", res, hub.calls.Load())
 	}
 	q, _ := hub.gateQuery.Load().(string)
-	if !strings.Contains(q, "min_runs_done=48") || !strings.Contains(q, "max_critical=0") {
-		t.Fatalf("gate query %q should demand the full budget and zero crashes", q)
+	// Default (MinRunsDone=-1): budget_runs is a ceiling. The client asks the
+	// server to judge completion by the time window, not the full run count.
+	if !strings.Contains(q, "runs_budget_mode=window") || !strings.Contains(q, "min_runs_done=0") || !strings.Contains(q, "max_critical=0") {
+		t.Fatalf("gate query %q should request window mode and zero crashes", q)
+	}
+	if strings.Contains(q, "min_runs_done=48") {
+		t.Fatalf("gate query %q must not demand the full run budget by default", q)
 	}
 }
 
@@ -159,7 +164,12 @@ func TestWaitGateAuthErrorIsFatal(t *testing.T) {
 	}
 }
 
-func TestWaitGateFullBudgetNeedsPositiveBudget(t *testing.T) {
+func TestWaitGateDefaultUsesWindowModeRegardlessOfBudget(t *testing.T) {
+	// Old behaviour short-circuited to a failure when budget_runs was unknown.
+	// The default is now window mode: budget_runs is a ceiling, so the client
+	// always reads the gate and lets the server judge the time window. A
+	// campaign that genuinely ran no budget is failed server-side (covered by
+	// TestCampaignRunsBudgetMet), not by refusing to read the gate here.
 	for _, budget := range []int{0, -1} {
 		t.Run(strconv.Itoa(budget), func(t *testing.T) {
 			hub := &fakeHub{pulses: []string{"completed"}, gatePass: true, budgetRuns: budget}
@@ -167,9 +177,15 @@ func TestWaitGateFullBudgetNeedsPositiveBudget(t *testing.T) {
 			defer srv.Close()
 			c, o := gateFor(t, srv, time.Second)
 			res, err := WaitGate(context.Background(), c, o)
-			if err != nil || res == nil || res.OK() || !res.Finished ||
-				!strings.Contains(strings.Join(res.Reasons, ";"), "budget_runs") || hub.gateHits.Load() != 0 {
-				t.Fatalf("unknown full budget must fail before reading gate: res=%+v err=%v hits=%d", res, err, hub.gateHits.Load())
+			if err != nil {
+				t.Fatalf("res=%+v err=%v", res, err)
+			}
+			if hub.gateHits.Load() == 0 {
+				t.Fatalf("default must read the gate even when budget_runs is unknown (window mode)")
+			}
+			q, _ := hub.gateQuery.Load().(string)
+			if !strings.Contains(q, "runs_budget_mode=window") {
+				t.Fatalf("gate query %q should request window mode by default", q)
 			}
 		})
 	}

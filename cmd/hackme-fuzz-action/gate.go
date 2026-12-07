@@ -254,19 +254,23 @@ func WaitGate(ctx context.Context, c *gateClient, o GateOptions) (*GateResult, e
 		res.Reasons = append(res.Reasons, fmt.Sprintf("campaign ended as %q, not completed", res.Status))
 		return res, nil
 	}
-	minRuns := o.MinRunsDone
-	if minRuns < 0 {
-		minRuns = res.BudgetRuns
-		if minRuns <= 0 {
-			res.Reasons = append(res.Reasons, "campaign reports no positive budget_runs; full-budget requirement cannot be checked")
-			return res, nil
-		}
-	}
 	q := url.Values{}
 	q.Set("max_critical", strconv.Itoa(o.MaxCritical))
 	q.Set("max_high", strconv.Itoa(o.MaxHigh))
 	q.Set("max_severity_score", strconv.Itoa(o.MaxSeverityScore))
-	q.Set("min_runs_done", strconv.Itoa(minRuns))
+	if o.MinRunsDone < 0 {
+		// Default: budget_runs is a ceiling, not a floor. A time-boxed package
+		// (scan/audit/deep all carry budget_seconds) can close on its time
+		// window before reaching the nominal run count, and that is complete
+		// work, not a failure. Ask the server to judge completion by the window
+		// it actually ran; the server falls back to full budget_runs for a
+		// campaign that ended early or has no time budget.
+		q.Set("runs_budget_mode", "window")
+		q.Set("min_runs_done", "0")
+	} else {
+		// Explicit floor: the caller wants at least this many runs, full stop.
+		q.Set("min_runs_done", strconv.Itoa(o.MinRunsDone))
+	}
 	var g gateResp
 	// The gate read gets its own budget: the campaign is done, don't let a
 	// long wait starve it.

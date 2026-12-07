@@ -3138,6 +3138,45 @@ func toStringSlice(v any) []string {
 	}
 }
 
+// campaignRunsBudgetMet reports whether a campaign did enough work to clear the
+// gate's runs requirement under runs_budget_mode=window, where budget_runs is a
+// ceiling rather than a floor. A time-boxed campaign (budget_seconds>0) that
+// completed its full wall-clock window with at least one run is done — the run
+// count being under the nominal budget just means the target was slower than the
+// headline rate, which the report shows and the gate does not punish. A campaign
+// that ended before its window, or has no time budget at all, still owes its full
+// budget_runs. Cancelled or still-running campaigns never satisfy it.
+func campaignRunsBudgetMet(c fuzzCampaign, runsDone int) (bool, string) {
+	if c.Status != "completed" {
+		return false, "campaign not completed (runs_budget_mode=window)"
+	}
+	if c.BudgetSeconds > 0 {
+		if runsDone <= 0 {
+			return false, "campaign completed its window but recorded no runs"
+		}
+		if c.StartedAt > 0 && c.CompletedAt > c.StartedAt {
+			elapsed := c.CompletedAt - c.StartedAt
+			tol := int64(c.BudgetSeconds) / 20 // 5% slack for the close timer
+			if tol < 2 {
+				tol = 2
+			}
+			if elapsed >= int64(c.BudgetSeconds)-tol {
+				return true, ""
+			}
+		}
+		// Completed before its time window elapsed: fall back to the run budget.
+		if c.BudgetRuns > 0 && runsDone >= c.BudgetRuns {
+			return true, ""
+		}
+		return false, "campaign ended before its time window and below budget_runs"
+	}
+	// Run-bounded campaign: the full run budget is the only completion signal.
+	if c.BudgetRuns > 0 && runsDone >= c.BudgetRuns {
+		return true, ""
+	}
+	return false, "runs_done below budget_runs"
+}
+
 func (a *app) handleFuzzCampaignGate(w http.ResponseWriter, r *http.Request, campaignID string) {
 	report, err := a.buildFuzzReport(r.Context(), campaignID, parseReportLimit(r))
 	if err == sql.ErrNoRows {
@@ -3182,6 +3221,10 @@ func (a *app) handleFuzzCampaignGate(w http.ResponseWriter, r *http.Request, cam
 			minRunsDone = n
 		}
 	}
+	// runs_budget_mode=window treats budget_runs as a ceiling: a time-boxed
+	// campaign that ran its full time window is complete even below the nominal
+	// run count. Default (floor) keeps the strict runs_done >= min_runs_done.
+	runsBudgetMode := strings.TrimSpace(r.URL.Query().Get("runs_budget_mode"))
 	// Gate thresholds apply to crash-class findings only (detector → coverage noise).
 	critical := intFromAny(summary["critical_count"])
 	high := intFromAny(summary["high_count"])
@@ -3220,7 +3263,13 @@ func (a *app) handleFuzzCampaignGate(w http.ResponseWriter, r *http.Request, cam
 		pass = false
 		reasons = append(reasons, "sample_size (finding count) below required minimum")
 	}
-	if runsDone < minRunsDone {
+	if runsBudgetMode == "window" {
+		gcamp, _ := report["campaign"].(fuzzCampaign)
+		if ok, why := campaignRunsBudgetMet(gcamp, runsDone); !ok {
+			pass = false
+			reasons = append(reasons, why)
+		}
+	} else if runsDone < minRunsDone {
 		pass = false
 		reasons = append(reasons, "runs_done below required minimum")
 	}
