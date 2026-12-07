@@ -103,3 +103,67 @@ func bytesContains(haystack, needle []byte) bool {
 	}
 	return false
 }
+
+// Every catalog target maps to the dictionary profile its format needs. This pins the
+// mis-mappings that were fixed: cfgpack/mpack/cmp are MessagePack and libcbor/tinycbor
+// are CBOR (both were in the JSON set), cmark is Markdown (was XML), cyaml is YAML (was
+// TOML); and the formats that used to fall to generic now have their own profile.
+func TestHuntProfileMappings(t *testing.T) {
+	want := map[string]string{
+		// fixed mis-mappings
+		"cfgpack": "msgpack", "mpack": "msgpack", "cmp": "msgpack",
+		"libcbor": "cbor", "tinycbor": "cbor",
+		"cmark": "markdown", "cyaml": "yaml",
+		// formats that used to be generic
+		"wren": "script", "lua": "script", "quickjs": "script", "duktape": "script",
+		"libyaml": "yaml", "gpslib": "nmea", "hiredis": "resp", "redisx": "resp",
+		"pcre2": "regex", "oniguruma": "regex", "md4c": "markdown",
+		"picohttpparser": "http", "nghttp2": "http", "uriparser": "uri",
+		// unchanged, still correct
+		"jsmn": "json", "cjson": "json", "expat": "xml", "libxml2": "xml",
+		"quick_xml": "xml", "inih": "ini", "libucl": "ini", "tomlc99": "toml", "tomlc17": "toml",
+	}
+	for id, prof := range want {
+		if got := huntProfileForTarget(id); got != prof {
+			t.Errorf("%s: profile %q, want %q", id, got, prof)
+		}
+		// Both outputs must be non-empty for a known target.
+		if len(MutatorDictForTarget(id)) == 0 {
+			t.Errorf("%s: empty mutator dict", id)
+		}
+		if LibFuzzerDictTextForTarget(id) == "" {
+			t.Errorf("%s: empty libfuzzer dict", id)
+		}
+	}
+	// A JSON parser must never be handed CBOR/msgpack bytes and vice-versa.
+	if bytesContains(MutatorDictForTarget("tinycbor"), []byte("null")) {
+		t.Error("cbor target got a JSON token")
+	}
+	if MutatorDictForTarget("cjson")[0] != '{' {
+		t.Error("json target lost its JSON dict")
+	}
+}
+
+// Every profile's -dict body must be well-formed: a quoted token per line, no bare
+// unquoted bytes, nothing over 64 chars — libFuzzer aborts the whole dictionary on a
+// single malformed line.
+func TestLibFuzzerDictWellFormed(t *testing.T) {
+	for _, id := range []string{
+		"wren", "libyaml", "gpslib", "hiredis", "pcre2", "md4c", "picohttpparser",
+		"uriparser", "tinycbor", "cfgpack", "jsmn", "expat",
+	} {
+		text := LibFuzzerDictTextForTarget(id)
+		for _, line := range strings.Split(text, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if !strings.HasPrefix(line, `"`) || !strings.HasSuffix(line, `"`) {
+				t.Errorf("%s: unquoted dict line %q (libFuzzer would reject the file)", id, line)
+			}
+			if len(line) > 66 { // 64 + two quotes
+				t.Errorf("%s: dict line over length: %q", id, line)
+			}
+		}
+	}
+}
