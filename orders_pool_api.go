@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/logsafe"
 	"hackme/internal/netutil"
 	"hackme/internal/poolsync"
 )
@@ -38,6 +40,8 @@ func (a *app) handleOrdersPoolAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleOrdersPoolFinalize(w, r)
 	case path == "prepaid" && r.Method == http.MethodGet:
 		a.handleOrdersPoolPrepaidStatus(w, r)
+	case path == "delegate" && r.Method == http.MethodPost:
+		a.handleOrdersPoolDelegate(w, r)
 	default:
 		writeAPIError(w, http.StatusNotFound, "not_found", "unknown orders pool route", nil)
 	}
@@ -95,7 +99,12 @@ func (a *app) handleOrdersPoolPrepaidStatus(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	if !a.requireOrdersPoolOwnerProof(w, r, owner) {
+	// A publish delegate may read the balance of the owner it is registered to. It is a
+	// read of that owner's own figure, it moves nothing, and a delegate that could not
+	// see it would have to send the order to find out whether it was affordable — which
+	// is the opposite of what the preflight is for. Budget 0, so a read never consumes
+	// any of the delegate's daily cap.
+	if _, ok := a.verifyOrdersPoolDigProof(w, r, owner, 0); !ok {
 		return
 	}
 	hmc, err := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
@@ -196,9 +205,6 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !a.requireOrdersPoolOwnerProof(w, r, owner) {
-		return
-	}
 	if !a.ordersPoolHubCapable() {
 		writeAPIError(w, http.StatusServiceUnavailable, "pool_unavailable",
 			"hub pool Dig requires minting hub + prepaid secret", nil)
@@ -211,11 +217,143 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid json", nil)
 		return
 	}
+
+	// Serialise this signer's concurrent creates for the whole check→create→record
+	// window. The delegate daily cap is read inside the proof check and written only
+	// after the order exists; without this, parallel requests all read the same spend
+	// and overspend the cap. Keyed by the presented proof key, so only the same signer
+	// contends. Taken before the proof check and held by defer through recordDelegateUse.
+	presentedPub, _, _ := ordersPoolOwnerProofFromRequest(r)
+	unlockSigner := a.lockOrdersPoolDigSigner(presentedPub)
+	defer unlockSigner()
+
+	// The owner proof is checked after the body is read, not before, because a delegate
+	// key is capped in HMC per day and the cap cannot be applied until the order's budget
+	// is known. The publish token was already required above, so an unauthenticated
+	// caller never reaches the decoder.
+	delegateKey, ok := a.verifyOrdersPoolDigProof(w, r, owner, req.BudgetHMC)
+	if !ok {
+		return
+	}
+	if delegateKey != "" && !(req.BudgetHMC > 0) {
+		writeAPIError(w, http.StatusBadRequest, "budget_required_for_delegate",
+			"a publish delegate must state budget_hmc so its daily cap can be applied", nil)
+		return
+	}
+
+	// An Idempotency-Key, when the client sends one, makes a repeat of the same logical
+	// order return the first one instead of creating a second paid campaign. This is
+	// checked after the proof so an unauthenticated caller cannot use it to learn
+	// whether a key exists.
+	idemKey, idemErr := idempotencyKeyFromRequest(r, owner)
+	switch {
+	case idemErr == nil:
+		now := time.Now()
+		purgeExpiredIdempotency(r.Context(), a.db, now)
+		existing, found, err := lookupIdempotentOrder(r.Context(), a.db, idemKey, owner, now)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "idempotency_lookup_failed",
+				"idempotency lookup failed", nil)
+			return
+		}
+		if found {
+			// Re-issue rather than store a token: nothing secret is kept at rest, and
+			// the caller that lost the first response still gets a usable one.
+			token, err := a.reissueCampaignReportToken(r.Context(), existing, owner)
+			if err != nil {
+				writeAPIError(w, http.StatusConflict, "idempotency_campaign_unavailable", err.Error(), nil)
+				return
+			}
+			log.Printf("orders pool dig: idempotency replay for %s -> %s",
+				logsafe.ID(owner), logsafe.ID(existing))
+			writeJSON(w, map[string]any{
+				"ok": true, "campaign_id": existing, "customer_report_token": token,
+				"replayed": true,
+			})
+			return
+		}
+	case errors.Is(idemErr, errNoIdempotencyKey):
+		// Optional header; without it the old behaviour is unchanged.
+	default:
+		writeAPIError(w, http.StatusBadRequest, "bad_idempotency_key", idemErr.Error(), nil)
+		return
+	}
+
 	trueVal := true
 	req.PoolDistributed = &trueVal
 	req.PayerRef = owner
 	req.PayerWallet = owner
-	a.serveSecurityAuditPoolHub(w, r, req, owner)
+
+	if delegateKey == "" && idemKey == "" {
+		a.serveSecurityAuditPoolHub(w, r, req, owner)
+		return
+	}
+
+	// A delegate's spend and an idempotency key are both recorded only for an order the
+	// server actually accepted, so a rejected or failed request neither eats the cap nor
+	// pins a key to a campaign that does not exist.
+	rec := &statusCapturingWriter{ResponseWriter: w}
+	a.serveSecurityAuditPoolHub(rec, r, req, owner)
+	if rec.status < 200 || rec.status >= 300 {
+		return
+	}
+	now := time.Now()
+	created := rec.campaignID()
+	if delegateKey != "" {
+		if err := recordDelegateUse(r.Context(), a.db, delegateKey, owner, created, req.BudgetHMC, now); err != nil {
+			// The order exists; failing to log it would let the cap be exceeded, so say so
+			// loudly rather than silently. There is no response left to change.
+			log.Printf("orders pool dig: delegate use not recorded for %s: %v",
+				logsafe.ID(delegateKey), err)
+		}
+	}
+	if idemKey != "" && created != "" {
+		if err := rememberIdempotentOrder(r.Context(), a.db, idemKey, owner, created, now); err != nil {
+			// Worth shouting about: the next Re-run would create a second paid order.
+			log.Printf("orders pool dig: idempotency key not recorded for %s -> %s: %v",
+				logsafe.ID(owner), logsafe.ID(created), err)
+		}
+	}
+}
+
+// statusCapturingWriter remembers the status code and enough of the body to find the
+// campaign id, so a handler that writes its own response can still be audited.
+type statusCapturingWriter struct {
+	http.ResponseWriter
+	status int
+	body   []byte
+}
+
+func (w *statusCapturingWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusCapturingWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	// Keep only the head: the campaign id is near the front and the rest can be large.
+	if room := 8 << 10; len(w.body) < room {
+		take := room - len(w.body)
+		if take > len(b) {
+			take = len(b)
+		}
+		w.body = append(w.body, b[:take]...)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusCapturingWriter) campaignID() string {
+	var out struct {
+		CampaignID string `json:"campaign_id"`
+	}
+	if err := json.Unmarshal(w.body, &out); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out.CampaignID)
 }
 
 func (a *app) handleOrdersPoolHunt(w http.ResponseWriter, r *http.Request) {

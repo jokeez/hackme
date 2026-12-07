@@ -118,6 +118,11 @@ dry-run plan.
 
 ## Publish mode (phase 2, preview)
 
+Two targets. `publish-target: node` (the default, described here) creates the order
+on a node you run yourself. `publish-target: pool` creates it on the public pool and
+bills a prepaid HMC wallet, so there is no node to operate — see
+[Publishing to the public pool](#publishing-to-the-public-pool) below.
+
 Creates a real, capped Dig order on **your Orders node** and waits for its
 gate. It needs the node's scoped CI token (`HACKME_CI_TOKEN`, endpoint
 `POST /api/ci/dig`, see [docs/API.md](../../docs/API.md)) — never the fleet
@@ -141,6 +146,15 @@ jobs:
           gate-timeout: 45m
 ```
 
+- **`publish-label` is permission to spend a budget, not a sandbox for untrusted
+  code.** A labelled same-repo pull request gets its `source` compiled on your runner
+  by `rustc` or `clang`. The compiler is given an allowlisted environment with no
+  token in it, because a compiler reads the environment at build time — Rust's `env!`
+  bakes a value straight into the wasm this action then uploads, and C's include
+  search honours `CPATH`. That closes the credential path, not every other thing
+  compiling a contributor's code can do. For a repository that takes patches from
+  people you do not trust, build the guard in a separate job that holds no secrets and
+  pass the finished `wasm:` to a trusted publish step.
 - Runs only on `workflow_dispatch`, a push to a **protected branch** (not a
   protected tag), or a same-repo PR carrying `publish-label`. Fork PRs,
   `pull_request_target` and everything else are refused before any network call.
@@ -155,6 +169,134 @@ jobs:
   `scan` / `overflow_smoke`.
 - The campaign's report token stays inside the engine process — it is
   never written to outputs or logs. Output: `campaign-id` + the gate outputs.
+
+## Publishing to the public pool
+
+`publish-target: pool` removes the node from the picture: the order is created on the
+pool with `POST /api/orders/pool/dig` and paid out of the prepaid Orders balance of an
+HMC wallet you control.
+
+The pool will not take an order for a wallet without an Ed25519 proof that the caller
+holds that wallet — which is exactly the key a CI runner must never have. So CI signs
+with a **publish delegate** instead: a second keypair that may do one thing, create a
+pool Dig order, under a daily HMC cap you set.
+
+Setting it up is three steps, and only the last one touches CI:
+
+1. **Fund Orders** for your wallet (`POST /api/orders/pool/fund/confirm` with the
+   funding transfer, or the Orders page). `GET /api/orders/pool/prepaid` shows the
+   spendable balance.
+2. **Register a delegate, from your own machine, signing with the wallet.** Generate a
+   fresh Ed25519 key, keep the private half for CI, and register the public half:
+
+   ```
+   POST /api/orders/pool/delegate
+   Authorization: Bearer <orders publish token>
+   X-Hackme-Orders-Owner-Ref: <your HMC wallet>
+   X-Hackme-Orders-Owner-PubKey / -Sig / -Ts: proof signed by the WALLET key
+   {"pubkey_hex": "<delegate public key>", "max_hmc_per_day": 10, "note": "github ci"}
+   ```
+
+   `max_hmc_per_day` is required and capped at 50. A delegate cannot register another
+   delegate, and registering the wallet's own key is refused — that would just hide the
+   wallet key being in CI, which is the thing this avoids.
+3. **Put the delegate's private key and the publish token in CI secrets:**
+
+   ```yaml
+   on: workflow_dispatch
+   jobs:
+     dig:
+       runs-on: ubuntu-24.04
+       steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+           with:
+             persist-credentials: false
+         - uses: jokeez/hackme/actions/fuzz@<commit-sha>
+           with:
+             mode: publish
+             publish-target: pool
+             dig-preset: overflow_smoke
+             hackme-url: https://hackme.tech
+             owner-ref: HMC-your-wallet
+             orders-publish-token: ${{ secrets.HACKME_ORDERS_PUBLISH_TOKEN }}
+             delegate-key: ${{ secrets.HACKME_ORDERS_DELEGATE_KEY }}
+             gate-timeout: 45m
+   ```
+
+What this path guarantees:
+
+- **The same event guard as any publish.** `workflow_dispatch`, a protected-branch
+  push, or a same-repo PR with `publish-label`. Nothing else, fork PRs included.
+- **The balance is checked before the order is sent.** Too little prepaid and the job
+  fails with the figures, having sent nothing.
+- **A leaked delegate is bounded and revocable.** It can spend at most its daily cap,
+  it cannot fund, withdraw, run Hunt, or reach any admin route, and
+  `{"pubkey_hex": "…", "revoke": true}` signed by the wallet stops it immediately.
+  Spend is summed from an append-only log, so a restart does not reset the cap.
+- **A Re-run does not pay twice.** The action sends an `Idempotency-Key` built from the
+  repository, `GITHUB_RUN_ID` and the guard hash — the run id, deliberately, and not
+  `GITHUB_RUN_ATTEMPT`. If the order was created and the response was lost, the next
+  attempt gets the same campaign back with `nothing was charged again` in the log. The
+  pool stores only the key hash, the owner and the campaign id; the report token is not
+  kept anywhere and a replay mints a fresh one. Editing the guard, changing the package
+  or starting a new run is a new order, not a replay.
+- **The proof is short-lived.** Each request signs a fresh timestamp inside the pool's
+  five-minute window; a captured header is not reusable later.
+- **Secrets stay out of argv and out of a dry-run.** Both are passed by environment,
+  masked, and unset entirely unless the mode is publish.
+
+## Runner, toolchain and what to do when a job dies
+
+**Runner.** Exercised on `ubuntu-24.04` only — every job in `.github/workflows/fuzz-action.yml`
+runs there. Other Linux runners should work; Windows and macOS are untested, and
+`dig-preset`/`guard-pack` builds want a POSIX toolchain. A self-hosted runner is fine for
+`dry-run`; for `publish` prefer a hosted one, because the job holds a credential that can
+spend a budget.
+
+**Toolchain.** The action is composite and builds its own binary from the ref you pin, so
+the job needs:
+
+| | |
+|---|---|
+| Go | taken from this repository's `go.mod` (currently 1.26.11) and installed by the action's own `setup-go` step — you do not add it |
+| network | `go build` and `setup-go` both need it; an air-gapped runner will not work |
+| `rustup` + `wasm32-unknown-unknown` | added by the action when `language: rust` or when a shipped preset/pack has to be built. Already present on GitHub-hosted Ubuntu images |
+| `clang` | only for `language: c` or `cpp`. Present on hosted Ubuntu images |
+| `checkout` | pin it yourself with `persist-credentials: false`, as in the examples above |
+
+Nothing else: no Docker, no HackMe binary, no node on the runner.
+
+**When the job times out or the runner dies.** `gate-timeout` bounds the wait, not the
+campaign — a campaign the pool accepted keeps running and keeps your budget. The
+`campaign-id` output is written **before** the gate starts waiting, so even a job that
+later timed out has it in the step outputs and the job summary. To find a campaign after
+a job disappeared:
+
+1. Read `campaign-id` from the failed run's step outputs or its summary.
+2. If it is not there, nothing was created — the action writes it immediately after the
+   order is accepted.
+3. Re-run the job. For `publish-target: pool` the `Idempotency-Key` makes that return the
+   same campaign rather than ordering again, and the log says
+   `nothing was charged again`. For `publish-target: node` there is no idempotency yet, so
+   check the node for an existing order before re-running.
+4. To wait on it without re-ordering, call the action again with `mode: gate`,
+   `campaign-id` and a report token.
+
+**Your own Orders node (`publish-target: node`).** The route is off until you set a token,
+and every limit has a default you can lower:
+
+| Env | Default | What it does |
+|---|---|---|
+| `HACKME_CI_TOKEN` | unset | At least 32 characters, and must differ from the admin and developer tokens. Unset means the route does not exist |
+| `HACKME_CI_MAX_PER_HOUR` | 4 | Orders per hour |
+| `HACKME_CI_MAX_PER_DAY` | 12 | Orders per day |
+| `HACKME_CI_MAX_HMC_PER_DAY` | 10 | HMC per day |
+| `HACKME_CI_ALLOW_DEEP` | off | Whether `deep` may be ordered at all |
+| `HACKME_CI_ALLOW_POOL` | off | Off means CI orders run as a local Dig on your node. On sends them to the pool, where prepaid `hubv1` and `escrow_fingerprint` apply as for any Orders publish |
+
+Caps count every CI campaign in the window, cancelled and failed ones included, so a CI
+loop that keeps breaking burns its own budget instead of retrying for ever. The CI token
+reads nothing: results come from the per-campaign report token in the create response.
 
 ## Inputs
 
@@ -175,6 +317,7 @@ jobs:
 | `campaign-id` / `report-token` | | Gate: campaign to wait for and its report token. |
 | `gate-timeout` | `30m` | Gate/publish: max wait for the campaign to finish (≤ 6h). |
 | `max-critical` / `max-high` | `0` | Gate/publish: allowed crash-class findings. |
+| `max-severity-score` | `0` | Gate/publish: the crash-class severity score the job tolerates. `0` fails on **any** crash-class finding, an informational one included — a `guard_violation` is your own predicate reporting the condition you asked it to find, so its severity label is not a reason to wave it through. Raise it to let low-weight findings report without failing the build. |
 | `min-runs-done` | `-1` | Gate/publish: required runs, `-1` = full budget. |
 | `github-token` | `github.token` | Token for the comment. |
 

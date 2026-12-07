@@ -59,6 +59,22 @@ inputs:
     description: "Publish mode: PR label that opts a same-repo PR into a real publish. Empty = PRs never publish."
     required: false
     default: ""
+  publish-target:
+    description: "Publish mode: `node` (default — your own Orders node, POST /api/ci/dig) or `pool` (the public pool, billed to a prepaid HMC wallet; no node to run)."
+    required: false
+    default: node
+  owner-ref:
+    description: "publish-target pool: the HMC wallet whose prepaid Orders balance pays for the run."
+    required: false
+    default: ""
+  orders-publish-token:
+    description: "publish-target pool: the pool's Orders publish token. Pass it from a secret."
+    required: false
+    default: ""
+  delegate-key:
+    description: "publish-target pool: Ed25519 publish-delegate private key (hex seed or full key), registered once from your own machine against `owner-ref`. Pass it from a secret. Never put the wallet key here — a delegate may only create a capped Dig order."
+    required: false
+    default: ""
   report-token:
     description: "Gate mode: customer report token. Pass it from a secret; it is only handed to the engine via env."
     required: false
@@ -73,6 +89,10 @@ inputs:
     default: "0"
   max-high:
     description: "Gate mode: allowed crash-class high findings."
+    required: false
+    default: "0"
+  max-severity-score:
+    description: "Gate mode: allowed crash-class severity score. 0 fails the job on any crash-class finding, an informational one included."
     required: false
     default: "0"
   min-runs-done:
@@ -170,8 +190,12 @@ runs:
       shell: bash
       env:
         HACKME_CI_TOKEN: ${{ inputs.ci-token }}
+        HACKME_ORDERS_PUBLISH_TOKEN: ${{ inputs.orders-publish-token }}
+        HACKME_ORDERS_DELEGATE_KEY: ${{ inputs.delegate-key }}
         HFA_URL: ${{ inputs.hackme-url }}
         HFA_PUBLISH_LABEL: ${{ inputs.publish-label }}
+        HFA_PUBLISH_TARGET: ${{ inputs.publish-target }}
+        HFA_OWNER_REF: ${{ inputs.owner-ref }}
         HFA_LABEL: ${{ github.repository }}${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || format('@{0}', github.ref_name) }}
         HFA_REF_PROTECTED: ${{ github.ref_type == 'branch' && github.ref_protected }}
         HFA_PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
@@ -180,6 +204,7 @@ runs:
         HFA_TIMEOUT: ${{ inputs.gate-timeout }}
         HFA_MAX_CRITICAL: ${{ inputs.max-critical }}
         HFA_MAX_HIGH: ${{ inputs.max-high }}
+        HFA_MAX_SCORE: ${{ inputs.max-severity-score }}
         HFA_MIN_RUNS: ${{ inputs.min-runs-done }}
         HFA_HACKME_ROOT: ${{ steps.root.outputs.dir }}
         HFA_WASM: ${{ inputs.wasm }}
@@ -210,12 +235,21 @@ runs:
             *$'\n'*|*$'\r'*) ;;
             ?*) echo "::add-mask::$HACKME_CI_TOKEN" ;;
           esac
+          # Both pool secrets are masked the same way as the CI token, and for the same
+          # reason: a value with a line break would leak its tail through ::add-mask::.
+          for v in "$HACKME_ORDERS_PUBLISH_TOKEN" "$HACKME_ORDERS_DELEGATE_KEY"; do
+            case "$v" in
+              *$'\n'*|*$'\r'*) ;;
+              ?*) echo "::add-mask::$v" ;;
+            esac
+          done
           args+=(-hackme-url "$HFA_URL" -label "$HFA_LABEL" -publish-label "$HFA_PUBLISH_LABEL"
+                 -publish-target "$HFA_PUBLISH_TARGET" -owner-ref "$HFA_OWNER_REF"
                  -gate-timeout "$HFA_TIMEOUT" -max-critical "$HFA_MAX_CRITICAL" -max-high "$HFA_MAX_HIGH"
-                 -min-runs-done "$HFA_MIN_RUNS")
+                 -max-severity-score "$HFA_MAX_SCORE" -min-runs-done "$HFA_MIN_RUNS")
         else
-          # The CI token is only for publish; don't hand it to a dry-run.
-          unset HACKME_CI_TOKEN
+          # These are only for publish; don't hand any of them to a dry-run.
+          unset HACKME_CI_TOKEN HACKME_ORDERS_PUBLISH_TOKEN HACKME_ORDERS_DELEGATE_KEY
         fi
         # `shell: bash` runs with -e on GitHub, so catch the code instead of dying here.
         code=0
@@ -240,6 +274,7 @@ runs:
         HFA_TIMEOUT: ${{ inputs.gate-timeout }}
         HFA_MAX_CRITICAL: ${{ inputs.max-critical }}
         HFA_MAX_HIGH: ${{ inputs.max-high }}
+        HFA_MAX_SCORE: ${{ inputs.max-severity-score }}
         HFA_MIN_RUNS: ${{ inputs.min-runs-done }}
       run: |
         set -uo pipefail
@@ -254,6 +289,7 @@ runs:
         code=0
         "$bin" -mode gate -hackme-url "$HFA_URL" -campaign-id "$HFA_CAMPAIGN" \
           -gate-timeout "$HFA_TIMEOUT" -max-critical "$HFA_MAX_CRITICAL" -max-high "$HFA_MAX_HIGH" \
+          -max-severity-score "$HFA_MAX_SCORE" \
           -min-runs-done "$HFA_MIN_RUNS" -markdown-out "$out/comment.md" -github-output "$GITHUB_OUTPUT" || code=$?
         if [ -f "$out/comment.md" ]; then
           cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"

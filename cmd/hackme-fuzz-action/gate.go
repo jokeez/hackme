@@ -38,7 +38,13 @@ type GateOptions struct {
 	Poll        time.Duration
 	MaxCritical int
 	MaxHigh     int
-	MinRunsDone int // <0: require the full budget_runs reported by pulse
+	// MaxSeverityScore is the crash-class severity score the job will tolerate. The
+	// default of 0 means any crash-class finding fails, informational ones included —
+	// a guard_violation is the customer's own predicate saying "this is the bug", so
+	// its severity label does not make it something to wave through. Raise it to let
+	// low-weight findings report without failing the job.
+	MaxSeverityScore int
+	MinRunsDone      int // <0: require the full budget_runs reported by pulse
 }
 
 // GateResult is what the job reports.
@@ -259,6 +265,7 @@ func WaitGate(ctx context.Context, c *gateClient, o GateOptions) (*GateResult, e
 	q := url.Values{}
 	q.Set("max_critical", strconv.Itoa(o.MaxCritical))
 	q.Set("max_high", strconv.Itoa(o.MaxHigh))
+	q.Set("max_severity_score", strconv.Itoa(o.MaxSeverityScore))
 	q.Set("min_runs_done", strconv.Itoa(minRuns))
 	var g gateResp
 	// The gate read gets its own budget: the campaign is done, don't let a

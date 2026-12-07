@@ -122,6 +122,9 @@ func publishBody(p *Plan, title, label string) (ciDigBody, error) {
 type ciDigResp struct {
 	CampaignID  string `json:"campaign_id"`
 	ReportToken string `json:"customer_report_token"`
+	// Replayed is set by the pool when an Idempotency-Key matched an order it had
+	// already created, so the log can say so instead of implying a fresh charge.
+	Replayed bool `json:"replayed,omitempty"`
 }
 
 // publishDig creates the order. One attempt only: the call spends escrow, so
