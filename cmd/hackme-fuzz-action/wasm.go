@@ -97,12 +97,22 @@ func loadPackWasm(ctx context.Context, hackmeRoot, tmpDir string, pack fuzzingcl
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("pack %s: %w", pack.ID, err)
 	}
-	if strings.TrimSpace(pack.SourceRelPath) == "" {
-		return nil, fmt.Errorf("pack %s: no shipped wasm and no source to build", pack.ID)
+	// No built artifact on disk. In the monorepo the .rs source is present and
+	// is built below; in the standalone binary (no hackme tree) there is no
+	// source, so fall back to the guard bytes compiled into this binary.
+	var src string
+	if strings.TrimSpace(pack.SourceRelPath) != "" {
+		resolved, err := resolveUnder(hackmeRoot, pack.SourceRelPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("pack %s source: %w", pack.ID, err)
+		}
+		src = resolved
 	}
-	src, err := resolveUnder(hackmeRoot, pack.SourceRelPath)
-	if err != nil {
-		return nil, fmt.Errorf("pack %s source: %w", pack.ID, err)
+	if src == "" {
+		if raw, ok := fuzzingcli.EmbeddedPackWasm(pack.WasmRelPath); ok && len(raw) > 0 {
+			return raw, nil
+		}
+		return nil, fmt.Errorf("pack %s: no shipped wasm, source, or embedded copy", pack.ID)
 	}
 	if filepath.Ext(src) != ".rs" {
 		return nil, fmt.Errorf("pack %s: only Rust pack sources are built here (%s)", pack.ID, filepath.Base(src))
