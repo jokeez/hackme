@@ -56,6 +56,20 @@ func TestApplyDepthTierBytesCorpus(t *testing.T) {
 	if !GuidedSchedulingEnabled(cfg) {
 		t.Fatal("deep should enable guided_scheduling")
 	}
+	if !DeepHavocV210(cfg) || MutationRounds(cfg) < 16 {
+		t.Fatalf("bytes corpus havoc=%v rounds=%d", DeepHavocV210(cfg), MutationRounds(cfg))
+	}
+}
+
+func TestWasmNativeDigUsesDeepHavoc(t *testing.T) {
+	cfg := ApplyDepthTier(map[string]any{}, DepthWasmNative)
+	if !DeepHavocV210(cfg) || MutationRounds(cfg) < 8 {
+		t.Fatalf("wasm_native havoc=%v rounds=%d", DeepHavocV210(cfg), MutationRounds(cfg))
+	}
+	pinned := ApplyDepthTier(map[string]any{"havoc_deep_v210": false, "mutation_rounds": 6}, DepthWasmNative)
+	if DeepHavocV210(pinned) || MutationRounds(pinned) != 6 {
+		t.Fatalf("pinned campaign changed: %+v", pinned)
+	}
 }
 
 func TestDeriveInputBytesDeterministic(t *testing.T) {
