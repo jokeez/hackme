@@ -136,7 +136,7 @@
       <p class="muted" style="margin-top:0.75rem">Public research (no token): <a href="./reports/l1-crypto-stack-v3.html">L1 crypto stack v3</a> · <a href="./fuzz-campaigns.html">live campaign snapshot</a>.</p>
     </section>
 
-    <section class="panel glass">
+    <section class="panel glass" id="ci">
       <div class="panel-head"><h2>5. CI gate</h2></div>
       <div class="formula-box">
         GET /api/fuzz/campaigns/{id}/gate?max_critical=0&amp;max_high=0 …
@@ -146,8 +146,9 @@
       <ul class="list">
         <li><strong><span class="code-inline">dry-run</span></strong> (the default) — builds your guard wasm, puts it through <em>the same sandbox gate the pool uses</em>, and posts the Dig plan as a sticky pull-request comment. No secret and no node needed, so it is safe on pull requests from forks. It does not fuzz: it tells you the order would be accepted.</li>
         <li><strong><span class="code-inline">gate</span></strong> — waits for a campaign that is already published and turns its gate into the job result. Needs the node URL, the campaign id and a report token.</li>
-        <li><strong><span class="code-inline">publish</span></strong> — creates one capped Dig order on <em>your own Orders node</em> and waits for its gate. Needs that node plus a scoped CI token, and refuses to run unless the event is a manual dispatch, a push to a protected branch, or a same-repo pull request carrying your opt-in label.</li>
+        <li><strong><span class="code-inline">publish</span></strong> — creates one capped Dig order and waits for its gate. Two targets: <span class="code-inline">node</span> (the default) orders on <em>your own Orders node</em> with a scoped CI token; <span class="code-inline">pool</span> orders on the <em>public pool</em> with <strong>no node to run</strong> — see below. Either way it refuses to run unless the event is a manual dispatch, a push to a protected branch, or a same-repo pull request carrying your opt-in label.</li>
       </ul>
+      <p><strong>Publishing to the pool without a node.</strong> <span class="code-inline">publish-target: pool</span> pays out of the prepaid Orders balance of an HMC wallet you control. The pool will not take an order without a signature proving you hold that wallet — which is the key a CI runner must never have — so CI signs with a <strong>publish delegate</strong> instead: a second key you register once (signing that registration with the wallet), capped in HMC per day, that may do nothing but create a pool Dig order. A leaked delegate spends at most its daily cap, cannot fund or withdraw or run Hunt, and is revoked with one wallet-signed request. The balance is checked before the order is sent, and a Re-run does not pay twice (idempotency on the run id). Setup is three steps — fund Orders, register the delegate, put its key in CI secrets — in <a href="https://github.com/jokeez/hackme/tree/main/actions/fuzz">the README</a>.</p>
       <p class="muted">Pin a full 40-character commit SHA, not a branch: the action is composite and builds its binary from the source at the ref you pin, so the ref decides what runs inside your CI. Hunt is deliberately never run per pull request — Dig only.</p>
     </section>
 
