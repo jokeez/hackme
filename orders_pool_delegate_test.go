@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -428,5 +430,116 @@ func TestReissueReportTokenOnlyForTheOwningCampaign(t *testing.T) {
 	}
 	if _, err := a.reissueCampaignReportToken(ctx, "campaign-missing", owner); err == nil {
 		t.Fatal("minted a token for a campaign that does not exist")
+	}
+}
+
+// A delegate key belongs to one owner for its lifetime. pubkey_hex is a global primary
+// key, so without the guard a second owner holding a valid proof for their own wallet
+// could re-register another tenant's delegate key and the ON CONFLICT would move
+// owner_addr to them — silently disabling the first owner's delegate. (Audit #206.)
+func TestDelegateKeyCannotBeReassignedAcrossOwners(t *testing.T) {
+	a, ownerA := newDelegateTestApp(t)
+	walletAPub, walletASign := walletSigner(t, a)
+	delPub, _ := delegateKeyPair(t)
+
+	if rr := delegateReq(t, a, ownerA, walletAPub, walletASign,
+		delegateRegisterRequest{PubKeyHex: delPub, MaxHMCPerDay: 5}); rr.Code != http.StatusOK {
+		t.Fatalf("owner A register: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// A real second wallet B, with its own key and address, signing its own proof.
+	bPub, bPriv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bPubHex := hex.EncodeToString(bPub)
+	ownerB, err := chain.LongAddressFromPubKeyHex(bPubHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerB = chain.OrdersPrepaidNormalizeAddr(ownerB)
+	bSign := func(owner string, ts int64) string {
+		return hex.EncodeToString(ed25519.Sign(bPriv, ordersPoolOwnerProofMessage(owner, ts)))
+	}
+
+	rr := delegateReq(t, a, ownerB, bPubHex, bSign,
+		delegateRegisterRequest{PubKeyHex: delPub, MaxHMCPerDay: 5})
+	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "delegate_key_taken") {
+		t.Fatalf("owner B seizing A's key: want 409 delegate_key_taken, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	// A's delegate is untouched: still active, still bound to A.
+	d, err := lookupPoolDelegate(context.Background(), a.db, delPub)
+	if err != nil {
+		t.Fatalf("A's delegate after B's attempt: %v", err)
+	}
+	if d.OwnerAddr != ownerA {
+		t.Fatalf("owner_addr moved to %q, want %q", d.OwnerAddr, ownerA)
+	}
+}
+
+// The daily cap must hold when a signer fires many creates at once. The handler reads the
+// spend inside the proof check and writes it only after the order exists; the per-signer
+// lock makes that window atomic. This drives the same real functions in the same order,
+// concurrently, and asserts the committed spend never exceeds the cap. (Audit #206.)
+func TestDelegateCapHoldsUnderConcurrency(t *testing.T) {
+	a, owner := newDelegateTestApp(t)
+	walletPub, walletSign := walletSigner(t, a)
+	delPub, _ := delegateKeyPair(t)
+
+	const cap = 5.0
+	const perOrder = 1.0
+	if rr := delegateReq(t, a, owner, walletPub, walletSign,
+		delegateRegisterRequest{PubKeyHex: delPub, MaxHMCPerDay: cap}); rr.Code != http.StatusOK {
+		t.Fatalf("register: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// 40 parallel attempts, each the handler's check→(create)→record under the signer
+	// lock. Without the lock the reads interleave and the total blows past the cap.
+	var wg sync.WaitGroup
+	var committed int64 // *1000 to stay integer
+	for i := 0; i < 40; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			unlock := a.lockOrdersPoolDigSigner(delPub)
+			defer unlock()
+			now := time.Now()
+			spent, err := delegateSpentHMCLastDay(context.Background(), a.db, delPub, now)
+			if err != nil {
+				t.Errorf("spend read: %v", err)
+				return
+			}
+			if spent+perOrder > cap+1e-9 {
+				return // cap reached — the handler would reject here
+			}
+			// Model the order-create window between the cap read and the spend record.
+			// This is where the race lives: without the per-signer lock every goroutine
+			// reads the same spend during this gap and they all record, overshooting the
+			// cap. With the lock they serialise and stop at it.
+			time.Sleep(2 * time.Millisecond)
+			if err := recordDelegateUse(context.Background(), a.db, delPub, owner,
+				fmt.Sprintf("campaign-%d", n), perOrder, now); err != nil {
+				t.Errorf("record: %v", err)
+				return
+			}
+			atomic.AddInt64(&committed, int64(perOrder*1000))
+		}(i)
+	}
+	wg.Wait()
+
+	total := float64(atomic.LoadInt64(&committed)) / 1000
+	if total > cap+1e-9 {
+		t.Fatalf("committed %.3f HMC, over the cap of %.3f — the race is open", total, cap)
+	}
+	if total < cap-1e-9 {
+		t.Fatalf("committed %.3f HMC, under the cap of %.3f — the lock is over-serialising", total, cap)
+	}
+	final, err := delegateSpentHMCLastDay(context.Background(), a.db, delPub, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final > cap+1e-9 {
+		t.Fatalf("recorded spend %.3f exceeds cap %.3f", final, cap)
 	}
 }

@@ -120,19 +120,21 @@ type app struct {
 	rlBan        map[string]int64
 	p2pTokenFail map[string]int
 	// Limits concurrent expensive P2P sync operations under storm load.
-	p2pSyncHeavySem    chan struct{}
-	poolSyncOnce       sync.Once
-	poolSyncCh         chan poolSyncJob
-	poolSyncMu         sync.Mutex
-	ordersPoolEscrowMu sync.Mutex        // serialises customer-funded pool order claims (hub)
-	poolMirrorSyncAt   map[string]int64  // last progress pull per paid pool order (customer node)
-	poolSyncFailed     map[string]string // campaign_id → last error
-	poolSyncQueued     map[string]struct{}
-	poolSyncFailStreak map[string]int   // campaign_id → consecutive register failures
-	poolSyncRetryAt    map[string]int64 // campaign_id → earliest unix retry (backoff)
-	fuzzMarketMu       sync.RWMutex
-	fuzzMarketCache    []map[string]any
-	fuzzMarketAt       time.Time
+	p2pSyncHeavySem         chan struct{}
+	poolSyncOnce            sync.Once
+	poolSyncCh              chan poolSyncJob
+	poolSyncMu              sync.Mutex
+	ordersPoolEscrowMu      sync.Mutex             // serialises customer-funded pool order claims (hub)
+	ordersPoolDelegateMu    sync.Mutex             // guards the per-key lock map below
+	ordersPoolDelegateLocks map[string]*sync.Mutex // one lock per proof key, serialises a signer's concurrent dig creates
+	poolMirrorSyncAt        map[string]int64       // last progress pull per paid pool order (customer node)
+	poolSyncFailed          map[string]string      // campaign_id → last error
+	poolSyncQueued          map[string]struct{}
+	poolSyncFailStreak      map[string]int   // campaign_id → consecutive register failures
+	poolSyncRetryAt         map[string]int64 // campaign_id → earliest unix retry (backoff)
+	fuzzMarketMu            sync.RWMutex
+	fuzzMarketCache         []map[string]any
+	fuzzMarketAt            time.Time
 	// Throttles stale rig pruning to keep network stats cheap.
 	rigPruneLastUnix      int64
 	workerMu              sync.Mutex

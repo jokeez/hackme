@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"hackme/internal/chain"
@@ -123,6 +124,33 @@ func normalizeDelegatePubKey(s string) string {
 		return ""
 	}
 	return s
+}
+
+// lockOrdersPoolDigSigner serialises one signer's concurrent pool-order creates. The
+// delegate daily cap is a read (delegateSpentHMCLastDay) then, after the order is made, a
+// write (recordDelegateUse); without serialisation two parallel requests both read the
+// same spend, both pass the cap, and the leaked-delegate bound the cap promises is
+// exceeded. Keyed by the presented proof key, so only requests signing with the same key
+// contend — a single delegate's CI jobs, which are not high-rate. It also makes an
+// Idempotency-Key race create once and replay the rest. A non-delegate (short or absent)
+// key is a no-op. Returns the unlock to defer.
+func (a *app) lockOrdersPoolDigSigner(presentedPubHex string) func() {
+	key := normalizeDelegatePubKey(presentedPubHex)
+	if key == "" {
+		return func() {}
+	}
+	a.ordersPoolDelegateMu.Lock()
+	if a.ordersPoolDelegateLocks == nil {
+		a.ordersPoolDelegateLocks = make(map[string]*sync.Mutex)
+	}
+	mu := a.ordersPoolDelegateLocks[key]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		a.ordersPoolDelegateLocks[key] = mu
+	}
+	a.ordersPoolDelegateMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 // verifyOrdersPoolDigProof is requireOrdersPoolOwnerProof for the one operation a
@@ -285,6 +313,27 @@ func (a *app) handleOrdersPoolDelegate(w http.ResponseWriter, r *http.Request) {
 	note := strings.TrimSpace(req.Note)
 	if len([]rune(note)) > delegateMaxNoteRunes {
 		note = string([]rune(note)[:delegateMaxNoteRunes])
+	}
+
+	// pubkey_hex is a global primary key. Refuse a key already registered to a different
+	// owner: without this, a second owner holding a valid proof for their own wallet could
+	// re-register another tenant's delegate key and the ON CONFLICT below would reassign
+	// owner_addr to them, which disables the first owner's delegate (its binding check then
+	// fails). A delegate key belongs to exactly one owner for its lifetime.
+	var existingOwner string
+	switch err := a.db.QueryRowContext(r.Context(),
+		`SELECT owner_addr FROM orders_pool_delegates WHERE pubkey_hex = ?`, pub).Scan(&existingOwner); {
+	case err == nil:
+		if chain.OrdersPrepaidNormalizeAddr(existingOwner) != owner {
+			writeAPIError(w, http.StatusConflict, "delegate_key_taken",
+				"that delegate key is already registered to another owner; generate a fresh key", nil)
+			return
+		}
+	case errors.Is(err, sql.ErrNoRows):
+		// New key, fall through to register.
+	default:
+		writeAPIError(w, http.StatusInternalServerError, "delegate_lookup_failed", "delegate lookup failed", nil)
+		return
 	}
 
 	var active int

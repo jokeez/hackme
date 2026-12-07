@@ -218,6 +218,15 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Serialise this signer's concurrent creates for the whole check→create→record
+	// window. The delegate daily cap is read inside the proof check and written only
+	// after the order exists; without this, parallel requests all read the same spend
+	// and overspend the cap. Keyed by the presented proof key, so only the same signer
+	// contends. Taken before the proof check and held by defer through recordDelegateUse.
+	presentedPub, _, _ := ordersPoolOwnerProofFromRequest(r)
+	unlockSigner := a.lockOrdersPoolDigSigner(presentedPub)
+	defer unlockSigner()
+
 	// The owner proof is checked after the body is read, not before, because a delegate
 	// key is capped in HMC per day and the cap cannot be applied until the order's budget
 	// is known. The publish token was already required above, so an unauthenticated
