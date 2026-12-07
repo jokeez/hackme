@@ -1,0 +1,346 @@
+name: HackMe Fuzz (Dig)
+description: >-
+  Build a guard wasm, check it with the same sandbox gate the HackMe pool
+  uses, and show the Dig plan as a PR comment. Default is dry-run: nothing
+  is sent and no secret is required. gate waits for an existing campaign.
+  publish creates one capped Dig order, and only on workflow_dispatch, a
+  protected-branch push, or a labelled same-repo pull request.
+author: HackMe contributors
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  binary-version:
+    description: "Release tag of the hackme-fuzz-action binary to download (defaults to the action's major version)."
+    required: false
+    default: "v1"
+  wasm:
+    description: Prebuilt guard .wasm, relative to the workspace.
+    required: false
+    default: ""
+  source:
+    description: Single-file guard source to compile (WASM ABI v1, exports check). Use with `language`.
+    required: false
+    default: ""
+  language:
+    description: "Language of `source`: rust | c | cpp."
+    required: false
+    default: ""
+  dig-preset:
+    description: "One-click Dig preset with a shipped guard: scan_smoke, overflow_smoke, bounds_smoke, state_smoke, script_bounds, secrets, filter_utf8, parser_expat."
+    required: false
+    default: ""
+  guard-pack:
+    description: Guard pack whose config (input mode, seeds, budgets) is applied — to your wasm, or run as-is when no wasm/source is given.
+    required: false
+    default: ""
+  package:
+    description: "Dig package: scan | audit | deep. Defaults to the preset/pack default, else scan."
+    required: false
+    default: ""
+  title:
+    description: Campaign title shown in the plan.
+    required: false
+    default: ""
+  mode:
+    description: "`dry-run` (default), `gate` (wait for an already published campaign) or `publish` (create a capped Dig order on your Orders node and wait for its gate; workflow_dispatch / protected push / labelled same-repo PR only)."
+    required: false
+    default: dry-run
+  hackme-url:
+    description: "gate and publish: base URL of the node (https, or http on loopback)."
+    required: false
+    default: ""
+  campaign-id:
+    description: "Gate mode: campaign to wait for."
+    required: false
+    default: ""
+  ci-token:
+    description: "Publish mode: scoped Orders CI token (HACKME_CI_TOKEN on the node). Pass it from a secret."
+    required: false
+    default: ""
+  publish-label:
+    description: "Publish mode: PR label that opts a same-repo PR into a real publish. Empty = PRs never publish."
+    required: false
+    default: ""
+  publish-target:
+    description: "Publish mode: `node` (default — your own Orders node, POST /api/ci/dig) or `pool` (the public pool, billed to a prepaid HMC wallet; no node to run)."
+    required: false
+    default: node
+  owner-ref:
+    description: "publish-target pool: the HMC wallet whose prepaid Orders balance pays for the run."
+    required: false
+    default: ""
+  orders-publish-token:
+    description: "publish-target pool: the pool's Orders publish token. Pass it from a secret."
+    required: false
+    default: ""
+  delegate-key:
+    description: "publish-target pool: Ed25519 publish-delegate private key (hex seed or full key), registered once from your own machine against `owner-ref`. Pass it from a secret. Never put the wallet key here — a delegate may only create a capped Dig order."
+    required: false
+    default: ""
+  report-token:
+    description: "Gate mode: customer report token. Pass it from a secret; it is only handed to the engine via env."
+    required: false
+    default: ""
+  gate-timeout:
+    description: "Gate mode: max wait for the campaign to finish (Go duration, ≤ 6h)."
+    required: false
+    default: 30m
+  max-critical:
+    description: "Gate mode: allowed crash-class critical findings."
+    required: false
+    default: "0"
+  max-high:
+    description: "Gate mode: allowed crash-class high findings."
+    required: false
+    default: "0"
+  max-severity-score:
+    description: "Gate mode: allowed crash-class severity score. 0 fails the job on any crash-class finding, an informational one included."
+    required: false
+    default: "0"
+  min-runs-done:
+    description: "Gate mode: required runs; -1 means the full budget."
+    required: false
+    default: "-1"
+  comment:
+    description: "Post / update a sticky PR comment with the result (needs `pull-requests: write`; skipped with a warning on fork PRs)."
+    required: false
+    default: "true"
+  fail-on-reject:
+    description: Fail the job when the wasm is rejected (dry-run) or the gate does not pass (gate).
+    required: false
+    default: "true"
+  github-token:
+    description: Token for the PR comment.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  valid:
+    description: "`true` when the wasm passed the pool gate."
+    value: ${{ steps.run.outputs.valid }}
+  source:
+    description: "`dig_preset` or `custom_wasm`."
+    value: ${{ steps.run.outputs.source }}
+  dig-preset:
+    description: Resolved Dig preset id.
+    value: ${{ steps.run.outputs.dig-preset }}
+  guard-pack:
+    description: Resolved guard pack id.
+    value: ${{ steps.run.outputs.guard-pack }}
+  dig-package:
+    description: Resolved Dig package.
+    value: ${{ steps.run.outputs.dig-package }}
+  wasm-sha256:
+    description: sha256 of the guard wasm.
+    value: ${{ steps.run.outputs.wasm-sha256 }}
+  wasm-bytes:
+    description: Size of the guard wasm.
+    value: ${{ steps.run.outputs.wasm-bytes }}
+  plan-path:
+    description: Path to the plan JSON (what a real publish would send, wasm referenced by hash).
+    value: ${{ steps.run.outputs.plan-path }}
+  campaign-id:
+    description: "Publish mode: id of the campaign that was created."
+    value: ${{ steps.run.outputs.campaign-id }}
+  gate-pass:
+    description: "Gate/publish mode: `true` only for a completed campaign whose gate passed."
+    value: ${{ steps.gate.outputs.gate-pass || steps.run.outputs.gate-pass }}
+  campaign-status:
+    description: "Gate mode: last campaign status seen."
+    value: ${{ steps.gate.outputs.campaign-status || steps.run.outputs.campaign-status }}
+  runs-done:
+    description: "Gate mode: runs done."
+    value: ${{ steps.gate.outputs.runs-done || steps.run.outputs.runs-done }}
+  critical-count:
+    description: "Gate mode: crash-class critical findings."
+    value: ${{ steps.gate.outputs.critical-count || steps.run.outputs.critical-count }}
+  high-count:
+    description: "Gate mode: crash-class high findings."
+    value: ${{ steps.gate.outputs.high-count || steps.run.outputs.high-count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download hackme-fuzz-action binary
+      shell: bash
+      env:
+        HFA_BIN_VERSION: ${{ inputs.binary-version }}
+      run: |
+        set -euo pipefail
+        os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+        arch="$(uname -m)"
+        case "$arch" in
+          x86_64|amd64) arch=amd64 ;;
+          aarch64|arm64) arch=arm64 ;;
+          *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+        esac
+        ver="${HFA_BIN_VERSION:-v1}"
+        base="https://github.com/jokeez/hackme-fuzz-action/releases/download/${ver}"
+        dst="$RUNNER_TEMP/hackme-fuzz-action"
+        mkdir -p "$dst"
+        asset="hackme-fuzz-action-${os}-${arch}"
+        echo "Fetching ${asset} @ ${ver}"
+        curl -fsSL --retry 3 -o "$dst/hackme-fuzz-action" "${base}/${asset}"
+        curl -fsSL --retry 3 -o "$dst/SHA256SUMS"       "${base}/SHA256SUMS"
+        # Verify against the published checksum before running anything.
+        ( cd "$dst" && awk -v a="$asset" '$2==a || $2=="*"a {print $1"  hackme-fuzz-action"}' SHA256SUMS > want.sums
+          test -s want.sums || { echo "no checksum for ${asset} in SHA256SUMS" >&2; exit 1; }
+          sha256sum -c want.sums )
+        chmod +x "$dst/hackme-fuzz-action"
+    # setup-go refuses '..' in cache paths, so resolve the hackme root once.
+    - name: Add wasm32 target for Rust
+      if: inputs.mode != 'gate' && (inputs.language == 'rust' || inputs.language == 'rs' || ((inputs.dig-preset != '' || inputs.guard-pack != '') && inputs.wasm == '' && inputs.source == ''))
+      shell: bash
+      run: rustup target add wasm32-unknown-unknown
+
+    - name: Dry-run / publish
+      id: run
+      if: inputs.mode != 'gate'
+      shell: bash
+      env:
+        HACKME_CI_TOKEN: ${{ inputs.ci-token }}
+        HACKME_ORDERS_PUBLISH_TOKEN: ${{ inputs.orders-publish-token }}
+        HACKME_ORDERS_DELEGATE_KEY: ${{ inputs.delegate-key }}
+        HFA_URL: ${{ inputs.hackme-url }}
+        HFA_PUBLISH_LABEL: ${{ inputs.publish-label }}
+        HFA_PUBLISH_TARGET: ${{ inputs.publish-target }}
+        HFA_OWNER_REF: ${{ inputs.owner-ref }}
+        HFA_LABEL: ${{ github.repository }}${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || format('@{0}', github.ref_name) }}
+        HFA_REF_PROTECTED: ${{ github.ref_type == 'branch' && github.ref_protected }}
+        HFA_PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        HFA_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        HFA_BASE_REPO: ${{ github.repository }}
+        HFA_TIMEOUT: ${{ inputs.gate-timeout }}
+        HFA_MAX_CRITICAL: ${{ inputs.max-critical }}
+        HFA_MAX_HIGH: ${{ inputs.max-high }}
+        HFA_MAX_SCORE: ${{ inputs.max-severity-score }}
+        HFA_MIN_RUNS: ${{ inputs.min-runs-done }}
+        HFA_HACKME_ROOT: ""
+        HFA_WASM: ${{ inputs.wasm }}
+        HFA_SOURCE: ${{ inputs.source }}
+        HFA_LANGUAGE: ${{ inputs.language }}
+        HFA_DIG_PRESET: ${{ inputs.dig-preset }}
+        HFA_GUARD_PACK: ${{ inputs.guard-pack }}
+        HFA_PACKAGE: ${{ inputs.package }}
+        HFA_TITLE: ${{ inputs.title }}
+        HFA_MODE: ${{ inputs.mode }}
+      run: |
+        set -uo pipefail
+        bin="$RUNNER_TEMP/hackme-fuzz-action/hackme-fuzz-action"
+        # Fresh dir per invocation: a second call in the same job must not
+        # overwrite the plan an earlier step's plan-path still points at.
+        out="$(mktemp -d "$RUNNER_TEMP/hackme-fuzz-action/run.XXXXXX")"
+        args=(-mode "$HFA_MODE" -workspace "$GITHUB_WORKSPACE" -hackme-root "$HFA_HACKME_ROOT"
+              -plan-out "$out/plan.json" -markdown-out "$out/comment.md" -github-output "$GITHUB_OUTPUT")
+        [ -n "$HFA_WASM" ]       && args+=(-wasm "$HFA_WASM")
+        [ -n "$HFA_SOURCE" ]     && args+=(-source "$HFA_SOURCE")
+        [ -n "$HFA_LANGUAGE" ]   && args+=(-language "$HFA_LANGUAGE")
+        [ -n "$HFA_DIG_PRESET" ] && args+=(-dig-preset "$HFA_DIG_PRESET")
+        [ -n "$HFA_GUARD_PACK" ] && args+=(-guard-pack "$HFA_GUARD_PACK")
+        [ -n "$HFA_PACKAGE" ]    && args+=(-package "$HFA_PACKAGE")
+        [ -n "$HFA_TITLE" ]      && args+=(-title "$HFA_TITLE")
+        if [ "$HFA_MODE" = publish ]; then
+          case "$HACKME_CI_TOKEN" in
+            *$'\n'*|*$'\r'*) ;;
+            ?*) echo "::add-mask::$HACKME_CI_TOKEN" ;;
+          esac
+          # Both pool secrets are masked the same way as the CI token, and for the same
+          # reason: a value with a line break would leak its tail through ::add-mask::.
+          for v in "$HACKME_ORDERS_PUBLISH_TOKEN" "$HACKME_ORDERS_DELEGATE_KEY"; do
+            case "$v" in
+              *$'\n'*|*$'\r'*) ;;
+              ?*) echo "::add-mask::$v" ;;
+            esac
+          done
+          args+=(-hackme-url "$HFA_URL" -label "$HFA_LABEL" -publish-label "$HFA_PUBLISH_LABEL"
+                 -publish-target "$HFA_PUBLISH_TARGET" -owner-ref "$HFA_OWNER_REF"
+                 -gate-timeout "$HFA_TIMEOUT" -max-critical "$HFA_MAX_CRITICAL" -max-high "$HFA_MAX_HIGH"
+                 -max-severity-score "$HFA_MAX_SCORE" -min-runs-done "$HFA_MIN_RUNS")
+        else
+          # These are only for publish; don't hand any of them to a dry-run.
+          unset HACKME_CI_TOKEN HACKME_ORDERS_PUBLISH_TOKEN HACKME_ORDERS_DELEGATE_KEY
+        fi
+        # `shell: bash` runs with -e on GitHub, so catch the code instead of dying here.
+        code=0
+        "$bin" "${args[@]}" || code=$?
+        if [ -f "$out/comment.md" ]; then
+          cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "plan-path=$out/plan.json" >> "$GITHUB_OUTPUT"
+          echo "comment-path=$out/comment.md" >> "$GITHUB_OUTPUT"
+        fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        # The verdict step fails the job; exiting 0 here lets the PR comment go out first.
+        exit 0
+
+    - name: Gate
+      id: gate
+      if: inputs.mode == 'gate'
+      shell: bash
+      env:
+        HACKME_REPORT_TOKEN: ${{ inputs.report-token }}
+        HFA_URL: ${{ inputs.hackme-url }}
+        HFA_CAMPAIGN: ${{ inputs.campaign-id }}
+        HFA_TIMEOUT: ${{ inputs.gate-timeout }}
+        HFA_MAX_CRITICAL: ${{ inputs.max-critical }}
+        HFA_MAX_HIGH: ${{ inputs.max-high }}
+        HFA_MAX_SCORE: ${{ inputs.max-severity-score }}
+        HFA_MIN_RUNS: ${{ inputs.min-runs-done }}
+      run: |
+        set -uo pipefail
+        # Secrets are masked already; mask anyway in case the token came from
+        # somewhere else. Never echo a value with a line break (the tail would leak).
+        case "$HACKME_REPORT_TOKEN" in
+          *$'\n'*|*$'\r'*) ;;
+          ?*) echo "::add-mask::$HACKME_REPORT_TOKEN" ;;
+        esac
+        bin="$RUNNER_TEMP/hackme-fuzz-action/hackme-fuzz-action"
+        out="$(mktemp -d "$RUNNER_TEMP/hackme-fuzz-action/run.XXXXXX")"
+        code=0
+        "$bin" -mode gate -hackme-url "$HFA_URL" -campaign-id "$HFA_CAMPAIGN" \
+          -gate-timeout "$HFA_TIMEOUT" -max-critical "$HFA_MAX_CRITICAL" -max-high "$HFA_MAX_HIGH" \
+          -max-severity-score "$HFA_MAX_SCORE" \
+          -min-runs-done "$HFA_MIN_RUNS" -markdown-out "$out/comment.md" -github-output "$GITHUB_OUTPUT" || code=$?
+        if [ -f "$out/comment.md" ]; then
+          cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "comment-path=$out/comment.md" >> "$GITHUB_OUTPUT"
+        fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit 0
+
+    - name: PR comment
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && (steps.run.outputs.comment-path != '' || steps.gate.outputs.comment-path != '')
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        HFA_MARKER: ${{ inputs.mode == 'dry-run' && 'dry-run' || 'gate' }}
+        HFA_REPO: ${{ github.repository }}
+        HFA_PR: ${{ github.event.pull_request.number }}
+        HFA_BODY: ${{ steps.run.outputs.comment-path || steps.gate.outputs.comment-path }}
+      run: bash "$GITHUB_ACTION_PATH/comment.sh"
+
+    - name: Verdict
+      shell: bash
+      env:
+        HFA_CODE: ${{ steps.run.outputs.exit-code || steps.gate.outputs.exit-code }}
+        HFA_FAIL_ON_REJECT: ${{ inputs.fail-on-reject }}
+        HFA_MODE: ${{ inputs.mode }}
+      run: |
+        if [ "$HFA_MODE" = gate ] || [ "$HFA_MODE" = publish ]; then
+          ok="Campaign finished and the gate passed."
+          bad="gate did not pass or the campaign did not finish — see the job summary"
+        else
+          ok="Guard wasm passes the pool gate (dry-run, nothing sent)."
+          bad="guard wasm rejected or failed to build — see the job summary"
+        fi
+        case "$HFA_CODE" in
+          0) echo "$ok" ;;
+          1) if [ "$HFA_FAIL_ON_REJECT" = "true" ]; then
+               echo "::error title=HackMe Dig::$bad"
+               exit 1
+             fi
+             echo "::warning title=HackMe Dig::$bad" ;;
+          *) echo "::error title=HackMe Dig::bad action inputs (exit ${HFA_CODE:-?}) — see the step log"
+             exit 1 ;;
+        esac

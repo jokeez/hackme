@@ -1,0 +1,85 @@
+name: release
+
+# Build the hackme-fuzz-action binary from the HackMe monorepo at a matching tag,
+# publish per-OS binaries + SHA256SUMS to this repo's release. The composite
+# action.yml downloads one of these at runtime, so the published binary — not a
+# build on the user's runner — is what executes in their CI.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      monorepo_ref:
+        description: "HackMe monorepo ref to build from (tag or SHA). Defaults to this tag name."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout this action repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve monorepo ref
+        id: ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          r="${{ github.event.inputs.monorepo_ref }}"
+          if [ -z "$r" ]; then r="${GITHUB_REF_NAME}"; fi
+          echo "ref=$r" >> "$GITHUB_OUTPUT"
+          echo "Building from jokeez/hackme@$r"
+
+      - name: Checkout HackMe monorepo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jokeez/hackme
+          ref: ${{ steps.ref.outputs.ref }}
+          path: hackme
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: hackme/go.mod
+          cache-dependency-path: hackme/go.sum
+
+      - name: Build binaries
+        shell: bash
+        working-directory: hackme
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          for t in linux-amd64 linux-arm64; do
+            goos="${t%-*}"; goarch="${t#*-}"
+            echo "building $t"
+            GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
+              go build -trimpath -ldflags="-s -w" \
+              -o "$GITHUB_WORKSPACE/dist/hackme-fuzz-action-$t" ./cmd/hackme-fuzz-action
+          done
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum hackme-fuzz-action-* > SHA256SUMS
+          echo "--- SHA256SUMS ---"; cat SHA256SUMS
+
+      - name: Publish release
+        # Built-in gh CLI — no third-party action to pin or trust.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ steps.ref.outputs.ref }}"
+          fi
+          notes="Prebuilt hackme-fuzz-action binaries, built from jokeez/hackme@${{ steps.ref.outputs.ref }}. Verify against SHA256SUMS; the composite action downloads the one matching the runner."
+          files="dist/hackme-fuzz-action-linux-amd64 dist/hackme-fuzz-action-linux-arm64 dist/SHA256SUMS"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+          else
+            gh release create "$tag" $files --title "hackme-fuzz-action $tag" --notes "$notes"
+          fi
