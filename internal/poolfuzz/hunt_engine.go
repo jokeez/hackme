@@ -13,6 +13,7 @@ import (
 
 	"hackme/internal/fuzzengine"
 	"hackme/internal/hunt"
+	"hackme/internal/logsafe"
 )
 
 // Hunt engine pay kinds (coordinator-proven only — miner edges_touched ignored).
@@ -398,15 +399,18 @@ func logCoverageHarnessMiss(campaignID, targetID, covHarness string, err error) 
 	if _, dup := coverageHarnessMissOnce.LoadOrStore(campaignID, struct{}{}); dup {
 		return
 	}
+	// campaignID, targetID and covHarness come off the claim-upload path, so a crafted
+	// value could forge or inject log lines. logsafe.ID strips CR/LF and control bytes;
+	// it is the barrier CodeQL recognises (go/log-injection).
 	reason := "no instrumented harness"
 	if err != nil {
-		reason = err.Error()
+		reason = logsafe.Err(err)
 	} else if covHarness != "" {
-		reason = "harness " + covHarness + " is not afl-instrumented"
+		reason = "harness " + logsafe.ID(covHarness) + " is not afl-instrumented"
 	}
 	log.Printf("poolfuzz: hunt coverage prove DISABLED campaign=%s target=%s: %s "+
 		"(every shard will settle at the floor rate until this builds)",
-		campaignID, targetID, reason)
+		logsafe.ID(campaignID), logsafe.ID(targetID), reason)
 }
 
 func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID string, cfg map[string]any, seeds []fuzzengine.PoolCorpusSeed, now int64) (provenEdges int, err error) {
