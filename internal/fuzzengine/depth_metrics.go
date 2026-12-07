@@ -37,7 +37,7 @@ func MeasureMutationDepth(base []byte, dict []byte, corpus [][]byte, samples int
 	for i := 0; i < samples; i++ {
 		stage := MutationStage(i % (StageDeterministicMax + HavocOpModulo))
 		salt := uint64(i)*0x9E3779B97F4A7C15 + 0xDEAD
-		out := mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus)
+		out := mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus, nil, false)
 		sum := sha256.Sum256(out)
 		key := string(sum[:])
 		seen[key] = struct{}{}
@@ -106,7 +106,7 @@ func CompareEngineAB(base []byte, dict []byte, corpus [][]byte, samples int, max
 		stage := MutationStage(StageHavocBase + (i % HavocOpModulo))
 		salt := uint64(i)*0x9E3779B97F4A7C15 + 0xDEAD
 		bOut := mutateBytesBaseline(base, stage, salt, maxLen, dict)
-		cOut := mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus)
+		cOut := mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus, nil, false)
 		bs := sha256.Sum256(bOut)
 		cs := sha256.Sum256(cOut)
 		baseSeen[string(bs[:])] = struct{}{}
@@ -152,7 +152,7 @@ func MeasureMutationDepthWithCFG(base []byte, dict []byte, corpus [][]byte, samp
 		salt := uint64(i)*0x9E3779B97F4A7C15 + 0xDEAD
 		var out []byte
 		if cfg == nil {
-			out = mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus)
+			out = mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus, nil, false)
 		} else {
 			out = MutateBytesForHunt(base, stage, salt, maxLen, cfg, corpus)
 		}

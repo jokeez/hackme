@@ -61,6 +61,32 @@ func TestApplyDepthTierBytesCorpus(t *testing.T) {
 	}
 }
 
+func TestDigMutPrepKeepsBytes(t *testing.T) {
+	resetMutPrepForTest()
+	cfg := ApplyDepthTier(map[string]any{"mutator_dict": "alpha beta gamma"}, DepthBytesCorpus)
+	corpusA := [][]byte{[]byte(`{"a":1,"name":"alpha"}`), []byte("function main() end")}
+	corpusB := [][]byte{[]byte("zzzz-other-seed-value"), []byte("<xml/>")}
+	base := []byte("seed-input")
+	first := MutateBytesForHunt(base, StageHavocBase+4, 99, 256, cfg, corpusA)
+	again := MutateBytesForHunt(base, StageHavocBase+4, 99, 256, cfg, corpusA)
+	if string(first) != string(again) {
+		t.Fatal("repeat mutate changed bytes")
+	}
+	other := MutateBytesForHunt(base, StageHavocBase+4, 99, 256, cfg, corpusB)
+	back := MutateBytesForHunt(base, StageHavocBase+4, 99, 256, cfg, corpusA)
+	if string(back) != string(first) {
+		t.Fatal("corpus switch reused the other corpus constants")
+	}
+	if string(other) == string(first) {
+		t.Fatal("two corpora produced the same mutant")
+	}
+	resetMutPrepForTest()
+	cold := MutateBytesForHunt(base, StageHavocBase+4, 99, 256, cfg, corpusA)
+	if string(cold) != string(first) {
+		t.Fatal("cache disagreed with a cold mutate")
+	}
+}
+
 func TestWasmNativeDigUsesDeepHavoc(t *testing.T) {
 	cfg := ApplyDepthTier(map[string]any{}, DepthWasmNative)
 	if !DeepHavocV210(cfg) || MutationRounds(cfg) < 8 {
