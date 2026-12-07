@@ -353,12 +353,16 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 			recordFinding = true
 		}
 	} else if execPer > 1 {
+		sess, openErr := sandbox.OpenCheckSession(ctx, wasm)
+		if openErr != nil {
+			return openErr
+		}
+		sess.SetPerCall(time.Duration(timeoutMS) * time.Millisecond)
+		defer sess.Close()
 		//lint:ignore ST1008 shape is fixed by the callback fuzzengine.EvalSegment accepts
 		runOne := func(runCtx context.Context, inU uint64, inB []byte) (int32, string, error, []byte) {
-			cctx, cancel := context.WithTimeout(runCtx, time.Duration(timeoutMS)*time.Millisecond)
-			defer cancel()
 			if len(inB) > 0 {
-				out, invokeErr := sandbox.InvokeCheckOutcomeInput(cctx, wasm, inB)
+				out, invokeErr := sess.OutcomeInput(runCtx, inB)
 				if invokeErr != nil {
 					return 0, invokeErr.Error(), invokeErr, nil
 				}
@@ -368,7 +372,7 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 				return 0, "", nil, out.EdgeBitmap
 			}
 			if inU != 0 {
-				out, invokeErr := sandbox.InvokeCheckOutcome(cctx, wasm, inU)
+				out, invokeErr := sess.Outcome(runCtx, inU)
 				if invokeErr != nil {
 					return 0, invokeErr.Error(), invokeErr, nil
 				}
@@ -378,7 +382,7 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 				return 0, "", nil, out.EdgeBitmap
 			}
 			if len(inputBytes) > 0 {
-				out, invokeErr := sandbox.InvokeCheckOutcomeInput(cctx, wasm, inputBytes)
+				out, invokeErr := sess.OutcomeInput(runCtx, inputBytes)
 				if invokeErr != nil {
 					return 0, invokeErr.Error(), invokeErr, nil
 				}
@@ -387,7 +391,7 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 				}
 				return 0, "", nil, out.EdgeBitmap
 			}
-			out, invokeErr := sandbox.InvokeCheckOutcome(cctx, wasm, actualInput)
+			out, invokeErr := sess.Outcome(runCtx, actualInput)
 			if invokeErr != nil {
 				return 0, invokeErr.Error(), invokeErr, nil
 			}
