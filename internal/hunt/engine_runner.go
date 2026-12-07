@@ -42,6 +42,13 @@ type EngineShardResult struct {
 	// Subprocess is true when the shard drove a stdin harness instead of an
 	// in-process LLVMFuzzerTestOneInput binary (much lower exec/s).
 	Subprocess bool
+	// SeedSource records where a cold-started shard got its first inputs: "repo" when
+	// the target has seeds in tasks/sources/fuzz/seeds, "generic" when it fell back to
+	// the JSON-shaped starters, empty when the shard inherited a corpus and did not
+	// cold start at all. Logged so a campaign that found nothing can be told apart
+	// from a campaign that never had a valid input to begin with.
+	SeedSource string
+	SeedCount  int
 }
 
 // EngineShardOpts configures a coverage-guided Hunt shard (lease = wall seconds).
@@ -495,8 +502,19 @@ func runAFLPPEngineShard(ctx context.Context, repoRoot, targetID string, wall in
 		_ = writeFileBeneath(work, filepath.Join(inDir, fmt.Sprintf("claim-%d.bin", i)), b, 0o600)
 	}
 	if n, _ := countCorpusFilesUnder(work, inDir); n == 0 {
-		_ = writeFileBeneath(work, filepath.Join(inDir, "seed1.json"), []byte("{}"), 0o600)
-		_ = writeFileBeneath(work, filepath.Join(inDir, "seed2.bin"), []byte{0x00}, 0o600)
+		// Cold start: no shared corpus and no claim seeds. Prefer the target's own
+		// seeds from the repository — "{}" and a zero byte are two syntax errors to
+		// anything that is not a JSON parser, and a shard that starts there spends its
+		// wall clock looking for the first input that parses.
+		if written := writeRepoSeedsInto(work, inDir, repoRoot, targetID); written > 0 {
+			out.SeedSource = "repo"
+			out.SeedCount = written
+		} else {
+			out.SeedSource = "generic"
+			_ = writeFileBeneath(work, filepath.Join(inDir, "seed1.json"), []byte("{}"), 0o600)
+			_ = writeFileBeneath(work, filepath.Join(inDir, "seed2.bin"), []byte{0x00}, 0o600)
+			out.SeedCount = 2
+		}
 	}
 	beforePersist, _ := countCorpusFilesUnder(persist, persist)
 	out.CorpusBefore = beforePersist

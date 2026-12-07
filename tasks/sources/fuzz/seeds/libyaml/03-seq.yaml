@@ -1,0 +1,4 @@
+- name: x
+  val: 1
+- name: y
+  val: 2
