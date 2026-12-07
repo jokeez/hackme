@@ -141,7 +141,14 @@
       <div class="formula-box">
         GET /api/fuzz/campaigns/{id}/gate?max_critical=0&amp;max_high=0 …
       </div>
-      <p class="muted">Returns <span class="code-inline">pass</span> / <span class="code-inline">reasons[]</span>. GitHub Action template: <span class="code-inline">examples/github-actions/hackme-fuzz-gate.yml</span> in the repo.</p>
+      <p class="muted">Returns <span class="code-inline">pass</span> / <span class="code-inline">reasons[]</span>. Raw workflow template (26 lines of <span class="code-inline">curl</span>): <span class="code-inline">examples/github-actions/hackme-fuzz-gate.yml</span> in the repo.</p>
+      <p>There is also a <strong>composite action</strong> that wraps all of this — <span class="code-inline">actions/fuzz</span> in the repo, with <a href="https://github.com/jokeez/hackme/tree/main/actions/fuzz">its own README</a>. Three modes:</p>
+      <ul class="list">
+        <li><strong><span class="code-inline">dry-run</span></strong> (the default) — builds your guard wasm, puts it through <em>the same sandbox gate the pool uses</em>, and posts the Dig plan as a sticky pull-request comment. No secret and no node needed, so it is safe on pull requests from forks. It does not fuzz: it tells you the order would be accepted.</li>
+        <li><strong><span class="code-inline">gate</span></strong> — waits for a campaign that is already published and turns its gate into the job result. Needs the node URL, the campaign id and a report token.</li>
+        <li><strong><span class="code-inline">publish</span></strong> — creates one capped Dig order on <em>your own Orders node</em> and waits for its gate. Needs that node plus a scoped CI token, and refuses to run unless the event is a manual dispatch, a push to a protected branch, or a same-repo pull request carrying your opt-in label.</li>
+      </ul>
+      <p class="muted">Pin a full 40-character commit SHA, not a branch: the action is composite and builds its binary from the source at the ref you pin, so the ref decides what runs inside your CI. Hunt is deliberately never run per pull request — Dig only.</p>
     </section>
 
     <section class="panel glass">
