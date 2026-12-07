@@ -55,6 +55,7 @@ func buildGuard(ctx context.Context, lang, workspace, source, tmpDir string) (st
 	defer cancel()
 	cmd := exec.CommandContext(bctx, name, args...)
 	cmd.Dir = tmpDir
+	cmd.Env = compilerEnv(os.Environ())
 	b, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(b))
@@ -64,4 +65,48 @@ func buildGuard(ctx context.Context, lang, workspace, source, tmpDir string) (st
 		return "", fmt.Errorf("build %s: %v\n%s", lang, err, msg)
 	}
 	return out, nil
+}
+
+// compilerAllowedEnv is everything rustc and clang need to find a toolchain and a
+// temporary directory, and nothing else.
+var compilerAllowedEnv = map[string]bool{
+	"PATH": true, "HOME": true,
+	"TMPDIR": true, "TMP": true, "TEMP": true,
+	// rustup resolves the toolchain through these; without them `rustc` on a
+	// rustup shim fails rather than falling back.
+	"RUSTUP_HOME": true, "CARGO_HOME": true, "RUSTUP_TOOLCHAIN": true,
+	// Stable, parseable diagnostics regardless of the runner's locale.
+	"LANG": true, "LC_ALL": true,
+	// Needed on Windows runners for a working process environment.
+	"SYSTEMROOT": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true,
+	"USERPROFILE": true, "LOCALAPPDATA": true, "APPDATA": true,
+	"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMDATA": true,
+}
+
+// compilerEnv is the environment the guard compiler runs with.
+//
+// The source being compiled comes from the pull request, and a compiler reads the
+// environment at compile time: Rust has env!(), C23 has #embed, and both can be made to
+// put whatever they read into the object they emit. That object is the guard wasm, which
+// this action then uploads. In publish mode the process holds the Orders CI token, the
+// pool publish token and — since publish-target pool — a delegate signing key, so an
+// inherited environment would let a labelled same-repo pull request compile its own
+// credentials straight out of the runner.
+//
+// Masking in the log does not help: nothing needs to be printed for the value to leave
+// inside the wasm. So the child gets an allowlist, not a filtered copy — a filter has to
+// be right about every name that will ever exist, while an allowlist only has to be
+// right about the handful a compiler actually needs.
+func compilerEnv(parent []string) []string {
+	out := make([]string, 0, len(compilerAllowedEnv))
+	for _, kv := range parent {
+		i := strings.IndexByte(kv, '=')
+		if i <= 0 {
+			continue
+		}
+		if compilerAllowedEnv[strings.ToUpper(kv[:i])] {
+			out = append(out, kv)
+		}
+	}
+	return out
 }

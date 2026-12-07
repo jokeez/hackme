@@ -142,6 +142,15 @@ jobs:
           gate-timeout: 45m
 ```
 
+- **`publish-label` is permission to spend a budget, not a sandbox for untrusted
+  code.** A labelled same-repo pull request gets its `source` compiled on your runner
+  by `rustc` or `clang`. The compiler is given an allowlisted environment with no
+  token in it, because a compiler reads the environment at build time — Rust's `env!`
+  bakes a value straight into the wasm this action then uploads, and C's include
+  search honours `CPATH`. That closes the credential path, not every other thing
+  compiling a contributor's code can do. For a repository that takes patches from
+  people you do not trust, build the guard in a separate job that holds no secrets and
+  pass the finished `wasm:` to a trusted publish step.
 - Runs only on `workflow_dispatch`, a push to a **protected branch** (not a
   protected tag), or a same-repo PR carrying `publish-label`. Fork PRs,
   `pull_request_target` and everything else are refused before any network call.
