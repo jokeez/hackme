@@ -501,20 +501,17 @@ func runAFLPPEngineShard(ctx context.Context, repoRoot, targetID string, wall in
 		}
 		_ = writeFileBeneath(work, filepath.Join(inDir, fmt.Sprintf("claim-%d.bin", i)), b, 0o600)
 	}
-	if n, _ := countCorpusFilesUnder(work, inDir); n == 0 {
-		// Cold start: no shared corpus and no claim seeds. Prefer the target's own
-		// seeds from the repository — "{}" and a zero byte are two syntax errors to
-		// anything that is not a JSON parser, and a shard that starts there spends its
-		// wall clock looking for the first input that parses.
-		if written := writeRepoSeedsInto(work, inDir, repoRoot, targetID); written > 0 {
-			out.SeedSource = "repo"
-			out.SeedCount = written
-		} else {
-			out.SeedSource = "generic"
-			_ = writeFileBeneath(work, filepath.Join(inDir, "seed1.json"), []byte("{}"), 0o600)
-			_ = writeFileBeneath(work, filepath.Join(inDir, "seed2.bin"), []byte{0x00}, 0o600)
-			out.SeedCount = 2
-		}
+	// Claim seeds and the persistent corpus do not replace the target's own
+	// valid inputs. Those stay in the run even when the fleet already has units.
+	written := writeRepoSeedsInto(work, inDir, repoRoot, targetID)
+	if n, _ := countCorpusFilesUnder(work, inDir); n == written && written > 0 {
+		out.SeedSource = "repo"
+		out.SeedCount = written
+	} else if n == 0 {
+		out.SeedSource = "generic"
+		_ = writeFileBeneath(work, filepath.Join(inDir, "seed1.json"), []byte("{}"), 0o600)
+		_ = writeFileBeneath(work, filepath.Join(inDir, "seed2.bin"), []byte{0x00}, 0o600)
+		out.SeedCount = 2
 	}
 	beforePersist, _ := countCorpusFilesUnder(persist, persist)
 	out.CorpusBefore = beforePersist
