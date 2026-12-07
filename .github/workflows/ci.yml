@@ -18,6 +18,49 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The nightly known-answer check cannot report its own absence. GitHub runs scheduled
+  # workflows best-effort: fuzz-selftest's 03:17 UTC cron actually fires near 12:10 UTC on
+  # most days and anywhere from 02:37 to 21:29 on the rest. Measured over ten consecutive
+  # intervals the gap between successes ran 23.3h to 31.7h — so it drifts badly (one
+  # calendar date, 2026-12-02, has no run on it) but has not yet skipped a night outright.
+  # If it ever does, a regression in the fuzzing rail sits undetected, which is precisely
+  # what that workflow exists to prevent.
+  #
+  # So something that *does* run often has to notice. This job runs on pushes to the
+  # default branch and looks up the last successful fuzz-selftest. Thresholds are set off
+  # the measured drift: warn past 36h (above the 31.7h worst case, so ordinary jitter
+  # stays quiet) and fail past 72h, which no amount of jitter explains. It never fails for
+  # being merely late — a red default branch that the repo cannot fix teaches people to
+  # ignore red.
+  selftest-freshness:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Age of the last successful fuzz-selftest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          last=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/fuzz-selftest.yml/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0].created_at // empty')
+          if [ -z "$last" ]; then
+            echo "::warning title=fuzz-selftest::no successful run found at all — cannot judge freshness"
+            exit 0
+          fi
+          age=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 3600 ))
+          echo "last successful fuzz-selftest: $last (${age}h ago)"
+          if [ "$age" -ge 72 ]; then
+            echo "::error title=fuzz-selftest stale::last success was ${age}h ago (>=72h). The nightly known-answer check has missed about three nights; the fuzzing rail is unverified."
+            exit 1
+          fi
+          if [ "$age" -ge 36 ]; then
+            echo "::warning title=fuzz-selftest late::last success was ${age}h ago (>=36h). One missed night — usually GitHub schedule jitter, worth a look if it repeats."
+          fi
   build-test-static-lang:
     # Pin 24.04: ubuntu-latest floated to 26.04 where Playwright has no chromium builds.
     runs-on: ubuntu-24.04

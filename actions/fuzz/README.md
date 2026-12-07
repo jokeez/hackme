@@ -12,6 +12,29 @@ budget, wasm hash — as a sticky PR comment and in the job summary.
 > protected branch, or a same-repo PR carrying `publish-label`. Hunt is
 > intentionally **not** run per PR.
 
+## Which ref to pin
+
+The examples below say `@<commit-sha>` and mean it literally: replace it with a full
+40-character commit SHA, not a branch. This action is a **composite** action that builds
+its binary from the source at the ref you pin (`go build ./cmd/hackme-fuzz-action`), so
+the ref decides which code runs in your CI — a moving branch would change that under you.
+
+There is no `v1`-style moving tag. To pick a ref:
+
+```sh
+# newest commit on the default branch, which is what CI tests on every push
+gh api repos/jokeez/hackme/commits/main --jq '.sha'
+```
+
+Pinning a release tag also works, but check its date first. As of 2026-12-07 the newest
+release is `0.1.0-rc20` (2026-11-17), and `actions/fuzz` plus `cmd/hackme-fuzz-action`
+have changed by about 1700 lines since — including the finished publish guards and gate
+recovery, and a fix for an inverted TLS flag. Prefer a recent default-branch SHA over
+rc20 until a release ships that postdates those.
+
+Whatever you pin, Dependabot can keep it current: it understands SHA-pinned actions and
+will open PRs to bump them.
+
 ## Usage
 
 ```yaml
