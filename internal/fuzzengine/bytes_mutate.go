@@ -17,7 +17,7 @@ func MutateBytesWithDict(base []byte, stage MutationStage, salt uint64, maxLen i
 	if maxLen > MaxInputBytesHardCeil {
 		maxLen = MaxInputBytesHardCeil
 	}
-	return mutateBytesWithDict(base, stage, salt, maxLen, dict, nil)
+	return mutateBytesWithDict(base, stage, salt, maxLen, dict, nil, nil, false)
 }
 
 // MutateBytesForHunt applies mutations with static dict + optional corpus autodict + crossover.
@@ -35,8 +35,8 @@ func MutateBytesForHunt(base []byte, stage MutationStage, salt uint64, maxLen in
 	if maxLen > ceil {
 		maxLen = ceil
 	}
-	dict := EffectiveMutatorDict(cfg, corpus)
-	out := mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus)
+	dict, cmp := huntMutMaterials(cfg, corpus)
+	out := mutateBytesWithDict(base, stage, salt, maxLen, dict, corpus, cmp, true)
 	want210 := DeepHavocV210(cfg)
 	if DeepHavocV28(cfg) || want210 {
 		out = applyDeepHavocV28(out, stage, salt, maxLen, dict, corpus)
@@ -52,7 +52,7 @@ func MutateBytesForConfig(base []byte, stage MutationStage, salt uint64, maxLen 
 	if maxLen > MaxInputBytesHardCeil {
 		maxLen = MaxInputBytesHardCeil
 	}
-	return mutateBytesWithDict(base, stage, salt, maxLen, ParseMutatorDict(cfg), nil)
+	return mutateBytesWithDict(base, stage, salt, maxLen, ParseMutatorDict(cfg), nil, nil, false)
 }
 
 // HavocOpModulo is the havoc op grid size (v2.8+: 80 CmpLog-aware ops).
@@ -161,7 +161,7 @@ func applyDeterministicByteStage(out []byte, stage int, salt uint64) {
 		}
 	}
 }
-func mutateBytesWithDict(base []byte, stage MutationStage, salt uint64, maxLen int, dict []byte, corpus [][]byte) []byte {
+func mutateBytesWithDict(base []byte, stage MutationStage, salt uint64, maxLen int, dict []byte, corpus [][]byte, cmpConsts [][]byte, cmpReady bool) []byte {
 	if maxLen <= 0 {
 		maxLen = DefaultMaxInputBytesStd
 	}
@@ -202,8 +202,7 @@ func mutateBytesWithDict(base []byte, stage MutationStage, salt uint64, maxLen i
 		}
 	}
 	// Pre-extract CmpLog-ish constants once per mutation (replay-stable, CPU-only).
-	var cmpConsts [][]byte
-	if len(corpus) > 0 {
+	if !cmpReady && len(corpus) > 0 {
 		cmpConsts = ExtractCmpConstants(corpus...)
 	}
 	rounds := havocStackDepth(stage, salt)

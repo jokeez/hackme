@@ -32,6 +32,50 @@ func TestRepoSeedFilesSmallestFirst(t *testing.T) {
 	}
 }
 
+func TestSharedCacheDoesNotDropRepoSeeds(t *testing.T) {
+	root := t.TempDir()
+	const target = "wren-unit"
+	repo := filepath.Join(root, "tasks", "sources", "fuzz", "seeds", target)
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "start.js"), []byte("var x = 1;"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shared := LibFuzzerSeedDir(root, target)
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shared, "fleet.bin"), []byte("fleet-found-this"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	corpus := filepath.Join(root, "corpus")
+	if err := os.MkdirAll(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedPersistentCorpus(root, target, corpus); err != nil {
+		t.Fatal(err)
+	}
+	fleet, err := os.ReadFile(filepath.Join(corpus, "fleet.bin"))
+	if err != nil || string(fleet) != "fleet-found-this" {
+		t.Fatalf("fleet unit missing: %q %v", fleet, err)
+	}
+	foundRepo := false
+	ents, err := os.ReadDir(corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		b, rerr := os.ReadFile(filepath.Join(corpus, e.Name()))
+		if rerr == nil && string(b) == "var x = 1;" {
+			foundRepo = true
+		}
+	}
+	if !foundRepo {
+		t.Fatal("repository seed was dropped because the shared cache already had a unit")
+	}
+}
+
 func TestRepoSeedFilesMissingDirIsNotAnError(t *testing.T) {
 	if got := RepoSeedFiles(t.TempDir(), "no-such-target"); got != nil {
 		t.Fatalf("expected nil for a missing directory, got %q", got)

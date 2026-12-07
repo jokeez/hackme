@@ -163,7 +163,17 @@ runs:
     - name: Locate hackme checkout
       id: root
       shell: bash
-      run: echo "dir=$(cd "$GITHUB_ACTION_PATH/../.." && pwd -P)" >> "$GITHUB_OUTPUT"
+      run: |
+        set -euo pipefail
+        dir="$(cd "$GITHUB_ACTION_PATH/../.." && pwd -P)"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        # Absolute paths: hashFiles only sees the caller workspace.
+        key="$(
+          { printf '%s\n' "$dir/go.sum" "$dir/go.mod"
+            find "$dir/cmd/hackme-fuzz-action" "$dir/internal" -type f -name '*.go'
+          } | sort | xargs sha256sum | sha256sum | awk '{print $1}'
+        )"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
 
     - name: Set up Go
       uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -176,7 +186,17 @@ runs:
       shell: bash
       run: rustup target add wasm32-unknown-unknown
 
+    # A matrix re-runs this composite on the same commit. The binary depends on
+    # the whole module, so the key covers go.sum plus the Go sources.
+    - name: Cache hackme-fuzz-action binary
+      id: hfa-bin
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/hackme-fuzz-action/hackme-fuzz-action
+        key: hackme-fuzz-action-${{ runner.os }}-${{ steps.root.outputs.key }}
+
     - name: Build hackme-fuzz-action
+      if: steps.hfa-bin.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ${{ steps.root.outputs.dir }}
       run: |

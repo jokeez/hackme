@@ -235,12 +235,14 @@ func ApplyDepthTier(cfg map[string]any, tier DepthTier) map[string]any {
 			cfg["power_mut_cap"] = DefaultPowerMutCap(DepthWasmNative)
 		}
 		if _, ok := cfg["mutation_rounds"]; !ok {
-			cfg["mutation_rounds"] = 6
+			cfg["mutation_rounds"] = 8
 		}
+		EnableDeepHavocV210(cfg)
 	case DepthBytesCorpus:
 		if _, ok := cfg["mutation_rounds"]; !ok {
-			cfg["mutation_rounds"] = 12
+			cfg["mutation_rounds"] = 16
 		}
+		EnableDeepHavocV210(cfg)
 		if _, ok := cfg["coverage_guided"]; !ok {
 			cfg["coverage_guided"] = true
 		}

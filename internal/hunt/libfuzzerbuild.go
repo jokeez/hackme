@@ -873,7 +873,10 @@ func PublishedHarnessIsLibFuzzer(path string) bool {
 }
 
 func seedPersistentCorpus(repoRoot, targetID, corpusDir string) error {
-	// Prefer prior L2 seeds; else tiny JSON-ish starters.
+	// Fleet units and the target's own seeds both belong in a cold corpus.
+	// Copying the shared cache and returning used to drop the repository seeds
+	// as soon as any fleet file existed, so a VM or an XML parser started from
+	// mutants and never saw a valid input.
 	src := LibFuzzerSeedDir(repoRoot, targetID)
 	if ents, err := os.ReadDir(src); err == nil {
 		for _, e := range ents {
@@ -887,17 +890,13 @@ func seedPersistentCorpus(repoRoot, targetID, corpusDir string) error {
 			_ = writeFileBeneath(corpusDir, filepath.Join(corpusDir, e.Name()), b, 0o600)
 		}
 	}
-	if n, _ := countCorpusFiles(corpusDir); n > 0 {
-		return nil
-	}
-	// The target's own seeds from the repository first. The starters below are
-	// JSON-shaped, which suits the catalog's many JSON parsers and suits nothing else:
-	// to a scripting-language VM or an XML parser they are syntax errors, and a cold
-	// corpus of syntax errors is why a new campaign can burn thousands of shards
-	// before its first edge.
 	if n := writeRepoSeedsInto(corpusDir, corpusDir, repoRoot, targetID); n > 0 {
 		return nil
 	}
+	if n, _ := countCorpusFiles(corpusDir); n > 0 {
+		return nil
+	}
+	// JSON-shaped starters suit the catalog's JSON parsers and nothing else.
 	starters := [][]byte{[]byte("{}"), []byte("[]"), []byte("null"), {0x80}, {0x00}}
 	for i, b := range starters {
 		_ = writeFileBeneath(corpusDir, filepath.Join(corpusDir, fmt.Sprintf("seed-boot-%d.bin", i)), b, 0o600)

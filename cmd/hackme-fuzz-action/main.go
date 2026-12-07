@@ -65,7 +65,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&g.BaseURL, "hackme-url", "", "gate mode: Orders/node base URL (https)")
 	fs.StringVar(&g.CampaignID, "campaign-id", "", "gate mode: campaign to wait for")
 	fs.DurationVar(&g.Timeout, "gate-timeout", 30*time.Minute, "gate mode: max wait for the campaign to finish")
-	fs.DurationVar(&g.Poll, "gate-poll", 20*time.Second, "gate mode: pulse poll interval")
+	// Five seconds is enough to notice a finished campaign. Twenty left the job
+	// idle after the gate had already passed.
+	fs.DurationVar(&g.Poll, "gate-poll", 5*time.Second, "gate mode: pulse poll interval")
 	fs.IntVar(&g.MaxCritical, "max-critical", 0, "gate mode: allowed crash-class critical findings")
 	fs.IntVar(&g.MaxSeverityScore, "max-severity-score", 0, "gate mode: allowed crash-class severity score (0 fails on any crash-class finding)")
 	fs.IntVar(&g.MaxHigh, "max-high", 0, "gate mode: allowed crash-class high findings")
