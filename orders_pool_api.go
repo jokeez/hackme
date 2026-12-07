@@ -227,26 +227,77 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An Idempotency-Key, when the client sends one, makes a repeat of the same logical
+	// order return the first one instead of creating a second paid campaign. This is
+	// checked after the proof so an unauthenticated caller cannot use it to learn
+	// whether a key exists.
+	idemKey, idemErr := idempotencyKeyFromRequest(r, owner)
+	switch {
+	case idemErr == nil:
+		now := time.Now()
+		purgeExpiredIdempotency(r.Context(), a.db, now)
+		existing, found, err := lookupIdempotentOrder(r.Context(), a.db, idemKey, owner, now)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "idempotency_lookup_failed",
+				"idempotency lookup failed", nil)
+			return
+		}
+		if found {
+			// Re-issue rather than store a token: nothing secret is kept at rest, and
+			// the caller that lost the first response still gets a usable one.
+			token, err := a.reissueCampaignReportToken(r.Context(), existing, owner)
+			if err != nil {
+				writeAPIError(w, http.StatusConflict, "idempotency_campaign_unavailable", err.Error(), nil)
+				return
+			}
+			log.Printf("orders pool dig: idempotency replay for %s -> %s",
+				logsafe.ID(owner), logsafe.ID(existing))
+			writeJSON(w, map[string]any{
+				"ok": true, "campaign_id": existing, "customer_report_token": token,
+				"replayed": true,
+			})
+			return
+		}
+	case errors.Is(idemErr, errNoIdempotencyKey):
+		// Optional header; without it the old behaviour is unchanged.
+	default:
+		writeAPIError(w, http.StatusBadRequest, "bad_idempotency_key", idemErr.Error(), nil)
+		return
+	}
+
 	trueVal := true
 	req.PoolDistributed = &trueVal
 	req.PayerRef = owner
 	req.PayerWallet = owner
 
-	if delegateKey == "" {
+	if delegateKey == "" && idemKey == "" {
 		a.serveSecurityAuditPoolHub(w, r, req, owner)
 		return
 	}
 
-	// A delegate's spend is logged only for an order the server actually accepted, so a
-	// rejected or failed request never eats the cap.
+	// A delegate's spend and an idempotency key are both recorded only for an order the
+	// server actually accepted, so a rejected or failed request neither eats the cap nor
+	// pins a key to a campaign that does not exist.
 	rec := &statusCapturingWriter{ResponseWriter: w}
 	a.serveSecurityAuditPoolHub(rec, r, req, owner)
-	if rec.status >= 200 && rec.status < 300 {
-		if err := recordDelegateUse(r.Context(), a.db, delegateKey, owner, rec.campaignID(), req.BudgetHMC, time.Now()); err != nil {
+	if rec.status < 200 || rec.status >= 300 {
+		return
+	}
+	now := time.Now()
+	created := rec.campaignID()
+	if delegateKey != "" {
+		if err := recordDelegateUse(r.Context(), a.db, delegateKey, owner, created, req.BudgetHMC, now); err != nil {
 			// The order exists; failing to log it would let the cap be exceeded, so say so
 			// loudly rather than silently. There is no response left to change.
 			log.Printf("orders pool dig: delegate use not recorded for %s: %v",
 				logsafe.ID(delegateKey), err)
+		}
+	}
+	if idemKey != "" && created != "" {
+		if err := rememberIdempotentOrder(r.Context(), a.db, idemKey, owner, created, now); err != nil {
+			// Worth shouting about: the next Re-run would create a second paid order.
+			log.Printf("orders pool dig: idempotency key not recorded for %s -> %s: %v",
+				logsafe.ID(owner), logsafe.ID(created), err)
 		}
 	}
 }

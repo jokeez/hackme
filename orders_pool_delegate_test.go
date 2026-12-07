@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -284,5 +285,148 @@ func TestDelegateSignatureWindow(t *testing.T) {
 	}
 	if err := verifyDelegateSignature(owner, "zz", sign(owner, now), now); err == nil {
 		t.Fatal("malformed pubkey accepted")
+	}
+}
+
+func TestIdempotencyKeyIsScopedToTheOwner(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/api/orders/pool/dig", strings.NewReader("{}"))
+	r.Header.Set("Idempotency-Key", "run-12345-guard-abc")
+	a1, err := idempotencyKeyFromRequest(r, "HMC-alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2, err := idempotencyKeyFromRequest(r, "HMC-alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1, err := idempotencyKeyFromRequest(r, "HMC-bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a1 != a2 {
+		t.Fatal("the same key and owner hashed differently")
+	}
+	if a1 == b1 {
+		t.Fatal("two owners presenting the same key collide")
+	}
+	// Case in the address must not make a different key.
+	up, err := idempotencyKeyFromRequest(r, "HMC-ALICE")
+	if err != nil || up != a1 {
+		t.Fatalf("owner case changed the key: %v", err)
+	}
+}
+
+func TestIdempotencyKeyValidation(t *testing.T) {
+	mk := func(v string) error {
+		r := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("{}"))
+		if v != "" {
+			r.Header.Set("Idempotency-Key", v)
+		}
+		_, err := idempotencyKeyFromRequest(r, "HMC-a")
+		return err
+	}
+	if err := mk(""); !errors.Is(err, errNoIdempotencyKey) {
+		t.Fatalf("absent header: want errNoIdempotencyKey, got %v", err)
+	}
+	if err := mk("short"); err == nil {
+		t.Fatal("accepted a too-short key")
+	}
+	if err := mk(strings.Repeat("k", idempotencyMaxKeyLen+1)); err == nil {
+		t.Fatal("accepted an over-long key")
+	}
+	if err := mk("has\tcontrol\tchars"); err == nil {
+		t.Fatal("accepted control characters")
+	}
+	if err := mk("perfectly-fine-key-1234"); err != nil {
+		t.Fatalf("rejected a good key: %v", err)
+	}
+}
+
+func TestIdempotentOrderRoundTripAndWindow(t *testing.T) {
+	a, _ := newDelegateTestApp(t)
+	ctx := context.Background()
+	now := time.Now()
+	const owner = "hmc-owner-1"
+
+	if _, found, err := lookupIdempotentOrder(ctx, a.db, "key-hash-1", owner, now); err != nil || found {
+		t.Fatalf("empty table reported a hit: found=%v err=%v", found, err)
+	}
+	if err := rememberIdempotentOrder(ctx, a.db, "key-hash-1", owner, "campaign-abc", now); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := lookupIdempotentOrder(ctx, a.db, "key-hash-1", owner, now)
+	if err != nil || !found || got != "campaign-abc" {
+		t.Fatalf("round trip: got %q found=%v err=%v", got, found, err)
+	}
+
+	// Another owner presenting the same hash must not see it.
+	if _, found, _ := lookupIdempotentOrder(ctx, a.db, "key-hash-1", "hmc-someone-else", now); found {
+		t.Fatal("an order leaked across owners")
+	}
+
+	// A second insert with the same key must not replace the first campaign.
+	if err := rememberIdempotentOrder(ctx, a.db, "key-hash-1", owner, "campaign-second", now); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = lookupIdempotentOrder(ctx, a.db, "key-hash-1", owner, now)
+	if got != "campaign-abc" {
+		t.Fatalf("a racing insert overwrote the first order: %q", got)
+	}
+
+	// Outside the window it is not a hit, and the purge removes it.
+	old := now.Add(-idempotencyTTL - time.Hour)
+	if err := rememberIdempotentOrder(ctx, a.db, "key-hash-old", owner, "campaign-old", old); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := lookupIdempotentOrder(ctx, a.db, "key-hash-old", owner, now); found {
+		t.Fatal("an expired key still matched")
+	}
+	purgeExpiredIdempotency(ctx, a.db, now)
+	var n int
+	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders_pool_idempotency`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("purge left %d rows, want only the fresh one", n)
+	}
+}
+
+func TestReissueReportTokenOnlyForTheOwningCampaign(t *testing.T) {
+	a, _ := newDelegateTestApp(t)
+	ctx := context.Background()
+	const owner = "HMC-owner-1"
+	if _, err := a.db.ExecContext(ctx, `
+		INSERT INTO fuzz_campaigns (id, campaign_type, status, owner_ref, created_at, report_token_hash)
+		VALUES ('campaign-reissue', 'dig', 'running', ?, ?, 'old-hash')`, owner, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := a.reissueCampaignReportToken(ctx, "campaign-reissue", owner)
+	if err != nil {
+		t.Fatalf("reissue: %v", err)
+	}
+	if len(tok) != 48 {
+		t.Fatalf("token looks wrong: %q", tok)
+	}
+	var stored string
+	if err := a.db.QueryRowContext(ctx,
+		`SELECT report_token_hash FROM fuzz_campaigns WHERE id='campaign-reissue'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != reportTokenHash(tok) {
+		t.Fatal("the stored hash does not match the issued token")
+	}
+	if stored == "old-hash" {
+		t.Fatal("the hash was not replaced")
+	}
+	// The plaintext token must never be what is stored.
+	if stored == tok {
+		t.Fatal("the token itself was stored")
+	}
+	// Another owner cannot have a token minted for this campaign.
+	if _, err := a.reissueCampaignReportToken(ctx, "campaign-reissue", "HMC-someone-else"); err == nil {
+		t.Fatal("minted a token for a campaign belonging to someone else")
+	}
+	if _, err := a.reissueCampaignReportToken(ctx, "campaign-missing", owner); err == nil {
+		t.Fatal("minted a token for a campaign that does not exist")
 	}
 }

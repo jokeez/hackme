@@ -229,6 +229,13 @@ What this path guarantees:
   it cannot fund, withdraw, run Hunt, or reach any admin route, and
   `{"pubkey_hex": "…", "revoke": true}` signed by the wallet stops it immediately.
   Spend is summed from an append-only log, so a restart does not reset the cap.
+- **A Re-run does not pay twice.** The action sends an `Idempotency-Key` built from the
+  repository, `GITHUB_RUN_ID` and the guard hash — the run id, deliberately, and not
+  `GITHUB_RUN_ATTEMPT`. If the order was created and the response was lost, the next
+  attempt gets the same campaign back with `nothing was charged again` in the log. The
+  pool stores only the key hash, the owner and the campaign id; the report token is not
+  kept anywhere and a replay mints a fresh one. Editing the guard, changing the package
+  or starting a new run is a new order, not a replay.
 - **The proof is short-lived.** Each request signs a fresh timestamp inside the pool's
   five-minute window; a captured header is not reusable later.
 - **Secrets stay out of argv and out of a dry-run.** Both are passed by environment,

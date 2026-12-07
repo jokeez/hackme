@@ -248,3 +248,85 @@ func TestProofHeadersAreFreshPerRequest(t *testing.T) {
 		t.Fatal("a new timestamp produced the same signature")
 	}
 }
+
+func TestIdempotencyKeyIgnoresTheRunAttempt(t *testing.T) {
+	env := map[string]string{
+		"GITHUB_REPOSITORY":  "owner/repo",
+		"GITHUB_RUN_ID":      "123456",
+		"GITHUB_RUN_ATTEMPT": "1",
+	}
+	get := func(k string) string { return env[k] }
+	body := ciDigBody{DigPackage: "scan", DigPreset: "scan_smoke"}
+
+	first := idempotencyKey(get, body, "sha-of-guard")
+	if first == "" {
+		t.Fatal("no key produced inside Actions")
+	}
+	// A Re-run is the whole point: same run id, new attempt, same key.
+	env["GITHUB_RUN_ATTEMPT"] = "2"
+	if again := idempotencyKey(get, body, "sha-of-guard"); again != first {
+		t.Fatal("a re-run produced a different key, so it would pay twice")
+	}
+
+	// A different guard, package or run must not replay the old order.
+	if idempotencyKey(get, body, "different-sha") == first {
+		t.Fatal("editing the guard replayed the old order")
+	}
+	if idempotencyKey(get, ciDigBody{DigPackage: "audit", DigPreset: "scan_smoke"}, "sha-of-guard") == first {
+		t.Fatal("asking for a bigger package replayed the old order")
+	}
+	env["GITHUB_RUN_ID"] = "999999"
+	if idempotencyKey(get, body, "sha-of-guard") == first {
+		t.Fatal("a new run replayed the old order")
+	}
+
+	// Outside Actions there is no run id and so no key: the server then behaves as before.
+	if k := idempotencyKey(func(string) string { return "" }, body, "sha"); k != "" {
+		t.Fatalf("produced a key with no run id: %q", k)
+	}
+}
+
+func TestPublishPoolDigSendsTheIdempotencyKeyAndReportsAReplay(t *testing.T) {
+	t.Setenv("GITHUB_REPOSITORY", "owner/repo")
+	t.Setenv("GITHUB_RUN_ID", "777")
+	var gotKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/orders/pool/prepaid":
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "spendable_hmc": 50})
+		case "/api/orders/pool/dig":
+			gotKey = r.Header.Get("Idempotency-Key")
+			json.NewEncoder(w).Encode(map[string]any{
+				"campaign_id": "campaign-20261207t111111z", "customer_report_token": "tok", "replayed": true,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	api, err := newAPIClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, _ := testDelegateSeed(t)
+	creds, err := poolCredsFromEnv("HMC-w", func(k string) string {
+		return map[string]string{publishTokenEnv: "tok", delegateKeyEnv: seed}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := publishPoolDig(context.Background(), api, creds, ciDigBody{DigPackage: "scan"}, 1.0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotKey == "" {
+		t.Fatal("the order went out without an Idempotency-Key")
+	}
+	if len(gotKey) != 64 {
+		t.Fatalf("key is not a sha256 hex digest: %q", gotKey)
+	}
+	if !got.Replayed {
+		t.Fatal("the pool said replayed and the action did not carry it through")
+	}
+}

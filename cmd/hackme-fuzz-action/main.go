@@ -224,7 +224,12 @@ func runPublish(api *gateClient, plan *Plan, g GateOptions, title, label, publis
 		}
 		return 1
 	}
-	fmt.Fprintf(stdout, "published campaign %s (package %s, guard sha256 %s)\n", created.CampaignID, plan.DigPackage, plan.Wasm.SHA256)
+	if created.Replayed {
+		fmt.Fprintf(stdout, "re-used campaign %s from this run's earlier attempt (package %s, guard sha256 %s) — nothing was charged again\n",
+			created.CampaignID, plan.DigPackage, plan.Wasm.SHA256)
+	} else {
+		fmt.Fprintf(stdout, "published campaign %s (package %s, guard sha256 %s)\n", created.CampaignID, plan.DigPackage, plan.Wasm.SHA256)
+	}
 	if githubOutput != "" {
 		if err := appendFile(githubOutput, func(w io.Writer) error {
 			return writeOutputs(w, [][2]string{{"campaign-id", created.CampaignID}})

@@ -813,6 +813,9 @@ func migrateFuzzEscrow(db *sql.DB) error {
 	if err := migrateOrdersPoolDelegates(db); err != nil {
 		return err
 	}
+	if err := migrateOrdersPoolIdempotency(db); err != nil {
+		return err
+	}
 	return migrateOrderFeeColumns(db, "fuzz_campaign_escrow")
 }
 
@@ -866,6 +869,30 @@ func migrateOrdersPoolDelegates(db *sql.DB) error {
 	}
 	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_orders_pool_delegate_use_key_at
 		ON orders_pool_delegate_use(pubkey_hex, created_at)`)
+	return err
+}
+
+// migrateOrdersPoolIdempotency remembers which pool order a request key already created.
+//
+// Creating an order is one POST with no retry, because a retry spends escrow twice. That
+// leaves the case where the order was created and the response was lost: the client sees
+// a failure, the customer presses Re-run, and a second paid order appears. The key makes
+// the second attempt return the first order instead of creating another.
+//
+// Only the campaign id is kept. The report token is never stored — not even hashed here —
+// because a replay re-issues one from the campaign row, so this table holds nothing that
+// is useful to steal.
+func migrateOrdersPoolIdempotency(db *sql.DB) error {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS orders_pool_idempotency (
+		key_hash TEXT PRIMARY KEY,
+		owner_addr TEXT NOT NULL,
+		campaign_id TEXT NOT NULL,
+		created_at INTEGER NOT NULL
+	)`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_orders_pool_idempotency_at
+		ON orders_pool_idempotency(created_at)`)
 	return err
 }
 

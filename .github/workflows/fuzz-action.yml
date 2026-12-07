@@ -1,4 +1,5 @@
-# Self-test for actions/fuzz (hackme-fuzz-action). Dry-run only: no secrets.
+# Self-test for actions/fuzz (hackme-fuzz-action). No real secrets, escrow or paid
+# orders: the gate and publish jobs drive the action against a loopback stub node.
 name: fuzz-action
 
 on:
@@ -86,6 +87,206 @@ jobs:
           bash scripts/ops/build_scan_smoke_guards.sh
       - name: Gate and publish contracts under the race detector
         run: go test -race ./cmd/hackme-fuzz-action -count=1 -shuffle=on -timeout 3m
+
+  # The Go tests cover the request and verdict logic. These jobs cover the layer those
+  # cannot reach: whether action.yml forwards each input to the right flag, keeps the
+  # outputs, and lets the verdict step decide the exit code. A stub node stands in for a
+  # real one, so nothing here can spend anything.
+  gate-yaml:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: campaign passed its gate
+            outcome: pass
+            want_pass: "true"
+          - name: campaign has a critical finding
+            outcome: fail
+            want_pass: "false"
+          - name: campaign never finished
+            outcome: unfinished
+            want_pass: "false"
+          - name: campaign was cancelled
+            outcome: cancelled
+            want_pass: "false"
+    name: gate · ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Start the stub node
+        run: |
+          set -euo pipefail
+          go run -tags ciactionstub ./scripts/tests/ci-action-stub \
+            -listen 127.0.0.1:8099 -outcome '${{ matrix.outcome }}' &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:8099/stub/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/stub/ready
+
+      - id: gate
+        uses: ./actions/fuzz
+        with:
+          mode: gate
+          hackme-url: http://127.0.0.1:8099
+          campaign-id: campaign-20261207t090000z
+          report-token: stub-report-token
+          # An unfinished campaign must be polled briefly and then give up, not hold the
+          # job for the default half hour.
+          gate-timeout: 40s
+          comment: "false"
+          # The verdict is what this job asserts on, so let it report rather than fail.
+          fail-on-reject: "false"
+
+      - name: The YAML carried the verdict back
+        env:
+          GATE_PASS: ${{ steps.gate.outputs.gate-pass }}
+          STATUS: ${{ steps.gate.outputs.campaign-status }}
+          WANT: ${{ matrix.want_pass }}
+        run: |
+          set -euo pipefail
+          echo "gate-pass=$GATE_PASS status=$STATUS want=$WANT"
+          # An empty output is the failure this job exists to catch: it means a step
+          # produced a verdict and action.yml lost it.
+          test -n "$GATE_PASS"
+          test "$GATE_PASS" = "$WANT"
+          if [ "$WANT" = "true" ]; then test "$STATUS" = completed; fi
+
+      - name: A gate read never creates an order
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr | jq -e '.dig_calls == 0' >/dev/null
+
+  publish-refused-without-permission:
+    # On a pull request with no publish-label, publish must refuse before any network
+    # call. This is the guard a YAML mistake would quietly disable.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Start the stub node
+        run: |
+          set -euo pipefail
+          go run -tags ciactionstub ./scripts/tests/ci-action-stub -listen 127.0.0.1:8099 &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:8099/stub/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/stub/ready
+
+      - id: publish
+        continue-on-error: true
+        uses: ./actions/fuzz
+        with:
+          mode: publish
+          publish-target: pool
+          dig-preset: scan_smoke
+          hackme-url: http://127.0.0.1:8099
+          owner-ref: HMC-stub-owner
+          orders-publish-token: stub-publish-token
+          # A throwaway key: this job must never get far enough to use it.
+          delegate-key: "00000000000000000000000000000000000000000000000000000000000000ff"
+          comment: "false"
+
+      - name: Refused, and nothing was sent
+        run: |
+          set -euo pipefail
+          test '${{ steps.publish.outcome }}' = failure
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr \
+            | jq -e '.dig_calls == 0 and .prepaid_calls == 0' >/dev/null
+
+  publish-yaml:
+    # workflow_dispatch is one of the three events the guard allows, so this is the only
+    # trigger on which the happy path can run at all.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Start the stub node
+        run: |
+          set -euo pipefail
+          go run -tags ciactionstub ./scripts/tests/ci-action-stub -listen 127.0.0.1:8099 -outcome pass &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:8099/stub/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/stub/ready
+
+      - name: A delegate key that exists only for this job
+        id: key
+        run: echo "seed=$(openssl rand -hex 32)" >> "$GITHUB_OUTPUT"
+
+      - id: first
+        uses: ./actions/fuzz
+        with:
+          mode: publish
+          publish-target: pool
+          dig-preset: scan_smoke
+          hackme-url: http://127.0.0.1:8099
+          owner-ref: HMC-stub-owner
+          orders-publish-token: stub-publish-token
+          delegate-key: ${{ steps.key.outputs.seed }}
+          gate-timeout: 2m
+          comment: "false"
+
+      - name: One order, and the campaign came back through the YAML
+        env:
+          CAMPAIGN: ${{ steps.first.outputs.campaign-id }}
+          GATE_PASS: ${{ steps.first.outputs.gate-pass }}
+        run: |
+          set -euo pipefail
+          echo "campaign=$CAMPAIGN gate-pass=$GATE_PASS"
+          test -n "$CAMPAIGN"
+          test "$GATE_PASS" = true
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr | jq -e '.dig_calls == 1' >/dev/null
+
+      # The same run id and the same guard: this is what a Re-run looks like, and it must
+      # return the first order rather than pay for a second.
+      - id: rerun
+        uses: ./actions/fuzz
+        with:
+          mode: publish
+          publish-target: pool
+          dig-preset: scan_smoke
+          hackme-url: http://127.0.0.1:8099
+          owner-ref: HMC-stub-owner
+          orders-publish-token: stub-publish-token
+          delegate-key: ${{ steps.key.outputs.seed }}
+          gate-timeout: 2m
+          comment: "false"
+
+      - name: The repeat replayed instead of ordering again
+        env:
+          CAMPAIGN: ${{ steps.rerun.outputs.campaign-id }}
+          FIRST: ${{ steps.first.outputs.campaign-id }}
+        run: |
+          set -euo pipefail
+          test "$CAMPAIGN" = "$FIRST"
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr | jq -e '.dig_calls == 1' >/dev/null
 
   rejects-bad-wasm:
     runs-on: ubuntu-24.04

@@ -21,12 +21,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -187,6 +189,34 @@ func (c *gateClient) doPoolRequest(ctx context.Context, method, path string, hea
 	}
 }
 
+// idempotencyKey is what makes a Re-run after a lost response return the first order
+// instead of paying for a second one.
+//
+// GITHUB_RUN_ID is deliberately in it and GITHUB_RUN_ATTEMPT deliberately is not: a
+// re-run of the same run keeps the id and increments the attempt, which is exactly the
+// case this protects. The guard hash and the package are in it too, so editing the guard
+// or asking for a bigger package is a new order rather than a replay of the old one.
+//
+// Outside Actions there is no run id; then there is no key and the server behaves as it
+// did before.
+func idempotencyKey(getenv func(string) string, body ciDigBody, wasmSHA256 string) string {
+	run := strings.TrimSpace(getenv("GITHUB_RUN_ID"))
+	if run == "" {
+		return ""
+	}
+	parts := []string{
+		"hackme-fuzz-action-v1",
+		strings.TrimSpace(getenv("GITHUB_REPOSITORY")),
+		run,
+		strings.TrimSpace(body.DigPackage),
+		strings.TrimSpace(wasmSHA256),
+		strings.TrimSpace(body.DigPreset),
+		strings.TrimSpace(body.GuardPack),
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
 // publishPoolDig creates one pool Dig order billed to the owner's prepaid balance.
 func publishPoolDig(ctx context.Context, c *gateClient, creds poolPublishCreds, body ciDigBody, budgetHMC float64) (*ciDigResp, error) {
 	if budgetHMC <= 0 {
@@ -207,7 +237,11 @@ func publishPoolDig(ctx context.Context, c *gateClient, creds poolPublishCreds, 
 		PoolDistributed bool    `json:"pool_distributed"`
 	}{ciDigBody: body, BudgetHMC: budgetHMC, PoolDistributed: true}
 
-	b, err := c.doPoolRequest(ctx, http.MethodPost, "/api/orders/pool/dig", creds.proofHeaders(), payload)
+	headers := creds.proofHeaders()
+	if k := idempotencyKey(os.Getenv, body, body.WasmCheckHex); k != "" {
+		headers["Idempotency-Key"] = k
+	}
+	b, err := c.doPoolRequest(ctx, http.MethodPost, "/api/orders/pool/dig", headers, payload)
 	if err != nil {
 		return nil, err
 	}
