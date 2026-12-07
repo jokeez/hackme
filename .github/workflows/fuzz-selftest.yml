@@ -11,7 +11,14 @@ name: fuzz-selftest
 
 on:
   schedule:
-    # 03:17 UTC — off the hour, so it does not queue behind everyone else's midnight jobs.
+    # 03:17 UTC nominally. Moving off the hour was supposed to dodge the midnight crowd;
+    # measured over ten consecutive intervals it did not. GitHub fires this best-effort:
+    # most days it actually started near 12:10 UTC, the rest anywhere from 02:37 to 21:29,
+    # and the drift is large enough that a calendar date can have no run on it at all
+    # (2026-12-02) while the cadence itself holds. Gaps between successes ran 23.3h to
+    # 31.7h — late, never actually skipped. Nothing in this file can fix that: a cron is a
+    # request, not a guarantee. The CI job `selftest-freshness` is what notices if a night
+    # really does go missing, so read the time below as "about once a day", not as 03:17.
     - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
