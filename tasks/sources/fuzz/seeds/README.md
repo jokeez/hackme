@@ -34,6 +34,27 @@ seed immediately shows the fuzzer almost nothing until it stumbles onto valid sy
 - File names do not matter: the engine renames them on the way in, so a name can never
   steer where the bytes are written.
 
+## A seed for a binary format must be the format the driver decodes
+
+Two of the first binary seeds were wrong in a way that `exit 0` hid: an LZ4 *frame*
+where the driver calls `LZ4_decompress_safe` (which reads a *block*), and a few arbitrary
+bytes for heatshrink where only a real encoder's output decodes. Both "worked" — the
+drivers are safe and did not crash — but measured no better than `{}`: the decoder bailed
+at the first wrong byte.
+
+| target | generic | wrong seed | correct seed |
+|---|---|---|---|
+| lz4 | 14 | 15 | 41 |
+| heatshrink | 72 | 71 | 94 |
+| zlib | 87 | — | 199 |
+
+So for a compressed or packed format, produce the seed with the matching encoder or by
+hand against the spec, and **measure it against the generic start** before committing it.
+A seed that does not decode is worse than none: it takes a corpus slot and buys nothing.
+The committed binary seeds are verified — zlib/gzip via the standard library, CBOR and
+MessagePack decoded back to their values, tar opened by `tarfile`, LZ4 and heatshrink by
+coverage against their real decoders.
+
 ## Adding a target
 
 Make a directory named for the target id (see `internal/fuzzupstream/oss_cve_targets.json`)
