@@ -71,7 +71,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.IntVar(&g.MaxCritical, "max-critical", 0, "gate mode: allowed crash-class critical findings")
 	fs.IntVar(&g.MaxSeverityScore, "max-severity-score", 0, "gate mode: allowed crash-class severity score (0 fails on any crash-class finding)")
 	fs.IntVar(&g.MaxHigh, "max-high", 0, "gate mode: allowed crash-class high findings")
-	fs.IntVar(&g.MinRunsDone, "min-runs-done", -1, "gate mode: required runs (-1 = full budget)")
+	fs.IntVar(&g.MinRunsDone, "min-runs-done", -1, "gate mode: required runs; -1 (default) treats budget_runs as a ceiling and passes a time-boxed campaign that ran its full window")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

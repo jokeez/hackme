@@ -96,7 +96,7 @@ inputs:
     required: false
     default: "0"
   min-runs-done:
-    description: "Gate mode: required runs; -1 means the full budget."
+    description: "Gate mode: required runs. -1 (default) treats budget_runs as a ceiling: a time-boxed package (scan/audit/deep) that ran its full time window passes even below the nominal run count. Set a positive number to demand at least that many runs."
     required: false
     default: "-1"
   comment:
