@@ -268,7 +268,7 @@ func main() {
 	}
 	addFuzzPoolRoutes(mux, token, workerToken, publishToken, allowInsecure, wm, pf)
 	addCorpusNamespaceRoute(mux, token, allowInsecure, pf)
-	addCorpusDeltaRoute(mux, token, workerToken, allowInsecure, pf)
+	addCorpusDeltaRoute(mux, token, workerToken, allowInsecure, wm, pf)
 	startPoolFuzzTicker(context.Background(), pf)
 	startPoolFuzzHeartbeat(context.Background(), pf)
 

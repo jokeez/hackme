@@ -4,7 +4,7 @@
   "cve_candidates": [],
   "informational_targets": [],
   "clean_targets": [
-    "cyaml"
+    "inih"
   ],
   "hold_disclosure": [
     "csonh"
@@ -30,8 +30,8 @@
     "gpslib",
     "jes"
   ],
-  "wave": "cyaml",
-  "started_at": "2026-12-05T16:46:19Z",
-  "finished_at": "2026-12-05T17:58:18Z",
+  "wave": "inih",
+  "started_at": "2026-12-08T02:28:17Z",
+  "finished_at": "2026-12-08T03:00:20Z",
   "publish_allowed": true
 }

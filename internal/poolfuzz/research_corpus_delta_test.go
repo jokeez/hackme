@@ -145,6 +145,16 @@ func TestAcceptResearchCorpusDeltaCrashReplayRecordsFinding(t *testing.T) {
 	if findings != 1 {
 		t.Fatalf("findings=%d", findings)
 	}
+	// Bounty attribution contract: the finding records exactly the MinerAddr it was
+	// given, so whatever the corpus_delta HTTP handler supplies is what gets paid.
+	// The handler now supplies the claim-locked payout (wm.lockedPayoutAddress),
+	// never a request field — see cmd/coordinator/corpus_delta.go.
+	var recMiner string
+	_ = svc.DB.QueryRowContext(ctx,
+		`SELECT COALESCE(json_extract(detail_json,'$.miner_address'),'') FROM fuzz_findings WHERE campaign_id=? LIMIT 1`, id).Scan(&recMiner)
+	if recMiner != "HMC-test" {
+		t.Fatalf("finding must record the supplied payout address, got %q", recMiner)
+	}
 	// No settle_finding auto-queued from research path (shard submit owns settle).
 	var findSt string
 	_ = svc.DB.QueryRowContext(ctx,

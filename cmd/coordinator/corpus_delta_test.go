@@ -57,7 +57,7 @@ func corpusDeltaMux(t *testing.T) (*http.ServeMux, *poolfuzz.Service, string, in
 	}
 	mux := http.NewServeMux()
 	addFuzzPoolRoutes(mux, "admin-tok", "worker-tok", "", false, wm, pf)
-	addCorpusDeltaRoute(mux, "admin-tok", "worker-tok", false, pf)
+	addCorpusDeltaRoute(mux, "admin-tok", "worker-tok", false, wm, pf)
 	return mux, pf, id, itemID
 }
 
