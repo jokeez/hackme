@@ -127,6 +127,8 @@ type app struct {
 	ordersPoolEscrowMu      sync.Mutex             // serialises customer-funded pool order claims (hub)
 	ordersPoolDelegateMu    sync.Mutex             // guards the per-key lock map below
 	ordersPoolDelegateLocks map[string]*sync.Mutex // one lock per proof key, serialises a signer's concurrent dig creates
+	ordersProofNonceMu      sync.Mutex             // guards the v2 owner-proof single-use nonce cache below
+	ordersProofNonceSeen    map[string]int64       // accepted v2 proof nonce -> expiry unix (single use within TTL)
 	poolMirrorSyncAt        map[string]int64       // last progress pull per paid pool order (customer node)
 	poolSyncFailed          map[string]string      // campaign_id → last error
 	poolSyncQueued          map[string]struct{}

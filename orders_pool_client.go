@@ -51,7 +51,7 @@ func (a *app) customerPoolOwnerRef() string {
 	return ""
 }
 
-func (a *app) customerPoolAuthHeaders() (http.Header, error) {
+func (a *app) customerPoolAuthHeaders(method, path string) (http.Header, error) {
 	tok := poolsync.OrdersPublishToken()
 	if tok == "" {
 		return nil, fmt.Errorf("orders publish token not configured")
@@ -60,7 +60,7 @@ func (a *app) customerPoolAuthHeaders() (http.Header, error) {
 	if owner == "" || !chain.IsValidAddress(owner) {
 		return nil, fmt.Errorf("orders owner wallet unavailable")
 	}
-	pub, sig, ts, err := a.signOrdersPoolOwnerProof(owner)
+	pub, sig, nonce, ts, err := a.signOrdersPoolOwnerProofV2(owner, method, path)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +71,7 @@ func (a *app) customerPoolAuthHeaders() (http.Header, error) {
 	h.Set("X-Hackme-Orders-Owner-PubKey", pub)
 	h.Set("X-Hackme-Orders-Owner-Sig", sig)
 	h.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	h.Set(ordersPoolOwnerNonceHeader, nonce)
 	return h, nil
 }
 
@@ -114,7 +115,7 @@ func (a *app) tryCustomerPoolHuntViaHub(w http.ResponseWriter, r *http.Request, 
 }
 
 func (a *app) proxyOrdersPoolHub(w http.ResponseWriter, ctx context.Context, path string, body []byte) {
-	hdr, err := a.customerPoolAuthHeaders()
+	hdr, err := a.customerPoolAuthHeaders(http.MethodPost, path)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "pool_unavailable", err.Error(), nil)
 		return
@@ -274,7 +275,7 @@ func (a *app) postHubPoolCampaignAction(ctx context.Context, action, campaignID 
 	if a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false) {
 		return nil, nil
 	}
-	hdr, err := a.customerPoolAuthHeaders()
+	hdr, err := a.customerPoolAuthHeaders(http.MethodPost, "/api/orders/pool/"+action)
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +333,7 @@ func (a *app) fetchHubOrdersPrepaidHMC(ctx context.Context) (float64, error) {
 		}
 		return a.chain.GetOrdersPrepaidHMC(ctx, owner)
 	}
-	hdr, err := a.customerPoolAuthHeaders()
+	hdr, err := a.customerPoolAuthHeaders(http.MethodGet, "/api/orders/pool/prepaid")
 	if err != nil {
 		return 0, err
 	}
@@ -372,7 +373,7 @@ func (a *app) confirmOrdersFundOnHub(ctx context.Context, txHash string, amountU
 		// Already on hub — local CreditOrdersFundForOwner is handled by fund confirm path.
 		return nil
 	}
-	hdr, err := a.customerPoolAuthHeaders()
+	hdr, err := a.customerPoolAuthHeaders(http.MethodPost, "/api/orders/pool/fund/confirm")
 	if err != nil {
 		return err
 	}
