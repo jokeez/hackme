@@ -437,6 +437,9 @@ func (s *Service) MintSUP(ctx context.Context, to string, amountUnits uint64, me
 // BurnSUPForService debits SUP for in-ecosystem utility (audit discount, etc.).
 // Unsigned burns are limited to the primary node wallet — client payer_wallet cannot burn others' SUP (C11).
 func (s *Service) BurnSUPForService(ctx context.Context, from string, amountUnits uint64, memo string) (string, error) {
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	if amountUnits == 0 {
 		return "invalid_amount", errors.New("amount_units must be > 0")
 	}
@@ -470,6 +473,9 @@ func BurnSUPCanonicalMessage(from string, amountUnits uint64, memo string) []byt
 
 // BurnSUPWithOwnerProof burns SUP after verifying ed25519 ownership of `from`.
 func (s *Service) BurnSUPWithOwnerProof(ctx context.Context, from string, amountUnits uint64, memo, pubKeyHex, sigHex string) (string, error) {
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	if amountUnits == 0 {
 		return "invalid_amount", errors.New("amount_units must be > 0")
 	}

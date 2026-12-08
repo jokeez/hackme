@@ -28,6 +28,7 @@ const (
 	BlockTxHmsMarketPay = "hms_market_pay_v1"
 	BlockTxSupTransfer  = "sup_transfer_v1"
 	BlockTxSupMint      = "sup_mint_v1"
+	BlockTxSupBurnFee   = "sup_burn_fee_v1"
 	BlockTxOrderCreate  = "order_create_v1"
 )
 

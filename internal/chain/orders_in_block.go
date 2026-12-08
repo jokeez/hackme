@@ -321,6 +321,12 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 			return false, "malformed_body", nil
 		}
 		return s.applySupMintV1(ctx, tx, blockIndex, blockTime, body)
+	case BlockTxSupBurnFee:
+		var body SUPFeeBurn
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applySupBurnFeeV1(ctx, tx, blockIndex, blockTime, body)
 	default:
 		return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
 	}

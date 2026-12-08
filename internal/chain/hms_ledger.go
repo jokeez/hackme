@@ -445,6 +445,9 @@ func (s *Service) MintHMS(ctx context.Context, to string, amountUnits uint64, me
 
 // BurnHMSForService debits HMS and increments burned supply counter.
 func (s *Service) BurnHMSForService(ctx context.Context, from string, amountUnits uint64, memo string) (string, error) {
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "hms_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	if amountUnits == 0 {
 		return "invalid_amount", errors.New("amount_units must be > 0")
 	}
