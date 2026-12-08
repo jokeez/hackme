@@ -850,7 +850,16 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 	if err := s.validateV2HeaderQ(ctx, tx, b, orderTaskID); err != nil {
 		return nil, err
 	}
-	if _, err := s.expireOpenOrderTasksTx(ctx, tx, now); err != nil {
+	// Determinism: expire order tasks (which refund escrow and credit balances) against
+	// the committed block timestamp, exactly as ImportPoHBlock / genesis resync does.
+	// Keying this off the producer's wall clock let the producer refund a different set
+	// of overdue orders than every follower for the same block -> divergent escrow and
+	// balances, and a resync that could not reproduce the live ledger.
+	blockTime := b.Timestamp
+	if blockTime <= 0 {
+		blockTime = now
+	}
+	if _, err := s.expireOpenOrderTasksTx(ctx, tx, blockTime); err != nil {
 		return nil, err
 	}
 
@@ -861,7 +870,7 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 	}
 	if orderTaskID != "" {
 		var orderReward float64
-		if err := tx.QueryRowContext(ctx, `SELECT reward FROM tasks WHERE id = ? AND status = ? AND (expires_at = 0 OR expires_at > ?)`, orderTaskID, TaskStatusOpen, now).Scan(&orderReward); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT reward FROM tasks WHERE id = ? AND status = ? AND (expires_at = 0 OR expires_at > ?)`, orderTaskID, TaskStatusOpen, blockTime).Scan(&orderReward); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, fmt.Errorf("chain: order task %q not open or missing (refuse PoH block)", orderTaskID)
 			}
