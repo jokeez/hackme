@@ -25,6 +25,17 @@ func TestLocaliseReproDropsServerPaths(t *testing.T) {
 	if plain := "./target < case.bin"; localiseRepro(plain) != plain {
 		t.Fatalf("plain command altered: %q", localiseRepro(plain))
 	}
+	quoted := `go run ./tools/check_repro -wasm "data/fuzz-artifacts/camp-1/guard.wasm" -input "0x4c210"`
+	got = localiseRepro(quoted)
+	if strings.Contains(got, "fuzz-artifacts") || strings.Contains(got, "camp-1") {
+		t.Fatalf("quoted server path survived: %q", got)
+	}
+	if !strings.Contains(got, `"./guard.wasm"`) {
+		t.Fatalf("quoted file name lost: %q", got)
+	}
+	if !strings.Contains(got, "./tools/check_repro") || !strings.Contains(got, "0x4c210") {
+		t.Fatalf("tool or input altered: %q", got)
+	}
 }
 
 // A finding triaged as coverage noise must not wear a HIGH badge. The severity

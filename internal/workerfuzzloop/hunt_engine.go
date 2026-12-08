@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -198,7 +199,7 @@ func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) 
 		ns := poolfuzz.ResearchNamespaceForTarget(cr.UpstreamTargetID)
 		cl := run.HTTPClient
 		if cl == nil {
-			cl = netutil.HTTPClientNoRedirect(HTTPTimeoutFromEnv())
+			cl = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 		}
 		_, findings, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
 			cr.CampaignID, cr.ItemID, ns, deltas, crashes, out.Engine, out.EngineVersion)
@@ -404,7 +405,7 @@ func fetchCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRe
 	}
 	cl := run.HTTPClient
 	if cl == nil {
-		cl = netutil.HTTPClientNoRedirect(15 * time.Second)
+		cl = netutil.HTTPClientPoolOriginDial(15 * time.Second)
 	}
 	res, err := cl.Do(req)
 	if err != nil {
@@ -509,7 +510,7 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 	}
 	cl := run.HTTPClient
 	if cl == nil {
-		cl = netutil.HTTPClientNoRedirect(15 * time.Second)
+		cl = netutil.HTTPClientPoolOriginDial(15 * time.Second)
 	}
 	res, err := cl.Do(req)
 	if err != nil {
@@ -521,7 +522,12 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 		return fmt.Errorf("catalog_publish HTTP %d", res.StatusCode)
 	}
 	var wrap struct {
-		OK bool `json:"ok"`
+		OK        bool `json:"ok"`
+		Received  int  `json:"received"`
+		Written   int  `json:"written"`
+		Duplicate int  `json:"duplicate"`
+		Skipped   int  `json:"skipped"`
+		Capped    int  `json:"capped"`
 	}
 	if err := json.Unmarshal(raw, &wrap); err != nil {
 		return err
@@ -529,6 +535,8 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 	if !wrap.OK {
 		return fmt.Errorf("catalog_publish rejected")
 	}
+	log.Printf("catalog publish tick campaign=%s received=%d written=%d duplicate=%d skipped=%d capped=%d",
+		cr.CampaignID, wrap.Received, wrap.Written, wrap.Duplicate, wrap.Skipped, wrap.Capped)
 	return nil
 }
 

@@ -105,8 +105,9 @@ func main() {
 }
 
 // newWorkerfuzzHTTPClient refuses redirects: claim/submit carry X-Hackme-Admin-Token (WFUZZ-REDIR-01).
+// The pool client dials the origin IP for hackme.tech so a stalled CDN is not the claim path.
 func newWorkerfuzzHTTPClient() *http.Client {
-	return netutil.HTTPClientNoRedirect(workerfuzzloop.HTTPTimeoutFromEnv())
+	return netutil.HTTPClientPoolOriginDial(workerfuzzloop.HTTPTimeoutFromEnv())
 }
 
 // huntHarnessExecForStandalone advertises a Hunt harness only when a local engine

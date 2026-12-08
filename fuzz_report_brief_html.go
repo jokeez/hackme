@@ -168,17 +168,59 @@ func escapeFormatPercent(s string) string {
 func localiseRepro(cmd string) string {
 	var out []string
 	for _, tok := range strings.Fields(cmd) {
-		if k := strings.IndexByte(tok, '='); k > 0 {
-			key, val := tok[:k], tok[k+1:]
-			if strings.Contains(val, "/") {
-				tok = key + "=./" + val[strings.LastIndexByte(val, '/')+1:]
-			}
-		} else if strings.HasPrefix(tok, "/") {
-			tok = "./" + tok[strings.LastIndexByte(tok, '/')+1:]
-		}
-		out = append(out, tok)
+		out = append(out, localiseReproToken(tok))
 	}
 	return strings.Join(out, " ")
+}
+
+// localiseReproToken collapses a server artifact path to its file name.
+// Absolute paths and data/fuzz-artifacts paths are our layout. A quoted
+// relative path is the same leak: the quote used to hide it from the check.
+// A tool invocation such as ./tools/check_repro is left as written.
+func localiseReproToken(tok string) string {
+	quote := ""
+	body := tok
+	if len(body) >= 2 {
+		a, b := body[0], body[len(body)-1]
+		if (a == '"' || a == '\'') && a == b {
+			quote = body[:1]
+			body = body[1 : len(body)-1]
+		}
+	}
+	if k := strings.IndexByte(body, '='); k > 0 && !strings.Contains(body[:k], "/") {
+		key, val := body[:k], body[k+1:]
+		if path, ok := customerArtifactPath(val); ok {
+			body = key + "=" + path
+		}
+	} else if path, ok := customerArtifactPath(body); ok {
+		body = path
+	}
+	if quote != "" {
+		return quote + body + quote
+	}
+	return body
+}
+
+func customerArtifactPath(val string) (string, bool) {
+	v := strings.Trim(val, `"'`)
+	if v == "" || strings.Contains(v, "://") {
+		return "", false
+	}
+	server := strings.HasPrefix(v, "/") ||
+		strings.Contains(v, "fuzz-artifacts") ||
+		strings.Contains(v, "data/") ||
+		strings.Contains(v, `data\`)
+	if !server {
+		return "", false
+	}
+	base := v
+	if i := strings.LastIndexAny(v, `/\`); i >= 0 {
+		base = v[i+1:]
+	}
+	if base == "" || base == "." || base == ".." {
+		return "", false
+	}
+	return "./" + base, true
 }
 
 // badgeSeverity decides what the badge next to an explanation says.

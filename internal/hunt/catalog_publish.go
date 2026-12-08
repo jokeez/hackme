@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -120,20 +121,34 @@ type publishHit struct {
 	skip  bool
 }
 
+// PublishTickStats is one mid-wall share, counted before the post. Posted is
+// what can go on the wire. AlreadyShared and BatchDup are bytes this wall or
+// this tick has already seen. RareFill is the part of Posted that was not in
+// the newest third. LeftByCap is what the item or byte cap stopped.
+type PublishTickStats struct {
+	Unchanged     int
+	Boot          int
+	AlreadyShared int
+	BatchDup      int
+	Posted        int
+	RareFill      int
+	LeftByCap     int
+}
+
 // CollectLibFuzzerPublishUnits reads corpus units this wall has not shared yet.
 // Crash artifacts, boot starters, symlinks, and anything that is not a regular
 // file are left out. skipHashes are contents already shared or already on disk
 // when the wall started. A tick pins its newest third, then fills by structural
 // rarity and compactness, and stops at the item and byte caps.
 func CollectLibFuzzerPublishUnits(corpusDir string, skipHashes map[string]struct{}, maxItems, maxBytes int) [][]byte {
-	units, _, _ := scanLibFuzzerPublish(corpusDir, nil, skipHashes, maxItems, maxBytes)
+	units, _, _, _ := scanLibFuzzerPublish(corpusDir, nil, skipHashes, maxItems, maxBytes)
 	return units
 }
 
-func scanLibFuzzerPublish(corpusDir string, skipNames map[string]fileStamp, skipHashes map[string]struct{}, maxItems, maxBytes int) (units [][]byte, names []string, stamps []fileStamp) {
+func scanLibFuzzerPublish(corpusDir string, skipNames map[string]fileStamp, skipHashes map[string]struct{}, maxItems, maxBytes int) (units [][]byte, names []string, stamps []fileStamp, stats PublishTickStats) {
 	corpusDir = filepath.Clean(corpusDir)
 	if corpusDir == "" || corpusDir == "." {
-		return nil, nil, nil
+		return nil, nil, nil, stats
 	}
 	if maxItems <= 0 {
 		maxItems = LibFuzzerPublishTickItems
@@ -143,7 +158,7 @@ func scanLibFuzzerPublish(corpusDir string, skipNames map[string]fileStamp, skip
 	}
 	ents, err := os.ReadDir(corpusDir)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, stats
 	}
 	hits := make([]publishHit, 0, len(ents))
 	for _, ent := range ents {
@@ -158,6 +173,7 @@ func scanLibFuzzerPublish(corpusDir string, skipNames map[string]fileStamp, skip
 		}
 		stamp := fileStamp{size: st.Size(), mod: st.ModTime().UnixNano()}
 		if prev, seen := skipNames[name]; seen && prev == stamp {
+			stats.Unchanged++
 			continue
 		}
 		b, rerr := ReadRegularCorpusFileUnder(corpusDir, path, libFuzzerSeedMaxBytes)
@@ -169,8 +185,10 @@ func scanLibFuzzerPublish(corpusDir string, skipNames map[string]fileStamp, skip
 		hit := publishHit{name: name, stamp: stamp, sum: key}
 		if genericBootSeed(b) {
 			hit.skip = true
+			stats.Boot++
 		} else if _, dup := skipHashes[key]; dup {
 			hit.skip = true
+			stats.AlreadyShared++
 		} else {
 			hit.body = append([]byte(nil), b...)
 		}
@@ -195,18 +213,31 @@ func scanLibFuzzerPublish(corpusDir string, skipNames map[string]fileStamp, skip
 		candidates = append(candidates, hit)
 	}
 	ordered := rankPublishCandidates(candidates, maxItems)
+	pos := map[string]int{}
+	for i, hit := range candidates {
+		if _, ok := pos[hit.sum]; !ok {
+			pos[hit.sum] = i
+		}
+	}
+	pinN := maxItems / 3
+	if pinN < 1 {
+		pinN = 1
+	}
 	total := 0
 	seenBatch := map[string]struct{}{}
-	for _, hit := range ordered {
+	for i, hit := range ordered {
 		if len(units) >= maxItems {
+			stats.LeftByCap += len(ordered) - i
 			break
 		}
 		if _, dup := seenBatch[hit.sum]; dup {
+			stats.BatchDup++
 			names = append(names, hit.name)
 			stamps = append(stamps, hit.stamp)
 			continue
 		}
 		if total+len(hit.body) > maxBytes {
+			stats.LeftByCap += len(ordered) - i
 			break
 		}
 		seenBatch[hit.sum] = struct{}{}
@@ -214,8 +245,31 @@ func scanLibFuzzerPublish(corpusDir string, skipNames map[string]fileStamp, skip
 		names = append(names, hit.name)
 		stamps = append(stamps, hit.stamp)
 		total += len(hit.body)
+		stats.Posted++
+		if pos[hit.sum] >= pinN {
+			stats.RareFill++
+		}
 	}
-	return units, names, stamps
+	return units, names, stamps, stats
+}
+
+// corpusPullNovelty counts a pull against files already in the live corpus.
+// A fresh unit is one whose content-addressed name is not already a regular file.
+func corpusPullNovelty(corpusDir string, seeds [][]byte) (fresh, dup int) {
+	for _, b := range seeds {
+		if len(b) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(b)
+		name := "claim-seed-" + hex.EncodeToString(sum[:8]) + ".bin"
+		st, err := os.Lstat(filepath.Join(corpusDir, name))
+		if err == nil && st.Mode().IsRegular() {
+			dup++
+			continue
+		}
+		fresh++
+	}
+	return fresh, dup
 }
 
 // rankPublishCandidates orders a newest-first candidate list the way
@@ -264,7 +318,11 @@ func publishLibFuzzerSeeds(ctx context.Context, corpusDir string, every time.Dur
 				return
 			}
 			files, hashes := known.snapshot()
-			units, names, stamps := scanLibFuzzerPublish(corpusDir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
+			units, names, stamps, stats := scanLibFuzzerPublish(corpusDir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
+			if stats.Posted > 0 || stats.AlreadyShared > 0 || stats.BatchDup > 0 || stats.LeftByCap > 0 || stats.Boot > 0 {
+				log.Printf("hunt corpus tick: posted=%d rare=%d duplicate=%d boot=%d left_by_cap=%d",
+					stats.Posted, stats.RareFill, stats.AlreadyShared+stats.BatchDup, stats.Boot, stats.LeftByCap)
+			}
 			if len(units) == 0 {
 				if ctx.Err() != nil {
 					return

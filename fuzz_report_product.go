@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"hackme/internal/fuzzengine"
@@ -100,11 +101,42 @@ func findingInputN(f fuzzFinding) string {
 	return ""
 }
 
+// customerReproCommand builds the same copy-paste line the worker stores,
+// pointed at ./guard.wasm. It is used only when the finding recorded the input
+// and not the command. A value that is not hex and not a scalar is left blank:
+// inventing a command the customer cannot run would be worse than the gap.
+func customerReproCommand(inHex, inN string) string {
+	shown := strings.TrimSpace(inHex)
+	// A trimmed preview is not the input that crashed. Leave the gap.
+	if shown != "" && !strings.Contains(shown, "…") && !strings.Contains(shown, "(binary truncated)") {
+		hx := strings.TrimPrefix(strings.ToLower(shown), "0x")
+		if raw, err := hex.DecodeString(hx); err == nil && hx != "" && len(hx)%2 == 0 {
+			return fuzzengine.ReproCmdBytes("./guard.wasm", raw)
+		}
+		// Printable inputs are stored as text, not hex (RedactInputForReport).
+		return fuzzengine.ReproCmdBytes("./guard.wasm", []byte(shown))
+	}
+	nRaw := strings.TrimSpace(inN)
+	if nRaw == "" {
+		return ""
+	}
+	if n, err := strconv.ParseUint(nRaw, 10, 64); err == nil {
+		return fuzzengine.ReproCmdTool("./guard.wasm", n)
+	}
+	if n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(nRaw), "0x"), 16, 64); err == nil {
+		return fuzzengine.ReproCmdTool("./guard.wasm", n)
+	}
+	return ""
+}
+
 func buildFindingRepro(f fuzzFinding) fuzzReproBlock {
-	cmd := strings.TrimSpace(f.ReproCmd)
+	cmd := localiseRepro(strings.TrimSpace(f.ReproCmd))
 	inSHA := strings.TrimSpace(strings.ToLower(f.InputSHA256))
 	inHex := fuzzengine.RedactInputForReport(findingInputHex(f))
 	inN := fuzzengine.RedactInputNForReport(findingInputN(f))
+	if cmd == "" {
+		cmd = localiseRepro(customerReproCommand(inHex, inN))
+	}
 	art := strings.TrimSpace(f.Artifact)
 	ready := cmd != "" && (inSHA != "" || inHex != "" || inN != "")
 	gap := ""
@@ -186,7 +218,7 @@ func toProductTopIssue(f fuzzFinding) fuzzProductTopIssue {
 		FindingType:      f.FindingType,
 		Title:            fuzzengine.RedactSensitiveString(f.Title),
 		Impact:           severityImpact(f.Severity),
-		ReproCmd:         f.ReproCmd,
+		ReproCmd:         repro.Command,
 		Artifact:         f.Artifact,
 		InputSHA256:      f.InputSHA256,
 		TriageClass:      triage.Class,

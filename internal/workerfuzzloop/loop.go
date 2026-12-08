@@ -280,7 +280,7 @@ func Run(ctx context.Context, cfg Config, st *Stats) error {
 		cfg.LogPrefix = "workerfuzz"
 	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = netutil.HTTPClientNoRedirect(HTTPTimeoutFromEnv())
+		cfg.HTTPClient = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 	}
 	base := strings.TrimRight(cfg.CoordURL, "/")
 	if base == "" || cfg.Token == "" || cfg.WorkerID == "" {

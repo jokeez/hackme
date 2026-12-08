@@ -106,38 +106,68 @@ func (s *Service) mergeCatalogSeedCache(ctx context.Context, campaignID string, 
 	})
 }
 
+// CatalogPublishStats is one mid-wall share after the cache write.
+// Received is the post. Written is new files. Duplicate was already in the
+// cache. Skipped is crash, boot, or empty. Capped is what the wire or disk
+// budget left behind.
+type CatalogPublishStats struct {
+	Received  int
+	Written   int
+	Duplicate int
+	Skipped   int
+	Capped    int
+}
+
 // PublishCatalogLeaseSeeds drops units a running catalog shard just grew into
 // the shared cache, before its wall ends. Inventory and customer harnesses
 // name no shared target, so they write nothing. Crash inputs and boot starters
 // are dropped. The caller must hold the work-item lease. The write is
 // ExportLibFuzzerSeeds only: no campaign rewrite, no prove, no build.
 func (s *Service) PublishCatalogLeaseSeeds(ctx context.Context, workerID, campaignID string, itemID int64, seeds []fuzzengine.PoolCorpusSeed) (int, error) {
+	st, err := s.AccountCatalogLeaseSeeds(ctx, workerID, campaignID, itemID, seeds)
+	return st.Written, err
+}
+
+// AccountCatalogLeaseSeeds is PublishCatalogLeaseSeeds plus the tick counts.
+func (s *Service) AccountCatalogLeaseSeeds(ctx context.Context, workerID, campaignID string, itemID int64, seeds []fuzzengine.PoolCorpusSeed) (CatalogPublishStats, error) {
+	var st CatalogPublishStats
+	st.Received = len(seeds)
 	if s == nil || s.DB == nil {
-		return 0, fmt.Errorf("poolfuzz: catalog publish unavailable")
+		return st, fmt.Errorf("poolfuzz: catalog publish unavailable")
 	}
 	if err := s.requireResearchLease(ctx, workerID, campaignID, itemID); err != nil {
-		return 0, err
+		return st, err
 	}
 	var cfgJSON string
 	if err := s.DB.QueryRowContext(ctx, `SELECT config_json FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgJSON); err != nil {
-		return 0, err
+		return st, err
 	}
 	targetID := catalogSharedTarget(parseConfigJSON(cfgJSON))
 	if targetID == "" {
-		return 0, nil
+		st.Skipped = len(seeds)
+		return st, nil
 	}
 	fresh := make([][]byte, 0, len(seeds))
 	for _, seed := range seeds {
 		if seed.Crash || len(seed.InputBytes) == 0 || genericBootSeed(seed.InputBytes) {
+			st.Skipped++
 			continue
 		}
 		fresh = append(fresh, seed.InputBytes)
 	}
-	fresh = capAcceptedSeedBytes(fresh)
-	if len(fresh) == 0 {
-		return 0, nil
+	capped := capAcceptedSeedBytes(fresh)
+	if dropped := len(fresh) - len(capped); dropped > 0 {
+		st.Capped += dropped
 	}
-	return hunt.ExportLibFuzzerSeeds(hunt.RepoRoot(), targetID, fresh)
+	if len(capped) == 0 {
+		return st, nil
+	}
+	w, err := hunt.AccountLibFuzzerSeeds(hunt.RepoRoot(), targetID, capped)
+	st.Written = w.Written
+	st.Duplicate = w.Duplicate
+	st.Skipped += w.Rejected
+	st.Capped += w.Capped
+	return st, err
 }
 
 // CatalogLeaseSeedWindow is the live corpus a leased catalog shard may pull
