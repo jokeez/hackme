@@ -96,7 +96,7 @@ fi
 # The economics check above only compares three counters with each other, so it passes
 # even if every balance in the ledger is wrong. The quantity that must not move is
 #
-#   K = sum(accounts.balance_units) + econ_order_escrow_units - (minted - burned)
+#   K = balances + order escrow + open campaign escrow + hms market escrow - (minted - burned)
 #
 # Escrow belongs in it because opening an order moves HMC out of an account and into the
 # escrow counter: leave the term out and K swings by the open escrow, which looks like a
@@ -175,6 +175,7 @@ else
         || '|' || COALESCE((SELECT SUM(budget_units - runs_paid_units - bounty_paid_units
                                        - crash_bonus_paid_units - refunded_bounty_units)
                             FROM fuzz_campaign_escrow WHERE status <> 'closed'),0)
+        || '|' || COALESCE((SELECT value FROM meta WHERE key='hms_market_escrow_units'),0)
         || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_total_minted_units'),0)
         || '|' || COALESCE((SELECT value FROM meta WHERE key='econ_total_burned_units'),0)
         || '|' || (SELECT COALESCE(MAX(block_index),0) FROM blocks);")"
@@ -182,12 +183,12 @@ else
   LEDGER_K_TOLERANCE_UNITS="$LEDGER_K_TOLERANCE_UNITS" \
   python3 - "$ledger_row" <<'LEDGERPY'
 import os, sys
-acc, esc, camp, minted, burned, height = (int(x) for x in sys.argv[1].split("|"))
+acc, esc, camp, hms, minted, burned, height = (int(x) for x in sys.argv[1].split("|"))
 if minted == 0:
     raise SystemExit("econ_total_minted_units missing from meta")
-k = acc + esc + camp - (minted - burned)
+k = acc + esc + camp + hms - (minted - burned)
 print(f"height {height}: accounts {acc/1e8:.8f} + order escrow {esc/1e8:.8f} "
-      f"+ campaign escrow {camp/1e8:.8f} "
+      f"+ campaign escrow {camp/1e8:.8f} + hms escrow {hms/1e8:.8f} "
       f"- (minted-burned) {(minted-burned)/1e8:.8f} = K {k/1e8:.8f} HMC ({k} units)")
 want = os.environ.get("LEDGER_K_EXPECTED_UNITS", "").strip()
 if want.lower() == "auto" or want == "":

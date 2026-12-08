@@ -118,3 +118,34 @@ func TestEconomicsCirculatingCountsBalancesNotCounters(t *testing.T) {
 		t.Fatalf("total_burned_hmc was altered: %.8f", ec.TotalBurned)
 	}
 }
+
+// The HMS market escrow is the third pool the chain holds against paid storage.
+// It is written by hms_market_payment.go but was not counted in circulating, so a
+// nonzero pool would read as supply drift. This pins it into the figure.
+func TestCirculatingIncludesHMSMarketEscrow(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "chain.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := New(db)
+	if _, _, err := svc.InitGenesis(ctx, "HMC-testnode"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.circulatingUnits(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const hms = 6148985163
+	if err := svc.upsertMetaUint(ctx, db, metaHMSMarketEscrowUnits, hms); err != nil {
+		t.Fatal(err)
+	}
+	after, err := svc.circulatingUnits(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before+hms {
+		t.Fatalf("circulating must include hms market escrow: before=%d after=%d (want +%d)", before, after, hms)
+	}
+}
