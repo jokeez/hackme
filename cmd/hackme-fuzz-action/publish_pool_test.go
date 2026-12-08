@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func testDelegateSeed(t *testing.T) (seedHex string, pub ed25519.PublicKey) {
@@ -83,7 +82,10 @@ func TestProofHeadersVerifyAgainstServerMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := creds.proofHeaders()
+	h, err := creds.proofHeaders(http.MethodPost, "/api/orders/pool/dig")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if h["X-Hackme-Orders-Owner-PubKey"] != hex.EncodeToString(pub) {
 		t.Fatal("header carries the wrong public key")
 	}
@@ -95,10 +97,15 @@ func TestProofHeadersVerifyAgainstServerMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bad sig header: %v", err)
 	}
-	// Same construction as the server's ordersPoolOwnerProofMessage.
-	want := []byte(fmt.Sprintf("hackme-orders-pool-owner-v1\n%s\n%d", "HMC-wallet-1", ts))
+	nonce := h["X-Hackme-Orders-Owner-Nonce"]
+	if len(nonce) < 16 {
+		t.Fatalf("missing/short v2 nonce header: %q", nonce)
+	}
+	// Same construction as the server's ordersPoolOwnerProofMessageV2.
+	want := []byte(fmt.Sprintf("hackme-orders-pool-owner-v2\n%s\n%s\n%s\n%s\n%d",
+		"HMC-wallet-1", "POST", "/api/orders/pool/dig", nonce, ts))
 	if !ed25519.Verify(pub, want, sig) {
-		t.Fatal("the server's message does not verify against our signature")
+		t.Fatal("the server's v2 message does not verify against our signature")
 	}
 	if h["Authorization"] != "Bearer tok" {
 		t.Fatalf("publish token not presented: %q", h["Authorization"])
@@ -238,14 +245,20 @@ func TestProofHeadersAreFreshPerRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := creds.proofHeaders()
-	time.Sleep(1100 * time.Millisecond)
-	b := creds.proofHeaders()
-	if a["X-Hackme-Orders-Owner-Ts"] == b["X-Hackme-Orders-Owner-Ts"] {
-		t.Skip("clock granularity too coarse to observe a new timestamp")
+	a, err := creds.proofHeaders(http.MethodPost, "/api/orders/pool/dig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := creds.proofHeaders(http.MethodPost, "/api/orders/pool/dig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// v2 carries a per-request nonce, so two proofs differ even within the same second.
+	if a["X-Hackme-Orders-Owner-Nonce"] == b["X-Hackme-Orders-Owner-Nonce"] {
+		t.Fatal("nonce was reused across requests")
 	}
 	if a["X-Hackme-Orders-Owner-Sig"] == b["X-Hackme-Orders-Owner-Sig"] {
-		t.Fatal("a new timestamp produced the same signature")
+		t.Fatal("two requests produced the same signature")
 	}
 }
 

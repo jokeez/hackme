@@ -162,18 +162,38 @@ func (a *app) lockOrdersPoolDigSigner(presentedPubHex string) func() {
 // and no cap applies.
 func (a *app) verifyOrdersPoolDigProof(w http.ResponseWriter, r *http.Request, owner string, budgetHMC float64) (delegateKey string, ok bool) {
 	pub, sig, ts := ordersPoolOwnerProofFromRequest(r)
+	nonce := ordersPoolOwnerNonceFromRequest(r)
+	v2 := nonce != ""
+	if !v2 && ordersOwnerProofRequireV2() {
+		writeAPIError(w, http.StatusUnauthorized, "owner_proof_required",
+			"owner proof v2 required (missing "+ordersPoolOwnerNonceHeader+")", nil)
+		return "", false
+	}
 
-	// The wallet path is unchanged and is tried first, so nothing about an existing
-	// caller's behaviour depends on the delegate table being reachable.
-	if err := verifyOrdersPoolOwnerProof(owner, pub, sig, ts); err == nil {
+	// The wallet path is tried first, so nothing about an existing caller's behaviour
+	// depends on the delegate table being reachable. A v2 proof binds this exact
+	// method+path and is single-use; a v1 proof is accepted only while require-v2 is off.
+	walletErr := verifyOrdersPoolOwnerProof(owner, pub, sig, ts)
+	if v2 {
+		walletErr = verifyOrdersPoolOwnerProofV2(owner, r.Method, r.URL.Path, pub, sig, nonce, ts)
+	}
+	if walletErr == nil {
+		if v2 && !a.consumeOrdersPoolProofNonce(nonce) {
+			writeAPIError(w, http.StatusUnauthorized, "owner_proof_replayed", "owner proof already used", nil)
+			return "", false
+		}
 		return "", true
 	}
 
 	// Anything that is not a well-formed, in-window signature by the presented key is
 	// rejected before the table is consulted: a delegate must still prove it holds its
 	// own key, and must not be able to probe who is registered.
-	if err := verifyDelegateSignature(owner, pub, sig, ts); err != nil {
-		writeAPIError(w, http.StatusUnauthorized, "owner_proof_required", err.Error(), nil)
+	delErr := verifyDelegateSignature(owner, pub, sig, ts)
+	if v2 {
+		delErr = verifyDelegateSignatureV2(owner, r.Method, r.URL.Path, pub, sig, nonce, ts)
+	}
+	if delErr != nil {
+		writeAPIError(w, http.StatusUnauthorized, "owner_proof_required", delErr.Error(), nil)
 		return "", false
 	}
 
@@ -206,6 +226,10 @@ func (a *app) verifyOrdersPoolDigProof(w http.ResponseWriter, r *http.Request, o
 				spent, d.MaxHMCPerDay, budgetHMC), nil)
 		return "", false
 	}
+	if v2 && !a.consumeOrdersPoolProofNonce(nonce) {
+		writeAPIError(w, http.StatusUnauthorized, "owner_proof_replayed", "owner proof already used", nil)
+		return "", false
+	}
 	return d.PubKeyHex, true
 }
 
@@ -232,6 +256,35 @@ func verifyDelegateSignature(owner, pubHex, sigHex string, ts int64) error {
 		return errors.New("owner proof invalid signature")
 	}
 	if !ed25519.Verify(ed25519.PublicKey(pub), ordersPoolOwnerProofMessage(owner, ts), sig) {
+		return errors.New("owner proof bad signature")
+	}
+	return nil
+}
+
+// verifyDelegateSignatureV2 is verifyDelegateSignature for a v2 proof: same checks minus
+// the address binding, plus the method+path+nonce binding carried in the signed message.
+func verifyDelegateSignatureV2(owner, method, path, pubHex, sigHex, nonce string, ts int64) error {
+	owner = chain.OrdersPrepaidNormalizeAddr(owner)
+	pubHex = normalizeDelegatePubKey(pubHex)
+	sigHex = strings.ToLower(strings.TrimSpace(sigHex))
+	if owner == "" || pubHex == "" || sigHex == "" {
+		return errors.New("owner proof required (pubkey, sig, ts)")
+	}
+	if err := ordersProofTimeWindowOK(ts); err != nil {
+		return err
+	}
+	if err := ordersProofNonceWellFormed(nonce); err != nil {
+		return err
+	}
+	pub, err := hex.DecodeString(pubHex)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return errors.New("owner proof invalid pubkey")
+	}
+	sig, err := hex.DecodeString(sigHex)
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return errors.New("owner proof invalid signature")
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pub), ordersPoolOwnerProofMessageV2(owner, method, path, nonce, ts), sig) {
 		return errors.New("owner proof bad signature")
 	}
 	return nil

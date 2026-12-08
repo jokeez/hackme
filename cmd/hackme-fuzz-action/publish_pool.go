@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -99,18 +100,40 @@ func ownerProofMessage(owner string, ts int64) []byte {
 	return []byte(fmt.Sprintf("hackme-orders-pool-owner-v1\n%s\n%d", strings.TrimSpace(owner), ts))
 }
 
-// proofHeaders signs a fresh proof. The server's window is five minutes, so these are
-// generated per request rather than reused.
-func (c poolPublishCreds) proofHeaders() map[string]string {
+// ownerProofMessageV2 must stay byte-identical to the server's
+// ordersPoolOwnerProofMessageV2; the signature is worthless otherwise. It binds the exact
+// method+path and a per-request nonce so one proof cannot be replayed to another endpoint.
+func ownerProofMessageV2(owner, method, path, nonce string, ts int64) []byte {
+	return []byte(fmt.Sprintf("hackme-orders-pool-owner-v2\n%s\n%s\n%s\n%s\n%d",
+		strings.TrimSpace(owner), strings.ToUpper(strings.TrimSpace(method)),
+		strings.TrimSpace(path), strings.ToLower(strings.TrimSpace(nonce)), ts))
+}
+
+func newOwnerProofNonce() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// proofHeaders signs a fresh v2 proof bound to this method+path. The server's window is
+// five minutes and the nonce is single-use, so these are generated per request.
+func (c poolPublishCreds) proofHeaders(method, path string) (map[string]string, error) {
 	ts := time.Now().Unix()
+	nonce, err := newOwnerProofNonce()
+	if err != nil {
+		return nil, err
+	}
 	pub := c.DelegateKey.Public().(ed25519.PublicKey)
 	return map[string]string{
 		"Authorization":                "Bearer " + c.PublishToken,
 		"X-Hackme-Orders-Owner-Ref":    c.OwnerRef,
 		"X-Hackme-Orders-Owner-PubKey": hex.EncodeToString(pub),
-		"X-Hackme-Orders-Owner-Sig":    hex.EncodeToString(ed25519.Sign(c.DelegateKey, ownerProofMessage(c.OwnerRef, ts))),
+		"X-Hackme-Orders-Owner-Sig":    hex.EncodeToString(ed25519.Sign(c.DelegateKey, ownerProofMessageV2(c.OwnerRef, method, path, nonce, ts))),
 		"X-Hackme-Orders-Owner-Ts":     strconv.FormatInt(ts, 10),
-	}
+		"X-Hackme-Orders-Owner-Nonce":  nonce,
+	}, nil
 }
 
 type prepaidStatus struct {
@@ -124,7 +147,11 @@ type prepaidStatus struct {
 // escrow layer would have said once the order was half-made.
 func poolPrepaid(ctx context.Context, c *gateClient, creds poolPublishCreds) (prepaidStatus, error) {
 	var out prepaidStatus
-	b, err := c.doPoolRequest(ctx, http.MethodGet, "/api/orders/pool/prepaid", creds.proofHeaders(), nil)
+	hdrs, err := creds.proofHeaders(http.MethodGet, "/api/orders/pool/prepaid")
+	if err != nil {
+		return out, err
+	}
+	b, err := c.doPoolRequest(ctx, http.MethodGet, "/api/orders/pool/prepaid", hdrs, nil)
 	if err != nil {
 		return out, err
 	}
@@ -237,7 +264,10 @@ func publishPoolDig(ctx context.Context, c *gateClient, creds poolPublishCreds, 
 		PoolDistributed bool    `json:"pool_distributed"`
 	}{ciDigBody: body, BudgetHMC: budgetHMC, PoolDistributed: true}
 
-	headers := creds.proofHeaders()
+	headers, err := creds.proofHeaders(http.MethodPost, "/api/orders/pool/dig")
+	if err != nil {
+		return nil, err
+	}
 	if k := idempotencyKey(os.Getenv, body, body.WasmCheckHex); k != "" {
 		headers["Idempotency-Key"] = k
 	}
