@@ -845,116 +845,11 @@ func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecCon
 	shadow := TxSetShadowEnabled()
 	var shadowApplied []pendingTransfer
 	for _, item := range pool {
-		code := ""
-		if !hmcApplyBypassValidate {
-			code, _ = s.validateTransferTx(ctx, item.tx, txq)
-		}
-		if code == "" {
-			code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
-		}
-		if code == "" {
-			code, _ = checkSpendRulesQ(ctx, txq, blockIndex, item.tx.From, item.tx.To, item.tx.PubKeyEd25519)
-		}
-		if code == "internal_error" {
-			// A transient DB error is not a verdict on the tx: leave it pending for the next block.
-			continue
-		}
-		if code != "" {
-			if _, err := txq.ExecContext(ctx, `UPDATE tx_pool SET status='rejected', reject_code=? WHERE tx_hash=?`, code, item.hash); err != nil {
-				return err
-			}
-			if _, err := txq.ExecContext(ctx,
-				`INSERT INTO tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, 'rejected', -1, '', ?, ?)
-				 ON CONFLICT(tx_hash) DO NOTHING`,
-				item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, time.Now().Unix(), code); err != nil {
-				return err
-			}
-			if _, err := txq.ExecContext(ctx, `DELETE FROM tx_pool WHERE tx_hash=?`, item.hash); err != nil {
-				return err
-			}
-			continue
-		}
-		var fromBal, fromNonce uint64
-		if err := txq.QueryRowContext(ctx, `SELECT balance_units, next_nonce FROM accounts WHERE address=?`, item.tx.From).Scan(&fromBal, &fromNonce); err != nil {
+		applied, err := s.applyTransferItem(ctx, txq, blockIndex, blockHash, item, walletAddr, devAddr)
+		if err != nil {
 			return err
 		}
-		total := item.tx.AmountUnits + item.tx.FeeUnits
-		fromBal -= total
-		fromNonce++
-		burnFeeUnits := uint64(float64(item.tx.FeeUnits) * NetworkFeeBurnShare)
-		devFeeUnits := item.tx.FeeUnits - burnFeeUnits
-		if _, err := txq.ExecContext(ctx, `UPDATE accounts SET balance_units=?, next_nonce=?, updated_at=strftime('%s','now') WHERE address=?`, fromBal, fromNonce, item.tx.From); err != nil {
-			return err
-		}
-		// Credit via SQL arithmetic (not a pre-debit Go read): if From==To somehow
-		// slipped past validation, a precomputed UPSERT would mint HMC. Skip the
-		// recipient write entirely on self-send so the debit alone remains
-		// (same hardening as the SUP/HMS appliers).
-		if item.tx.From != item.tx.To {
-			if _, err := txq.ExecContext(ctx,
-				`INSERT INTO accounts (address, balance_units, next_nonce, updated_at)
-				 VALUES (?, ?, 0, strftime('%s','now'))
-				 ON CONFLICT(address) DO UPDATE SET balance_units=accounts.balance_units + excluded.balance_units, updated_at=excluded.updated_at`,
-				item.tx.To, item.tx.AmountUnits); err != nil {
-				return err
-			}
-		}
-		if devFeeUnits > 0 {
-			if _, err := txq.ExecContext(ctx,
-				`INSERT INTO accounts (address, balance_units, next_nonce, updated_at) VALUES (?, ?, 0, strftime('%s','now'))
-				 ON CONFLICT(address) DO UPDATE SET balance_units=accounts.balance_units + excluded.balance_units, updated_at=excluded.updated_at`,
-				devAddr, devFeeUnits); err != nil {
-				return err
-			}
-			if devAddr == walletAddr {
-				if _, err := txq.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units + ?, balance_hmc = (balance_units + ?) / ? WHERE id = 1`, devFeeUnits, devFeeUnits, float64(UnitsPerHMC)); err != nil {
-					return err
-				}
-			}
-		}
-		if burnFeeUnits > 0 {
-			mintedUnits, burnedUnits, err := s.econTotalsUnits(ctx, txq)
-			if err != nil {
-				return err
-			}
-			if err := s.upsertMetaUint(ctx, txq, metaTotalBurnedUnits, burnedUnits+burnFeeUnits); err != nil {
-				return err
-			}
-			if err := s.upsertMetaFloat(ctx, txq, metaTotalBurnedHMC, UnitsToHMC(burnedUnits+burnFeeUnits)); err != nil {
-				return err
-			}
-			if err := s.upsertMetaFloat(ctx, txq, metaTotalMintedHMC, UnitsToHMC(mintedUnits)); err != nil {
-				return err
-			}
-		}
-		// V2-H2: keep primary wallet row live with accounts for order escrow gates.
-		if item.tx.From == walletAddr || item.tx.To == walletAddr || (devFeeUnits > 0 && devAddr == walletAddr) {
-			var au uint64
-			if err := txq.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address=?`, walletAddr).Scan(&au); err != nil {
-				return err
-			}
-			if _, err := txq.ExecContext(ctx,
-				`UPDATE wallet SET balance_units=?, balance_hmc=? WHERE id=1`,
-				au, UnitsToHMC(au)); err != nil {
-				return err
-			}
-		}
-		if _, err := txq.ExecContext(ctx,
-			`INSERT INTO tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, 'included', ?, ?, ?, '')
-			 ON CONFLICT(tx_hash) DO UPDATE SET status='included', block_index=excluded.block_index,
-			   block_hash=excluded.block_hash, applied_at=excluded.applied_at, reject_code=''`,
-			item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, blockIndex, blockHash, time.Now().Unix()); err != nil {
-			return err
-		}
-		if err := bindPubKeyQ(ctx, txq, item.tx.From, item.tx.PubKeyEd25519, blockIndex, PubKeyBindSourceHMC); err != nil {
-			return err
-		}
-		if _, err := txq.ExecContext(ctx, `DELETE FROM tx_pool WHERE tx_hash=?`, item.hash); err != nil {
-			return err
-		}
-		if shadow {
+		if applied && shadow {
 			shadowApplied = append(shadowApplied, item)
 		}
 	}
@@ -963,6 +858,126 @@ func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecCon
 		_ = s.recordTxSetShadow(ctx, txq, blockIndex, blockHash, shadowApplied)
 	}
 	return nil
+}
+
+// applyTransferItem validates and applies one transfer inside a block's DB transaction. It returns
+// applied=true if the transfer was included; applied=false if it was rejected (recorded rejected
+// and removed from the pool) or left pending for a later block (transient internal error). It is
+// shared by the local-mempool path (applyPendingTransfers, below the tx-set activation height) and
+// the committed-set path (applyCommittedBlockTransfers, at/above it), so both apply byte-identical
+// per-tx effects. The verdict is a deterministic function of prior state + the tx, so every node
+// reaches the same include/reject result.
+func (s *Service) applyTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingTransfer, walletAddr, devAddr string) (bool, error) {
+	code := ""
+	if !hmcApplyBypassValidate {
+		code, _ = s.validateTransferTx(ctx, item.tx, txq)
+	}
+	if code == "" {
+		code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
+	}
+	if code == "" {
+		code, _ = checkSpendRulesQ(ctx, txq, blockIndex, item.tx.From, item.tx.To, item.tx.PubKeyEd25519)
+	}
+	if code == "internal_error" {
+		// A transient DB error is not a verdict on the tx: leave it pending for the next block.
+		return false, nil
+	}
+	if code != "" {
+		if _, err := txq.ExecContext(ctx, `UPDATE tx_pool SET status='rejected', reject_code=? WHERE tx_hash=?`, code, item.hash); err != nil {
+			return false, err
+		}
+		if _, err := txq.ExecContext(ctx,
+			`INSERT INTO tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 'rejected', -1, '', ?, ?)
+			 ON CONFLICT(tx_hash) DO NOTHING`,
+			item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, time.Now().Unix(), code); err != nil {
+			return false, err
+		}
+		if _, err := txq.ExecContext(ctx, `DELETE FROM tx_pool WHERE tx_hash=?`, item.hash); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	var fromBal, fromNonce uint64
+	if err := txq.QueryRowContext(ctx, `SELECT balance_units, next_nonce FROM accounts WHERE address=?`, item.tx.From).Scan(&fromBal, &fromNonce); err != nil {
+		return false, err
+	}
+	total := item.tx.AmountUnits + item.tx.FeeUnits
+	fromBal -= total
+	fromNonce++
+	burnFeeUnits := uint64(float64(item.tx.FeeUnits) * NetworkFeeBurnShare)
+	devFeeUnits := item.tx.FeeUnits - burnFeeUnits
+	if _, err := txq.ExecContext(ctx, `UPDATE accounts SET balance_units=?, next_nonce=?, updated_at=strftime('%s','now') WHERE address=?`, fromBal, fromNonce, item.tx.From); err != nil {
+		return false, err
+	}
+	// Credit via SQL arithmetic (not a pre-debit Go read): if From==To somehow
+	// slipped past validation, a precomputed UPSERT would mint HMC. Skip the
+	// recipient write entirely on self-send so the debit alone remains
+	// (same hardening as the SUP/HMS appliers).
+	if item.tx.From != item.tx.To {
+		if _, err := txq.ExecContext(ctx,
+			`INSERT INTO accounts (address, balance_units, next_nonce, updated_at)
+			 VALUES (?, ?, 0, strftime('%s','now'))
+			 ON CONFLICT(address) DO UPDATE SET balance_units=accounts.balance_units + excluded.balance_units, updated_at=excluded.updated_at`,
+			item.tx.To, item.tx.AmountUnits); err != nil {
+			return false, err
+		}
+	}
+	if devFeeUnits > 0 {
+		if _, err := txq.ExecContext(ctx,
+			`INSERT INTO accounts (address, balance_units, next_nonce, updated_at) VALUES (?, ?, 0, strftime('%s','now'))
+			 ON CONFLICT(address) DO UPDATE SET balance_units=accounts.balance_units + excluded.balance_units, updated_at=excluded.updated_at`,
+			devAddr, devFeeUnits); err != nil {
+			return false, err
+		}
+		if devAddr == walletAddr {
+			if _, err := txq.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units + ?, balance_hmc = (balance_units + ?) / ? WHERE id = 1`, devFeeUnits, devFeeUnits, float64(UnitsPerHMC)); err != nil {
+				return false, err
+			}
+		}
+	}
+	if burnFeeUnits > 0 {
+		mintedUnits, burnedUnits, err := s.econTotalsUnits(ctx, txq)
+		if err != nil {
+			return false, err
+		}
+		if err := s.upsertMetaUint(ctx, txq, metaTotalBurnedUnits, burnedUnits+burnFeeUnits); err != nil {
+			return false, err
+		}
+		if err := s.upsertMetaFloat(ctx, txq, metaTotalBurnedHMC, UnitsToHMC(burnedUnits+burnFeeUnits)); err != nil {
+			return false, err
+		}
+		if err := s.upsertMetaFloat(ctx, txq, metaTotalMintedHMC, UnitsToHMC(mintedUnits)); err != nil {
+			return false, err
+		}
+	}
+	// V2-H2: keep primary wallet row live with accounts for order escrow gates.
+	if item.tx.From == walletAddr || item.tx.To == walletAddr || (devFeeUnits > 0 && devAddr == walletAddr) {
+		var au uint64
+		if err := txq.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address=?`, walletAddr).Scan(&au); err != nil {
+			return false, err
+		}
+		if _, err := txq.ExecContext(ctx,
+			`UPDATE wallet SET balance_units=?, balance_hmc=? WHERE id=1`,
+			au, UnitsToHMC(au)); err != nil {
+			return false, err
+		}
+	}
+	if _, err := txq.ExecContext(ctx,
+		`INSERT INTO tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 'included', ?, ?, ?, '')
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='included', block_index=excluded.block_index,
+		   block_hash=excluded.block_hash, applied_at=excluded.applied_at, reject_code=''`,
+		item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, blockIndex, blockHash, time.Now().Unix()); err != nil {
+		return false, err
+	}
+	if err := bindPubKeyQ(ctx, txq, item.tx.From, item.tx.PubKeyEd25519, blockIndex, PubKeyBindSourceHMC); err != nil {
+		return false, err
+	}
+	if _, err := txq.ExecContext(ctx, `DELETE FROM tx_pool WHERE tx_hash=?`, item.hash); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func mustJSON(v any) string {

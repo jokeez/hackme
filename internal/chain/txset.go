@@ -5,11 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+
+	"hackme/internal/block"
 )
 
 // Transactions-in-block (issue #2, phase 1): a block commits an ordered set of transfer bodies and
@@ -116,6 +120,74 @@ func txSetMerkleRoot(ordered []pendingTransfer) string {
 		level = next
 	}
 	return hex.EncodeToString(level[0])
+}
+
+// ErrTxSetRootMismatch is returned when a block's committed tx_set_root does not equal the merkle
+// root recomputed over its tx_set. At/above the activation height such a block is not accepted.
+var ErrTxSetRootMismatch = errors.New("tx_set_root_mismatch")
+
+// encodeBlockTxSet serializes an ordered transfer set into block.TxSet bodies (nil for an empty
+// set, so block.TxSet stays omitempty).
+func encodeBlockTxSet(ordered []pendingTransfer) ([]json.RawMessage, error) {
+	if len(ordered) == 0 {
+		return nil, nil
+	}
+	out := make([]json.RawMessage, len(ordered))
+	for i, p := range ordered {
+		raw, err := json.Marshal(p.tx)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = raw
+	}
+	return out, nil
+}
+
+// decodeBlockTxSet parses block.TxSet bodies back into ordered pendingTransfers, computing each tx
+// hash the same way the pool does so the recomputed merkle root is comparable to TxSetRoot.
+func decodeBlockTxSet(b *block.Block) ([]pendingTransfer, error) {
+	if len(b.TxSet) == 0 {
+		return nil, nil
+	}
+	out := make([]pendingTransfer, 0, len(b.TxSet))
+	for _, raw := range b.TxSet {
+		var tx TransferTx
+		if err := json.Unmarshal(raw, &tx); err != nil {
+			return nil, fmt.Errorf("tx_set decode: %w", err)
+		}
+		h, err := tx.HashHex()
+		if err != nil {
+			return nil, fmt.Errorf("tx_set hash: %w", err)
+		}
+		out = append(out, pendingTransfer{hash: h, tx: tx})
+	}
+	return out, nil
+}
+
+// applyCommittedBlockTransfers applies exactly the transfer set committed in the block (b.TxSet),
+// in the block's order, instead of draining this node's local mempool. Used at/above the tx-set
+// activation height, so every node applies the same set in the same order. It first verifies the
+// committed merkle root; on mismatch it returns ErrTxSetRootMismatch and applies nothing, so the
+// caller rejects the block.
+func (s *Service) applyCommittedBlockTransfers(ctx context.Context, txq queryRowExecContext, b *block.Block) error {
+	items, err := decodeBlockTxSet(b)
+	if err != nil {
+		return err
+	}
+	if got := txSetMerkleRoot(items); got != strings.TrimSpace(b.TxSetRoot) {
+		return fmt.Errorf("%w: block %d committed %q computed %q", ErrTxSetRootMismatch, b.Index, b.TxSetRoot, got)
+	}
+	var walletAddr string
+	if err := txq.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddr); err != nil {
+		return err
+	}
+	devAddr := DevFeeAddress
+	for _, item := range items {
+		if _, err := s.applyTransferItem(ctx, txq, b.Index, b.Hash, item, walletAddr, devAddr); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // recordTxSetShadow writes one observation row per block: the deterministic committed order and
