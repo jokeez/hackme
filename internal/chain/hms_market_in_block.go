@@ -128,6 +128,31 @@ func (s *Service) SubmitHmsMarketPayV1(ctx context.Context, label string, sizeBy
 // otherwise debit the payer, credit the platform fee, move the burn counter, and raise the market
 // escrow counter. Same arithmetic as the synchronous path, so the invariant holds by construction.
 func (s *Service) applyHmsMarketPayV1(ctx context.Context, tx *sql.Tx, blockIndex uint64, blockTime int64, b HmsMarketPayBody) (bool, string, error) {
+	// Validate the carried arithmetic before any mutation: an imported body never passed
+	// priceHmsMarketPay, and a matching tx_set_root proves commitment, not valid pricing. Reject a
+	// body whose legs do not add up (e.g. total=0, fee=1 would otherwise credit the fee from nothing).
+	if b.TotalUnits == 0 {
+		return false, "invalid_amount", nil
+	}
+	if b.FeeUnits > ^uint64(0)-b.StorageUnits || b.StorageUnits+b.FeeUnits != b.TotalUnits {
+		return false, "amount_mismatch", nil
+	}
+	if b.BurnUnits > b.StorageUnits || b.StorageUnits-b.BurnUnits != b.EscrowUnits {
+		return false, "amount_mismatch", nil
+	}
+	if strings.TrimSpace(b.PaymentID) == "" {
+		return false, "invalid_payment_id", nil
+	}
+	// Settle-once by payment id, always (not only when an idempotency key is present): the payment id
+	// is deterministic and unique per payment and is committed in the body, so this stops the same
+	// committed body being applied twice across blocks and double-debiting the payer.
+	payKey := metaHMSMarketPayByIDPrefix + b.PaymentID
+	var payRaw string
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key=?`, payKey).Scan(&payRaw); err == nil && strings.TrimSpace(payRaw) != "" {
+		return false, "idempotent_replay", nil
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, "", err
+	}
 	metaKey := hmsMarketPayMetaKey(b.QuoteHash, b.IdempotencyKey)
 	if strings.TrimSpace(b.IdempotencyKey) != "" {
 		var raw string
@@ -203,9 +228,14 @@ func (s *Service) applyHmsMarketPayV1(ctx context.Context, tx *sql.Tx, blockInde
 	if err := s.upsertMetaUint(ctx, tx, metaHMSMarketEscrowUnits, cur+b.EscrowUnits); err != nil {
 		return false, "", err
 	}
+	rec := map[string]any{"payment_id": b.PaymentID, "quote_hash": b.QuoteHash, "total_units": b.TotalUnits, "block": blockIndex}
+	raw, _ := json.Marshal(rec)
+	// Settle-once marker by payment id, always written.
+	if err := s.upsertMeta(ctx, tx, metaHMSMarketPayByIDPrefix+b.PaymentID, string(raw)); err != nil {
+		return false, "", err
+	}
+	// Keep the optional (quote_hash, idempotency_key) record for submission-retry idempotency.
 	if strings.TrimSpace(b.IdempotencyKey) != "" {
-		rec := map[string]any{"payment_id": b.PaymentID, "quote_hash": b.QuoteHash, "total_units": b.TotalUnits, "block": blockIndex}
-		raw, _ := json.Marshal(rec)
 		if err := s.upsertMeta(ctx, tx, metaKey, string(raw)); err != nil {
 			return false, "", err
 		}

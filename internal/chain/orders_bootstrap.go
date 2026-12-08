@@ -69,6 +69,13 @@ func (s *Service) BootstrapOrdersSpendable(ctx context.Context, nodeAddr string,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Recheck activation under the lock: block production holds s.mu while advancing the tip, so this
+	// closes the window where a block crosses the activation height between the pre-lock check and the
+	// locked funding section and the starter credit would otherwise move treasury funds out-of-band.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		return 0, nil
+	}
+
 	var funded string
 	_ = s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, metaOrdersStarterFunded).Scan(&funded)
 	if strings.TrimSpace(funded) == "1" {

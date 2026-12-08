@@ -343,6 +343,18 @@ func (s *Service) MintSUP(ctx context.Context, to string, amountUnits uint64, me
 		return "", nil
 	}
 	s.mu.Lock()
+	// Recheck under the lock (see MintHMS): the tip cannot advance while we hold s.mu, so this closes
+	// the boundary race where a block activates the economy between the pre-lock check and here.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		s.mu.Unlock()
+		if _, err := s.SubmitSupMintV1(ctx, to, amountUnits, memo); err != nil {
+			if errors.Is(err, ErrSUPMintRetired) {
+				return "sup_mint_retired_v2", err
+			}
+			return "sup_mint_enqueue_failed", err
+		}
+		return "", nil
+	}
 	defer s.mu.Unlock()
 	ec, _ := s.SUPEconomics(ctx)
 	if ec.AdminMintRetired {

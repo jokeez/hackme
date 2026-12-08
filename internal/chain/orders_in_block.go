@@ -219,13 +219,19 @@ func (s *Service) submitOrderCreateInBlock(ctx context.Context, manifestJSON []b
 	} else {
 		after = 0
 	}
+	// Burn is in FeeV2.BurnUnits for a v2 HMC order (BurnUnitsV1 is zero then); fall back to the v1
+	// field otherwise, matching the synchronous create response.
+	burnUnits := body.BurnUnitsV1
+	if body.FeeV2 != nil {
+		burnUnits = body.FeeV2.BurnUnits
+	}
 	return &InsertOrderResult{
 		ID:            body.ID,
 		PayerRef:      body.PayerRef,
 		PrepaidHMC:    body.PrepaidHMC,
 		OrderFeeHMC:   UnitsToHMC(body.OrderFeeUnits),
 		TotalDebitHMC: UnitsToHMC(body.TotalDebitUnits),
-		BurnHMC:       UnitsToHMC(body.BurnUnitsV1),
+		BurnHMC:       UnitsToHMC(burnUnits),
 		BalanceAfter:  UnitsToHMC(after),
 		Fee:           body.FeeV2,
 		TTLSeconds:    body.TTLSeconds,

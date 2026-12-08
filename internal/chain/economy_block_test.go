@@ -6,6 +6,8 @@ import (
 )
 
 func TestEconomyInBlockActivationGate(t *testing.T) {
+	// Clear any inherited env so the default-off assertion is not defeated by a value another test set.
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "")
 	ResetEconomyInBlockActivationHeightForTest()
 	if EconomyInBlockActiveForIndex(0) || EconomyInBlockActiveForIndex(1_000_000) {
 		t.Fatal("economy-in-block must be OFF by default (far-ahead sentinel)")

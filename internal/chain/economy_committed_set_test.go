@@ -17,8 +17,11 @@ import (
 // dispatches each kind: the transfer moves balances, the order is booked at block time, the single
 // committed root covers the mixed set, and the economic invariant holds.
 func TestApplyCommittedBlockTxsMixed(t *testing.T) {
+	// Economy tier is only valid at/above the economy activation height; this block is index 5.
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
 	ResetTxSetActivationHeightForTest()
 	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
 	ctx := context.Background()
 	svc, _ := setupOrderService(t, 200_000_000_000) // primary wallet funded for the order
 
@@ -205,19 +208,44 @@ func TestAppendPoHBlockCarriesHmsTransfer(t *testing.T) {
 	}
 }
 
-// TestCommittedSetRootTransferContinuity confirms the typed committed-set root equals the step-2
-// transfer-set root for a transfer-only set (merkle leaf stays each tx's identity hash), so the
-// format change does not alter the header hash of a transfer-only block.
-func TestCommittedSetRootTransferContinuity(t *testing.T) {
+// TestCommittedSetRootBindsSignature confirms the committed-set merkle leaf binds the FULL signed
+// envelope: changing only the signature (same signing payload) changes the root. The block hash
+// commits only tx_set_root, so this is what stops an in-flight signature swap from keeping the root
+// while a follower skips a transfer the producer settled.
+func TestCommittedSetRootBindsSignature(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	addr, _ := addressFromPubKeyHex(hex.EncodeToString(pub))
 	tx := TransferTx{TxType: "transfer_v1", From: addr, To: addr, AmountUnits: 1, FeeUnits: 1, Nonce: 0, TimestampUnix: 1, PubKeyEd25519: hex.EncodeToString(pub)}
 	tx = signTransfer(t, tx, priv)
 	h, _ := tx.HashHex()
-	ordered := []pendingTransfer{{hash: h, tx: tx}}
-	tier, _ := committedTransferTier(ordered)
-	typedRoot, _ := committedSetRoot(tier)
-	if typedRoot != txSetMerkleRoot(ordered) {
-		t.Fatalf("typed root %q != step-2 transfer root %q", typedRoot, txSetMerkleRoot(ordered))
+	tier, _ := committedTransferTier([]pendingTransfer{{hash: h, tx: tx}})
+	root1, err := committedSetRoot(tier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same payload, mangled signature -> same tx.HashHex (payload) but a different committed root.
+	bad := tx
+	bad.SigEd25519 = "00" + tx.SigEd25519[2:]
+	tierBad, _ := committedTransferTier([]pendingTransfer{{hash: h, tx: bad}})
+	root2, err := committedSetRoot(tierBad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root1 == root2 {
+		t.Fatal("committed root did not change when the signature changed — signature not bound")
+	}
+}
+
+// TestCommittedSetRootRejectsDuplicate confirms a set with a duplicated entry is rejected (CVE-2012-2459
+// shape: the shared tree would otherwise accept an appended duplicate of the last leaf with the same root).
+func TestCommittedSetRootRejectsDuplicate(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	addr, _ := addressFromPubKeyHex(hex.EncodeToString(pub))
+	tx := TransferTx{TxType: "transfer_v1", From: addr, To: addr, AmountUnits: 1, FeeUnits: 1, Nonce: 0, TimestampUnix: 1, PubKeyEd25519: hex.EncodeToString(pub)}
+	tx = signTransfer(t, tx, priv)
+	h, _ := tx.HashHex()
+	tier, _ := committedTransferTier([]pendingTransfer{{hash: h, tx: tx}, {hash: h, tx: tx}})
+	if _, err := committedSetRoot(tier); err == nil {
+		t.Fatal("duplicate committed entry accepted, want rejection")
 	}
 }

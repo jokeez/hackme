@@ -24,43 +24,38 @@ import (
 // The merkle leaf for every entry is its canonical identity hash — a transfer's own HashHex, an
 // economy tx's BlockTx.HashHex — so a transfer-only set has the SAME root here as under step 2.
 
-// committedTxIdentity returns the canonical identity hash of a committed entry (the merkle leaf).
+// committedTxIdentity returns the merkle leaf of a committed entry: the hash of the WHOLE typed
+// envelope (kind + body), the signature included for signed transfers — never just a transfer's
+// signing payload. The block hash commits only tx_set_root, not the raw TxSet bytes, so if the leaf
+// covered only the payload an in-flight signature swap (same payload, garbage sig) would keep the
+// root and header hash intact while the applier re-verified the sig and skipped a transfer the
+// producer had settled — same root, divergent state. Binding the full body closes that. The transfer
+// identity hash (tx.HashHex) is still used inside the appliers for pool/history lookups.
 func committedTxIdentity(bt BlockTx) (string, error) {
-	switch bt.Kind {
-	case BlockTxTransfer:
-		var tx TransferTx
-		if err := json.Unmarshal(bt.Body, &tx); err != nil {
-			return "", fmt.Errorf("committed set: transfer body: %w", err)
-		}
-		return tx.HashHex()
-	case BlockTxHmsTransfer:
-		var tx HmsTransferTx
-		if err := json.Unmarshal(bt.Body, &tx); err != nil {
-			return "", fmt.Errorf("committed set: hms transfer body: %w", err)
-		}
-		return tx.HashHex()
-	case BlockTxSupTransfer:
-		var tx SupTransferTx
-		if err := json.Unmarshal(bt.Body, &tx); err != nil {
-			return "", fmt.Errorf("committed set: sup transfer body: %w", err)
-		}
-		return tx.HashHex()
-	default:
-		return bt.HashHex(), nil
-	}
+	return bt.HashHex(), nil
 }
 
-// committedSetRoot is the merkle root over the ordered set's identity hashes (shared scheme).
+// committedSetRoot is the merkle root over the ordered set's identity hashes (shared scheme). It
+// rejects a set with two identical leaves: the shared tree duplicates the last leaf for an odd count
+// (CVE-2012-2459 shape), so an attacker could append a duplicate of the last entry and keep the root
+// — and since the block hash commits only the root, the forged block would pass and apply that entry
+// twice. No legitimate set has duplicate identities (transfers are unique by from/nonce, economy txs
+// by id/payment), so rejecting duplicates closes the forgery without touching the shared builder.
 func committedSetRoot(ordered []BlockTx) (string, error) {
 	if len(ordered) == 0 {
 		return "", nil
 	}
 	hashes := make([]string, len(ordered))
+	seen := make(map[string]struct{}, len(ordered))
 	for i, bt := range ordered {
 		h, err := committedTxIdentity(bt)
 		if err != nil {
 			return "", err
 		}
+		if _, dup := seen[h]; dup {
+			return "", fmt.Errorf("%w: duplicate committed entry %s", ErrTxSetRootMismatch, h)
+		}
+		seen[h] = struct{}{}
 		hashes[i] = h
 	}
 	return merkleRootHex(hashes), nil
@@ -245,7 +240,17 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 				return err
 			}
 			if !hmsTreasuryLoaded {
-				hmsTreasury, _ = s.hmsTreasuryAddress(ctx, tx)
+				hmsTreasury, err = s.hmsTreasuryAddress(ctx, tx)
+				if err != nil {
+					return err
+				}
+				// Fail closed: an unresolved treasury must not settle the fee leg to the empty
+				// address (a valid fee would credit accounts.address='' — an address the validator
+				// rejects). Reject the committed HMS tier instead; blocks without HMS transfers are
+				// unaffected because this only runs when an HMS transfer is present.
+				if strings.TrimSpace(hmsTreasury) == "" {
+					return fmt.Errorf("%w: block %d carries HMS transfers but HMS treasury is unresolved", ErrTxSetRootMismatch, b.Index)
+				}
 				hmsTreasuryLoaded = true
 			}
 			// applyHmsTransferItem manages its own hms_tx_pool row (same as the HMC transfer path).
@@ -268,6 +273,14 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 				return err
 			}
 			continue
+		}
+		// Economy kinds (order_create, mints, market, SUP fee burn) are only valid at/above the
+		// economy activation height. The producer only appends them when active, but a follower/replay
+		// applies whatever the set carries; if the tx-set height is below the economy height, a block
+		// in that interval could otherwise book an economy tx early. Reject it (the block is invalid),
+		// while the transfer tiers above still apply in that interval.
+		if !EconomyInBlockActiveForIndex(b.Index) {
+			return fmt.Errorf("%w: block %d carries economy tx %q below the economy activation height", ErrTxSetRootMismatch, b.Index, bt.Kind)
 		}
 		applied, rej, err := s.applyEconomyBlockTx(ctx, tx, b.Index, b.Timestamp, bt)
 		if err != nil {

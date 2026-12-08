@@ -16,6 +16,10 @@ import (
 const metaHMSMarketEscrowUnits = "hms_market_escrow_units"
 const metaHMSMarketPayPrefix = "hms_market_pay:"
 
+// metaHMSMarketPayByIDPrefix keys the authoritative settle-once marker by payment id for the in-block
+// market applier, so a committed payment cannot be applied twice even without an idempotency key.
+const metaHMSMarketPayByIDPrefix = "hms_market_pay_id:"
+
 // HMSMarketPaymentResult is returned after debiting the node wallet for a storage order.
 type HMSMarketPaymentResult struct {
 	PaymentID        string  `json:"payment_id"`

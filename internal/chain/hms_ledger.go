@@ -369,6 +369,16 @@ func (s *Service) MintHMS(ctx context.Context, to string, amountUnits uint64, me
 		return "", nil
 	}
 	s.mu.Lock()
+	// Recheck under the lock: block production holds s.mu while it advances the tip, so the height
+	// cannot cross between the pre-lock check and here. Without this, an admin mint racing the
+	// activation block could credit synchronously (out-of-band) after the height is active.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		s.mu.Unlock()
+		if _, err := s.SubmitHmsMintV1(ctx, to, amountUnits, memo); err != nil {
+			return "hms_mint_enqueue_failed", err
+		}
+		return "", nil
+	}
 	defer s.mu.Unlock()
 	ec, _ := s.HMSEconomics(ctx)
 	if !ec.MintEnabled && !hmsMintEnabledFromEnv() {
