@@ -879,6 +879,32 @@ bash /opt/hackme/hackme_desktop_launch.sh
       </div>
     </section>
 
+    <section class="dl-section" id="ci">
+      <div class="panel-head">
+        <p class="kicker" style="color:#c6a0ff">No install &middot; CI</p>
+        <h2>Run Dig from GitHub Actions</h2>
+        <p class="subtle">Gate a guard on every pull request &mdash; or publish a Dig straight to the public pool from CI, with <strong>no node and no local install</strong>. Pool runs are billed to a prepaid HMC wallet through a capped <strong>delegate key</strong>, so a CI runner never holds your wallet.</p>
+      </div>
+      <div class="dl-signal" aria-label="GitHub Action facts">
+        <span>Modes <strong>dry-run &middot; gate &middot; publish</strong></span>
+        <span>Runners <strong>Linux &middot; amd64 / arm64</strong></span>
+        <span>Fork PRs <strong>dry-run only, no secrets</strong></span>
+        <span>Binary <strong>SHA256-pinned</strong></span>
+      </div>
+      <pre class="code-block" style="margin-top:0.95rem;font-size:0.84rem"><code># .github/workflows/fuzz.yml
+- uses: jokeez/hackme-fuzz-action@v1
+  with:
+    dig-preset: secrets   # shipped guard; or source + language
+    # mode: dry-run (default) &mdash; safe on fork PRs, posts the Dig plan</code></pre>
+      <p class="subtle" style="margin-top:0.6rem;font-size:0.9rem"><code>publish</code> (manual dispatch / protected push / labelled same-repo PR) creates one capped order; <code>publish-target: pool</code> needs no node. Hunt is never run per PR &mdash; Dig only.</p>
+      <p class="dl-muted-links subtle">
+        <a href="./fuzz-guide.html#ci">CI guide</a> &middot;
+        <a href="https://github.com/jokeez/hackme-fuzz-action" target="_blank" rel="noreferrer">GitHub Action</a> &middot;
+        <a href="https://github.com/marketplace/actions/hackme-fuzz-dig" target="_blank" rel="noreferrer">Marketplace</a> &middot;
+        <a href="https://github.com/jokeez/hackme/tree/main/actions/fuzz" target="_blank" rel="noreferrer">Setup README</a>
+      </p>
+    </section>
+
     <section class="dl-section" id="local-node">
       <div class="panel-head">
         <p class="kicker" style="color:#00d1ff">B2B · Local node</p>
@@ -909,11 +935,7 @@ bash /opt/hackme/hackme_desktop_launch.sh
           (<code>127.0.0.1:8080</code> — not hackme.tech). Channel matches installers:
           <strong>0.1.0-rc20</strong>. Keep <em>both</em> binaries in one folder — <code>build</code> shells out to <code>hackme-fuzzing-build</code> beside it.
         </p>
-        <p class="subtle" style="margin-top:0.5rem">
-          No node to run? The <strong>GitHub Action</strong> can gate a guard on every pull request and
-          publish a Dig straight to the public pool from CI — paid from a prepaid wallet via a capped
-          delegate key, no node required. See <a href="/fuzz-guide.html#ci">the fuzz guide</a>.
-        </p>
+        <p class="subtle" style="margin-top:0.5rem">No node to run? Run Dig straight from CI &mdash; see <a href="#ci">Run Dig from GitHub Actions</a> above.</p>
       </div>
 
       <div class="dl-cli">
