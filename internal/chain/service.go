@@ -821,6 +821,24 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		}
 		nextMod = nm
 	}
+	if TxSetActiveForIndex(nextIdx) {
+		// At/above the tx-set activation height the block commits its transfer set: order the
+		// mempool candidates deterministically, carry the bodies in the block and fold the merkle
+		// root into the header hash (before signing). Below activation this is skipped and the
+		// fields stay empty, so hashes are unchanged.
+		pend, err := s.loadPendingTransfers(ctx, DefaultTransferMaxBatch)
+		if err != nil {
+			return nil, err
+		}
+		ordered := orderTransfersForBlock(pend)
+		set, err := encodeBlockTxSet(ordered)
+		if err != nil {
+			return nil, err
+		}
+		b.TxSet = set
+		b.TxSetRoot = txSetMerkleRoot(ordered)
+		b.SetHash()
+	}
 	if err := s.attachBlockSignature(b); err != nil {
 		return nil, err
 	}
@@ -1000,7 +1018,12 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 			return nil, err
 		}
 	}
-	if err := s.applyPendingTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+	if TxSetActiveForIndex(nextIdx) {
+		// Apply exactly the set committed in the block (verifies tx_set_root), not the local pool.
+		if err := s.applyCommittedBlockTransfers(ctx, tx, b); err != nil {
+			return nil, err
+		}
+	} else if err := s.applyPendingTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
 		return nil, err
 	}
 	if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
