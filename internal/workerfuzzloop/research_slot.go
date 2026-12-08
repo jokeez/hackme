@@ -156,7 +156,7 @@ func MaybeRunResearchSlot(ctx context.Context, run ResearchSlotRun) ResearchSlot
 	ns := poolfuzz.ResearchNamespaceForTarget(targetID)
 	cl := run.HTTPClient
 	if cl == nil {
-		cl = netutil.HTTPClientNoRedirect(HTTPTimeoutFromEnv())
+		cl = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 	}
 	accepted, findings, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
 		run.Claim.CampaignID, run.Claim.ItemID, ns, deltas, crashes, "libfuzzer", hunt.LibFuzzerVersionHint())

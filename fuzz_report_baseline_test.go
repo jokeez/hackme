@@ -32,6 +32,7 @@ func TestBaselineUsesPreviousCampaignOnTheSameTarget(t *testing.T) {
 	}
 	wasm := `{"wasm_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`
 	insert("older", "HMC-owner", wasm, 100)
+	insert("probe-same", "HMC-owner", wasm, 160)
 	insert("head", "HMC-owner", wasm, 200)
 	insert("other-owner", "HMC-other", wasm, 150)
 	insert("other-target", "HMC-owner", `{"upstream_target_id":"other"}`, 180)

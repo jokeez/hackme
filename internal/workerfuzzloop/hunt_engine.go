@@ -199,7 +199,7 @@ func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) 
 		ns := poolfuzz.ResearchNamespaceForTarget(cr.UpstreamTargetID)
 		cl := run.HTTPClient
 		if cl == nil {
-			cl = netutil.HTTPClientNoRedirect(HTTPTimeoutFromEnv())
+			cl = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 		}
 		_, findings, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
 			cr.CampaignID, cr.ItemID, ns, deltas, crashes, out.Engine, out.EngineVersion)
@@ -405,7 +405,7 @@ func fetchCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRe
 	}
 	cl := run.HTTPClient
 	if cl == nil {
-		cl = netutil.HTTPClientNoRedirect(15 * time.Second)
+		cl = netutil.HTTPClientPoolOriginDial(15 * time.Second)
 	}
 	res, err := cl.Do(req)
 	if err != nil {
@@ -510,7 +510,7 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 	}
 	cl := run.HTTPClient
 	if cl == nil {
-		cl = netutil.HTTPClientNoRedirect(15 * time.Second)
+		cl = netutil.HTTPClientPoolOriginDial(15 * time.Second)
 	}
 	res, err := cl.Do(req)
 	if err != nil {

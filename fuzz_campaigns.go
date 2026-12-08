@@ -2556,6 +2556,9 @@ func (a *app) previousOwnedCampaign(ctx context.Context, cur fuzzCampaign) (stri
 			return "", ""
 		}
 		c.Config = parseMapJSON(cfg)
+		if poolfuzz.IsInternalGateCampaign(c.ID, c.Title, c.OwnerRef, c.Config) {
+			continue
+		}
 		if got, _ := campaignLineageKey(c); got == key {
 			return c.ID, how
 		}
@@ -2705,6 +2708,7 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			return nil, err
 		}
 		f.Detail = parseMapJSON(detail)
+		f.ReproCmd = localiseRepro(f.ReproCmd)
 		findings = append(findings, f)
 		bySeverity[normalizeFindingSeverity(f.Severity)]++
 		byType[f.FindingType]++
