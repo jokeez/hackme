@@ -601,6 +601,7 @@
     let activeTag = "all";
     let query = "";
     let showMore = false;
+    let didHashScroll = false;
     try {
       const q = new URLSearchParams(window.location.search).get("tag");
       const n = normalizeTag(q);
@@ -648,12 +649,30 @@
       });
     }
 
-    function renderItem(it) {
+    function linkifyEscaped(escaped) {
+      return String(escaped || "").replace(/https?:\/\/[^\s<]+/g, (raw) => {
+        const url = raw.replace(/[),.;]+$/g, "");
+        const trail = raw.slice(url.length);
+        return `<a class="news-inline-link" href="${url}" target="_blank" rel="noreferrer">${url}</a>${trail}`;
+      });
+    }
+
+    function monthLabel(dateStr) {
+      const t = parseDateSafe(dateStr);
+      if (!t) return "";
+      return new Date(t).toLocaleDateString("en-GB", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+    }
+
+    function renderItem(it, featured) {
       const id = escapeHtml(it.id || "");
       const title = escapeHtml(it.title);
       const summary = escapeHtml(it.summary);
-      const impact = escapeHtml(it.impact);
-      const action = escapeHtml(it.action);
+      const impact = linkifyEscaped(escapeHtml(it.impact));
+      const action = linkifyEscaped(escapeHtml(it.action));
       const date = escapeHtml(it.date);
       const status = escapeHtml(it.status || "update");
       const tagsHtml = itemTags(it)
@@ -662,18 +681,25 @@
             `<button type="button" class="news-tag" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`
         )
         .join("");
+      const href = id ? `#${id}` : "";
+      const open = featured ? " open" : "";
       return `
-        <article class="news-card" id="${id}">
+        <article class="news-card${featured ? " news-card-feature" : ""}" id="${id}">
           <div class="news-head">
-            <h3 class="news-title">${title}</h3>
+            <div class="news-title-block">
+              <a class="news-permalink" href="${href}" aria-label="Link to this update">${date}</a>
+              <h3 class="news-title"><a href="${href}">${title}</a></h3>
+            </div>
             <span class="${statusClass(status)}">${status}</span>
           </div>
-          <p class="news-date">${date}</p>
           <p class="news-summary">${summary}</p>
-          <div class="news-meta">
-            <span><strong>Impact:</strong> ${impact}</span>
-            <span><strong>Action:</strong> ${action}</span>
-          </div>
+          <details class="news-details"${open}>
+            <summary>Impact and what to do</summary>
+            <div class="news-meta">
+              <p><strong>Impact.</strong> ${impact}</p>
+              <p><strong>Action.</strong> ${action}</p>
+            </div>
+          </details>
           <div class="news-tags">${tagsHtml}</div>
         </article>
       `;
@@ -700,14 +726,45 @@
 
     function renderList() {
       const filtered = items.filter(matches);
+      const countEl = document.getElementById("news-count");
+      if (countEl) {
+        countEl.textContent =
+          filtered.length === items.length
+            ? `${items.length} updates`
+            : `${filtered.length} of ${items.length}`;
+      }
+      const head = document.querySelector("#news-featured-wrap .panel-head h2");
+      const filteredView = activeTag !== "all" || query !== "";
+      if (head) head.textContent = filteredView ? "Top match" : "Featured update";
       if (featuredEl) {
-        featuredEl.innerHTML = filtered.length > 0 ? renderItem(filtered[0]) : "";
+        featuredEl.innerHTML = filtered.length > 0 ? renderItem(filtered[0], true) : "";
         bindCardTags(featuredEl);
       }
-      const listItems = filtered.slice(1);
-      listEl.innerHTML = listItems.map(renderItem).join("");
+      const wrap = document.getElementById("news-featured-wrap");
+      if (wrap) wrap.classList.toggle("hidden", filtered.length === 0);
+      let html = "";
+      let lastMonth = "";
+      filtered.slice(1).forEach((it) => {
+        const month = monthLabel(it.date);
+        if (month && month !== lastMonth) {
+          html += `<h3 class="news-month">${escapeHtml(month)}</h3>`;
+          lastMonth = month;
+        }
+        html += renderItem(it, false);
+      });
+      listEl.innerHTML = html;
       bindCardTags(listEl);
       if (emptyEl) emptyEl.classList.toggle("hidden", filtered.length > 0);
+      const hash = window.location.hash.replace(/^#/, "");
+      if (!didHashScroll && hash) {
+        didHashScroll = true;
+        const target = document.getElementById(hash);
+        if (target) {
+          const details = target.querySelector(".news-details");
+          if (details) details.open = true;
+          target.scrollIntoView({ block: "start" });
+        }
+      }
     }
 
     if (searchEl) {
