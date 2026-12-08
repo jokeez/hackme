@@ -24,6 +24,7 @@ import (
 const (
 	BlockTxTransfer    = "transfer_v1"
 	BlockTxHmsTransfer = "hms_transfer_v1"
+	BlockTxHmsMint     = "hms_mint_v1"
 	BlockTxOrderCreate = "order_create_v1"
 )
 

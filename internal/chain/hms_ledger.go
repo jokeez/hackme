@@ -359,6 +359,15 @@ func (s *Service) MintHMS(ctx context.Context, to string, amountUnits uint64, me
 	if !IsValidAddress(to) {
 		return "invalid_address", errors.New("to must be HMC- + 16 or 64 lowercase hex")
 	}
+	// At/above the economy activation height the admin path no longer mints directly: it only hands
+	// a candidate to the block, and the producer's committed set + applyHmsMintV1 do the issuance
+	// deterministically (cap + body idempotency checked there). Below the height, mint synchronously.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		if _, err := s.SubmitHmsMintV1(ctx, to, amountUnits, memo); err != nil {
+			return "hms_mint_enqueue_failed", err
+		}
+		return "", nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ec, _ := s.HMSEconomics(ctx)
