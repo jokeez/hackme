@@ -830,11 +830,20 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if err != nil {
 			return nil, err
 		}
-		// Tier 1: HMC transfers in step-2 order. HMS/SUP transfer tiers and other economy tiers
-		// are appended here as they land; the set is a typed BlockTx list under one root.
+		// Tier 1: HMC transfers in step-2 order. HMS/SUP transfer tiers come later; the set is a
+		// typed BlockTx list under one root.
 		tier, err := committedTransferTier(orderTransfersForBlock(pend))
 		if err != nil {
 			return nil, err
+		}
+		// At/above the economy activation height, append the economy tier (order_create, …) drained
+		// from the economy pool, ordered by tx_hash. Below it the economy tier is empty.
+		if EconomyInBlockActiveForIndex(nextIdx) {
+			econ, err := s.economyTier(ctx)
+			if err != nil {
+				return nil, err
+			}
+			tier = append(tier, econ...)
 		}
 		set, err := encodeCommittedSet(tier)
 		if err != nil {

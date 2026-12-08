@@ -106,6 +106,59 @@ func TestApplyCommittedBlockTxsMixed(t *testing.T) {
 	}
 }
 
+// TestAppendPoHBlockDrainsEconomyPool proves the producer drains the economy pool into the block:
+// with both activations forced on, an enqueued order_create rides in the mined block's committed set,
+// is booked at block time, and its pool entry is cleared.
+func TestAppendPoHBlockDrainsEconomyPool(t *testing.T) {
+	t.Setenv("HACKME_TXSET_ACTIVATION_HEIGHT", "1")
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
+	ResetTxSetActivationHeightForTest()
+	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetTxSetActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, _ := setupOrderService(t, 100_000_000_000)
+
+	hash, err := svc.SubmitOrderCreateV1(ctx, []byte(`{"id":"ord-ride","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`))
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	m, err := svc.PoHTargetMod(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, e := firstPoHHit(m)
+	b, err := svc.AppendPoHBlock(ctx, "HMC-node", n, e, 0, m, "")
+	if err != nil {
+		t.Fatalf("mine: %v", err)
+	}
+	if len(b.TxSet) != 1 {
+		t.Fatalf("block tx set = %d entries, want 1 (the order)", len(b.TxSet))
+	}
+	var bt BlockTx
+	if err := json.Unmarshal(b.TxSet[0], &bt); err != nil {
+		t.Fatal(err)
+	}
+	if bt.Kind != BlockTxOrderCreate {
+		t.Fatalf("committed entry kind = %q, want %q", bt.Kind, BlockTxOrderCreate)
+	}
+
+	var status string
+	var createdAt int64
+	if err := svc.db.QueryRowContext(ctx, `SELECT status, created_at FROM tasks WHERE id='ord-ride'`).Scan(&status, &createdAt); err != nil {
+		t.Fatalf("order not booked: %v", err)
+	}
+	if status != TaskStatusOpen || createdAt != b.Timestamp {
+		t.Fatalf("order row: status=%q created=%d want open/%d", status, createdAt, b.Timestamp)
+	}
+	var poolN int
+	_ = svc.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM economy_pool WHERE tx_hash=? AND status='pending'`, hash).Scan(&poolN)
+	if poolN != 0 {
+		t.Fatalf("economy_pool still has the pending entry after inclusion (n=%d)", poolN)
+	}
+}
+
 // TestCommittedSetRootTransferContinuity confirms the typed committed-set root equals the step-2
 // transfer-set root for a transfer-only set (merkle leaf stays each tx's identity hash), so the
 // format change does not alter the header hash of a transfer-only block.

@@ -66,6 +66,42 @@ func committedTransferTier(ordered []pendingTransfer) ([]BlockTx, error) {
 	return out, nil
 }
 
+// defaultEconomyTxMaxBatch caps how many pending economy txs a block drains.
+const defaultEconomyTxMaxBatch = 512
+
+// loadPendingEconomyTxs reads pending economy pool entries as typed envelopes (producer side). The
+// caller tiers/orders them; this just decodes kind+body.
+func (s *Service) loadPendingEconomyTxs(ctx context.Context, limit int) ([]BlockTx, error) {
+	if limit <= 0 {
+		limit = defaultEconomyTxMaxBatch
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT kind, body_json FROM economy_pool WHERE status='pending' LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BlockTx
+	for rows.Next() {
+		var kind, body string
+		if err := rows.Scan(&kind, &body); err != nil {
+			return nil, err
+		}
+		out = append(out, BlockTx{Kind: kind, Body: json.RawMessage(body)})
+	}
+	return out, rows.Err()
+}
+
+// economyTier returns the pending economy txs ordered deterministically (tx_hash ASC) — the tier
+// after the HMC/HMS/SUP transfer tiers in the committed set.
+func (s *Service) economyTier(ctx context.Context) ([]BlockTx, error) {
+	econ, err := s.loadPendingEconomyTxs(ctx, defaultEconomyTxMaxBatch)
+	if err != nil {
+		return nil, err
+	}
+	return orderBlockTxs(econ), nil
+}
+
 // encodeCommittedSet serializes the ordered typed set into block.TxSet (nil for empty, so TxSet
 // stays omitempty and an empty set keeps the legacy header hash).
 func encodeCommittedSet(ordered []BlockTx) ([]json.RawMessage, error) {
@@ -137,8 +173,21 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 			}
 			continue
 		}
-		if _, _, err := s.applyEconomyBlockTx(ctx, tx, b.Index, b.Timestamp, bt); err != nil {
+		applied, rej, err := s.applyEconomyBlockTx(ctx, tx, b.Index, b.Timestamp, bt)
+		if err != nil {
 			return err
+		}
+		// Clear the producer's local pool entry for this committed tx (no-op on a follower that
+		// never held it): drop it when booked, mark it rejected otherwise so it is not re-drained.
+		idh := bt.HashHex()
+		if applied {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM economy_pool WHERE tx_hash=?`, idh); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, `UPDATE economy_pool SET status='rejected', reject_code=? WHERE tx_hash=?`, rej, idh); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
