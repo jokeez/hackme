@@ -239,8 +239,9 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 }
 
 // circulatingUnits returns every HMC unit that exists and is owed to somebody:
-// the sum of account balances plus the order escrow the chain holds against paid
-// campaigns. This is the quantity scripts/check_invariants.sh reconciles against
+// the sum of account balances plus every escrow pool the chain holds against paid
+// orders, campaigns and HMS market storage. This is the quantity
+// scripts/check_invariants.sh reconciles against
 // the mint and burn counters, so the published figure and the hourly invariant
 // now agree on what "circulating" means.
 func (s *Service) circulatingUnits(ctx context.Context, q queryRowContext) (uint64, error) {
@@ -260,7 +261,14 @@ func (s *Service) circulatingUnits(ctx context.Context, q queryRowContext) (uint
 	if err != nil {
 		return 0, err
 	}
-	return uint64(balance) + escrowUnits + campaignUnits, nil
+	// The HMS market escrow pool holds HMC paid for pending market storage. Like the
+	// order and campaign pools it is coin that exists and is owed, so it belongs in
+	// circulating; omitting it would read as supply drift the moment that path is used.
+	hmsEscrowUnits, err := s.metaUint(ctx, q, metaHMSMarketEscrowUnits, 0)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(balance) + escrowUnits + campaignUnits + hmsEscrowUnits, nil
 }
 
 // openCampaignEscrowUnits is the HMC this chain holds for campaigns that have

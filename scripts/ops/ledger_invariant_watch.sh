@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hourly guard on the one quantity a coin cannot afford to have drift:
 #
-#   K = sum(accounts.balance_units) + econ_order_escrow_units - (minted - burned)
+#   K = balances + order escrow + open campaign escrow + hms market escrow - (minted - burned)
 #
 # K is constant on a healthy ledger — every mint and every burn is matched in the accounts,
 # and opening an order only moves HMC between an account and the escrow counter. If K moves,
