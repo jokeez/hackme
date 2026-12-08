@@ -194,6 +194,44 @@ func (s *Service) priceOrderCreateV1(ctx context.Context, manifestJSON []byte) (
 // SubmitOrderCreateV1 prices + admits an order and enqueues it into the economy pool. It mutates no
 // balance/escrow state; the booking happens when a block includes the tx and applyOrderCreateV1 runs.
 // Returns the pool tx hash. Reached only on the economy-in-block path.
+// submitOrderCreateInBlock is the API create path at/above the economy activation height: it prices +
+// admits + enqueues the order into the economy pool (booked when the producer includes it) and returns
+// an InsertOrderResult built from the priced body with a projected post-book balance. The order is
+// pending until the next block, so ExpiresAtUnix (measured from block time) is left for the applier.
+func (s *Service) submitOrderCreateInBlock(ctx context.Context, manifestJSON []byte) (*InsertOrderResult, error) {
+	body, err := s.priceOrderCreateV1(ctx, manifestJSON)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.SubmitOrderCreateV1(ctx, manifestJSON); err != nil {
+		return nil, err
+	}
+	var balUnits uint64
+	s.mu.Lock()
+	err = s.db.QueryRowContext(ctx, `SELECT balance_units FROM wallet WHERE id=1`).Scan(&balUnits)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	after := balUnits
+	if after >= body.TotalDebitUnits {
+		after -= body.TotalDebitUnits
+	} else {
+		after = 0
+	}
+	return &InsertOrderResult{
+		ID:            body.ID,
+		PayerRef:      body.PayerRef,
+		PrepaidHMC:    body.PrepaidHMC,
+		OrderFeeHMC:   UnitsToHMC(body.OrderFeeUnits),
+		TotalDebitHMC: UnitsToHMC(body.TotalDebitUnits),
+		BurnHMC:       UnitsToHMC(body.BurnUnitsV1),
+		BalanceAfter:  UnitsToHMC(after),
+		Fee:           body.FeeV2,
+		TTLSeconds:    body.TTLSeconds,
+	}, nil
+}
+
 func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) (string, error) {
 	body, err := s.priceOrderCreateV1(ctx, manifestJSON)
 	if err != nil {

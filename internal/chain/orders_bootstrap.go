@@ -54,6 +54,14 @@ func (s *Service) BootstrapOrdersSpendable(ctx context.Context, nodeAddr string,
 		}
 	}
 
+	// At/above the economy activation height the starter credit is suppressed: it is an out-of-band
+	// treasury->wallet move, and above the height every canonical HMC move rides in a block. Its
+	// pre-height effect is already captured in committed state (user decision: "после высоты его
+	// гасят"). In production starterHMC is 0, so this is a no-op there regardless.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		return 0, nil
+	}
+
 	if starterHMC <= 0 {
 		return 0, nil
 	}
