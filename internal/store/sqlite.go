@@ -347,6 +347,18 @@ func migrateTransferLedger(db *sql.DB) error {
 			status TEXT NOT NULL DEFAULT 'pending',
 			reject_code TEXT NOT NULL DEFAULT ''
 		)`,
+		// Shadow observation for the tx-in-block migration (issue #2, phase 1): per block, the
+		// deterministic committed order + merkle root vs the order actually applied from the local
+		// mempool. Written only when HACKME_TXSET_SHADOW=1; changes no consensus state.
+		`CREATE TABLE IF NOT EXISTS txset_shadow (
+			block_index INTEGER PRIMARY KEY,
+			block_hash TEXT NOT NULL,
+			det_root TEXT NOT NULL,
+			det_hashes TEXT NOT NULL,
+			applied_hashes TEXT NOT NULL,
+			diverged INTEGER NOT NULL DEFAULT 0,
+			created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+		)`,
 		`CREATE TABLE IF NOT EXISTS tx_history (
 			tx_hash TEXT PRIMARY KEY,
 			tx_json TEXT NOT NULL,

@@ -1,8 +1,10 @@
 package chain
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"sort"
 	"strconv"
@@ -114,4 +116,44 @@ func txSetMerkleRoot(ordered []pendingTransfer) string {
 		level = next
 	}
 	return hex.EncodeToString(level[0])
+}
+
+// recordTxSetShadow writes one observation row per block: the deterministic committed order and
+// merkle root over the transfers this node applied, alongside the order it actually applied them in
+// from its local mempool. diverged=1 means the apply order was not already the deterministic order
+// (a precursor to a cross-node outcome difference under tight balances/nonces). It mutates only the
+// observation table, never consensus state, and is called only when TxSetShadowEnabled().
+//
+// applied holds the pendingTransfer items in the order they were actually applied this block.
+func (s *Service) recordTxSetShadow(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, applied []pendingTransfer) error {
+	appliedHashes := make([]string, len(applied))
+	for i, p := range applied {
+		appliedHashes[i] = p.hash
+	}
+	det := orderTransfersForBlock(applied)
+	detHashes := make([]string, len(det))
+	for i, p := range det {
+		detHashes[i] = p.hash
+	}
+	diverged := 0
+	if len(detHashes) != len(appliedHashes) {
+		diverged = 1
+	} else {
+		for i := range detHashes {
+			if detHashes[i] != appliedHashes[i] {
+				diverged = 1
+				break
+			}
+		}
+	}
+	detJSON, _ := json.Marshal(detHashes)
+	appliedJSON, _ := json.Marshal(appliedHashes)
+	_, err := txq.ExecContext(ctx,
+		`INSERT INTO txset_shadow (block_index, block_hash, det_root, det_hashes, applied_hashes, diverged, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, strftime('%s','now'))
+		 ON CONFLICT(block_index) DO UPDATE SET block_hash=excluded.block_hash, det_root=excluded.det_root,
+		   det_hashes=excluded.det_hashes, applied_hashes=excluded.applied_hashes,
+		   diverged=excluded.diverged, created_at=excluded.created_at`,
+		blockIndex, blockHash, txSetMerkleRoot(det), string(detJSON), string(appliedJSON), diverged)
+	return err
 }

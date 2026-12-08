@@ -842,6 +842,8 @@ func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecCon
 		return err
 	}
 	devAddr := DevFeeAddress
+	shadow := TxSetShadowEnabled()
+	var shadowApplied []pendingTransfer
 	for _, item := range pool {
 		code := ""
 		if !hmcApplyBypassValidate {
@@ -952,6 +954,13 @@ func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecCon
 		if _, err := txq.ExecContext(ctx, `DELETE FROM tx_pool WHERE tx_hash=?`, item.hash); err != nil {
 			return err
 		}
+		if shadow {
+			shadowApplied = append(shadowApplied, item)
+		}
+	}
+	if shadow {
+		// Observation only: a shadow-table write must never roll back a real block.
+		_ = s.recordTxSetShadow(ctx, txq, blockIndex, blockHash, shadowApplied)
 	}
 	return nil
 }
