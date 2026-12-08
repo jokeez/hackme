@@ -227,14 +227,23 @@ func TestNoteLeaseProvenBoundToOwnerAndClearedOnTransfer(t *testing.T) {
 	// claimOnePendingInCampaign requires harness for Hunt — use Dig-style property instead.
 	_, _ = db.Exec(`UPDATE fuzz_campaigns SET campaign_type='property', config_json=? WHERE id=?`,
 		`{"pool_distributed":true,"check_semantics":"detector","wasm_check_hex":"0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b"}`, cid)
+	// A predecessor proved a crash on this pending row (durable column + memory
+	// track). The finding is honored out of band via fuzz_findings; the successor
+	// must NOT inherit it into a shard PayRun.
+	_, _ = db.Exec(`UPDATE fuzz_work_items SET hunt_proven_crashes=3 WHERE id=?`, itemID)
+	noteLeaseProven(cid, itemID, 0, 0, 3, hunt.EngineLibFuzzer, "stale")
 	work, ok, err := svc.claimOnePendingInCampaign(ctx, "bob", cid, now+10)
 	if err != nil || !ok {
 		t.Fatalf("claim successor: ok=%v err=%v", ok, err)
 	}
-	_ = db.QueryRow(`SELECT hunt_proven_edges, hunt_proven_seeds FROM fuzz_work_items WHERE id=?`, work.ItemID).
-		Scan(&edges, &seeds)
-	if edges != 0 || seeds != 0 {
-		t.Fatalf("successor lease must zero prove: edges=%d seeds=%d", edges, seeds)
+	var crashes int
+	_ = db.QueryRow(`SELECT hunt_proven_edges, hunt_proven_seeds, hunt_proven_crashes FROM fuzz_work_items WHERE id=?`, work.ItemID).
+		Scan(&edges, &seeds, &crashes)
+	if edges != 0 || seeds != 0 || crashes != 0 {
+		t.Fatalf("successor lease must zero prove: edges=%d seeds=%d crashes=%d", edges, seeds, crashes)
+	}
+	if peekLeaseProven(cid, itemID).CrashesOK != 0 {
+		t.Fatal("successor claim must clear the predecessor crash from the memory track")
 	}
 }
 

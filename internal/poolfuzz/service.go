@@ -1297,13 +1297,16 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 				continue
 			}
 			leaseSec := leaseSecondsForConfig(cfg)
-			// Seeds and edges belong to the previous lease. A proved crash does not.
-			if e.crashes <= 0 && peekLeaseProven(e.camp, int64(e.id)).CrashesOK <= 0 {
-				clearLeaseProven(e.camp, int64(e.id))
-			}
+			// A new lease starts with zero prove — seeds, edges AND crashes. The
+			// crash FINDING is honored out of band (recorded in fuzz_findings when
+			// proven, paid to its finder by the deferred-bounty flush), so it must
+			// not ride the work item into a successor's shard PayRun. Keeping it let
+			// the next worker on the row collect a full PayRun for a predecessor's
+			// crash (audit). Force-complete still reads a crash kept on a row that
+			// stays pending; only a re-lease to a new worker clears it.
 			res, err := s.DB.ExecContext(ctx,
 				`UPDATE fuzz_work_items SET status='leased', lease_owner=?, lease_until=?, updated_at=?,
-				     hunt_proven_seeds=0, hunt_proven_edges=0,
+				     hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
 				     hunt_proven_engine='', hunt_proven_engine_ver=''
 				 WHERE id=? AND campaign_id=? AND status='leased' AND lease_until < ?`,
 				workerID, now+leaseSec, now, int64(e.id), e.camp, now)
@@ -1314,6 +1317,7 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 			if aff == 0 {
 				continue
 			}
+			clearLeaseProven(e.camp, int64(e.id))
 			s.clearEmptyClaimCache()
 			work, err := s.buildClaimedWork(ctx, e.camp, int64(e.id), e.inputN, cfg, workerID)
 			if err != nil {
@@ -1493,7 +1497,7 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET status='leased', lease_owner=?, lease_until=?, updated_at=?,
-		       hunt_proven_seeds=0, hunt_proven_edges=0,
+		       hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
 		       hunt_proven_engine='', hunt_proven_engine_ver=''
 		 WHERE id = (
 		   SELECT id FROM fuzz_work_items
@@ -1519,6 +1523,10 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 	if err != nil {
 		return out, false, err
 	}
+	// Drop any in-memory prove track from the previous owner so this fresh lease
+	// cannot inherit a predecessor's crash into its shard PayRun (the DB columns
+	// were already zeroed in the claim UPDATE above).
+	clearLeaseProven(campaignID, itemID)
 	s.clearEmptyClaimCache()
 	work, err := s.buildClaimedWork(ctx, campaignID, itemID, inputN, cfg, workerID)
 	if err != nil {
