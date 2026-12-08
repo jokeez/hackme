@@ -264,7 +264,7 @@ func (s *Service) ImportPoHBlock(ctx context.Context, b *block.Block) error {
 	if TxSetActiveForIndex(b.Index) {
 		// Follower/resync applies exactly the block's committed set (verifies tx_set_root), not its
 		// own mempool; a root mismatch (ErrTxSetRootMismatch) rejects the block.
-		if err := s.applyCommittedBlockTransfers(ctx, tx, b); err != nil {
+		if err := s.applyCommittedBlockTxs(ctx, tx, b); err != nil {
 			return err
 		}
 	} else if err := s.applyPendingTransfers(ctx, tx, b.Index, b.Hash); err != nil {

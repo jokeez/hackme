@@ -830,13 +830,22 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if err != nil {
 			return nil, err
 		}
-		ordered := orderTransfersForBlock(pend)
-		set, err := encodeBlockTxSet(ordered)
+		// Tier 1: HMC transfers in step-2 order. HMS/SUP transfer tiers and other economy tiers
+		// are appended here as they land; the set is a typed BlockTx list under one root.
+		tier, err := committedTransferTier(orderTransfersForBlock(pend))
+		if err != nil {
+			return nil, err
+		}
+		set, err := encodeCommittedSet(tier)
+		if err != nil {
+			return nil, err
+		}
+		root, err := committedSetRoot(tier)
 		if err != nil {
 			return nil, err
 		}
 		b.TxSet = set
-		b.TxSetRoot = txSetMerkleRoot(ordered)
+		b.TxSetRoot = root
 		b.SetHash()
 	}
 	if err := s.attachBlockSignature(b); err != nil {
@@ -1019,8 +1028,8 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		}
 	}
 	if TxSetActiveForIndex(nextIdx) {
-		// Apply exactly the set committed in the block (verifies tx_set_root), not the local pool.
-		if err := s.applyCommittedBlockTransfers(ctx, tx, b); err != nil {
+		// Apply exactly the typed set committed in the block (verifies tx_set_root), not the local pool.
+		if err := s.applyCommittedBlockTxs(ctx, tx, b); err != nil {
 			return nil, err
 		}
 	} else if err := s.applyPendingTransfers(ctx, tx, nextIdx, b.Hash); err != nil {

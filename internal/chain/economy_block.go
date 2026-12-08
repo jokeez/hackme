@@ -108,34 +108,9 @@ func orderBlockTxs(set []BlockTx) []BlockTx {
 // intentionally the same scheme as txSetMerkleRoot (0x00 leaf / 0x01 node, odd duplicated, empty
 // set -> ""). Leaves are each tx's canonical hash.
 func blockTxMerkleRoot(ordered []BlockTx) string {
-	if len(ordered) == 0 {
-		return ""
+	hashes := make([]string, len(ordered))
+	for i, t := range ordered {
+		hashes[i] = t.HashHex()
 	}
-	level := make([][]byte, 0, len(ordered))
-	for _, t := range ordered {
-		raw, err := hex.DecodeString(t.HashHex())
-		if err != nil || len(raw) == 0 {
-			h := sha256.Sum256([]byte(t.HashHex()))
-			raw = h[:]
-		}
-		leaf := sha256.Sum256(append([]byte{0x00}, raw...))
-		level = append(level, leaf[:])
-	}
-	for len(level) > 1 {
-		next := make([][]byte, 0, (len(level)+1)/2)
-		for i := 0; i < len(level); i += 2 {
-			right := level[i]
-			if i+1 < len(level) {
-				right = level[i+1]
-			}
-			buf := make([]byte, 0, 1+len(level[i])+len(right))
-			buf = append(buf, 0x01)
-			buf = append(buf, level[i]...)
-			buf = append(buf, right...)
-			node := sha256.Sum256(buf)
-			next = append(next, node[:])
-		}
-		level = next
-	}
-	return hex.EncodeToString(level[0])
+	return merkleRootHex(hashes)
 }
