@@ -452,6 +452,48 @@ func coordinatorURLIsLoopback(base string) bool {
 
 var coordCurlFallbackSem = make(chan struct{}, 3)
 
+// curlHeaderConfig writes request headers to a 0600 curl --config file so secrets
+// (e.g. X-Hackme-Admin-Token) never land in argv / /proc/<pid>/cmdline. It returns the
+// args to append ("--config <path>") and a cleanup func; with no usable header it
+// returns nil args and a no-op cleanup.
+func curlHeaderConfig(headers map[string]string) ([]string, func(), error) {
+	noop := func() {}
+	var b strings.Builder
+	n := 0
+	for k, v := range headers {
+		if strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
+			continue
+		}
+		esc := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(k + ": " + v)
+		b.WriteString("header = \"" + esc + "\"\n")
+		n++
+	}
+	if n == 0 {
+		return nil, noop, nil
+	}
+	f, err := os.CreateTemp("", "hackme-curlhdr-*.cfg")
+	if err != nil {
+		return nil, noop, err
+	}
+	path := f.Name()
+	cleanup := func() { _ = os.Remove(path) }
+	if cerr := f.Chmod(0o600); cerr != nil {
+		_ = f.Close()
+		cleanup()
+		return nil, noop, cerr
+	}
+	if _, werr := f.WriteString(b.String()); werr != nil {
+		_ = f.Close()
+		cleanup()
+		return nil, noop, werr
+	}
+	if cerr := f.Close(); cerr != nil {
+		cleanup()
+		return nil, noop, cerr
+	}
+	return []string{"--config", path}, cleanup, nil
+}
+
 func fetchJSONViaCurl(ctx context.Context, u string, headers map[string]string) (map[string]any, error) {
 	return fetchJSONViaCurlMax(ctx, u, headers, 8)
 }
@@ -472,12 +514,12 @@ func fetchJSONViaCurlMax(ctx context.Context, u string, headers map[string]strin
 		return nil, fmt.Errorf("curl fallback busy (too many concurrent coordinator fallbacks)")
 	}
 	args := []string{"--max-time", strconv.Itoa(maxTimeSec), "-sS"}
-	for k, v := range headers {
-		if strings.TrimSpace(k) == "" {
-			continue
-		}
-		args = append(args, "-H", k+": "+v)
+	hdrArgs, hdrCleanup, herr := curlHeaderConfig(headers)
+	if herr != nil {
+		return nil, herr
 	}
+	defer hdrCleanup()
+	args = append(args, hdrArgs...)
 	args = append(args, u)
 	cmd := exec.CommandContext(ctx, "curl", args...)
 	out, err := cmd.Output()
@@ -544,17 +586,22 @@ func postJSONViaCurl(ctx context.Context, targetURL string, jsonBody []byte, ext
 	if err := tmp.Close(); err != nil {
 		return 0, nil, err
 	}
-	curlArgs := []string{"--max-time", "12", "-sS", "-X", "POST",
-		"-H", "Content-Type: application/json",
-	}
+	hdrs := map[string]string{"Content-Type": "application/json"}
 	if len(extraHeaders) > 0 && extraHeaders[0] != nil {
 		for k, v := range extraHeaders[0] {
 			if strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
 				continue
 			}
-			curlArgs = append(curlArgs, "-H", k+": "+v)
+			hdrs[k] = v
 		}
 	}
+	hdrArgs, hdrCleanup, herr := curlHeaderConfig(hdrs)
+	if herr != nil {
+		return 0, nil, herr
+	}
+	defer hdrCleanup()
+	curlArgs := []string{"--max-time", "12", "-sS", "-X", "POST"}
+	curlArgs = append(curlArgs, hdrArgs...)
 	curlArgs = append(curlArgs, "--data-binary", "@"+tmpPath, "-w", "\n%{http_code}", targetURL)
 	cmd := exec.CommandContext(ctx, "curl", curlArgs...)
 	out, err := cmd.Output()
