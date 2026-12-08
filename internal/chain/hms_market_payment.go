@@ -49,6 +49,12 @@ func (s *Service) PayHMSStorageMarket(ctx context.Context, label string, sizeByt
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	quoteHash = strings.TrimSpace(q.QuoteHash)
 
+	// At/above the economy activation height the payment is committed in a block: enqueue a priced
+	// candidate (applyHmsMarketPayV1 books it) rather than debiting out-of-band here.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		return s.SubmitHmsMarketPayV1(ctx, label, sizeBytes, retentionDays, quoteHash, idempotencyKey)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
