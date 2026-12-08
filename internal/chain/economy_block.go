@@ -22,7 +22,8 @@ import (
 // Block transaction kinds. transfer_v1 is the step-2 transfer; the rest are the economy operations
 // that step 3 moves on-chain. Kinds are added here as their appliers land (later increments).
 const (
-	BlockTxTransfer = "transfer_v1"
+	BlockTxTransfer    = "transfer_v1"
+	BlockTxOrderCreate = "order_create_v1"
 )
 
 // defaultEconomyInBlockActivationHeight is a far-ahead sentinel: economy-in-block is OFF until an
