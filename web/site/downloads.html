@@ -626,8 +626,7 @@
       <p class="kicker">Downloads · channel live</p>
       <h1>Install the network node</h1>
       <p class="dl-hero-lead">
-        Channel <strong id="dl-release-ver">0.1.0-rc20</strong>
-        — always verify SHA256 ·
+        Channel <strong id="dl-release-ver">0.1.0-rc20</strong> ·
         <a id="dl-github-release" href="https://github.com/jokeez/hackme/releases/tag/0.1.0-rc20" target="_blank" rel="noreferrer">GitHub 0.1.0-rc20</a>
       </p>
       <div class="dl-signal" aria-label="Release facts">
@@ -860,8 +859,10 @@ bash /opt/hackme/hackme_desktop_launch.sh
         <li><strong>CPU</strong> — always available; lower GH/s than GPU class above.</li>
         <li><strong>Hunt</strong> — coverage engines (libFuzzer / AFL++) need <strong>Linux + bubblewrap</strong>. Windows ships Dig/Orders; Hunt isolation is not a Windows path today.</li>
       </ul>
-      <p class="table-scroll-hint muted">Swipe table on mobile</p>
-      <div class="table-wrap table-wrap--scroll" style="margin-top:0.75rem">
+      <details class="dev-details" style="margin-top:0.85rem">
+        <summary>GPU hashrate matrix — 7 configs (burn / pool GH/s)</summary>
+        <p class="table-scroll-hint muted" style="margin-top:0.5rem">Swipe table on mobile</p>
+        <div class="table-wrap table-wrap--scroll" style="margin-top:0.5rem">
         <table class="pool-table pool-table--wrap">
           <thead>
             <tr><th>Series</th><th>Config</th><th>Burn GH/s</th><th>Pool GH/s</th><th>Backend</th></tr>
@@ -876,7 +877,8 @@ bash /opt/hackme/hackme_desktop_launch.sh
             <tr><td>AMD</td><td>1× RX 580 2048SP</td><td>~0.80–0.84</td><td>~0.94</td><td>opencl</td></tr>
           </tbody>
         </table>
-      </div>
+        </div>
+      </details>
     </section>
 
     <section class="dl-section" id="ci">
