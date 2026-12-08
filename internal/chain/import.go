@@ -273,8 +273,12 @@ func (s *Service) ImportPoHBlock(ctx context.Context, b *block.Block) error {
 	if err := s.applyPendingSupTransfers(ctx, tx, b.Index, b.Hash); err != nil {
 		return err
 	}
-	if err := s.applyPendingHmsTransfers(ctx, tx, b.Index, b.Hash); err != nil {
-		return err
+	// HMS transfers arrive in the committed set at/above the tx-set activation height; drain the
+	// local HMS pool only below it (SUP still drains locally until its own tier lands).
+	if !TxSetActiveForIndex(b.Index) {
+		if err := s.applyPendingHmsTransfers(ctx, tx, b.Index, b.Hash); err != nil {
+			return err
+		}
 	}
 
 	// Advance target mod using the imported block's timestamp (matches AppendPoHBlock retarget).

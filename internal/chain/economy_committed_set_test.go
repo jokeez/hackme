@@ -159,6 +159,52 @@ func TestAppendPoHBlockDrainsEconomyPool(t *testing.T) {
 	}
 }
 
+// TestAppendPoHBlockCarriesHmsTransfer proves tier 2: with the tx-set activation forced on, a
+// submitted HMS transfer rides in the mined block's committed set (kind hms_transfer_v1), settles
+// HMS balances through the committed path (not the gated local pool drain), and clears the pool.
+func TestAppendPoHBlockCarriesHmsTransfer(t *testing.T) {
+	t.Setenv("HACKME_TXSET_ACTIVATION_HEIGHT", "1")
+	ResetTxSetActivationHeightForTest()
+	defer ResetTxSetActivationHeightForTest()
+	ctx := context.Background()
+	svc, addr, priv := hmsSettleWallet(t)
+
+	pubR, _, _ := ed25519.GenerateKey(rand.Reader)
+	addrR, _ := addressFromPubKeyHex(hex.EncodeToString(pubR))
+	tx := hmsSettleTx(t, svc, addr, addrR, HMSToUnits(1), 0, priv)
+	if txHash, _, err := svc.SubmitHmsTransferTx(ctx, tx); err != nil || txHash == "" {
+		t.Fatalf("submit hms: hash=%q err=%v", txHash, err)
+	}
+
+	m, err := svc.PoHTargetMod(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, e := firstPoHHit(m)
+	b, err := svc.AppendPoHBlock(ctx, "HMC-node", n, e, 0, m, "")
+	if err != nil {
+		t.Fatalf("mine: %v", err)
+	}
+	if len(b.TxSet) != 1 {
+		t.Fatalf("block tx set = %d entries, want 1 (the HMS transfer)", len(b.TxSet))
+	}
+	var bt BlockTx
+	_ = json.Unmarshal(b.TxSet[0], &bt)
+	if bt.Kind != BlockTxHmsTransfer {
+		t.Fatalf("committed entry kind = %q, want %q", bt.Kind, BlockTxHmsTransfer)
+	}
+	var balR uint64
+	_ = svc.db.QueryRowContext(ctx, `SELECT COALESCE(balance_hms_units,0) FROM accounts WHERE address=?`, addrR).Scan(&balR)
+	if balR != HMSToUnits(1) {
+		t.Fatalf("hms receiver = %d, want %d", balR, HMSToUnits(1))
+	}
+	var poolN int
+	_ = svc.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM hms_tx_pool WHERE status='pending'`).Scan(&poolN)
+	if poolN != 0 {
+		t.Fatalf("hms pool still has %d pending after inclusion", poolN)
+	}
+}
+
 // TestCommittedSetRootTransferContinuity confirms the typed committed-set root equals the step-2
 // transfer-set root for a transfer-only set (merkle leaf stays each tx's identity hash), so the
 // format change does not alter the header hash of a transfer-only block.

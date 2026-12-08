@@ -836,6 +836,13 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if err != nil {
 			return nil, err
 		}
+		// Tier 2: HMS transfers (own fee DESC, tx_hash ASC). Carried at/above the tx-set activation
+		// height so HMS stops being block-triggered-only like HMC transfers did in step 2.
+		hmsTier, err := s.hmsTransferTier(ctx)
+		if err != nil {
+			return nil, err
+		}
+		tier = append(tier, hmsTier...)
 		// At/above the economy activation height, append the economy tier (order_create, …) drained
 		// from the economy pool, ordered by tx_hash. Below it the economy tier is empty.
 		if EconomyInBlockActiveForIndex(nextIdx) {
@@ -1047,8 +1054,12 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 	if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
 		return nil, err
 	}
-	if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
-		return nil, err
+	// HMS transfers are carried in the committed set at/above the tx-set activation height; drain the
+	// local HMS pool only below it (SUP still drains locally until its own tier lands).
+	if !TxSetActiveForIndex(nextIdx) {
+		if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+			return nil, err
+		}
 	}
 	nextModStr := strconv.FormatUint(nextMod, 10)
 	if _, err := tx.ExecContext(ctx,

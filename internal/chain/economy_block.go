@@ -23,6 +23,7 @@ import (
 // that step 3 moves on-chain. Kinds are added here as their appliers land (later increments).
 const (
 	BlockTxTransfer    = "transfer_v1"
+	BlockTxHmsTransfer = "hms_transfer_v1"
 	BlockTxOrderCreate = "order_create_v1"
 )
 

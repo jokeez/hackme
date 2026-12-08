@@ -26,14 +26,22 @@ import (
 
 // committedTxIdentity returns the canonical identity hash of a committed entry (the merkle leaf).
 func committedTxIdentity(bt BlockTx) (string, error) {
-	if bt.Kind == BlockTxTransfer {
+	switch bt.Kind {
+	case BlockTxTransfer:
 		var tx TransferTx
 		if err := json.Unmarshal(bt.Body, &tx); err != nil {
 			return "", fmt.Errorf("committed set: transfer body: %w", err)
 		}
 		return tx.HashHex()
+	case BlockTxHmsTransfer:
+		var tx HmsTransferTx
+		if err := json.Unmarshal(bt.Body, &tx); err != nil {
+			return "", fmt.Errorf("committed set: hms transfer body: %w", err)
+		}
+		return tx.HashHex()
+	default:
+		return bt.HashHex(), nil
 	}
-	return bt.HashHex(), nil
 }
 
 // committedSetRoot is the merkle root over the ordered set's identity hashes (shared scheme).
@@ -64,6 +72,29 @@ func committedTransferTier(ordered []pendingTransfer) ([]BlockTx, error) {
 		out = append(out, BlockTx{Kind: BlockTxTransfer, Body: body})
 	}
 	return out, nil
+}
+
+// committedHmsTransferTier wraps HMS transfers (ordered fee DESC, tx_hash ASC) as hms_transfer_v1
+// envelopes — tier 2 of the committed set.
+func committedHmsTransferTier(ordered []pendingHms) ([]BlockTx, error) {
+	out := make([]BlockTx, 0, len(ordered))
+	for _, p := range ordered {
+		body, err := json.Marshal(p.tx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, BlockTx{Kind: BlockTxHmsTransfer, Body: body})
+	}
+	return out, nil
+}
+
+// hmsTransferTier loads + orders the pending HMS transfers for the committed set (producer side).
+func (s *Service) hmsTransferTier(ctx context.Context) ([]BlockTx, error) {
+	pool, err := s.loadPendingHmsForBlock(ctx, DefaultHMSTransferMaxBatch)
+	if err != nil {
+		return nil, err
+	}
+	return committedHmsTransferTier(orderHmsTransfersForBlock(pool))
 }
 
 // defaultEconomyTxMaxBatch caps how many pending economy txs a block drains.
@@ -158,6 +189,8 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 		return err
 	}
 	devAddr := DevFeeAddress
+	hmsTreasury := ""
+	hmsTreasuryLoaded := false
 	for _, bt := range items {
 		if bt.Kind == BlockTxTransfer {
 			var txv TransferTx
@@ -169,6 +202,25 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 				return err
 			}
 			if _, err := s.applyTransferItem(ctx, tx, b.Index, b.Hash, pendingTransfer{hash: h, tx: txv}, walletAddr, devAddr); err != nil {
+				return err
+			}
+			continue
+		}
+		if bt.Kind == BlockTxHmsTransfer {
+			var txv HmsTransferTx
+			if err := json.Unmarshal(bt.Body, &txv); err != nil {
+				return fmt.Errorf("committed set: hms transfer body: %w", err)
+			}
+			h, err := txv.HashHex()
+			if err != nil {
+				return err
+			}
+			if !hmsTreasuryLoaded {
+				hmsTreasury, _ = s.hmsTreasuryAddress(ctx, tx)
+				hmsTreasuryLoaded = true
+			}
+			// applyHmsTransferItem manages its own hms_tx_pool row (same as the HMC transfer path).
+			if _, err := s.applyHmsTransferItem(ctx, tx, b.Index, b.Hash, pendingHms{hash: h, tx: txv}, hmsTreasury); err != nil {
 				return err
 			}
 			continue
