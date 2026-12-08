@@ -39,6 +39,12 @@ func committedTxIdentity(bt BlockTx) (string, error) {
 			return "", fmt.Errorf("committed set: hms transfer body: %w", err)
 		}
 		return tx.HashHex()
+	case BlockTxSupTransfer:
+		var tx SupTransferTx
+		if err := json.Unmarshal(bt.Body, &tx); err != nil {
+			return "", fmt.Errorf("committed set: sup transfer body: %w", err)
+		}
+		return tx.HashHex()
 	default:
 		return bt.HashHex(), nil
 	}
@@ -95,6 +101,29 @@ func (s *Service) hmsTransferTier(ctx context.Context) ([]BlockTx, error) {
 		return nil, err
 	}
 	return committedHmsTransferTier(orderHmsTransfersForBlock(pool))
+}
+
+// committedSupTransferTier wraps SUP transfers (ordered fee DESC, tx_hash ASC) as sup_transfer_v1
+// envelopes — tier 3 of the committed set.
+func committedSupTransferTier(ordered []pendingSup) ([]BlockTx, error) {
+	out := make([]BlockTx, 0, len(ordered))
+	for _, p := range ordered {
+		body, err := json.Marshal(p.tx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, BlockTx{Kind: BlockTxSupTransfer, Body: body})
+	}
+	return out, nil
+}
+
+// supTransferTier loads + orders the pending SUP transfers for the committed set (producer side).
+func (s *Service) supTransferTier(ctx context.Context) ([]BlockTx, error) {
+	pool, err := s.loadPendingSupForBlock(ctx, DefaultSUPTransferMaxBatch)
+	if err != nil {
+		return nil, err
+	}
+	return committedSupTransferTier(orderSupTransfersForBlock(pool))
 }
 
 // defaultEconomyTxMaxBatch caps how many pending economy txs a block drains.
@@ -221,6 +250,21 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 			}
 			// applyHmsTransferItem manages its own hms_tx_pool row (same as the HMC transfer path).
 			if _, err := s.applyHmsTransferItem(ctx, tx, b.Index, b.Hash, pendingHms{hash: h, tx: txv}, hmsTreasury); err != nil {
+				return err
+			}
+			continue
+		}
+		if bt.Kind == BlockTxSupTransfer {
+			var txv SupTransferTx
+			if err := json.Unmarshal(bt.Body, &txv); err != nil {
+				return fmt.Errorf("committed set: sup transfer body: %w", err)
+			}
+			h, err := txv.HashHex()
+			if err != nil {
+				return err
+			}
+			// applySupTransferItem manages its own sup_tx_pool row (same as the HMC transfer path).
+			if _, err := s.applySupTransferItem(ctx, tx, b.Index, b.Hash, pendingSup{hash: h, tx: txv}); err != nil {
 				return err
 			}
 			continue

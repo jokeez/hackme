@@ -843,6 +843,12 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 			return nil, err
 		}
 		tier = append(tier, hmsTier...)
+		// Tier 3: SUP transfers (own fee DESC, tx_hash ASC).
+		supTier, err := s.supTransferTier(ctx)
+		if err != nil {
+			return nil, err
+		}
+		tier = append(tier, supTier...)
 		// At/above the economy activation height, append the economy tier (order_create, …) drained
 		// from the economy pool, ordered by tx_hash. Below it the economy tier is empty.
 		if EconomyInBlockActiveForIndex(nextIdx) {
@@ -1051,12 +1057,12 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 	} else if err := s.applyPendingTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
 		return nil, err
 	}
-	if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
-		return nil, err
-	}
-	// HMS transfers are carried in the committed set at/above the tx-set activation height; drain the
-	// local HMS pool only below it (SUP still drains locally until its own tier lands).
+	// HMS and SUP transfers are carried in the committed set at/above the tx-set activation height;
+	// drain their local pools only below it.
 	if !TxSetActiveForIndex(nextIdx) {
+		if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+			return nil, err
+		}
 		if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
 			return nil, err
 		}
