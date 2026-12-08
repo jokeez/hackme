@@ -362,3 +362,44 @@ func TestBuildFuzzReportEvidenceWindowAndCSV(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomerReproFillsMissingCommand(t *testing.T) {
+	f := fuzzFinding{
+		FindingType: "crash",
+		InputSHA256: "abc",
+		Detail:      map[string]any{"input_hex": "6869"},
+	}
+	repro := buildFindingRepro(f)
+	if !repro.Ready || repro.Gap != "" {
+		t.Fatalf("repro=%+v", repro)
+	}
+	if !strings.Contains(repro.Command, "wasm=./guard.wasm") || !strings.Contains(repro.Command, "6869") {
+		t.Fatalf("command=%q", repro.Command)
+	}
+	issue := toProductTopIssue(f)
+	if issue.ReproCmd != repro.Command {
+		t.Fatalf("top issue kept a different command: %q", issue.ReproCmd)
+	}
+}
+
+func TestCustomerReproLocalisesServerPath(t *testing.T) {
+	f := fuzzFinding{
+		FindingType: "crash",
+		ReproCmd:    "HACKME_FUZZ_INPUT_HEX=0102 wasm=/var/lib/hackme/fuzz-artifacts/c/guard.wasm",
+		InputSHA256: "abc",
+	}
+	repro := buildFindingRepro(f)
+	if strings.Contains(repro.Command, "/var/") || !strings.Contains(repro.Command, "wasm=./guard.wasm") {
+		t.Fatalf("command=%q", repro.Command)
+	}
+	if !strings.Contains(repro.Command, "HACKME_FUZZ_INPUT_HEX=0102") {
+		t.Fatalf("input lost: %q", repro.Command)
+	}
+}
+
+func TestCustomerReproStaysAGapWithoutInput(t *testing.T) {
+	repro := buildFindingRepro(fuzzFinding{FindingType: "crash", Severity: "critical"})
+	if repro.Ready || repro.Command != "" || repro.Gap == "" {
+		t.Fatalf("repro=%+v", repro)
+	}
+}

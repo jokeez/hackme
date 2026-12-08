@@ -479,49 +479,69 @@ func min(a, b int) int {
 	return b
 }
 
+// LibFuzzerSeedWrite is one export into the shared cache. Duplicate is a unit
+// whose bytes were already a regular file. Capped is what the disk budget
+// refused. Rejected is empty or over the per-file limit.
+type LibFuzzerSeedWrite struct {
+	Written   int
+	Duplicate int
+	Capped    int
+	Rejected  int
+}
+
 // ExportLibFuzzerSeeds writes seed files into the libFuzzer import cache for a target.
 // Content-addressed names — merges without wiping AFL/MSAN artifacts already in the cache.
 // Names are a single hex segment under the catalog id directory. A planted symlink
 // (file or directory) is not followed: os.WriteFile would write the untrusted unit
 // outside the cache.
 func ExportLibFuzzerSeeds(repoRoot, targetID string, seeds [][]byte) (int, error) {
+	w, err := AccountLibFuzzerSeeds(repoRoot, targetID, seeds)
+	return w.Written, err
+}
+
+// AccountLibFuzzerSeeds is ExportLibFuzzerSeeds plus how many units were already
+// in the cache and how many the disk budget left behind.
+func AccountLibFuzzerSeeds(repoRoot, targetID string, seeds [][]byte) (LibFuzzerSeedWrite, error) {
+	var out LibFuzzerSeedWrite
 	dir := LibFuzzerSeedDir(repoRoot, targetID)
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return 0, err
+		return out, err
 	}
 	if err := mkdirAllBeneath(parent, dir, 0o755); err != nil {
-		return 0, err
+		return out, err
 	}
 	have, err := listSharedSeedFiles(dir)
 	if err != nil {
-		return 0, err
+		return out, err
 	}
-	written := 0
-	for _, b := range seeds {
+	for i, b := range seeds {
 		if len(b) == 0 || len(b) > libFuzzerSeedMaxBytes {
+			out.Rejected++
 			continue
 		}
 		h := sha256.Sum256(b)
 		name := fmt.Sprintf("lf-%s.bin", hex.EncodeToString(h[:16]))
 		path := filepath.Join(dir, name)
 		if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() {
+			out.Duplicate++
 			continue
 		}
 		have, err = evictSharedSeeds(dir, have, len(b))
 		if err != nil {
-			return written, err
+			return out, err
 		}
 		if sharedSeedFull(have, len(b)) {
+			out.Capped += len(seeds) - i
 			break
 		}
 		if err := writeFileBeneath(dir, path, b, 0o600); err != nil {
-			return written, err
+			return out, err
 		}
 		have = append(have, sharedSeedFile{name: name, size: len(b), mod: time.Now().UnixNano()})
-		written++
+		out.Written++
 	}
-	return written, nil
+	return out, nil
 }
 
 type sharedSeedFile struct {

@@ -212,7 +212,7 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			}
 			seeds = append(seeds, fuzzengine.PoolCorpusSeed{InputBytes: b})
 		}
-		written, err := pf.PublishCatalogLeaseSeeds(r.Context(), workerID, strings.TrimSpace(req.CampaignID), req.ItemID, seeds)
+		st, err := pf.AccountCatalogLeaseSeeds(r.Context(), workerID, strings.TrimSpace(req.CampaignID), req.ItemID, seeds)
 		if err != nil {
 			msg := err.Error()
 			code := http.StatusBadRequest
@@ -226,8 +226,12 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok":      true,
-			"written": written,
+			"ok":        true,
+			"written":   st.Written,
+			"received":  st.Received,
+			"duplicate": st.Duplicate,
+			"skipped":   st.Skipped,
+			"capped":    st.Capped,
 		})
 	})
 }

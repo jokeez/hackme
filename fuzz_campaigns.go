@@ -2510,10 +2510,75 @@ func parseReportLimit(r *http.Request) int {
 	return limit
 }
 
+func campaignLineageKey(c fuzzCampaign) (key, how string) {
+	cfg := c.Config
+	for _, field := range []string{"wasm_sha256", "artifact_hash", "binary_sha256"} {
+		h := strings.TrimSpace(strings.ToLower(toString(cfg[field])))
+		if isHex64(h) {
+			return "wasm:" + h, field
+		}
+	}
+	if id := strings.TrimSpace(toString(cfg["upstream_target_id"])); id != "" {
+		return "target:" + strings.ToLower(id), "upstream_target_id"
+	}
+	if ref := strings.TrimSpace(c.TargetRef); ref != "" {
+		return "ref:" + ref, "target_ref"
+	}
+	if task := strings.TrimSpace(c.TaskID); task != "" {
+		return "task:" + task, "task_id"
+	}
+	return "", ""
+}
+
+// previousOwnedCampaign is the latest earlier campaign from the same owner on
+// the same target. An empty owner matches nobody: two unnamed campaigns are
+// not a series, and another customer's findings must not land in this diff.
+func (a *app) previousOwnedCampaign(ctx context.Context, cur fuzzCampaign) (string, string) {
+	owner := strings.TrimSpace(cur.OwnerRef)
+	key, how := campaignLineageKey(cur)
+	if a == nil || a.db == nil || owner == "" || key == "" {
+		return "", ""
+	}
+	rows, err := a.db.QueryContext(ctx,
+		`SELECT id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, created_at, started_at, completed_at
+		 FROM fuzz_campaigns
+		 WHERE owner_ref=? AND id!=? AND created_at<?
+		 ORDER BY created_at DESC
+		 LIMIT 40`, owner, cur.ID, cur.CreatedAt)
+	if err != nil {
+		return "", ""
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c fuzzCampaign
+		var cfg, sum string
+		if err := rows.Scan(&c.ID, &c.CampaignType, &c.Status, &c.Title, &c.Description, &c.OwnerRef, &c.TaskID, &c.TargetRef, &c.BudgetRuns, &c.BudgetSeconds, &cfg, &sum, &c.CreatedAt, &c.StartedAt, &c.CompletedAt); err != nil {
+			return "", ""
+		}
+		c.Config = parseMapJSON(cfg)
+		if got, _ := campaignLineageKey(c); got == key {
+			return c.ID, how
+		}
+	}
+	return "", ""
+}
+
 func (a *app) buildReportBaselineDiff(ctx context.Context, campaignID string, cfg map[string]any) map[string]any {
 	baseID := baselineCampaignID(cfg)
+	note := "baseline diff vs config.base_campaign_id"
+	matchedBy := "config"
 	if baseID == "" {
-		return stubBaselineDiff("set config.base_campaign_id (or baseline_campaign_id) to enable baseline diff")
+		cur, err := a.getFuzzCampaign(ctx, campaignID)
+		if err != nil {
+			return stubBaselineDiff("no earlier campaign on this target for this owner; set config.base_campaign_id to compare a specific run")
+		}
+		id, how := a.previousOwnedCampaign(ctx, cur)
+		if id == "" {
+			return stubBaselineDiff("no earlier campaign on this target for this owner; set config.base_campaign_id to compare a specific run")
+		}
+		baseID = id
+		note = "baseline diff vs the previous campaign on this target"
+		matchedBy = how
 	}
 	if baseID == campaignID {
 		return stubBaselineDiff("base_campaign_id must differ from current campaign")
@@ -2585,12 +2650,13 @@ func (a *app) buildReportBaselineDiff(ctx context.Context, campaignID string, cf
 		"available":        true,
 		"stub":             false,
 		"base_campaign_id": baseID,
+		"matched_by":       matchedBy,
 		"coverage_delta":   coverageDelta,
 		"new_issues":       newItems,
 		"closed_issues":    closedItems,
 		"new_count":        len(newItems),
 		"closed_count":     len(closedItems),
-		"note":             "baseline diff vs config.base_campaign_id",
+		"note":             note,
 	}
 }
 

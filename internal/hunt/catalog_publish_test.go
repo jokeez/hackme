@@ -71,7 +71,7 @@ func TestPublishCursorDoesNotDumpTheCorpusItStartedWith(t *testing.T) {
 	cur := newPublishCursor()
 	cur.absorbNames(dir)
 	files, hashes := cur.snapshot()
-	units, _, _ := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
+	units, _, _, _ := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
 	if len(units) != 0 {
 		t.Fatalf("first tick dumped the corpus: %q", units)
 	}
@@ -84,14 +84,14 @@ func TestPublishCursorDoesNotDumpTheCorpusItStartedWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, hashes = cur.snapshot()
-	units, names, stamps := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
+	units, names, stamps, _ := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
 	if len(units) != 1 || string(units[0]) != "grown-mid-wall" {
 		t.Fatalf("new unit missing: %q", units)
 	}
 	cur.rememberFiles(names, stamps)
 	cur.rememberBytes(units)
 	files, hashes = cur.snapshot()
-	again, _, _ := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
+	again, _, _, _ := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
 	if len(again) != 0 {
 		t.Fatalf("second tick repeated the unit: %q", again)
 	}
@@ -237,7 +237,7 @@ func TestPublishLoopRetriesUntilAccepted(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		files, hashes := cur.snapshot()
-		left, _, _ := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
+		left, _, _, _ := scanLibFuzzerPublish(dir, files, hashes, LibFuzzerPublishTickItems, LibFuzzerPublishTickBytes)
 		if calls.Load() >= 2 && len(left) == 0 {
 			return
 		}
@@ -296,5 +296,61 @@ func TestLibFuzzerShareStopsBeforeReturn(t *testing.T) {
 	}
 	if len(ents) != 0 {
 		t.Fatalf("InstallEngineSeedFiles ran after stop: %d files", len(ents))
+	}
+}
+
+func TestPublishTickCountsDuplicateAndRare(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Newest-first is by mtime. Sleep so the rare unit is older than the duplicates.
+	write("rare.bin", "structurally-distinct-unit-aaaa")
+	time.Sleep(20 * time.Millisecond)
+	write("new-a.bin", "same-bytes")
+	time.Sleep(20 * time.Millisecond)
+	write("new-b.bin", "same-bytes")
+	sum := sha256.Sum256([]byte("already"))
+	write("old.bin", "already")
+	skip := map[string]struct{}{hex.EncodeToString(sum[:]): {}}
+	units, _, _, stats := scanLibFuzzerPublish(dir, nil, skip, 3, 256<<10)
+	if stats.AlreadyShared != 1 {
+		t.Fatalf("already shared=%d", stats.AlreadyShared)
+	}
+	if stats.BatchDup != 1 {
+		t.Fatalf("batch dup=%d", stats.BatchDup)
+	}
+	if stats.Posted != 2 {
+		t.Fatalf("posted=%d units=%d", stats.Posted, len(units))
+	}
+	if stats.RareFill < 1 {
+		t.Fatalf("rare fill=%d stats=%+v", stats.RareFill, stats)
+	}
+	fresh, dup := corpusPullNovelty(dir, [][]byte{[]byte("same-bytes"), []byte("brand-new")})
+	// same-bytes is not stored under the claim-seed name, so both look fresh.
+	if fresh != 2 || dup != 0 {
+		t.Fatalf("pull novelty fresh=%d dup=%d", fresh, dup)
+	}
+	if _, err := InstallEngineSeedFiles(dir, [][]byte{[]byte("brand-new")}); err != nil {
+		t.Fatal(err)
+	}
+	fresh, dup = corpusPullNovelty(dir, [][]byte{[]byte("brand-new"), []byte("other")})
+	if fresh != 1 || dup != 1 {
+		t.Fatalf("after install fresh=%d dup=%d", fresh, dup)
+	}
+}
+
+func TestAccountLibFuzzerSeedsCountsDuplicate(t *testing.T) {
+	root := t.TempDir()
+	first, err := AccountLibFuzzerSeeds(root, "mpack", [][]byte{[]byte("unit-a"), []byte("unit-b")})
+	if err != nil || first.Written != 2 || first.Duplicate != 0 {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	second, err := AccountLibFuzzerSeeds(root, "mpack", [][]byte{[]byte("unit-a"), []byte("unit-c")})
+	if err != nil || second.Written != 1 || second.Duplicate != 1 {
+		t.Fatalf("second=%+v err=%v", second, err)
 	}
 }

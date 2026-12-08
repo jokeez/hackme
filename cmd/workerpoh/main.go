@@ -11,7 +11,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -571,21 +570,21 @@ func newWorkerHTTPClient(timeout time.Duration) *http.Client {
 		hdrTimeout = 3 * time.Second
 	}
 	// Claim/submit/push carry X-Hackme-Admin-Token — never follow 3xx (WPOH-REDIR-01).
+	// Origin dial keeps hackme.tech off a CDN that accepts TCP and then stalls.
+	tr := netutil.OriginDialTransport()
+	if base, ok := tr.(*http.Transport); ok {
+		cloned := base.Clone()
+		cloned.TLSHandshakeTimeout = 12 * time.Second
+		cloned.ResponseHeaderTimeout = hdrTimeout
+		cloned.ExpectContinueTimeout = 1 * time.Second
+		cloned.MaxIdleConnsPerHost = 4
+		cloned.IdleConnTimeout = 45 * time.Second
+		tr = cloned
+	}
 	return &http.Client{
 		Timeout:       timeout,
 		CheckRedirect: netutil.DenyAdminTokenRedirect,
-		Transport: &http.Transport{
-			Proxy: http.ProxyFromEnvironment,
-			DialContext: (&net.Dialer{
-				Timeout:   12 * time.Second,
-				KeepAlive: 30 * time.Second,
-			}).DialContext,
-			TLSHandshakeTimeout:   12 * time.Second,
-			ResponseHeaderTimeout: hdrTimeout,
-			ExpectContinueTimeout: 1 * time.Second,
-			MaxIdleConnsPerHost:   4,
-			IdleConnTimeout:       45 * time.Second,
-		},
+		Transport:     tr,
 	}
 }
 

@@ -811,6 +811,7 @@ func pullLibFuzzerSeeds(ctx context.Context, corpusDir string, every time.Durati
 			if err != nil || len(seeds) == 0 {
 				continue
 			}
+			fresh, dup := corpusPullNovelty(corpusDir, seeds)
 			// Remember before the write so a publish tick does not echo a
 			// unit that another shard already put in the shared cache.
 			if known != nil {
@@ -819,7 +820,11 @@ func pullLibFuzzerSeeds(ctx context.Context, corpusDir string, every time.Durati
 			if ctx.Err() != nil || !share.allowWrite() {
 				return
 			}
-			_, _ = InstallEngineSeedFiles(corpusDir, seeds)
+			written, werr := InstallEngineSeedFiles(corpusDir, seeds)
+			if fresh > 0 || dup > 0 {
+				log.Printf("hunt corpus pull: offered=%d fresh=%d duplicate=%d written=%d err=%v",
+					len(seeds), fresh, dup, written, werr)
+			}
 		}
 	}
 }

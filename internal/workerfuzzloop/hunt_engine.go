@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -521,7 +522,12 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 		return fmt.Errorf("catalog_publish HTTP %d", res.StatusCode)
 	}
 	var wrap struct {
-		OK bool `json:"ok"`
+		OK        bool `json:"ok"`
+		Received  int  `json:"received"`
+		Written   int  `json:"written"`
+		Duplicate int  `json:"duplicate"`
+		Skipped   int  `json:"skipped"`
+		Capped    int  `json:"capped"`
 	}
 	if err := json.Unmarshal(raw, &wrap); err != nil {
 		return err
@@ -529,6 +535,8 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 	if !wrap.OK {
 		return fmt.Errorf("catalog_publish rejected")
 	}
+	log.Printf("catalog publish tick campaign=%s received=%d written=%d duplicate=%d skipped=%d capped=%d",
+		cr.CampaignID, wrap.Received, wrap.Written, wrap.Duplicate, wrap.Skipped, wrap.Capped)
 	return nil
 }
 
