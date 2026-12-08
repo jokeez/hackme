@@ -163,6 +163,17 @@ func TestBuildLibFuzzerImportReusesDedicatedCacheWithoutClang(t *testing.T) {
 	}
 }
 
+func TestLibFuzzerUBSANOptionsLeaseWallContinues(t *testing.T) {
+	short := LibFuzzerUBSANOptions(360)
+	if !strings.Contains(short, "halt_on_error=0") {
+		t.Fatalf("lease wall must not abort on UB: %s", short)
+	}
+	long := LibFuzzerUBSANOptions(3600)
+	if !strings.Contains(long, "halt_on_error=1") {
+		t.Fatalf("long wall must still halt on UB: %s", long)
+	}
+}
+
 func TestLibFuzzerASANOptionsCrashPath(t *testing.T) {
 	for _, part := range []string{
 		"abort_on_error=1", "halt_on_error=1", "symbolize=0",

@@ -50,6 +50,17 @@ func LibFuzzerASANOptionsForWall(wallSec int) string {
 	return LibFuzzerASANOptions
 }
 
+// LibFuzzerUBSANOptions keeps a lease-sized wall alive after undefined behavior.
+// halt_on_error=1 aborts the process on the first UB, so the lease ends far
+// under the pool's 75% floor. -ignore_crashes=1 does not survive that abort.
+// Longer local walls still halt.
+func LibFuzzerUBSANOptions(wallSec int) string {
+	if wallSec <= 600 {
+		return "halt_on_error=0:print_stacktrace=0"
+	}
+	return "halt_on_error=1:print_stacktrace=0"
+}
+
 // ShowmapASANOptions keeps afl-showmap alive through a crashing input so the
 // edge map is written. Session libFuzzer stays abort_on_error=1.
 const ShowmapASANOptions = "detect_leaks=0:halt_on_error=0:allocator_may_return_null=1:abort_on_error=0:symbolize=0"
@@ -466,7 +477,7 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 	}
 	env := append(os.Environ(),
 		"ASAN_OPTIONS="+LibFuzzerASANOptionsForWall(wallSec),
-		"UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=0",
+		"UBSAN_OPTIONS="+LibFuzzerUBSANOptions(wallSec),
 	)
 	if stdinBin != "" {
 		env = append(env, "HACKME_LF_STDIN_BIN="+stdinBin)

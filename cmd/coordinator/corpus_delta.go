@@ -11,7 +11,7 @@ import (
 )
 
 // addCorpusDeltaRoute registers POST /api/fuzz/work/corpus_delta (worker-authed, lease-bound).
-func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, allowInsecure bool, pf *poolfuzz.Service) {
+func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, allowInsecure bool, wm *workManager, pf *poolfuzz.Service) {
 	if pf == nil {
 		return
 	}
@@ -31,7 +31,6 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			CampaignID    string `json:"campaign_id"`
 			ItemID        int64  `json:"item_id"`
 			Namespace     string `json:"namespace"`
-			MinerAddr     string `json:"miner_address"`
 			HuntEngine    string `json:"hunt_engine"`
 			EngineVersion string `json:"engine_version"`
 			Seeds         []struct {
@@ -52,6 +51,14 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
 			return
 		}
+		// SECURITY: the finding/bounty payout address is the one cryptographically
+		// locked to this worker at its signed claim — never req.miner_address. The
+		// route is authed only by the shared public worker token, and worker_id is
+		// public; without this bind a token holder could post a crash under another
+		// worker's id (requireResearchLease passes) and redirect its bounty to any
+		// address. Submit resolves the miner from the hybrid signature; corpus_delta
+		// has no signature, so it resolves from the locked payout instead.
+		boundMiner := strings.TrimSpace(wm.lockedPayoutAddress(workerID))
 		seeds := make([]fuzzengine.PoolCorpusSeed, 0, len(req.Seeds))
 		for _, s := range req.Seeds {
 			var b []byte
@@ -81,7 +88,7 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			CampaignID:    strings.TrimSpace(req.CampaignID),
 			ItemID:        req.ItemID,
 			Namespace:     strings.TrimSpace(req.Namespace),
-			MinerAddr:     strings.TrimSpace(req.MinerAddr),
+			MinerAddr:     boundMiner,
 			HuntEngine:    strings.TrimSpace(req.HuntEngine),
 			EngineVersion: strings.TrimSpace(req.EngineVersion),
 			Seeds:         seeds,

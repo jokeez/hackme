@@ -7,7 +7,7 @@
 #   powershell -File update_hackme_miner.ps1 -InstallDir "$env:LOCALAPPDATA\HackMe" -DryRun
 #
 # Env: HACKME_LATEST_URL
-#      HACKME_UPDATE_SIG_MODE = warn (default) | require | off — ed25519 latest.json.sig
+#      HACKME_UPDATE_SIG_MODE = require (default) | warn | off — ed25519 latest.json.sig
 #      HACKME_UPDATE_PUBKEY    = path to hackme_update_ed25519.pub.pem
 
 param(
@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = "Stop"
 function Log([string]$m) { Write-Host "[hackme-update] $m" }
 
-$SigMode = if ($env:HACKME_UPDATE_SIG_MODE) { $env:HACKME_UPDATE_SIG_MODE.ToLowerInvariant() } else { "warn" }
+$SigMode = if ($env:HACKME_UPDATE_SIG_MODE) { $env:HACKME_UPDATE_SIG_MODE.ToLowerInvariant() } else { "require" }
 if (@("warn", "require", "off") -notcontains $SigMode) {
   throw "HACKME_UPDATE_SIG_MODE must be warn|require|off"
 }
