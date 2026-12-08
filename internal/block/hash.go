@@ -21,6 +21,7 @@ func (b *Block) headerForHash() []byte {
 		Task         Task   `json:"task"`
 		ChainID      string `json:"chain_id,omitempty"`
 		RewardTo     string `json:"reward_to,omitempty"`
+		TxSetRoot    string `json:"tx_set_root,omitempty"`
 	}
 	w := wire{
 		Index:        b.Index,
@@ -31,6 +32,7 @@ func (b *Block) headerForHash() []byte {
 		Task:         b.Task,
 		ChainID:      b.ChainID,
 		RewardTo:     b.RewardTo,
+		TxSetRoot:    b.TxSetRoot,
 	}
 	buf, err := json.Marshal(w)
 	if err != nil {

@@ -1,5 +1,7 @@
 package block
 
+import "encoding/json"
+
 // Task is a Proof-of-Hack challenge payload (MVP: metadata + opaque bytes).
 type Task struct {
 	ID         string `json:"id"`
@@ -23,4 +25,11 @@ type Block struct {
 	// Economics v2 header (empty before activation, so legacy JSON and hashes are unchanged).
 	ChainID  string `json:"chain_id,omitempty"`  // network id the block belongs to
 	RewardTo string `json:"reward_to,omitempty"` // empty-block subsidy recipient (signed)
+
+	// Committed transaction set (empty before the tx-set activation height, so legacy JSON
+	// and hashes are byte-identical). TxSet carries the ordered transfer bodies that this
+	// block commits; TxSetRoot is the merkle root over that set and is the only one of the
+	// two folded into the header hash (headerForHash), so the root commits the bodies.
+	TxSet     []json.RawMessage `json:"tx_set,omitempty"`
+	TxSetRoot string            `json:"tx_set_root,omitempty"`
 }
