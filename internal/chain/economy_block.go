@@ -22,15 +22,16 @@ import (
 // Block transaction kinds. transfer_v1 is the step-2 transfer; the rest are the economy operations
 // that step 3 moves on-chain. Kinds are added here as their appliers land (later increments).
 const (
-	BlockTxTransfer     = "transfer_v1"
-	BlockTxHmsTransfer  = "hms_transfer_v1"
-	BlockTxHmsMint      = "hms_mint_v1"
-	BlockTxHmsMarketPay = "hms_market_pay_v1"
-	BlockTxSupTransfer  = "sup_transfer_v1"
-	BlockTxSupMint      = "sup_mint_v1"
-	BlockTxSupBurnFee   = "sup_burn_fee_v1"
-	BlockTxOrderCreate  = "order_create_v1"
-	BlockTxFuzzSettle   = "fuzz_settle_v1"
+	BlockTxTransfer       = "transfer_v1"
+	BlockTxHmsTransfer    = "hms_transfer_v1"
+	BlockTxHmsMint        = "hms_mint_v1"
+	BlockTxHmsMarketPay   = "hms_market_pay_v1"
+	BlockTxSupTransfer    = "sup_transfer_v1"
+	BlockTxSupMint        = "sup_mint_v1"
+	BlockTxSupBurnFee     = "sup_burn_fee_v1"
+	BlockTxOrderCreate    = "order_create_v1"
+	BlockTxFuzzSettle     = "fuzz_settle_v1"
+	BlockTxFuzzEscrowOpen = "fuzz_escrow_open_v1"
 )
 
 // defaultEconomyInBlockActivationHeight is a far-ahead sentinel: economy-in-block is OFF until an

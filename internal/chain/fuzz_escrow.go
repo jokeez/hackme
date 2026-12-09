@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -153,88 +154,58 @@ func (s *Service) openFuzzEscrowWithFee(ctx context.Context, campaignID, payerAd
 		return nil, err
 	}
 	debitUnits := split.TotalUnits + fee.HMCUnits()
-	// Both branches assign the fee payer before applyOrderFeeV2Tx. The prepaid
-	// path debits the customer, then the fee itself is drawn from DevFee custody.
-	var feePayer string
+	// Tenant prepaid draws HMC from DevFee custody. A wallet open draws the primary wallet.
+	debitAddr := ""
+	debitWallet := payerAddr == ""
 	if payerAddr != "" {
 		if asset != FeeAssetHMC {
 			return nil, errors.New("chain: tenant prepaid escrow requires HMC fee_asset")
 		}
-		if err := s.debitOrdersPrepaidTx(ctx, tx, payerAddr, debitUnits); err != nil {
-			return nil, err
-		}
-		// Fund Orders parked real HMC at DevFee. Draw the same dual-ledger
-		// backing as the wallet path: take escrow+fee out of DevFee custody,
-		// then applyOrderFeeV2Tx re-credits platform (net: −escrow −burn).
-		// Miner payouts / prepaid refunds restore those units later.
-		var devUnits uint64
-		if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, DevFeeAddress).Scan(&devUnits); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, fmt.Errorf("chain: hub prepaid escrow: treasury custody empty (Fund Orders first)")
-			}
-			return nil, err
-		}
-		if devUnits < debitUnits {
-			return nil, fmt.Errorf("%w: hub prepaid escrow needs %.8f HMC in treasury custody (have %.8f)",
-				ErrFuzzInsufficientBalance, UnitsToHMC(debitUnits), UnitsToHMC(devUnits))
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE accounts SET balance_units = balance_units - ?, updated_at = strftime('%s','now') WHERE address = ?`,
-			debitUnits, DevFeeAddress); err != nil {
-			return nil, err
-		}
-		feePayer = DevFeeAddress
+		debitAddr = DevFeeAddress
 	} else {
-		var balUnits uint64
-		var walletAddr string
-		if err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id=1`).Scan(&walletAddr, &balUnits); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&debitAddr); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, ErrFuzzWalletMissing
 			}
 			return nil, err
 		}
-		feePayer = walletAddr
-		if balUnits < debitUnits {
-			return nil, ErrFuzzInsufficientBalance
-		}
-		var accountUnits uint64
-		if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, walletAddr).Scan(&accountUnits); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, ErrFuzzInsufficientBalance
-			}
-			return nil, err
-		}
-		if accountUnits < debitUnits {
-			return nil, ErrFuzzInsufficientBalance
-		}
-		// Dual-ledger: wallet + accounts must both debit (same invariant as order escrow).
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1`,
-			debitUnits, debitUnits, float64(UnitsPerHMC)); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE accounts SET balance_units = balance_units - ?, updated_at = strftime('%s','now') WHERE address = ?`,
-			debitUnits, walletAddr); err != nil {
-			return nil, err
-		}
+		debitAddr = strings.TrimSpace(debitAddr)
 	}
-	if fee.Asset != "" {
-		if _, err := s.applyOrderFeeV2Tx(ctx, tx, feePayer, fee, "campaign:"+campaignID); err != nil {
-			return nil, err // ErrSUPFeeInsufficent when the SUP fee is not covered: nothing is debited
-		}
+	body := FuzzEscrowOpenBody{
+		CampaignID:       campaignID,
+		PayerAddress:     payerAddr,
+		DebitAddress:     debitAddr,
+		DebitUnits:       debitUnits,
+		DebitWallet:      debitWallet,
+		BudgetUnits:      split.TotalUnits,
+		RunsPoolUnits:    split.RunsPoolUnits,
+		BountyPoolUnits:  split.BountyPoolUnits,
+		BudgetRuns:       budgetRuns,
+		PerRunUnits:      split.PerRunUnits,
+		EscrowSplit:      escrowSplit,
+		FeeAsset:         fee.Asset,
+		FeeBurnUnits:     fee.BurnUnits,
+		FeePlatformUnits: fee.PlatformUnits,
+		FeeSUPUnits:      fee.SUPUnits,
+		CreatedAt:        time.Now().Unix(),
 	}
-	now := time.Now().Unix()
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO fuzz_campaign_escrow
-		 (campaign_id, budget_units, runs_pool_units, bounty_pool_units, runs_paid_units, bounty_paid_units,
-		  runs_done, budget_runs, per_run_units, finding_winner, status, created_at, escrow_split,
-		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units, payer_address)
-		 VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?, '', 'open', ?, ?, ?, ?, ?, ?, ?)`,
-		campaignID, split.TotalUnits, split.RunsPoolUnits, split.BountyPoolUnits,
-		budgetRuns, split.PerRunUnits, now, escrowSplit,
-		fee.Asset, fee.BurnUnits, fee.PlatformUnits, fee.SUPUnits, payerAddr); err != nil {
+	if _, err := s.applyFuzzEscrowOpenTx(ctx, tx, body, true); err != nil {
 		return nil, err
+	}
+	// Above the economy height the same body rides in the next block. This node already
+	// booked it; the block apply is idempotent here and is what a witness replays.
+	if EconomyInBlockActiveForIndex(tipH + 1) {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		bt := BlockTx{Kind: BlockTxFuzzEscrowOpen, Body: raw}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
+			 VALUES (?,?,?,?,?, 'pending', '') ON CONFLICT(tx_hash) DO NOTHING`,
+			bt.HashHex(), BlockTxFuzzEscrowOpen, string(raw), debitAddr, body.CreatedAt); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.checkEconomicInvariants(ctx, tx); err != nil {
 		return nil, err
