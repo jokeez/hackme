@@ -30,6 +30,7 @@ const (
 	BlockTxSupMint      = "sup_mint_v1"
 	BlockTxSupBurnFee   = "sup_burn_fee_v1"
 	BlockTxOrderCreate  = "order_create_v1"
+	BlockTxFuzzSettle   = "fuzz_settle_v1"
 )
 
 // defaultEconomyInBlockActivationHeight is a far-ahead sentinel: economy-in-block is OFF until an

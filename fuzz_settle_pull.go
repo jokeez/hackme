@@ -176,6 +176,7 @@ func (a *app) pullFuzzSettleOutboxWindow(ctx context.Context, campaignID string,
 		}
 		ordered = append(ordered, finals...)
 		payFailed := map[string]bool{}
+		waiting := 0
 		for _, it := range ordered {
 			st, local := a.localFuzzEscrowStatus(ctx, it.CampaignID)
 			if !local {
@@ -202,6 +203,28 @@ func (a *app) pullFuzzSettleOutboxWindow(ctx context.Context, campaignID string,
 				undrainable++
 				continue
 			}
+			if a.chain != nil && a.chain.EconomyInBlockActive(ctx) {
+				acked, wait, err := a.queueFuzzSettleForBlock(ctx, it)
+				if err != nil {
+					log.Printf("fuzz settle pull: campaign %s kind %s: %v", it.CampaignID, it.Kind, err)
+					if kind != "finalize" && kind != "close" {
+						payFailed[it.CampaignID] = true
+					}
+					continue
+				}
+				if wait {
+					waiting++
+					continue
+				}
+				if acked != "" {
+					if rc, ok := a.settleApplyReceipt(ctx, it, acked, nil); ok {
+						receipts = append(receipts, rc)
+					}
+				} else {
+					undrainable++
+				}
+				continue
+			}
 			if err := a.applyLocalFuzzSettleOnce(ctx, it); err != nil {
 				if fuzzSettleOutboxDrainOnErr(err) {
 					outcome := poolsync.SettleOutcomeDepleted
@@ -226,6 +249,10 @@ func (a *app) pullFuzzSettleOutboxWindow(ctx context.Context, campaignID string,
 		}
 		if len(payFailed) > 0 && len(receipts) == 0 {
 			return fmt.Errorf("fuzz settle pull: pay failures blocked drain (%d campaign(s))", len(payFailed))
+		}
+		if len(receipts) == 0 && waiting > 0 && len(payFailed) == 0 {
+			// Queued into the next block. ACK only after that block applies the credit.
+			return nil
 		}
 		if len(receipts) == 0 {
 			if undrainable == len(items) {
@@ -354,6 +381,36 @@ func fuzzSettleSkipFinalizeAfterPayFail(kind, campaignID string, payFailed map[s
 		return false
 	}
 	return payFailed[strings.TrimSpace(campaignID)]
+}
+
+// queueFuzzSettleForBlock parks the outbox row in the economy pool.
+// The returned outcome is empty while the credit is still waiting for a block;
+// the coordinator is ACKed only for a pay that a block already booked, or for a
+// terminal drain (depleted / already paid).
+func (a *app) queueFuzzSettleForBlock(ctx context.Context, it poolsync.SettleOutboxItem) (outcome string, waiting bool, err error) {
+	if a == nil || a.chain == nil {
+		return "", false, fmt.Errorf("fuzz settle: no chain")
+	}
+	if it.ID <= 0 {
+		return "", false, fmt.Errorf("fuzz settle: missing outbox event id")
+	}
+	disp, err := a.chain.QueueFuzzSettleForBlock(ctx, chain.FuzzSettleEventID(it.CampaignID, it.ID), it.Kind, it.CampaignID, it.MinerAddress, it.Severity)
+	if err != nil {
+		return "", false, err
+	}
+	switch {
+	case disp.Applied:
+		return poolsync.SettleOutcomeApplied, false, nil
+	case disp.Pending:
+		return "", true, nil
+	case disp.Reject == "depleted":
+		return poolsync.SettleOutcomeDepleted, false, nil
+	case disp.Reject == "already_paid" || disp.Reject == "idempotent_replay":
+		return poolsync.SettleOutcomeAlreadyPaid, false, nil
+	default:
+		// escrow_closed / unknown: leave the outbox pending. Do not ACK a miner out of a pay.
+		return "", false, nil
+	}
 }
 
 // applyLocalFuzzSettleOnce credits at most once per stable outbox event ID.
