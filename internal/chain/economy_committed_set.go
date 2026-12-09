@@ -126,10 +126,12 @@ func (s *Service) supTransferTier(ctx context.Context) ([]BlockTx, error) {
 const defaultEconomyTxMaxBatch = 512
 
 const (
-	// maxOrderBodyBytes bounds a single committed order body at admission so no one entry can
-	// approach the p2p limits. Combined with the set-level budget below this guarantees forward
-	// progress (every entry is smaller than the budget, so truncation never strands a single entry).
-	maxOrderBodyBytes = 1 << 20 // 1 MiB
+	// maxEncodedBlockTxBytes bounds a single committed ENVELOPE (json.Marshal(BlockTx), not the raw
+	// body) at admission, for every kind. The encoded envelope is what counts against the block byte
+	// budget, and JSON escaping can expand a body several-fold (e.g. a memo of '<' runes becomes
+	// <, 6 bytes each), so bounding the raw request size is not enough. Kept strictly below
+	// maxCommittedSetBytes so any single surviving entry always fits — truncation never strands one.
+	maxEncodedBlockTxBytes = 1 << 20 // 1 MiB
 	// maxCommittedSetBytes bounds the whole committed set a producer puts in one block. Producer-side
 	// only: a follower verifies tx_set_root over whatever the block carries, so truncation cannot
 	// cause divergence. This is DEFENSE-IN-DEPTH, not a full sync-safety guarantee: the linear-sync
@@ -141,10 +143,22 @@ const (
 	maxCommittedSetBytes = 2 << 20 // 2 MiB
 )
 
+// encodedBlockTxSize is the byte length of the committed envelope exactly as encodeCommittedSet
+// marshals it — the size that counts against the block byte budget.
+func encodedBlockTxSize(bt BlockTx) (int, error) {
+	raw, err := json.Marshal(bt)
+	if err != nil {
+		return 0, err
+	}
+	return len(raw), nil
+}
+
 // truncateCommittedSetToBudget returns the longest prefix of the ordered set whose encoded size
 // (as encodeCommittedSet marshals it, plus array-element overhead) stays within maxCommittedSetBytes.
 // Transfer tiers sort ahead of the economy tier, so when a block is over budget it is the lower-
-// priority economy entries that spill to the next block, not transfers.
+// priority economy entries that spill to the next block, not transfers. Every economy entry has been
+// bounded to maxEncodedBlockTxBytes (< budget) at admission/selection, so no single entry can stall
+// truncation here.
 func truncateCommittedSetToBudget(ordered []BlockTx) ([]BlockTx, error) {
 	total := 2 // enclosing [] of the TxSet array
 	for i, bt := range ordered {
@@ -190,7 +204,34 @@ func (s *Service) economyTier(ctx context.Context) ([]BlockTx, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.filterOverCapMints(ctx, orderBlockTxs(econ))
+	kept, err := s.filterOversizedEconomyTxs(ctx, orderBlockTxs(econ))
+	if err != nil {
+		return nil, err
+	}
+	return s.filterOverCapMints(ctx, kept)
+}
+
+// filterOversizedEconomyTxs drops any pending economy entry whose encoded envelope exceeds
+// maxEncodedBlockTxBytes and marks its pool row rejected(oversized). Admission bounds the envelope
+// for every kind, so this only cleans up entries that predate the bound (or a future kind that
+// forgot it); without it an oversized entry would never fit the budget, stay pending, and block
+// every higher-hash economy entry forever.
+func (s *Service) filterOversizedEconomyTxs(ctx context.Context, ordered []BlockTx) ([]BlockTx, error) {
+	kept := make([]BlockTx, 0, len(ordered))
+	for _, bt := range ordered {
+		n, err := encodedBlockTxSize(bt)
+		if err != nil {
+			return nil, err
+		}
+		if n > maxEncodedBlockTxBytes {
+			if err := s.markEconomyPoolRejected(ctx, bt.HashHex(), "oversized"); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		kept = append(kept, bt)
+	}
+	return kept, nil
 }
 
 // filterOverCapMints drops mint candidates that would breach the token supply cap at their apply

@@ -114,6 +114,11 @@ func (s *Service) SubmitHmsMarketPayV1(ctx context.Context, label string, sizeBy
 		return nil, err
 	}
 	bt := BlockTx{Kind: BlockTxHmsMarketPay, Body: bodyJSON}
+	if n, err := encodedBlockTxSize(bt); err != nil {
+		return nil, err
+	} else if n > maxEncodedBlockTxBytes {
+		return nil, ErrCommittedEntryTooLarge
+	}
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
 		 VALUES (?,?,?,'',?, 'pending', '') ON CONFLICT(tx_hash) DO NOTHING`,

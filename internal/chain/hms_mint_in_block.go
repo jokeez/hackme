@@ -65,6 +65,11 @@ func (s *Service) SubmitHmsMintV1(ctx context.Context, to string, amountUnits ui
 		return "", err
 	}
 	bt := BlockTx{Kind: BlockTxHmsMint, Body: bodyJSON}
+	if n, err := encodedBlockTxSize(bt); err != nil {
+		return "", err
+	} else if n > maxEncodedBlockTxBytes {
+		return "", ErrCommittedEntryTooLarge
+	}
 	hash := bt.HashHex()
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
