@@ -286,12 +286,14 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 	if err != nil {
 		return "", err
 	}
-	// Bound the committed order body so no single entry can approach the p2p block-fetch limit; with
-	// this and the set-level byte budget at assembly, a block always stays fetchable (8 MiB).
-	if len(bodyJSON) > maxOrderBodyBytes {
-		return "", ErrOrderBodyTooLarge
-	}
 	bt := BlockTx{Kind: BlockTxOrderCreate, Body: bodyJSON}
+	// Bound the ENCODED envelope so no single entry can exceed the block byte budget (JSON escaping
+	// can expand the body, so bounding the raw body is not enough).
+	if n, err := encodedBlockTxSize(bt); err != nil {
+		return "", err
+	} else if n > maxEncodedBlockTxBytes {
+		return "", ErrCommittedEntryTooLarge
+	}
 	hash := bt.HashHex()
 	var walletAddr string
 	_ = tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddr)

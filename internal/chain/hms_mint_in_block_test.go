@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -179,5 +180,56 @@ func TestProducerExcludesOverCapMint(t *testing.T) {
 	}
 	if len(b.TxSet) != 1 {
 		t.Fatalf("committed set = %d, want 1 (only the fitting mint)", len(b.TxSet))
+	}
+}
+
+// TestSubmitHmsMintRejectsOversizedEnvelope proves the admission bound is on the ENCODED envelope,
+// not the raw body: a memo of '<' runes fits a 1 MiB raw request but JSON-escapes (<) past the
+// per-entry cap, so it is refused at submit rather than lodging in the pool and blocking the tier.
+func TestSubmitHmsMintRejectsOversizedEnvelope(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, _, _ := hmsSettleWallet(t)
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	addr, _ := addressFromPubKeyHex(hex.EncodeToString(pub))
+
+	memo := strings.Repeat("<", 400*1024) // ~400 KiB raw -> ~2.4 MiB escaped envelope
+	if _, err := svc.SubmitHmsMintV1(ctx, addr, HMSToUnits(1), memo); !errors.Is(err, ErrCommittedEntryTooLarge) {
+		t.Fatalf("oversized mint envelope: err=%v, want ErrCommittedEntryTooLarge", err)
+	}
+	var n int
+	_ = svc.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM economy_pool WHERE kind=?`, BlockTxHmsMint).Scan(&n)
+	if n != 0 {
+		t.Fatalf("oversized mint must not enter the pool, found %d rows", n)
+	}
+}
+
+// TestEconomyTierDropsOversizedPending proves the producer-side cleanup: an oversized entry already
+// in the pool (predating the admission bound) is marked rejected and excluded from the tier so it
+// cannot block higher-hash entries forever.
+func TestEconomyTierDropsOversizedPending(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, _, _ := hmsSettleWallet(t)
+
+	big, _ := json.Marshal(map[string]string{"m": strings.Repeat("x", 1200*1024)}) // ~1.2 MiB body
+	bt := BlockTx{Kind: BlockTxHmsMint, Body: json.RawMessage(big)}
+	h := bt.HashHex()
+	if _, err := svc.db.ExecContext(ctx,
+		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
+		 VALUES (?,?,?,'',?, 'pending', '')`, h, BlockTxHmsMint, string(big), 1_700_000_000); err != nil {
+		t.Fatal(err)
+	}
+	tier, err := svc.economyTier(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tier) != 0 {
+		t.Fatalf("oversized pending entry must be excluded from the tier, got %d", len(tier))
+	}
+	var st, rc string
+	_ = svc.db.QueryRowContext(ctx, `SELECT status, reject_code FROM economy_pool WHERE tx_hash=?`, h).Scan(&st, &rc)
+	if st != "rejected" || rc != "oversized" {
+		t.Fatalf("oversized pool row = (%q,%q), want (rejected, oversized)", st, rc)
 	}
 }
