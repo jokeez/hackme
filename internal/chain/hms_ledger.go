@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -358,7 +359,26 @@ func (s *Service) MintHMS(ctx context.Context, to string, amountUnits uint64, me
 	if !IsValidAddress(to) {
 		return "invalid_address", errors.New("to must be HMC- + 16 or 64 lowercase hex")
 	}
+	// At/above the economy activation height the admin path no longer mints directly: it only hands
+	// a candidate to the block, and the producer's committed set + applyHmsMintV1 do the issuance
+	// deterministically (cap + body idempotency checked there). Below the height, mint synchronously.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		if _, err := s.SubmitHmsMintV1(ctx, to, amountUnits, memo); err != nil {
+			return "hms_mint_enqueue_failed", err
+		}
+		return "", nil
+	}
 	s.mu.Lock()
+	// Recheck under the lock: block production holds s.mu while it advances the tip, so the height
+	// cannot cross between the pre-lock check and here. Without this, an admin mint racing the
+	// activation block could credit synchronously (out-of-band) after the height is active.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		s.mu.Unlock()
+		if _, err := s.SubmitHmsMintV1(ctx, to, amountUnits, memo); err != nil {
+			return "hms_mint_enqueue_failed", err
+		}
+		return "", nil
+	}
 	defer s.mu.Unlock()
 	ec, _ := s.HMSEconomics(ctx)
 	if !ec.MintEnabled && !hmsMintEnabledFromEnv() {
@@ -435,6 +455,9 @@ func (s *Service) MintHMS(ctx context.Context, to string, amountUnits uint64, me
 
 // BurnHMSForService debits HMS and increments burned supply counter.
 func (s *Service) BurnHMSForService(ctx context.Context, from string, amountUnits uint64, memo string) (string, error) {
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "hms_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	if amountUnits == 0 {
 		return "invalid_amount", errors.New("amount_units must be > 0")
 	}
@@ -444,6 +467,10 @@ func (s *Service) BurnHMSForService(ctx context.Context, from string, amountUnit
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Recheck the gate under the lock (see BurnSUPForService): no synchronous burn past activation.
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "hms_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "internal_error", err
@@ -606,11 +633,7 @@ func (s *Service) applyPendingHmsTransfers(ctx context.Context, txq queryRowExec
 		return err
 	}
 	defer rows.Close()
-	type item struct {
-		hash string
-		tx   HmsTransferTx
-	}
-	var pool []item
+	var pool []pendingHms
 	for rows.Next() {
 		var h, raw string
 		var recv int64
@@ -621,104 +644,163 @@ func (s *Service) applyPendingHmsTransfers(ctx context.Context, txq queryRowExec
 		if json.Unmarshal([]byte(raw), &tx) != nil {
 			continue
 		}
-		pool = append(pool, item{hash: h, tx: tx})
+		pool = append(pool, pendingHms{hash: h, tx: tx})
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, item := range pool {
-		code, _ := s.validateHmsTransferTx(ctx, item.tx, txq)
-		if code == "" {
-			code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
-		}
-		if code == "" {
-			code, _ = checkSpendRulesQ(ctx, txq, blockIndex, item.tx.From, item.tx.To, item.tx.PubKeyEd25519)
-		}
-		if code == "internal_error" {
-			// A transient DB error is not a verdict on the tx: leave it pending for the next block.
-			continue
-		}
-		if code != "" {
-			_, _ = txq.ExecContext(ctx, `UPDATE hms_tx_pool SET status='rejected', reject_code=? WHERE tx_hash=?`, code, item.hash)
-			_, _ = txq.ExecContext(ctx,
-				`INSERT INTO hms_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, 'rejected', -1, '', ?, ?) ON CONFLICT(tx_hash) DO NOTHING`,
-				item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, time.Now().Unix(), code)
-			_, _ = txq.ExecContext(ctx, `DELETE FROM hms_tx_pool WHERE tx_hash=?`, item.hash)
-			continue
-		}
-		var fromBal, fromNonce uint64
-		if err := txq.QueryRowContext(ctx, `SELECT COALESCE(balance_hms_units,0), COALESCE(hms_next_nonce,0) FROM accounts WHERE address=?`, item.tx.From).
-			Scan(&fromBal, &fromNonce); err != nil {
-			return err
-		}
-		total := item.tx.AmountUnits + item.tx.FeeUnits
-		fromBal -= total
-		fromNonce++
-		burnFee := uint64(float64(item.tx.FeeUnits) * HMSNetworkFeeBurnShare)
-		treasuryFee := item.tx.FeeUnits - burnFee
-		if _, err := txq.ExecContext(ctx,
-			`UPDATE accounts SET balance_hms_units=?, hms_next_nonce=?, updated_at=strftime('%s','now') WHERE address=?`,
-			fromBal, fromNonce, item.tx.From); err != nil {
-			return err
-		}
-		// Credit via SQL arithmetic (not a pre-debit Go read): if From==To somehow
-		// slipped past validation, a precomputed UPSERT would mint HMS. Skip the
-		// recipient write entirely on self-send so the debit alone remains
-		// (same hardening as the SUP applier after report #30).
-		if item.tx.From != item.tx.To {
-			if _, err := txq.ExecContext(ctx,
-				`INSERT INTO accounts (address, balance_units, balance_hms_units, next_nonce, hms_next_nonce, updated_at)
-				 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
-				 ON CONFLICT(address) DO UPDATE SET balance_hms_units=accounts.balance_hms_units + excluded.balance_hms_units, updated_at=excluded.updated_at`,
-				item.tx.To, item.tx.AmountUnits); err != nil {
-				return err
-			}
-		}
-		if treasuryFee > 0 {
-			if _, err := txq.ExecContext(ctx,
-				`INSERT INTO accounts (address, balance_units, balance_hms_units, next_nonce, hms_next_nonce, updated_at)
-				 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
-				 ON CONFLICT(address) DO UPDATE SET balance_hms_units=accounts.balance_hms_units + excluded.balance_hms_units, updated_at=excluded.updated_at`,
-				treasury, treasuryFee); err != nil {
-				return err
-			}
-		}
-		if burnFee > 0 {
-			// Both errors are checked, unlike the version this replaces, and every
-			// other statement in this function already returns on error.
-			//
-			// A discarded read was the worse half: hmsTotalBurnedUnits returning an
-			// error left burnedU at zero, so the counter was rewritten as burnFee
-			// alone and the whole accumulated total vanished. A discarded write
-			// simply lost this burn. Either way the transaction went on to commit,
-			// leaving held HMS and minted-burned disagreeing - the invariant timer
-			// would alarm, but only after the books were already wrong and with no
-			// record of which transfer did it. Failing here rolls the transfer back
-			// instead.
-			burnedU, err := s.hmsTotalBurnedUnits(ctx, txq)
-			if err != nil {
-				return err
-			}
-			if err := s.upsertMetaUint(ctx, txq, metaHMSTotalBurnedUnits, burnedU+burnFee); err != nil {
-				return err
-			}
-		}
-		if _, err := txq.ExecContext(ctx,
-			`INSERT INTO hms_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, 'included', ?, ?, ?, '')
-			 ON CONFLICT(tx_hash) DO UPDATE SET status='included', block_index=excluded.block_index,
-			   block_hash=excluded.block_hash, applied_at=excluded.applied_at, reject_code=''`,
-			item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, blockIndex, blockHash, time.Now().Unix()); err != nil {
-			return err
-		}
-		if err := bindPubKeyQ(ctx, txq, item.tx.From, item.tx.PubKeyEd25519, blockIndex, PubKeyBindSourceHMS); err != nil {
-			return err
-		}
-		if _, err := txq.ExecContext(ctx, `DELETE FROM hms_tx_pool WHERE tx_hash=?`, item.hash); err != nil {
+	for _, it := range pool {
+		if _, err := s.applyHmsTransferItem(ctx, txq, blockIndex, blockHash, it, treasury); err != nil {
 			return err
 		}
 	}
-	_ = treasury
 	return nil
+}
+
+// pendingHms is one HMS transfer awaiting application — a local pool row or a committed-set entry.
+type pendingHms struct {
+	hash string
+	tx   HmsTransferTx
+}
+
+// applyHmsTransferItem applies one HMS transfer, shared by the local-pool drain
+// (applyPendingHmsTransfers) and the committed-set path. On a verdict it rejects the tx (mark +
+// history + pool delete) and returns applied=false; a transient internal_error leaves it pending
+// (false, nil); otherwise it debits the sender (balance_hms_units / hms_next_nonce), credits the
+// recipient (skipping a self-send so it cannot mint) and the treasury fee, moves the burn counter,
+// writes history, binds the pubkey, deletes the pool row, and returns true. Behaviour is identical
+// to the inline loop it replaced.
+func (s *Service) applyHmsTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingHms, treasury string) (bool, error) {
+	code, _ := s.validateHmsTransferTx(ctx, item.tx, txq)
+	if code == "" {
+		code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
+	}
+	if code == "" {
+		code, _ = checkSpendRulesQ(ctx, txq, blockIndex, item.tx.From, item.tx.To, item.tx.PubKeyEd25519)
+	}
+	if code == "internal_error" {
+		// A transient DB error is not a verdict on the tx: leave it pending for the next block.
+		return false, nil
+	}
+	if code != "" {
+		_, _ = txq.ExecContext(ctx, `UPDATE hms_tx_pool SET status='rejected', reject_code=? WHERE tx_hash=?`, code, item.hash)
+		_, _ = txq.ExecContext(ctx,
+			`INSERT INTO hms_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 'rejected', -1, '', ?, ?) ON CONFLICT(tx_hash) DO NOTHING`,
+			item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, time.Now().Unix(), code)
+		_, _ = txq.ExecContext(ctx, `DELETE FROM hms_tx_pool WHERE tx_hash=?`, item.hash)
+		return false, nil
+	}
+	var fromBal, fromNonce uint64
+	if err := txq.QueryRowContext(ctx, `SELECT COALESCE(balance_hms_units,0), COALESCE(hms_next_nonce,0) FROM accounts WHERE address=?`, item.tx.From).
+		Scan(&fromBal, &fromNonce); err != nil {
+		return false, err
+	}
+	total := item.tx.AmountUnits + item.tx.FeeUnits
+	fromBal -= total
+	fromNonce++
+	burnFee := uint64(float64(item.tx.FeeUnits) * HMSNetworkFeeBurnShare)
+	treasuryFee := item.tx.FeeUnits - burnFee
+	if _, err := txq.ExecContext(ctx,
+		`UPDATE accounts SET balance_hms_units=?, hms_next_nonce=?, updated_at=strftime('%s','now') WHERE address=?`,
+		fromBal, fromNonce, item.tx.From); err != nil {
+		return false, err
+	}
+	// Credit via SQL arithmetic (not a pre-debit Go read): if From==To somehow
+	// slipped past validation, a precomputed UPSERT would mint HMS. Skip the
+	// recipient write entirely on self-send so the debit alone remains
+	// (same hardening as the SUP applier after report #30).
+	if item.tx.From != item.tx.To {
+		if _, err := txq.ExecContext(ctx,
+			`INSERT INTO accounts (address, balance_units, balance_hms_units, next_nonce, hms_next_nonce, updated_at)
+			 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
+			 ON CONFLICT(address) DO UPDATE SET balance_hms_units=accounts.balance_hms_units + excluded.balance_hms_units, updated_at=excluded.updated_at`,
+			item.tx.To, item.tx.AmountUnits); err != nil {
+			return false, err
+		}
+	}
+	if treasuryFee > 0 {
+		if _, err := txq.ExecContext(ctx,
+			`INSERT INTO accounts (address, balance_units, balance_hms_units, next_nonce, hms_next_nonce, updated_at)
+			 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
+			 ON CONFLICT(address) DO UPDATE SET balance_hms_units=accounts.balance_hms_units + excluded.balance_hms_units, updated_at=excluded.updated_at`,
+			treasury, treasuryFee); err != nil {
+			return false, err
+		}
+	}
+	if burnFee > 0 {
+		// Both errors are checked, unlike the version this replaces, and every
+		// other statement in this function already returns on error.
+		//
+		// A discarded read was the worse half: hmsTotalBurnedUnits returning an
+		// error left burnedU at zero, so the counter was rewritten as burnFee
+		// alone and the whole accumulated total vanished. A discarded write
+		// simply lost this burn. Either way the transaction went on to commit,
+		// leaving held HMS and minted-burned disagreeing - the invariant timer
+		// would alarm, but only after the books were already wrong and with no
+		// record of which transfer did it. Failing here rolls the transfer back
+		// instead.
+		burnedU, err := s.hmsTotalBurnedUnits(ctx, txq)
+		if err != nil {
+			return false, err
+		}
+		if err := s.upsertMetaUint(ctx, txq, metaHMSTotalBurnedUnits, burnedU+burnFee); err != nil {
+			return false, err
+		}
+	}
+	if _, err := txq.ExecContext(ctx,
+		`INSERT INTO hms_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 'included', ?, ?, ?, '')
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='included', block_index=excluded.block_index,
+		   block_hash=excluded.block_hash, applied_at=excluded.applied_at, reject_code=''`,
+		item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, blockIndex, blockHash, time.Now().Unix()); err != nil {
+		return false, err
+	}
+	if err := bindPubKeyQ(ctx, txq, item.tx.From, item.tx.PubKeyEd25519, blockIndex, PubKeyBindSourceHMS); err != nil {
+		return false, err
+	}
+	if _, err := txq.ExecContext(ctx, `DELETE FROM hms_tx_pool WHERE tx_hash=?`, item.hash); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// orderHmsTransfersForBlock orders HMS pool entries deterministically for the committed set:
+// fee DESC then tx_hash ASC (received_at-independent), matching the HMC transfer tier's shape.
+func orderHmsTransfersForBlock(pool []pendingHms) []pendingHms {
+	out := make([]pendingHms, len(pool))
+	copy(out, pool)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].tx.FeeUnits != out[j].tx.FeeUnits {
+			return out[i].tx.FeeUnits > out[j].tx.FeeUnits
+		}
+		return out[i].hash < out[j].hash
+	})
+	return out
+}
+
+// loadPendingHmsForBlock reads pending HMS transfers (producer side) for the committed HMS tier.
+func (s *Service) loadPendingHmsForBlock(ctx context.Context, limit int) ([]pendingHms, error) {
+	if limit <= 0 {
+		limit = DefaultHMSTransferMaxBatch
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT tx_hash, tx_json FROM hms_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []pendingHms
+	for rows.Next() {
+		var h, raw string
+		if err := rows.Scan(&h, &raw); err != nil {
+			return nil, err
+		}
+		var tx HmsTransferTx
+		if json.Unmarshal([]byte(raw), &tx) != nil {
+			continue
+		}
+		out = append(out, pendingHms{hash: h, tx: tx})
+	}
+	return out, rows.Err()
 }

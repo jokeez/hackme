@@ -15,7 +15,7 @@ import (
 )
 
 // TestApplyCommittedBlockTransfers exercises the at/above-activation apply path: a block carries a
-// committed transfer set + root, applyCommittedBlockTransfers verifies the root and applies exactly
+// committed transfer set + root, applyCommittedBlockTxs verifies the root and applies exactly
 // that set, and a tampered root is rejected with ErrTxSetRootMismatch and applies nothing.
 func TestApplyCommittedBlockTransfers(t *testing.T) {
 	ResetTxSetActivationHeightForTest()
@@ -50,16 +50,23 @@ func TestApplyCommittedBlockTransfers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordered := []pendingTransfer{{hash: h, tx: tx}}
-	set, err := encodeBlockTxSet(ordered)
+	tier, err := committedTransferTier([]pendingTransfer{{hash: h, tx: tx}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := encodeCommittedSet(tier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := committedSetRoot(tier)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Good block: committed root matches the set -> applied.
-	good := &block.Block{Index: 5, Hash: "hash-5", TxSet: set, TxSetRoot: txSetMerkleRoot(ordered)}
+	good := &block.Block{Index: 5, Hash: "hash-5", TxSet: set, TxSetRoot: root}
 	dbtx, _ := db.BeginTx(ctx, nil)
-	if err := svc.applyCommittedBlockTransfers(ctx, dbtx, good); err != nil {
+	if err := svc.applyCommittedBlockTxs(ctx, dbtx, good); err != nil {
 		_ = dbtx.Rollback()
 		t.Fatalf("apply committed set: %v", err)
 	}
@@ -79,7 +86,7 @@ func TestApplyCommittedBlockTransfers(t *testing.T) {
 	// Tampered root: rejected, nothing applied.
 	tampered := &block.Block{Index: 6, Hash: "hash-6", TxSet: set, TxSetRoot: "deadbeefdeadbeef"}
 	dbtx2, _ := db.BeginTx(ctx, nil)
-	err = svc.applyCommittedBlockTransfers(ctx, dbtx2, tampered)
+	err = svc.applyCommittedBlockTxs(ctx, dbtx2, tampered)
 	_ = dbtx2.Rollback()
 	if !errors.Is(err, ErrTxSetRootMismatch) {
 		t.Fatalf("tampered root: want ErrTxSetRootMismatch, got %v", err)

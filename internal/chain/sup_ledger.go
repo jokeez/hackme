@@ -330,7 +330,31 @@ func (s *Service) MintSUP(ctx context.Context, to string, amountUnits uint64, me
 	if !strings.HasPrefix(to, "HMC-") {
 		return "invalid_address", errors.New("invalid address")
 	}
+	// At/above the economy activation height the admin path only enqueues a candidate; the producer's
+	// committed set + applySupMintV1 do the issuance deterministically (cap + retirement + body
+	// idempotency checked there). Below the height, mint synchronously.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		if _, err := s.SubmitSupMintV1(ctx, to, amountUnits, memo); err != nil {
+			if errors.Is(err, ErrSUPMintRetired) {
+				return "sup_mint_retired_v2", err
+			}
+			return "sup_mint_enqueue_failed", err
+		}
+		return "", nil
+	}
 	s.mu.Lock()
+	// Recheck under the lock (see MintHMS): the tip cannot advance while we hold s.mu, so this closes
+	// the boundary race where a block activates the economy between the pre-lock check and here.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		s.mu.Unlock()
+		if _, err := s.SubmitSupMintV1(ctx, to, amountUnits, memo); err != nil {
+			if errors.Is(err, ErrSUPMintRetired) {
+				return "sup_mint_retired_v2", err
+			}
+			return "sup_mint_enqueue_failed", err
+		}
+		return "", nil
+	}
 	defer s.mu.Unlock()
 	ec, _ := s.SUPEconomics(ctx)
 	if ec.AdminMintRetired {
@@ -425,12 +449,20 @@ func (s *Service) MintSUP(ctx context.Context, to string, amountUnits uint64, me
 // BurnSUPForService debits SUP for in-ecosystem utility (audit discount, etc.).
 // Unsigned burns are limited to the primary node wallet — client payer_wallet cannot burn others' SUP (C11).
 func (s *Service) BurnSUPForService(ctx context.Context, from string, amountUnits uint64, memo string) (string, error) {
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	if amountUnits == 0 {
 		return "invalid_amount", errors.New("amount_units must be > 0")
 	}
 	from = strings.TrimSpace(from)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Recheck the gate under the lock: a block crossing the activation height between the pre-lock
+	// check and here must not leave a synchronous burn on the out-of-block path.
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	var walletAddr string
 	if err := s.db.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&walletAddr); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -458,6 +490,9 @@ func BurnSUPCanonicalMessage(from string, amountUnits uint64, memo string) []byt
 
 // BurnSUPWithOwnerProof burns SUP after verifying ed25519 ownership of `from`.
 func (s *Service) BurnSUPWithOwnerProof(ctx context.Context, from string, amountUnits uint64, memo, pubKeyHex, sigHex string) (string, error) {
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	if amountUnits == 0 {
 		return "invalid_amount", errors.New("amount_units must be > 0")
 	}
@@ -481,6 +516,10 @@ func (s *Service) BurnSUPWithOwnerProof(ctx context.Context, from string, amount
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Recheck the gate under the lock (see BurnSUPForService): no synchronous burn past activation.
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	// The v1 message has no nonce: key the burn by its signature so a seen signature cannot be
 	// replayed to burn the owner's SUP again. New callers use BurnSUPForFee (product/ref, chain_id).
 	if code, msg := s.checkSpendRulesNextQ(ctx, s.db, from, "", pubKeyHex); code != "" {
@@ -707,18 +746,13 @@ func (s *Service) SupTransferPool(ctx context.Context, limit int) ([]TransferSta
 }
 
 func (s *Service) applyPendingSupTransfers(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string) error {
-	limit := DefaultSUPTransferMaxBatch
 	rows, err := txq.QueryContext(ctx,
-		`SELECT tx_hash, tx_json, received_at FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, limit)
+		`SELECT tx_hash, tx_json, received_at FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, DefaultSUPTransferMaxBatch)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	type item struct {
-		hash string
-		tx   SupTransferTx
-	}
-	var pool []item
+	var pool []pendingSup
 	for rows.Next() {
 		var h, raw string
 		var recv int64
@@ -729,101 +763,159 @@ func (s *Service) applyPendingSupTransfers(ctx context.Context, txq queryRowExec
 		if json.Unmarshal([]byte(raw), &tx) != nil {
 			continue
 		}
-		pool = append(pool, item{hash: h, tx: tx})
+		pool = append(pool, pendingSup{hash: h, tx: tx})
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	devAddr := DevFeeAddress
 	for _, item := range pool {
-		code, _ := s.validateSupTransferTx(ctx, item.tx, txq)
-		if code == "" {
-			code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
-		}
-		if code == "" {
-			code, _ = checkSpendRulesQ(ctx, txq, blockIndex, item.tx.From, item.tx.To, item.tx.PubKeyEd25519)
-		}
-		if code == "internal_error" {
-			// A transient DB error is not a verdict on the tx: leave it pending for the next block.
-			continue
-		}
-		if code != "" {
-			_, _ = txq.ExecContext(ctx, `UPDATE sup_tx_pool SET status='rejected', reject_code=? WHERE tx_hash=?`, code, item.hash)
-			_, _ = txq.ExecContext(ctx,
-				`INSERT INTO sup_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, 'rejected', -1, '', ?, ?) ON CONFLICT(tx_hash) DO NOTHING`,
-				item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, time.Now().Unix(), code)
-			_, _ = txq.ExecContext(ctx, `DELETE FROM sup_tx_pool WHERE tx_hash=?`, item.hash)
-			continue
-		}
-		var fromBal, fromNonce uint64
-		if err := txq.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0), COALESCE(sup_next_nonce,0) FROM accounts WHERE address=?`, item.tx.From).
-			Scan(&fromBal, &fromNonce); err != nil {
-			return err
-		}
-		total := item.tx.AmountUnits + item.tx.FeeUnits
-		fromBal -= total
-		fromNonce++
-		burnFee := uint64(float64(item.tx.FeeUnits) * NetworkFeeBurnShare)
-		devFee := item.tx.FeeUnits - burnFee
-		if _, err := txq.ExecContext(ctx,
-			`UPDATE accounts SET balance_sup_units=?, sup_next_nonce=?, updated_at=strftime('%s','now') WHERE address=?`,
-			fromBal, fromNonce, item.tx.From); err != nil {
-			return err
-		}
-		// Credit via SQL arithmetic (not a pre-debit Go read): if From==To somehow
-		// slipped past validation, a precomputed UPSERT would mint SUP (report #30).
-		// Skip the recipient write entirely on self-send so the debit alone remains.
-		if item.tx.From != item.tx.To {
-			if _, err := txq.ExecContext(ctx,
-				`INSERT INTO accounts (address, balance_units, balance_sup_units, next_nonce, sup_next_nonce, updated_at)
-				 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
-				 ON CONFLICT(address) DO UPDATE SET balance_sup_units=accounts.balance_sup_units + excluded.balance_sup_units, updated_at=excluded.updated_at`,
-				item.tx.To, item.tx.AmountUnits); err != nil {
-				return err
-			}
-		}
-		if devFee > 0 {
-			if _, err := txq.ExecContext(ctx,
-				`INSERT INTO accounts (address, balance_units, balance_sup_units, next_nonce, sup_next_nonce, updated_at)
-				 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
-				 ON CONFLICT(address) DO UPDATE SET balance_sup_units=accounts.balance_sup_units + excluded.balance_sup_units, updated_at=excluded.updated_at`,
-				devAddr, devFee); err != nil {
-				return err
-			}
-		}
-		// The burn share of the fee leaves the sender and is destroyed. Book it, the way
-		// the HMC lane books its own burn inside the same apply transaction: the comment
-		// that used to stand here said SUP had no burned-units counter, but it has had
-		// one all along — sup_fee.go and the escrow refund path both use it. Until this
-		// was fixed the units left balances and nothing recorded it, so SUP's books ran
-		// about 900 units short per hour of fleet settlement traffic and the gap was
-		// unattributable after the fact.
-		if burnFee > 0 {
-			supBurned, err := s.metaUint(ctx, txq, metaSUPTotalBurnedUnits, 0)
-			if err != nil {
-				return err
-			}
-			if err := s.upsertMetaUint(ctx, txq, metaSUPTotalBurnedUnits, supBurned+burnFee); err != nil {
-				return err
-			}
-		}
-		if _, err := txq.ExecContext(ctx,
-			`INSERT INTO sup_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, 'included', ?, ?, ?, '')
-			 ON CONFLICT(tx_hash) DO UPDATE SET status='included', block_index=excluded.block_index,
-			   block_hash=excluded.block_hash, applied_at=excluded.applied_at, reject_code=''`,
-			item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, blockIndex, blockHash, time.Now().Unix()); err != nil {
-			return err
-		}
-		if err := bindPubKeyQ(ctx, txq, item.tx.From, item.tx.PubKeyEd25519, blockIndex, PubKeyBindSourceSUP); err != nil {
-			return err
-		}
-		if _, err := txq.ExecContext(ctx, `DELETE FROM sup_tx_pool WHERE tx_hash=?`, item.hash); err != nil {
+		if _, err := s.applySupTransferItem(ctx, txq, blockIndex, blockHash, item); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type pendingSup struct {
+	hash string
+	tx   SupTransferTx
+}
+
+// applySupTransferItem applies one SUP transfer, shared by the local-pool drain
+// (applyPendingSupTransfers) and the committed-set path. Reject -> mark + history + pool delete and
+// applied=false; a transient internal_error leaves it pending (false, nil); success debits the sender
+// (balance_sup_units / sup_next_nonce), credits the recipient (skipping a self-send so it cannot mint)
+// and the dev fee, moves the SUP burn counter, writes history, binds the pubkey, deletes the pool row,
+// and returns true. Behaviour is identical to the inline loop it replaced.
+func (s *Service) applySupTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingSup) (bool, error) {
+	devAddr := DevFeeAddress
+	code, _ := s.validateSupTransferTx(ctx, item.tx, txq)
+	if code == "" {
+		code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
+	}
+	if code == "" {
+		code, _ = checkSpendRulesQ(ctx, txq, blockIndex, item.tx.From, item.tx.To, item.tx.PubKeyEd25519)
+	}
+	if code == "internal_error" {
+		// A transient DB error is not a verdict on the tx: leave it pending for the next block.
+		return false, nil
+	}
+	if code != "" {
+		_, _ = txq.ExecContext(ctx, `UPDATE sup_tx_pool SET status='rejected', reject_code=? WHERE tx_hash=?`, code, item.hash)
+		_, _ = txq.ExecContext(ctx,
+			`INSERT INTO sup_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 'rejected', -1, '', ?, ?) ON CONFLICT(tx_hash) DO NOTHING`,
+			item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, time.Now().Unix(), code)
+		_, _ = txq.ExecContext(ctx, `DELETE FROM sup_tx_pool WHERE tx_hash=?`, item.hash)
+		return false, nil
+	}
+	var fromBal, fromNonce uint64
+	if err := txq.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0), COALESCE(sup_next_nonce,0) FROM accounts WHERE address=?`, item.tx.From).
+		Scan(&fromBal, &fromNonce); err != nil {
+		return false, err
+	}
+	total := item.tx.AmountUnits + item.tx.FeeUnits
+	fromBal -= total
+	fromNonce++
+	burnFee := uint64(float64(item.tx.FeeUnits) * NetworkFeeBurnShare)
+	devFee := item.tx.FeeUnits - burnFee
+	if _, err := txq.ExecContext(ctx,
+		`UPDATE accounts SET balance_sup_units=?, sup_next_nonce=?, updated_at=strftime('%s','now') WHERE address=?`,
+		fromBal, fromNonce, item.tx.From); err != nil {
+		return false, err
+	}
+	// Credit via SQL arithmetic (not a pre-debit Go read): if From==To somehow
+	// slipped past validation, a precomputed UPSERT would mint SUP (report #30).
+	// Skip the recipient write entirely on self-send so the debit alone remains.
+	if item.tx.From != item.tx.To {
+		if _, err := txq.ExecContext(ctx,
+			`INSERT INTO accounts (address, balance_units, balance_sup_units, next_nonce, sup_next_nonce, updated_at)
+			 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
+			 ON CONFLICT(address) DO UPDATE SET balance_sup_units=accounts.balance_sup_units + excluded.balance_sup_units, updated_at=excluded.updated_at`,
+			item.tx.To, item.tx.AmountUnits); err != nil {
+			return false, err
+		}
+	}
+	if devFee > 0 {
+		if _, err := txq.ExecContext(ctx,
+			`INSERT INTO accounts (address, balance_units, balance_sup_units, next_nonce, sup_next_nonce, updated_at)
+			 VALUES (?, 0, ?, 0, 0, strftime('%s','now'))
+			 ON CONFLICT(address) DO UPDATE SET balance_sup_units=accounts.balance_sup_units + excluded.balance_sup_units, updated_at=excluded.updated_at`,
+			devAddr, devFee); err != nil {
+			return false, err
+		}
+	}
+	// The burn share of the fee leaves the sender and is destroyed. Book it, the way
+	// the HMC lane books its own burn inside the same apply transaction: the comment
+	// that used to stand here said SUP had no burned-units counter, but it has had
+	// one all along — sup_fee.go and the escrow refund path both use it. Until this
+	// was fixed the units left balances and nothing recorded it, so SUP's books ran
+	// about 900 units short per hour of fleet settlement traffic and the gap was
+	// unattributable after the fact.
+	if burnFee > 0 {
+		supBurned, err := s.metaUint(ctx, txq, metaSUPTotalBurnedUnits, 0)
+		if err != nil {
+			return false, err
+		}
+		if err := s.upsertMetaUint(ctx, txq, metaSUPTotalBurnedUnits, supBurned+burnFee); err != nil {
+			return false, err
+		}
+	}
+	if _, err := txq.ExecContext(ctx,
+		`INSERT INTO sup_tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, block_hash, applied_at, reject_code)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 'included', ?, ?, ?, '')
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='included', block_index=excluded.block_index,
+		   block_hash=excluded.block_hash, applied_at=excluded.applied_at, reject_code=''`,
+		item.hash, mustJSON(item.tx), item.tx.From, item.tx.To, item.tx.Nonce, item.tx.FeeUnits, item.tx.AmountUnits, blockIndex, blockHash, time.Now().Unix()); err != nil {
+		return false, err
+	}
+	if err := bindPubKeyQ(ctx, txq, item.tx.From, item.tx.PubKeyEd25519, blockIndex, PubKeyBindSourceSUP); err != nil {
+		return false, err
+	}
+	if _, err := txq.ExecContext(ctx, `DELETE FROM sup_tx_pool WHERE tx_hash=?`, item.hash); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// orderSupTransfersForBlock orders SUP pool entries deterministically for the committed set:
+// fee DESC then tx_hash ASC, matching the HMC/HMS transfer tiers.
+func orderSupTransfersForBlock(pool []pendingSup) []pendingSup {
+	out := make([]pendingSup, len(pool))
+	copy(out, pool)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].tx.FeeUnits != out[j].tx.FeeUnits {
+			return out[i].tx.FeeUnits > out[j].tx.FeeUnits
+		}
+		return out[i].hash < out[j].hash
+	})
+	return out
+}
+
+// loadPendingSupForBlock reads pending SUP transfers (producer side) for the committed SUP tier.
+func (s *Service) loadPendingSupForBlock(ctx context.Context, limit int) ([]pendingSup, error) {
+	if limit <= 0 {
+		limit = DefaultSUPTransferMaxBatch
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT tx_hash, tx_json FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []pendingSup
+	for rows.Next() {
+		var h, raw string
+		if err := rows.Scan(&h, &raw); err != nil {
+			return nil, err
+		}
+		var tx SupTransferTx
+		if json.Unmarshal([]byte(raw), &tx) != nil {
+			continue
+		}
+		out = append(out, pendingSup{hash: h, tx: tx})
+	}
+	return out, rows.Err()
 }
 
 // SupTransferEvent is one inbound/outbound SUP transfer for activity feeds.

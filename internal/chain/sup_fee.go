@@ -94,6 +94,11 @@ func validateSUPFeeShape(from string, amountUnits uint64, product, ref string) (
 
 // BurnSUPForFee burns a holder-signed SUP fee for (product, ref).
 func (s *Service) BurnSUPForFee(ctx context.Context, b SUPFeeBurn) (string, error) {
+	// At/above the economy activation height the burn is committed in a block: enqueue the signed
+	// candidate (applySupBurnFeeV1 books it). Below the height this runs synchronously, byte-identical.
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return s.SubmitSupBurnFeeV1(ctx, b)
+	}
 	from := strings.TrimSpace(b.From)
 	if code, err := validateSUPFeeShape(from, b.AmountUnits, b.Product, b.Ref); err != nil {
 		return code, err

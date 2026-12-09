@@ -16,6 +16,10 @@ import (
 const metaHMSMarketEscrowUnits = "hms_market_escrow_units"
 const metaHMSMarketPayPrefix = "hms_market_pay:"
 
+// metaHMSMarketPayByIDPrefix keys the authoritative settle-once marker by payment id for the in-block
+// market applier, so a committed payment cannot be applied twice even without an idempotency key.
+const metaHMSMarketPayByIDPrefix = "hms_market_pay_id:"
+
 // HMSMarketPaymentResult is returned after debiting the node wallet for a storage order.
 type HMSMarketPaymentResult struct {
 	PaymentID        string  `json:"payment_id"`
@@ -48,6 +52,12 @@ func (s *Service) PayHMSStorageMarket(ctx context.Context, label string, sizeByt
 	}
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	quoteHash = strings.TrimSpace(q.QuoteHash)
+
+	// At/above the economy activation height the payment is committed in a block: enqueue a priced
+	// candidate (applyHmsMarketPayV1 books it) rather than debiting out-of-band here.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		return s.SubmitHmsMarketPayV1(ctx, label, sizeBytes, retentionDays, quoteHash, idempotencyKey)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

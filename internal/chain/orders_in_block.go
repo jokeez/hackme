@@ -1,0 +1,490 @@
+package chain
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"hackme/internal/sandbox"
+)
+
+// Economy-in-block (issue #2, step 3), increment 2: order creation through the pool + a deterministic
+// block applier. This is a NEW, separate code path reached only when EconomyInBlockActiveForIndex is
+// true. InsertOrderTask (the current synchronous create) is deliberately NOT touched and NOT shared:
+// orders gain new, block-committed semantics here, so the booking SQL is duplicated rather than
+// extracted into a helper that would also sit on the old path.
+//
+// Split:
+//   - SubmitOrderCreateV1 (enqueue): validates + prices the order against the submit-time tip (the
+//     same pricing primitives as today) and admission-checks it (balance, hourly escrow cap). It
+//     writes NO balance/escrow state; it stores one fully-priced order_create_v1 body in the economy
+//     pool. Pricing and admission are pre-consensus, exactly like validateTransferTx at submit.
+//   - applyOrderCreateV1 (applier): books the carried, already-priced body deterministically by block
+//     timestamp and block height — no wall clock, no live tip. Balance is re-checked at apply time
+//     (it may have moved since enqueue); an order that no longer fits is rejected and books nothing,
+//     mirroring an underfunded transfer.
+
+// OrderCreateBody is the priced, validated order carried in the pool and (later) in the block's
+// committed set. Every amount is fixed at enqueue so the applier is a pure booking.
+type OrderCreateBody struct {
+	ID              string      `json:"id"`
+	Artifact        string      `json:"artifact_hash"`
+	Kind            string      `json:"kind"`
+	ManifestJSON    string      `json:"manifest_json"`
+	TargetSolves    int         `json:"target_solves"`
+	PayerRef        string      `json:"payer_ref,omitempty"`
+	RewardHMC       float64     `json:"reward_hmc"`
+	PrepaidHMC      float64     `json:"prepaid_hmc"`
+	PrepaidUnits    uint64      `json:"prepaid_units"`
+	OrderFeeUnits   uint64      `json:"order_fee_units"`
+	TotalDebitUnits uint64      `json:"total_debit_units"`
+	FeeAsset        string      `json:"fee_asset"`
+	FeeV2           *OrderFeeV2 `json:"fee_v2,omitempty"`
+	BurnUnitsV1     uint64      `json:"burn_units_v1,omitempty"`
+	TTLSeconds      int64       `json:"ttl_sec"`
+}
+
+// priceOrderCreateV1 runs the read-only validation + pricing of a create manifest and returns the
+// fully-priced body. It intentionally duplicates InsertOrderTask's validation/pricing orchestration
+// (not its mutation) so the old synchronous path stays exactly as it is.
+func (s *Service) priceOrderCreateV1(ctx context.Context, manifestJSON []byte) (OrderCreateBody, error) {
+	var m orderManifestJSON
+	if err := json.Unmarshal(manifestJSON, &m); err != nil {
+		return OrderCreateBody{}, fmt.Errorf("chain: invalid manifest json: %w", err)
+	}
+	id := strings.TrimSpace(m.ID)
+	if id == "" {
+		return OrderCreateBody{}, errors.New("chain: manifest id required")
+	}
+	kind := TaskKind(strings.TrimSpace(m.Kind))
+	if kind == "" {
+		kind = TaskKindSyntheticPoH
+	}
+	if kind != TaskKindSyntheticPoH {
+		return OrderCreateBody{}, fmt.Errorf("chain: unsupported task kind %q (only %s for now)", kind, TaskKindSyntheticPoH)
+	}
+	if m.RewardHMC <= 0 {
+		return OrderCreateBody{}, errors.New("chain: reward_hmc must be > 0 for paid orders")
+	}
+	diffScore := m.DifficultyScore
+	if diffScore <= 0 {
+		diffScore = MinDifficultyScore
+	}
+	if diffScore < MinDifficultyScore || diffScore > MaxDifficultyScore {
+		return OrderCreateBody{}, fmt.Errorf("chain: difficulty_score must be %d..%d", MinDifficultyScore, MaxDifficultyScore)
+	}
+	minReward := float64(diffScore) * RewardPerDifficultyUnit
+	if m.RewardHMC+1e-12 < minReward {
+		return OrderCreateBody{}, fmt.Errorf("chain: reward_hmc too low for difficulty_score=%d (min %.6f HMC)", diffScore, minReward)
+	}
+	if wb, err := s.WasmCheckFromManifestJSON(manifestJSON); err != nil {
+		return OrderCreateBody{}, err
+	} else if len(wb) > 0 {
+		if err := sandbox.ValidateCheckWasm(ctx, wb); err != nil {
+			return OrderCreateBody{}, fmt.Errorf("chain: wasm check module: %w", err)
+		}
+	}
+	payerRef := strings.TrimSpace(m.PayerRef)
+	if utf8.RuneCountInString(payerRef) > maxPayerRefRunes {
+		return OrderCreateBody{}, fmt.Errorf("chain: payer_ref too long (max %d runes)", maxPayerRefRunes)
+	}
+	artifact := strings.TrimSpace(m.ArtifactHash)
+	if strings.TrimSpace(m.WasmArtifactPath) != "" {
+		if artifact == "" {
+			return OrderCreateBody{}, errors.New("chain: artifact_hash required when wasm_artifact_path is set")
+		}
+	} else if artifact == "" {
+		sum := sha256.Sum256(manifestJSON)
+		artifact = hex.EncodeToString(sum[:])
+	}
+	target := m.TargetSolves
+	if target < 1 {
+		target = 1
+	}
+	if target > maxOrderTargetSolves {
+		return OrderCreateBody{}, fmt.Errorf("chain: target_solves too large (max %d)", maxOrderTargetSolves)
+	}
+	ttlSec, err := resolveOrderTTLSeconds(m.TTLSeconds, target)
+	if err != nil {
+		return OrderCreateBody{}, err
+	}
+	prepaid := m.RewardHMC * float64(target)
+	if prepaid <= 0 || prepaid != prepaid { // NaN
+		return OrderCreateBody{}, errors.New("chain: invalid prepaid total")
+	}
+	if prepaid+1e-12 < MinOrderPrepaidHMC {
+		return OrderCreateBody{}, fmt.Errorf("chain: prepaid total too low (min %.2f HMC for reward_hmc × target_solves)", MinOrderPrepaidHMC)
+	}
+	rewardUnits := HMCToUnits(m.RewardHMC)
+	if rewardUnits == 0 {
+		return OrderCreateBody{}, errors.New("chain: invalid reward_hmc in units")
+	}
+	if uint64(target) > 0 && rewardUnits > (^uint64(0))/uint64(target) {
+		return OrderCreateBody{}, errors.New("chain: prepaid units overflow")
+	}
+	prepaidUnits := rewardUnits * uint64(target)
+
+	// Pricing is taken against the submit-time tip, like transfer fees at submit. The resulting
+	// units are frozen into the body and committed by the block; the applier never re-prices.
+	tipH := s.FeeEraTipHeight(ctx)
+	feeAsset, err := NormalizeFeeAsset(m.FeeAsset)
+	if err != nil {
+		return OrderCreateBody{}, err
+	}
+	if err := s.checkFeeAssetAllowed(feeAsset); err != nil {
+		return OrderCreateBody{}, err
+	}
+	var feeV2 *OrderFeeV2
+	if EconomicsV2ActiveForIndex(tipH + 1) {
+		f, err := OrderFeeV2ForEscrow(tipH, prepaidUnits, feeAsset)
+		if err != nil {
+			return OrderCreateBody{}, err
+		}
+		feeV2 = &f
+	} else if feeAsset != FeeAssetHMC {
+		return OrderCreateBody{}, errors.New("chain: fee_asset SUP requires Economics v2")
+	}
+	orderFee := UnitsToHMC(prepaidUnits) * OrderPlatformFeeRateAt(tipH)
+	if orderFee < 0 || orderFee != orderFee {
+		return OrderCreateBody{}, errors.New("chain: invalid order fee total")
+	}
+	orderFeeUnits := HMCToUnits(orderFee)
+	if feeV2 != nil {
+		orderFeeUnits = feeV2.HMCUnits()
+	}
+	totalDebitUnits := prepaidUnits
+	if ^uint64(0)-totalDebitUnits < orderFeeUnits {
+		return OrderCreateBody{}, errors.New("chain: total debit overflow")
+	}
+	totalDebitUnits += orderFeeUnits
+
+	var burnUnitsV1 uint64
+	if feeV2 == nil {
+		burnUnitsV1 = HMCToUnits(prepaid * OrderBurnRateAt(tipH)) // v1 counter-only burn
+	}
+
+	return OrderCreateBody{
+		ID:              id,
+		Artifact:        artifact,
+		Kind:            string(kind),
+		ManifestJSON:    string(manifestJSON),
+		TargetSolves:    target,
+		PayerRef:        payerRef,
+		RewardHMC:       m.RewardHMC,
+		PrepaidHMC:      prepaid,
+		PrepaidUnits:    prepaidUnits,
+		OrderFeeUnits:   orderFeeUnits,
+		TotalDebitUnits: totalDebitUnits,
+		FeeAsset:        feeAsset,
+		FeeV2:           feeV2,
+		BurnUnitsV1:     burnUnitsV1,
+		TTLSeconds:      ttlSec,
+	}, nil
+}
+
+// SubmitOrderCreateV1 prices + admits an order and enqueues it into the economy pool. It mutates no
+// balance/escrow state; the booking happens when a block includes the tx and applyOrderCreateV1 runs.
+// Returns the pool tx hash. Reached only on the economy-in-block path.
+// submitOrderCreateInBlock is the API create path at/above the economy activation height: it prices +
+// admits + enqueues the order into the economy pool (booked when the producer includes it) and returns
+// an InsertOrderResult built from the priced body with a projected post-book balance. The order is
+// pending until the next block, so ExpiresAtUnix (measured from block time) is left for the applier.
+func (s *Service) submitOrderCreateInBlock(ctx context.Context, manifestJSON []byte) (*InsertOrderResult, error) {
+	body, err := s.priceOrderCreateV1(ctx, manifestJSON)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.SubmitOrderCreateV1(ctx, manifestJSON); err != nil {
+		return nil, err
+	}
+	var balUnits uint64
+	s.mu.Lock()
+	err = s.db.QueryRowContext(ctx, `SELECT balance_units FROM wallet WHERE id=1`).Scan(&balUnits)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	after := balUnits
+	if after >= body.TotalDebitUnits {
+		after -= body.TotalDebitUnits
+	} else {
+		after = 0
+	}
+	// Burn is in FeeV2.BurnUnits for a v2 HMC order (BurnUnitsV1 is zero then); fall back to the v1
+	// field otherwise, matching the synchronous create response.
+	burnUnits := body.BurnUnitsV1
+	if body.FeeV2 != nil {
+		burnUnits = body.FeeV2.BurnUnits
+	}
+	return &InsertOrderResult{
+		ID:            body.ID,
+		PayerRef:      body.PayerRef,
+		PrepaidHMC:    body.PrepaidHMC,
+		OrderFeeHMC:   UnitsToHMC(body.OrderFeeUnits),
+		TotalDebitHMC: UnitsToHMC(body.TotalDebitUnits),
+		BurnHMC:       UnitsToHMC(burnUnits),
+		BalanceAfter:  UnitsToHMC(after),
+		Fee:           body.FeeV2,
+		TTLSeconds:    body.TTLSeconds,
+	}, nil
+}
+
+func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) (string, error) {
+	body, err := s.priceOrderCreateV1(ctx, manifestJSON)
+	if err != nil {
+		return "", err
+	}
+	// Admission (read-only): current balance and the hourly escrow cap. Consensus booking re-checks
+	// balance at apply time; this is a courtesy rejection at submit, like an underfunded transfer.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var balUnits uint64
+	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM wallet WHERE id = 1`).Scan(&balUnits); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", errors.New("chain: genesis required (wallet row missing)")
+		}
+		return "", err
+	}
+	if balUnits < body.TotalDebitUnits {
+		return "", ErrInsufficientBalance
+	}
+	// Hourly escrow cap: ADMISSION-ONLY anti-spam courtesy, deliberately NOT a consensus rule. It uses
+	// a per-node env value and wall-clock, so it must never gate canonical booking (applyOrderCreateV1
+	// does not consult it). Two orders admitted concurrently can jointly exceed the cap in one block;
+	// that is acceptable because the escrow is fully funded by the payer's debit — no invariant breaks,
+	// only the rate limit is soft. Do not move this check into the applier with the env value.
+	hourCap := defaultMaxOrderEscrowPerHourHMC
+	if v := strings.TrimSpace(os.Getenv("HACKME_MAX_ORDER_ESCROW_PER_HOUR_HMC")); v != "" {
+		if x, err := strconv.ParseFloat(v, 64); err == nil && x > 0 {
+			hourCap = x
+		}
+	}
+	var hourEscrow float64
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(prepaid_hmc),0) FROM tasks WHERE created_at >= ?`,
+		time.Now().Unix()-3600).Scan(&hourEscrow); err != nil {
+		return "", err
+	}
+	if hourEscrow+body.PrepaidHMC > hourCap+1e-12 {
+		return "", ErrOrderEscrowRateLimited
+	}
+	bodyJSON, err := json.Marshal(body)
+	if err != nil {
+		return "", err
+	}
+	bt := BlockTx{Kind: BlockTxOrderCreate, Body: bodyJSON}
+	// Bound the ENCODED envelope so no single entry can exceed the block byte budget (JSON escaping
+	// can expand the body, so bounding the raw body is not enough).
+	if n, err := encodedBlockTxSize(bt); err != nil {
+		return "", err
+	} else if n > maxEncodedBlockTxBytes {
+		return "", ErrCommittedEntryTooLarge
+	}
+	hash := bt.HashHex()
+	var walletAddr string
+	_ = tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddr)
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
+		 VALUES (?,?,?,?,?, 'pending', '')
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='pending', reject_code='', received_at=excluded.received_at
+		   WHERE economy_pool.status='rejected'`,
+		hash, BlockTxOrderCreate, string(bodyJSON), walletAddr, time.Now().Unix()); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return hash, nil
+}
+
+// applyEconomyBlockTx dispatches one committed economy transaction to its deterministic applier.
+// Reached only at/above the economy activation height. rejectCode is non-empty (and applied false)
+// when the tx is valid-but-unbookable now (e.g. insufficient balance), which books nothing.
+func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockIndex uint64, blockTime int64, bt BlockTx) (applied bool, rejectCode string, err error) {
+	switch bt.Kind {
+	case BlockTxOrderCreate:
+		var body OrderCreateBody
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applyOrderCreateV1(ctx, tx, blockIndex, blockTime, body)
+	case BlockTxHmsMint:
+		var body HmsMintBody
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applyHmsMintV1(ctx, tx, blockIndex, blockTime, body)
+	case BlockTxHmsMarketPay:
+		var body HmsMarketPayBody
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applyHmsMarketPayV1(ctx, tx, blockIndex, blockTime, body)
+	case BlockTxSupMint:
+		var body SupMintBody
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applySupMintV1(ctx, tx, blockIndex, blockTime, body)
+	case BlockTxSupBurnFee:
+		var body SUPFeeBurn
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applySupBurnFeeV1(ctx, tx, blockIndex, blockTime, body)
+	default:
+		return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
+	}
+}
+
+// applyOrderCreateV1 books a priced order_create body deterministically by block timestamp/height.
+// It re-checks balance (rejecting if the order no longer fits) and then reproduces the create
+// booking: debit payer by total, apply the fee leg (v2 real burn+platform, or v1 dev fee +
+// counter-only burn), raise the escrow counter, and insert the open task dated at blockTime.
+func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex uint64, blockTime int64, b OrderCreateBody) (bool, string, error) {
+	// Validate the amount contract BEFORE any mutation. The committed body decoded and matched the
+	// tx_set_root, but the root does not establish that the debit funds the escrow and the fee: an
+	// imported body could carry a large PrepaidUnits with a tiny TotalDebitUnits and book escrow the
+	// payer never funded. Re-derive the relationship priceOrderCreateV1 guarantees
+	// (TotalDebitUnits == PrepaidUnits + OrderFeeUnits, OrderFeeUnits == FeeV2.HMCUnits() in v2) with
+	// checked arithmetic. A legitimately priced order always passes; an inconsistent body is a soft
+	// reject (deterministic on every node — never a hard block error that would stall the chain).
+	if b.PrepaidUnits == 0 {
+		return false, "invalid_amount", nil
+	}
+	if b.FeeV2 != nil {
+		if b.FeeV2.Asset != FeeAssetHMC && b.FeeV2.Asset != FeeAssetSUP {
+			return false, "invalid_fee_asset", nil
+		}
+		if b.OrderFeeUnits != b.FeeV2.HMCUnits() {
+			return false, "amount_mismatch", nil
+		}
+	}
+	if b.OrderFeeUnits > ^uint64(0)-b.PrepaidUnits || b.PrepaidUnits+b.OrderFeeUnits != b.TotalDebitUnits {
+		return false, "amount_mismatch", nil
+	}
+	var balUnits uint64
+	var walletAddr string
+	if err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id = 1`).Scan(&walletAddr, &balUnits); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, "no_wallet", nil
+		}
+		return false, "", err
+	}
+	var accountUnits uint64
+	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, walletAddr).Scan(&accountUnits); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, "insufficient_balance", nil
+		}
+		return false, "", err
+	}
+	if balUnits < b.TotalDebitUnits || accountUnits < b.TotalDebitUnits {
+		return false, "insufficient_balance", nil
+	}
+	// Reject a duplicate id up front so the UNIQUE insert below never aborts the block.
+	var dup int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM tasks WHERE id = ?`, b.ID).Scan(&dup); err == nil {
+		return false, "duplicate_id", nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return false, "", err
+	}
+
+	// Pre-check SUP fee bookability BEFORE any debit. A v2 SUP-fee order burns FeeV2.SUPUnits from the
+	// payer via applyOrderFeeV2Tx below; if the payer is short, burnSUPForFeeTx returns a hard error
+	// AFTER the HMC debit has run, which would roll back (and fail) the whole block rather than reject
+	// just this order. Mirror burnSUPForFeeTx's check here and soft-reject instead, before mutating.
+	if b.FeeV2 != nil && b.FeeV2.Asset == FeeAssetSUP && b.FeeV2.SUPUnits > 0 {
+		var supBal uint64
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address = ?`, walletAddr).Scan(&supBal)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && supBal < b.FeeV2.SUPUnits) {
+			return false, "insufficient_sup_fee", nil
+		} else if err != nil {
+			return false, "", err
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id = 1`, b.TotalDebitUnits, b.TotalDebitUnits, float64(UnitsPerHMC)); err != nil {
+		return false, "", err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE accounts SET balance_units = balance_units - ?, updated_at = ? WHERE address = ?`,
+		b.TotalDebitUnits, blockTime, walletAddr); err != nil {
+		return false, "", err
+	}
+	if b.FeeV2 != nil {
+		if _, err := s.applyOrderFeeV2Tx(ctx, tx, walletAddr, *b.FeeV2, "order:"+b.ID); err != nil {
+			return false, "", err
+		}
+	} else if b.OrderFeeUnits > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO accounts (address, balance_units, next_nonce, updated_at) VALUES (?, ?, 0, ?)
+			 ON CONFLICT(address) DO UPDATE SET balance_units=accounts.balance_units + excluded.balance_units, updated_at=excluded.updated_at`,
+			DevFeeAddress, b.OrderFeeUnits, blockTime); err != nil {
+			return false, "", err
+		}
+		if DevFeeAddress == walletAddr {
+			if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units + ?, balance_hmc = (balance_units + ?) / ? WHERE id = 1`, b.OrderFeeUnits, b.OrderFeeUnits, float64(UnitsPerHMC)); err != nil {
+				return false, "", err
+			}
+		}
+	}
+	if b.FeeV2 == nil && b.BurnUnitsV1 > 0 {
+		// v1 counter-only burn: no units leave any balance, the burned counter moves.
+		mintedUnits, burnedUnits, err := s.econTotalsUnits(ctx, tx)
+		if err != nil {
+			return false, "", err
+		}
+		if err := s.upsertMetaUint(ctx, tx, metaTotalBurnedUnits, burnedUnits+b.BurnUnitsV1); err != nil {
+			return false, "", err
+		}
+		if err := s.upsertMetaFloat(ctx, tx, metaTotalBurnedHMC, UnitsToHMC(burnedUnits+b.BurnUnitsV1)); err != nil {
+			return false, "", err
+		}
+		if err := s.upsertMetaFloat(ctx, tx, metaTotalMintedHMC, UnitsToHMC(mintedUnits)); err != nil {
+			return false, "", err
+		}
+	}
+	curEscrowUnits, err := s.metaUint(ctx, tx, metaOrderEscrowUnits, 0)
+	if err != nil {
+		return false, "", err
+	}
+	if ^uint64(0)-curEscrowUnits < b.PrepaidUnits {
+		return false, "", errors.New("chain: order escrow counter overflow")
+	}
+	if err := s.upsertMetaUint(ctx, tx, metaOrderEscrowUnits, curEscrowUnits+b.PrepaidUnits); err != nil {
+		return false, "", err
+	}
+
+	var feeRecord OrderFeeV2
+	if b.FeeV2 != nil {
+		feeRecord = *b.FeeV2
+	}
+	expiresAt := blockTime + b.TTLSeconds
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO tasks (id, artifact_hash, reward, status, created_at, manifest_json, kind, target_solves, progress_count, payer_ref, prepaid_hmc, expires_at,
+		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units)
+		 VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
+		b.ID, b.Artifact, b.RewardHMC, TaskStatusOpen, blockTime, b.ManifestJSON, b.Kind, b.TargetSolves, b.PayerRef, b.PrepaidHMC, expiresAt,
+		feeRecord.Asset, feeRecord.BurnUnits, feeRecord.PlatformUnits, feeRecord.SUPUnits,
+	); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return false, "duplicate_id", nil
+		}
+		return false, "", err
+	}
+	return true, "", nil
+}

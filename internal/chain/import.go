@@ -264,17 +264,21 @@ func (s *Service) ImportPoHBlock(ctx context.Context, b *block.Block) error {
 	if TxSetActiveForIndex(b.Index) {
 		// Follower/resync applies exactly the block's committed set (verifies tx_set_root), not its
 		// own mempool; a root mismatch (ErrTxSetRootMismatch) rejects the block.
-		if err := s.applyCommittedBlockTransfers(ctx, tx, b); err != nil {
+		if err := s.applyCommittedBlockTxs(ctx, tx, b); err != nil {
 			return err
 		}
 	} else if err := s.applyPendingTransfers(ctx, tx, b.Index, b.Hash); err != nil {
 		return err
 	}
-	if err := s.applyPendingSupTransfers(ctx, tx, b.Index, b.Hash); err != nil {
-		return err
-	}
-	if err := s.applyPendingHmsTransfers(ctx, tx, b.Index, b.Hash); err != nil {
-		return err
+	// HMS and SUP transfers arrive in the committed set at/above the tx-set activation height; drain
+	// their local pools only below it.
+	if !TxSetActiveForIndex(b.Index) {
+		if err := s.applyPendingSupTransfers(ctx, tx, b.Index, b.Hash); err != nil {
+			return err
+		}
+		if err := s.applyPendingHmsTransfers(ctx, tx, b.Index, b.Hash); err != nil {
+			return err
+		}
 	}
 
 	// Advance target mod using the imported block's timestamp (matches AppendPoHBlock retarget).

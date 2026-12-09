@@ -21,6 +21,11 @@ import (
 var ErrInsufficientBalance = errors.New("chain: insufficient wallet balance for order escrow (reward_hmc × target_solves)")
 var ErrOrderEscrowRateLimited = errors.New("chain: order escrow rate limited (hourly cap)")
 
+// ErrCommittedEntryTooLarge rejects any economy submission whose encoded committed envelope would
+// exceed the per-entry cap (and so could never fit the block byte budget). Bounded at admission for
+// every kind so the set-level byte budget always makes forward progress.
+var ErrCommittedEntryTooLarge = errors.New("chain: committed entry too large")
+
 // TaskSourceOrder marks a task row loaded from SQLite (POST /api/tasks).
 const TaskSourceOrder = "order"
 
@@ -94,6 +99,12 @@ type InsertOrderResult struct {
 
 // InsertOrderTask validates a manifest JSON, debits escrow from the node wallet (reward × target_solves), and inserts an open task.
 func (s *Service) InsertOrderTask(ctx context.Context, manifestJSON []byte) (*InsertOrderResult, error) {
+	// At/above the economy activation height the order is committed in a block: enqueue a priced
+	// candidate (applyOrderCreateV1 books escrow + task) rather than debiting out-of-band here. Below
+	// the height this is skipped and the synchronous create below runs byte-identically.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		return s.submitOrderCreateInBlock(ctx, manifestJSON)
+	}
 	var m orderManifestJSON
 	if err := json.Unmarshal(manifestJSON, &m); err != nil {
 		return nil, fmt.Errorf("chain: invalid manifest json: %w", err)
@@ -395,6 +406,14 @@ func (s *Service) ListOrderTasks(ctx context.Context) ([]OrderTaskRow, error) {
 // ExpireOpenOrderTasks auto-cancels overdue orders and refunds unused escrow to wallet/account.
 // Already paid solves are preserved; only remaining liability is refunded.
 func (s *Service) ExpireOpenOrderTasks(ctx context.Context) error {
+	// At/above the economy activation height this out-of-band escrow refund is suppressed: refunding
+	// expired-order escrow mutates canonical wallet/account/escrow state outside a block. The read
+	// paths already exclude expired orders (Snapshot filters expires_at <= now), so nothing overdue
+	// is served; the in-block expiry/refund mechanism is a separate future increment. Below the
+	// height this runs exactly as before.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		return nil
+	}
 	now := time.Now().Unix()
 	s.mu.Lock()
 	defer s.mu.Unlock()
