@@ -297,7 +297,7 @@ func (s *Service) ImportPoHBlock(ctx context.Context, b *block.Block) error {
 	if err := s.checkEconomicInvariants(ctx, tx); err != nil {
 		return err
 	}
-	s.logStateRootShadow(ctx, tx, b.Index)
+	s.stampStateRootShadow(ctx, tx, b, false)
 	return tx.Commit()
 }
 

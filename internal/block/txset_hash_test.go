@@ -33,4 +33,11 @@ func TestHeaderHashCommitsTxSetRootNotBodies(t *testing.T) {
 	if withRoot.HeaderHashHex() == h0 {
 		t.Fatal("a committed tx_set_root must change the header hash")
 	}
+
+	// Account state root is advisory. It must not change the hash the signature covers.
+	withState := base
+	withState.StateRoot = "abc"
+	if withState.HeaderHashHex() != h0 {
+		t.Fatal("state_root must not affect the header hash")
+	}
 }

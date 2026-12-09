@@ -32,4 +32,8 @@ type Block struct {
 	// two folded into the header hash (headerForHash), so the root commits the bodies.
 	TxSet     []json.RawMessage `json:"tx_set,omitempty"`
 	TxSetRoot string            `json:"tx_set_root,omitempty"`
+
+	// StateRoot is the account-state hash after this block is applied. It is recorded
+	// for comparison and is not part of headerForHash, so a mismatch cannot split the chain.
+	StateRoot string `json:"state_root,omitempty"`
 }

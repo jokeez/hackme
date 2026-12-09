@@ -6,9 +6,12 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"sort"
+
+	"hackme/internal/block"
 )
 
 // stateRootDomain is the version tag for the phase-1 account-state hash.
@@ -142,13 +145,33 @@ func (s *Service) stateCounters(ctx context.Context, q queryRowContext) (StateCo
 	return c, nil
 }
 
-// logStateRootShadow records the root of the state visible in tx. A failure here
-// must not reject the block: the root is not consensus yet.
-func (s *Service) logStateRootShadow(ctx context.Context, tx *sql.Tx, index uint64) {
-	root, err := s.stateRoot(ctx, tx)
-	if err != nil {
-		log.Printf("state_root block=%d err=%v", index, err)
+// stampStateRootShadow records the post-apply account root. rewrite persists it on the
+// producer's stored block. A witness only compares a root the producer already wrote.
+// Neither path rejects the block: the root is not part of the header hash.
+func (s *Service) stampStateRootShadow(ctx context.Context, tx *sql.Tx, b *block.Block, rewrite bool) {
+	if b == nil {
 		return
 	}
-	log.Printf("state_root block=%d %s", index, root)
+	root, err := s.stateRoot(ctx, tx)
+	if err != nil {
+		log.Printf("state_root block=%d err=%v", b.Index, err)
+		return
+	}
+	if rewrite {
+		b.StateRoot = root
+		raw, err := json.Marshal(b)
+		if err != nil {
+			log.Printf("state_root block=%d encode err=%v", b.Index, err)
+			return
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE blocks SET json=? WHERE block_index=?`, string(raw), b.Index); err != nil {
+			log.Printf("state_root block=%d store err=%v", b.Index, err)
+			return
+		}
+	}
+	if b.StateRoot != "" && b.StateRoot != root {
+		log.Printf("state_root mismatch block=%d committed=%s computed=%s", b.Index, b.StateRoot, root)
+		return
+	}
+	log.Printf("state_root block=%d %s", b.Index, root)
 }
