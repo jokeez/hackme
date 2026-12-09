@@ -6,14 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
-
-	"hackme/internal/block"
 )
 
 // Transactions-in-block (issue #2, phase 1): a block commits an ordered set of transfer bodies and
@@ -88,17 +85,27 @@ func orderTransfersForBlock(pool []pendingTransfer) []pendingTransfer {
 // internal nodes 0x01 to prevent second-preimage/leaf-node confusion; an odd level duplicates its
 // last node.
 func txSetMerkleRoot(ordered []pendingTransfer) string {
-	if len(ordered) == 0 {
+	hashes := make([]string, len(ordered))
+	for i, p := range ordered {
+		hashes[i] = p.hash
+	}
+	return merkleRootHex(hashes)
+}
+
+// merkleRootHex is the one domain-separated SHA-256 merkle builder shared by every committed-set
+// root (transfer shadow root, typed committed-set root, economy set root): 0x00 leaf / 0x01 node,
+// odd level duplicates the last node, empty set -> "". Leaves are each entry's identity hash (hex);
+// a non-hex hash is itself hashed so the entry is still bound in deterministically.
+func merkleRootHex(hashes []string) string {
+	if len(hashes) == 0 {
 		return ""
 	}
-	level := make([][]byte, 0, len(ordered))
-	for _, p := range ordered {
-		raw, err := hex.DecodeString(p.hash)
+	level := make([][]byte, 0, len(hashes))
+	for _, h := range hashes {
+		raw, err := hex.DecodeString(h)
 		if err != nil || len(raw) == 0 {
-			// Malformed hash: commit the hex string itself so the tx is still bound into the
-			// root deterministically rather than silently dropped.
-			h := sha256.Sum256([]byte(p.hash))
-			raw = h[:]
+			sum := sha256.Sum256([]byte(h))
+			raw = sum[:]
 		}
 		leaf := sha256.Sum256(append([]byte{0x00}, raw...))
 		level = append(level, leaf[:])
@@ -126,69 +133,9 @@ func txSetMerkleRoot(ordered []pendingTransfer) string {
 // root recomputed over its tx_set. At/above the activation height such a block is not accepted.
 var ErrTxSetRootMismatch = errors.New("tx_set_root_mismatch")
 
-// encodeBlockTxSet serializes an ordered transfer set into block.TxSet bodies (nil for an empty
-// set, so block.TxSet stays omitempty).
-func encodeBlockTxSet(ordered []pendingTransfer) ([]json.RawMessage, error) {
-	if len(ordered) == 0 {
-		return nil, nil
-	}
-	out := make([]json.RawMessage, len(ordered))
-	for i, p := range ordered {
-		raw, err := json.Marshal(p.tx)
-		if err != nil {
-			return nil, err
-		}
-		out[i] = raw
-	}
-	return out, nil
-}
-
-// decodeBlockTxSet parses block.TxSet bodies back into ordered pendingTransfers, computing each tx
-// hash the same way the pool does so the recomputed merkle root is comparable to TxSetRoot.
-func decodeBlockTxSet(b *block.Block) ([]pendingTransfer, error) {
-	if len(b.TxSet) == 0 {
-		return nil, nil
-	}
-	out := make([]pendingTransfer, 0, len(b.TxSet))
-	for _, raw := range b.TxSet {
-		var tx TransferTx
-		if err := json.Unmarshal(raw, &tx); err != nil {
-			return nil, fmt.Errorf("tx_set decode: %w", err)
-		}
-		h, err := tx.HashHex()
-		if err != nil {
-			return nil, fmt.Errorf("tx_set hash: %w", err)
-		}
-		out = append(out, pendingTransfer{hash: h, tx: tx})
-	}
-	return out, nil
-}
-
-// applyCommittedBlockTransfers applies exactly the transfer set committed in the block (b.TxSet),
-// in the block's order, instead of draining this node's local mempool. Used at/above the tx-set
-// activation height, so every node applies the same set in the same order. It first verifies the
-// committed merkle root; on mismatch it returns ErrTxSetRootMismatch and applies nothing, so the
-// caller rejects the block.
-func (s *Service) applyCommittedBlockTransfers(ctx context.Context, txq queryRowExecContext, b *block.Block) error {
-	items, err := decodeBlockTxSet(b)
-	if err != nil {
-		return err
-	}
-	if got := txSetMerkleRoot(items); got != strings.TrimSpace(b.TxSetRoot) {
-		return fmt.Errorf("%w: block %d committed %q computed %q", ErrTxSetRootMismatch, b.Index, b.TxSetRoot, got)
-	}
-	var walletAddr string
-	if err := txq.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddr); err != nil {
-		return err
-	}
-	devAddr := DevFeeAddress
-	for _, item := range items {
-		if _, err := s.applyTransferItem(ctx, txq, b.Index, b.Hash, item, walletAddr, devAddr); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+// The committed-set encode/decode/apply moved to economy_committed_set.go when block.TxSet was
+// generalized from transfer-bodies-only to a typed BlockTx set (issue #2, step 3). txset.go keeps
+// the transfer ordering, the shared merkle builder and the transfer shadow.
 
 // recordTxSetShadow writes one observation row per block: the deterministic committed order and
 // merkle root over the transfers this node applied, alongside the order it actually applied them in

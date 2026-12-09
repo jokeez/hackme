@@ -864,7 +864,7 @@ func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecCon
 // applied=true if the transfer was included; applied=false if it was rejected (recorded rejected
 // and removed from the pool) or left pending for a later block (transient internal error). It is
 // shared by the local-mempool path (applyPendingTransfers, below the tx-set activation height) and
-// the committed-set path (applyCommittedBlockTransfers, at/above it), so both apply byte-identical
+// the committed-set path (applyCommittedBlockTxs, at/above it), so both apply byte-identical
 // per-tx effects. The verdict is a deterministic function of prior state + the tx, so every node
 // reaches the same include/reject result.
 func (s *Service) applyTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingTransfer, walletAddr, devAddr string) (bool, error) {

@@ -830,13 +830,51 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if err != nil {
 			return nil, err
 		}
-		ordered := orderTransfersForBlock(pend)
-		set, err := encodeBlockTxSet(ordered)
+		// Tier 1: HMC transfers in step-2 order. HMS/SUP transfer tiers come later; the set is a
+		// typed BlockTx list under one root.
+		tier, err := committedTransferTier(orderTransfersForBlock(pend))
+		if err != nil {
+			return nil, err
+		}
+		// Tier 2: HMS transfers (own fee DESC, tx_hash ASC). Carried at/above the tx-set activation
+		// height so HMS stops being block-triggered-only like HMC transfers did in step 2.
+		hmsTier, err := s.hmsTransferTier(ctx)
+		if err != nil {
+			return nil, err
+		}
+		tier = append(tier, hmsTier...)
+		// Tier 3: SUP transfers (own fee DESC, tx_hash ASC).
+		supTier, err := s.supTransferTier(ctx)
+		if err != nil {
+			return nil, err
+		}
+		tier = append(tier, supTier...)
+		// At/above the economy activation height, append the economy tier (order_create, …) drained
+		// from the economy pool, ordered by tx_hash. Below it the economy tier is empty.
+		if EconomyInBlockActiveForIndex(nextIdx) {
+			econ, err := s.economyTier(ctx)
+			if err != nil {
+				return nil, err
+			}
+			tier = append(tier, econ...)
+		}
+		// Bound the block's encoded committed set so it stays fetchable under the 8 MiB p2p limit;
+		// entries beyond the budget remain pending for a later block. Producer-only selection — the
+		// root is computed over exactly what ships, so this does not affect follower verification.
+		tier, err = truncateCommittedSetToBudget(tier)
+		if err != nil {
+			return nil, err
+		}
+		set, err := encodeCommittedSet(tier)
+		if err != nil {
+			return nil, err
+		}
+		root, err := committedSetRoot(tier)
 		if err != nil {
 			return nil, err
 		}
 		b.TxSet = set
-		b.TxSetRoot = txSetMerkleRoot(ordered)
+		b.TxSetRoot = root
 		b.SetHash()
 	}
 	if err := s.attachBlockSignature(b); err != nil {
@@ -1019,18 +1057,22 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		}
 	}
 	if TxSetActiveForIndex(nextIdx) {
-		// Apply exactly the set committed in the block (verifies tx_set_root), not the local pool.
-		if err := s.applyCommittedBlockTransfers(ctx, tx, b); err != nil {
+		// Apply exactly the typed set committed in the block (verifies tx_set_root), not the local pool.
+		if err := s.applyCommittedBlockTxs(ctx, tx, b); err != nil {
 			return nil, err
 		}
 	} else if err := s.applyPendingTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
 		return nil, err
 	}
-	if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
-		return nil, err
-	}
-	if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
-		return nil, err
+	// HMS and SUP transfers are carried in the committed set at/above the tx-set activation height;
+	// drain their local pools only below it.
+	if !TxSetActiveForIndex(nextIdx) {
+		if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+			return nil, err
+		}
+		if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+			return nil, err
+		}
 	}
 	nextModStr := strconv.FormatUint(nextMod, 10)
 	if _, err := tx.ExecContext(ctx,
