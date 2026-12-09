@@ -863,10 +863,6 @@ func readSecurityAuditWasmPath(repoRoot, rel string) ([]byte, error) {
 	return raw, nil
 }
 
-func openFuzzEscrowRetry(ctx context.Context, ch *chain.Service, campaignID string, budgetHMC float64, budgetRuns int) (*chain.FuzzEscrowRow, error) {
-	return openFuzzEscrowRetrySplit(ctx, ch, campaignID, budgetHMC, budgetRuns, fuzzescrow.EscrowSplit2080)
-}
-
 func openFuzzEscrowRetrySplit(ctx context.Context, ch *chain.Service, campaignID string, budgetHMC float64, budgetRuns int, escrowSplit string) (*chain.FuzzEscrowRow, error) {
 	var escrow *chain.FuzzEscrowRow
 	var err error

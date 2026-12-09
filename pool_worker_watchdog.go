@@ -35,17 +35,6 @@ func poolWorkerWatchdogInterval() time.Duration {
 	return time.Duration(sec) * time.Second
 }
 
-func nodeLoopbackBase() string {
-	addr := strings.TrimSpace(os.Getenv("HACKME_BIND_ADDR"))
-	if addr == "" {
-		addr = "127.0.0.1:8080"
-	}
-	if !strings.Contains(addr, "://") {
-		addr = "http://" + addr
-	}
-	return strings.TrimRight(addr, "/")
-}
-
 // restartPoolWorkerViaAPI starts the pool worker using an in-process handler call.
 // Avoids Windows loopback HTTP races and keeps the same auth path as the dashboard.
 func (a *app) restartPoolWorkerViaAPI() error {
