@@ -413,10 +413,6 @@ func detectCPUModel() string {
 	return model
 }
 
-func hostCPUTempC() float64 {
-	return hostCPUTempCBounded(0)
-}
-
 // hostCPUTempCBounded samples sensors with an optional wall deadline so /api/metrics cannot stall.
 func hostCPUTempCBounded(maxWait time.Duration) float64 {
 	if maxWait <= 0 {

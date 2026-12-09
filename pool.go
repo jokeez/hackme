@@ -175,8 +175,6 @@ func asString(v any) string {
 // MiningRigMetrics is JSON for /api/metrics (alias to lan pool row type).
 type MiningRigMetrics = lanpool.MetricsRow
 
-type pushWorkBody = lanpool.PushWorkBody
-
 const (
 	coordinatorForwardHeader = "X-Hackme-Pool-Forwarded"
 	staleRigPruneAge         = 30 * time.Minute
