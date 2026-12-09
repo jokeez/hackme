@@ -7,16 +7,70 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"sort"
+	"strconv"
+	"strings"
+	"sync"
 
 	"hackme/internal/block"
 )
 
-// stateRootDomain is the version tag for the phase-1 account-state hash.
-// The hash is a shadow only: it is not a header field and not part of HeaderHash.
+// stateRootDomain is the version tag for the account-state hash.
+// The hash is stored on the block and is not part of HeaderHash.
 const stateRootDomain = "hackme-state-root-v1"
+
+// Sentinel errors a witness returns at or above the state-root consensus height so the
+// block is rejected (the import transaction rolls back) instead of merely logged.
+var (
+	ErrStateRootMismatch = errors.New("chain: state_root mismatch")
+	ErrStateRootMissing  = errors.New("chain: state_root missing above consensus height")
+)
+
+// defaultStateRootConsensusHeight keeps enforcement off until an operator sets a concrete
+// height that the producer and every witness will apply. Below the height the account
+// state root is advisory (recorded and compared, never rejected), exactly as in phase 1;
+// at and above it a witness rejects a block whose committed state_root does not equal its
+// own computed root, or that carries no root. The root does NOT enter the PoH header hash
+// — it is pinned by tx_set_root, which the header already commits — so enabling it needs
+// no change to mining or to the signed header. Set it only after the shadow logs show the
+// producer and the follower agree on the root, set the SAME height on both nodes, and keep
+// it at or above the tx-set activation height so the committed set is applied the same way
+// everywhere.
+const defaultStateRootConsensusHeight uint64 = 1 << 62
+
+var (
+	stateRootHeightOnce sync.Once
+	stateRootHeight     uint64
+)
+
+// StateRootConsensusHeight is the first block index at which the account state root is
+// enforced. HACKME_STATE_ROOT_CONSENSUS_HEIGHT overrides the default-off height.
+func StateRootConsensusHeight() uint64 {
+	stateRootHeightOnce.Do(func() {
+		stateRootHeight = defaultStateRootConsensusHeight
+		if v := strings.TrimSpace(os.Getenv("HACKME_STATE_ROOT_CONSENSUS_HEIGHT")); v != "" {
+			if n, err := strconv.ParseUint(v, 10, 64); err == nil && n >= 1 {
+				stateRootHeight = n
+			}
+		}
+	})
+	return stateRootHeight
+}
+
+// ResetStateRootConsensusHeightForTest clears the cached env height.
+func ResetStateRootConsensusHeightForTest() {
+	stateRootHeightOnce = sync.Once{}
+	stateRootHeight = 0
+}
+
+// StateRootConsensusActiveForIndex reports whether block index enforces the state root.
+func StateRootConsensusActiveForIndex(index uint64) bool {
+	return index >= 1 && index >= StateRootConsensusHeight()
+}
 
 // AccountState is one consensus account row. updated_at is intentionally absent.
 type AccountState struct {
@@ -145,33 +199,66 @@ func (s *Service) stateCounters(ctx context.Context, q queryRowContext) (StateCo
 	return c, nil
 }
 
-// stampStateRootShadow records the post-apply account root. rewrite persists it on the
-// producer's stored block. A witness only compares a root the producer already wrote.
-// Neither path rejects the block: the root is not part of the header hash.
-func (s *Service) stampStateRootShadow(ctx context.Context, tx *sql.Tx, b *block.Block, rewrite bool) {
+// stampStateRootShadow records or verifies the post-apply account root.
+//
+// rewrite=true is the producer: it computes the root, stores it on its own block, and logs.
+// rewrite=false is a witness importing a peer block: it recomputes the root and compares.
+//
+// Below StateRootConsensusHeight the root is advisory — a mismatch is logged and the block
+// is kept, exactly as in phase 1. At and above that height a witness instead returns an
+// error (ErrStateRootMismatch / ErrStateRootMissing), which rolls back the import and
+// rejects the block. The producer returns an error at or above the height only if it cannot
+// compute, encode, or store its own root, so it never emits a block that no witness could
+// verify. With enforcement off (the default) the return is always nil and behaviour is
+// identical to phase 1.
+func (s *Service) stampStateRootShadow(ctx context.Context, tx *sql.Tx, b *block.Block, rewrite bool) error {
 	if b == nil {
-		return
+		return nil
 	}
+	enforce := StateRootConsensusActiveForIndex(b.Index)
 	root, err := s.stateRoot(ctx, tx)
 	if err != nil {
+		if enforce {
+			return fmt.Errorf("chain: state_root compute failed at consensus height block=%d: %w", b.Index, err)
+		}
 		log.Printf("state_root block=%d err=%v", b.Index, err)
-		return
+		return nil
 	}
 	if rewrite {
 		b.StateRoot = root
 		raw, err := json.Marshal(b)
 		if err != nil {
+			if enforce {
+				return fmt.Errorf("chain: state_root encode failed block=%d: %w", b.Index, err)
+			}
 			log.Printf("state_root block=%d encode err=%v", b.Index, err)
-			return
+			return nil
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE blocks SET json=? WHERE block_index=?`, string(raw), b.Index); err != nil {
+			if enforce {
+				return fmt.Errorf("chain: state_root store failed block=%d: %w", b.Index, err)
+			}
 			log.Printf("state_root block=%d store err=%v", b.Index, err)
-			return
+			return nil
 		}
+		log.Printf("state_root block=%d %s", b.Index, root)
+		return nil
+	}
+	// Witness path.
+	if enforce {
+		if b.StateRoot == "" {
+			return fmt.Errorf("%w: block=%d", ErrStateRootMissing, b.Index)
+		}
+		if b.StateRoot != root {
+			return fmt.Errorf("%w: block=%d committed=%s computed=%s", ErrStateRootMismatch, b.Index, b.StateRoot, root)
+		}
+		log.Printf("state_root block=%d verified %s", b.Index, root)
+		return nil
 	}
 	if b.StateRoot != "" && b.StateRoot != root {
 		log.Printf("state_root mismatch block=%d committed=%s computed=%s", b.Index, b.StateRoot, root)
-		return
+		return nil
 	}
 	log.Printf("state_root block=%d %s", b.Index, root)
+	return nil
 }
