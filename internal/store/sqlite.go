@@ -372,6 +372,13 @@ func migrateTransferLedger(db *sql.DB) error {
 			status TEXT NOT NULL DEFAULT 'pending',
 			reject_code TEXT NOT NULL DEFAULT ''
 		)`,
+		// Hub-local payer_ref for in-block orders (#181): the label is deliberately NOT committed in
+		// the block body (served publicly via /api/chain); the originating node keeps it here keyed by
+		// order id and serves it access-controlled. Not consensus state.
+		`CREATE TABLE IF NOT EXISTS order_payer_ref (
+			order_id TEXT PRIMARY KEY,
+			payer_ref TEXT NOT NULL DEFAULT ''
+		)`,
 		`CREATE TABLE IF NOT EXISTS tx_history (
 			tx_hash TEXT PRIMARY KEY,
 			tx_json TEXT NOT NULL,
