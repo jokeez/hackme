@@ -48,6 +48,17 @@ func (s *Service) SubmitHmsMintV1(ctx context.Context, to string, amountUnits ui
 	if !ec.MintEnabled && !hmsMintEnabledFromEnv() {
 		return "", errors.New("hms mint: not enabled")
 	}
+	// Admission cap check: refuse a clearly over-cap mint instead of letting it sit in the pool and
+	// hard-fail block production on every attempt. The applier re-checks the cap authoritatively
+	// against the supply at apply time, and the producer re-filters over-cap candidates (supply can
+	// move between submit and apply), so this is a best-effort fast refusal.
+	if maxU, err := s.hmsMaxSupplyUnits(ctx, s.db); err != nil {
+		return "", err
+	} else if mintedU, err := s.hmsTotalMintedUnits(ctx, s.db); err != nil {
+		return "", err
+	} else if mintedU+amountUnits > maxU {
+		return "", ErrHmsMintCapExceeded
+	}
 	body := HmsMintBody{To: to, AmountUnits: amountUnits, Memo: memo}
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {

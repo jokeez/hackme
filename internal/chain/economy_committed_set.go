@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -124,6 +125,38 @@ func (s *Service) supTransferTier(ctx context.Context) ([]BlockTx, error) {
 // defaultEconomyTxMaxBatch caps how many pending economy txs a block drains.
 const defaultEconomyTxMaxBatch = 512
 
+const (
+	// maxOrderBodyBytes bounds a single committed order body at admission so no one entry can
+	// approach the p2p block-fetch limit (8 MiB, io.LimitReader in p2p/manager.go). Combined with the
+	// set-level budget below this guarantees forward progress (every entry is far smaller than the
+	// budget, so truncation never has to strand an oversized single entry).
+	maxOrderBodyBytes = 1 << 20 // 1 MiB
+	// maxCommittedSetBytes bounds the whole committed set a producer puts in one block, leaving
+	// headroom under the 8 MiB fetch limit for the block header and JSON envelope. Entries beyond the
+	// budget stay pending for a later block. Producer-side only: a follower verifies tx_set_root over
+	// whatever the block carries, so truncation cannot cause divergence.
+	maxCommittedSetBytes = 6 << 20 // 6 MiB
+)
+
+// truncateCommittedSetToBudget returns the longest prefix of the ordered set whose encoded size
+// (as encodeCommittedSet marshals it, plus array-element overhead) stays within maxCommittedSetBytes.
+// Transfer tiers sort ahead of the economy tier, so when a block is over budget it is the lower-
+// priority economy entries that spill to the next block, not transfers.
+func truncateCommittedSetToBudget(ordered []BlockTx) ([]BlockTx, error) {
+	total := 2 // enclosing [] of the TxSet array
+	for i, bt := range ordered {
+		raw, err := json.Marshal(bt)
+		if err != nil {
+			return nil, err
+		}
+		total += len(raw) + 1 // + comma separator
+		if total > maxCommittedSetBytes {
+			return ordered[:i], nil
+		}
+	}
+	return ordered, nil
+}
+
 // loadPendingEconomyTxs reads pending economy pool entries as typed envelopes (producer side). The
 // caller tiers/orders them; this just decodes kind+body.
 func (s *Service) loadPendingEconomyTxs(ctx context.Context, limit int) ([]BlockTx, error) {
@@ -154,7 +187,129 @@ func (s *Service) economyTier(ctx context.Context) ([]BlockTx, error) {
 	if err != nil {
 		return nil, err
 	}
-	return orderBlockTxs(econ), nil
+	return s.filterOverCapMints(ctx, orderBlockTxs(econ))
+}
+
+// filterOverCapMints drops mint candidates that would breach the token supply cap at their apply
+// point from the producer's ordered tier, mirroring the applier's cap arithmetic in tier order
+// (idempotent replays and — for SUP — retired-admin mints book nothing, so they are left for the
+// applier to no-op). Excluded candidates are marked rejected in the pool so the producer does not
+// keep re-selecting them and hard-fail block production every round. The import/replay path keeps
+// the authoritative hard reject (ErrHmsMintCapExceeded / ErrSupMintCapExceeded), so a block that a
+// (misbehaving) producer still fills with an over-cap mint is rejected by followers.
+func (s *Service) filterOverCapMints(ctx context.Context, ordered []BlockTx) ([]BlockTx, error) {
+	var hasHms, hasSup bool
+	for _, bt := range ordered {
+		switch bt.Kind {
+		case BlockTxHmsMint:
+			hasHms = true
+		case BlockTxSupMint:
+			hasSup = true
+		}
+	}
+	if !hasHms && !hasSup {
+		return ordered, nil
+	}
+	var hmsMinted, hmsMax, supMinted, supMax uint64
+	var err error
+	if hasHms {
+		if hmsMax, err = s.hmsMaxSupplyUnits(ctx, s.db); err != nil {
+			return nil, err
+		}
+		if hmsMinted, err = s.hmsTotalMintedUnits(ctx, s.db); err != nil {
+			return nil, err
+		}
+	}
+	supRetired := false
+	if hasSup {
+		if ec, _ := s.SUPEconomics(ctx); ec.AdminMintRetired {
+			supRetired = true // applier soft-skips every SUP mint; leave them for the applier to no-op
+		} else {
+			if supMax, err = s.supMintCapUnits(ctx, s.db); err != nil {
+				return nil, err
+			}
+			if supMinted, err = s.supTotalMintedUnits(ctx, s.db); err != nil {
+				return nil, err
+			}
+		}
+	}
+	kept := make([]BlockTx, 0, len(ordered))
+	for _, bt := range ordered {
+		switch bt.Kind {
+		case BlockTxHmsMint:
+			var body HmsMintBody
+			if err := json.Unmarshal(bt.Body, &body); err != nil {
+				return nil, err
+			}
+			seen, err := s.mintHistoryHas(ctx, "hms_tx_history", "hms-"+mintIdempotencyMetaKey(metaHMSMintIdemPrefix, strings.TrimSpace(body.To), body.AmountUnits, body.Memo))
+			if err != nil {
+				return nil, err
+			}
+			if seen { // idempotent replay: books nothing, applier no-ops it
+				kept = append(kept, bt)
+				continue
+			}
+			if hmsMinted > hmsMax || body.AmountUnits > hmsMax-hmsMinted {
+				if err := s.markEconomyPoolRejected(ctx, bt.HashHex(), "cap_exceeded"); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			hmsMinted += body.AmountUnits
+			kept = append(kept, bt)
+		case BlockTxSupMint:
+			if supRetired {
+				kept = append(kept, bt)
+				continue
+			}
+			var body SupMintBody
+			if err := json.Unmarshal(bt.Body, &body); err != nil {
+				return nil, err
+			}
+			seen, err := s.mintHistoryHas(ctx, "sup_tx_history", "sup-"+mintIdempotencyMetaKey(metaSUPMintIdemPrefix, strings.TrimSpace(body.To), body.AmountUnits, body.Memo))
+			if err != nil {
+				return nil, err
+			}
+			if seen {
+				kept = append(kept, bt)
+				continue
+			}
+			if supMinted > supMax || body.AmountUnits > supMax-supMinted {
+				if err := s.markEconomyPoolRejected(ctx, bt.HashHex(), "cap_exceeded"); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			supMinted += body.AmountUnits
+			kept = append(kept, bt)
+		default:
+			kept = append(kept, bt)
+		}
+	}
+	return kept, nil
+}
+
+// mintHistoryHas reports whether a mint with txHash was already applied (its history row exists),
+// mirroring the idempotency check the appliers run. table is a fixed internal identifier, not input.
+func (s *Service) mintHistoryHas(ctx context.Context, table, txHash string) (bool, error) {
+	var seen string
+	err := s.db.QueryRowContext(ctx, `SELECT tx_hash FROM `+table+` WHERE tx_hash=?`, txHash).Scan(&seen)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return false, err
+}
+
+// markEconomyPoolRejected records a producer-side disposition for a pending candidate the producer
+// excluded, so the next production round advances instead of re-selecting the same failing entry.
+func (s *Service) markEconomyPoolRejected(ctx context.Context, txHash, code string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE economy_pool SET status='rejected', reject_code=? WHERE tx_hash=? AND status='pending'`,
+		code, txHash)
+	return err
 }
 
 // encodeCommittedSet serializes the ordered typed set into block.TxSet (nil for empty, so TxSet
