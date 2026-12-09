@@ -2548,9 +2548,10 @@ func (a *app) handleChain(w http.ResponseWriter, r *http.Request) {
 }
 
 // annotateChainBlockJSON adds explorer address fields without parsing JSON
-// numbers into float64. A nonce above 2^53 (normal for this chain) is not an
-// exact float64; the old map round-trip changed it, HeaderHashHex no longer
-// matched, and a follower dropped every block as missing.
+// numbers into float64, and without re-encoding the committed set. A nonce
+// above 2^53 is not an exact float64. Sorting object keys inside tx_set
+// bodies changes the byte string the tx-set merkle leaf hashes, so a follower
+// reports tx_set_root_mismatch on a block the producer committed.
 func annotateChainBlockJSON(raw json.RawMessage) any {
 	var b block.Block
 	if err := json.Unmarshal(raw, &b); err != nil {
@@ -2561,6 +2562,15 @@ func annotateChainBlockJSON(raw json.RawMessage) any {
 	var m map[string]any
 	if err := dec.Decode(&m); err != nil {
 		return raw
+	}
+	// Keep the stored tx_set bytes. json.Marshal of a map sorts keys and would
+	// rewrite transfer bodies; the leaf hash is over those bytes, not a
+	// re-ordered object.
+	var preserved struct {
+		TxSet json.RawMessage `json:"tx_set"`
+	}
+	if err := json.Unmarshal(raw, &preserved); err == nil && len(preserved.TxSet) > 0 && string(preserved.TxSet) != "null" {
+		m["tx_set"] = preserved.TxSet
 	}
 	if eff := strings.TrimSpace(b.EffectiveMinerAddress()); eff != "" {
 		m["miner_address_effective"] = eff
