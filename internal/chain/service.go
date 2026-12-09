@@ -587,6 +587,69 @@ func (s *Service) ListBlocksFromHeight(ctx context.Context, minHeight uint64, li
 	return raw, rows.Err()
 }
 
+// BlockHeader is a lightweight projection of a block for sync preview: the
+// fields needed to chain-validate a tail (index/hash/prev_hash) plus the
+// tx_set_root and timestamp, without the full TxSet body. The whole point is
+// that a syncing peer can plan a pull from these alone, so the transfer never
+// carries committed-set bytes and cannot be truncated by a read cap the way a
+// full-block preview could once economy-in-block makes blocks large.
+type BlockHeader struct {
+	Index     uint64 `json:"index"`
+	Hash      string `json:"hash"`
+	PrevHash  string `json:"prev_hash"`
+	TxSetRoot string `json:"tx_set_root,omitempty"`
+	Timestamp int64  `json:"timestamp_unix"`
+}
+
+// ListBlockHeadersFromHeight returns header-only projections (no TxSet) for
+// blocks at or above minHeight, ascending. It projects via json_extract so the
+// server never materializes the committed-set bytes into Go memory for a
+// preview request.
+func (s *Service) ListBlockHeadersFromHeight(ctx context.Context, minHeight uint64, limit int) ([]BlockHeader, error) {
+	if err := CheckSQLiteBlockHeight(minHeight); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 512 {
+		limit = 512
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT block_index,
+		        json_extract(json, '$.hash'),
+		        json_extract(json, '$.prev_hash'),
+		        json_extract(json, '$.tx_set_root'),
+		        CAST(json_extract(json, '$.timestamp_unix') AS INTEGER)
+		   FROM blocks WHERE block_index >= ? ORDER BY block_index ASC LIMIT ?`,
+		minHeight, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	// No capacity hint from the (user-derived) limit — the SQL LIMIT already bounds the row
+	// count, and feeding the request value into make() is an uncontrolled-allocation footgun.
+	var out []BlockHeader
+	for rows.Next() {
+		var (
+			h       BlockHeader
+			hash    sql.NullString
+			prev    sql.NullString
+			root    sql.NullString
+			tsValue sql.NullInt64
+		)
+		if err := rows.Scan(&h.Index, &hash, &prev, &root, &tsValue); err != nil {
+			return nil, err
+		}
+		h.Hash = strings.TrimSpace(hash.String)
+		h.PrevHash = strings.TrimSpace(prev.String)
+		h.TxSetRoot = strings.TrimSpace(root.String)
+		h.Timestamp = tsValue.Int64
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
 // ChainID reads stored chain id meta.
 func (s *Service) ChainID(ctx context.Context) string {
 	var v string

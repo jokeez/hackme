@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	"hackme/internal/block"
@@ -283,6 +285,112 @@ func TestBuildLinearPullPreview_BootstrapGenesis(t *testing.T) {
 	}
 }
 
+func TestBuildLinearPullPreview_HeaderEndpoint(t *testing.T) {
+	// Peer serves the header-only endpoint; the legacy full-block endpoint 500s
+	// to prove the preview planned from headers alone (never pulled bodies).
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/chain/headers":
+			if r.URL.Query().Get("from_height") != "4" {
+				http.Error(w, "expected from_height=4", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"headers":[
+				{"index":4,"hash":"h4","prev_hash":"h3"},
+				{"index":5,"hash":"h5","prev_hash":"h4"},
+				{"index":6,"hash":"h6","prev_hash":"h5"}
+			]}`))
+		case "/api/chain":
+			http.Error(w, "legacy endpoint must not be used when headers exist", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	m := NewManager("n1", []string{srv.URL}, "", false, "", "ph1")
+	m.mu.Lock()
+	m.peers[srv.URL] = PeerStatus{PeerURL: srv.URL, NodeID: "peer-1", Height: 6, Healthy: true}
+	m.mu.Unlock()
+
+	prev := m.BuildLinearPullPreview(context.Background(), 3, "h3", 8)
+	if !prev.PlanReady || prev.PlannedCnt != 3 || prev.PlannedFrom != 4 || prev.PlannedTo != 6 {
+		t.Fatalf("unexpected header-endpoint preview: %+v", prev)
+	}
+	if len(prev.Hashes) != 3 || prev.Hashes[0] != "h4" || prev.Hashes[2] != "h6" {
+		t.Fatalf("unexpected header-endpoint hashes: %+v", prev.Hashes)
+	}
+}
+
+func TestFetchBlocksByHashes_Pages(t *testing.T) {
+	// Build a contiguous chain of 10 blocks (indices 1..10) and serve them by
+	// from_height/limit windows, so the pager must issue more than one request.
+	const n = 10
+	blocks := make([]*block.Block, n+1) // 1-indexed
+	prev := "0"
+	for i := 1; i <= n; i++ {
+		b := block.NewPoHBlock(uint64(i), prev, "m", uint64(i), 20, 1, "", "formula")
+		blocks[i] = b
+		prev = b.Hash
+	}
+	var pageRequests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chain" {
+			http.NotFound(w, r)
+			return
+		}
+		pageRequests++
+		from := 1
+		if s := r.URL.Query().Get("from_height"); s != "" {
+			if v, err := strconv.Atoi(s); err == nil {
+				from = v
+			}
+		}
+		limit := 20
+		if s := r.URL.Query().Get("limit"); s != "" {
+			if v, err := strconv.Atoi(s); err == nil && v > 0 {
+				limit = v
+			}
+		}
+		var parts []string
+		for i := from; i < from+limit && i <= n; i++ {
+			raw, _ := json.Marshal(blocks[i])
+			parts = append(parts, string(raw))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"blocks":[` + strings.Join(parts, ",") + `]}`))
+	}))
+	defer srv.Close()
+
+	m := NewManager("n1", []string{srv.URL}, "", false, "", "ph1")
+	hashes := make([]string, 0, n)
+	for i := 1; i <= n; i++ {
+		hashes = append(hashes, blocks[i].Hash)
+	}
+	got, err := m.FetchBlocksByHashes(context.Background(), srv.URL, 1, hashes)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(got) != n {
+		t.Fatalf("expected %d blocks, got %d", n, len(got))
+	}
+	// 10 blocks at page size 8 must take at least two page requests.
+	if pageRequests < 2 {
+		t.Fatalf("expected paging (>=2 requests), got %d", pageRequests)
+	}
+	// Blocks must come back in planned (hashes) order.
+	for i := 1; i <= n; i++ {
+		var b block.Block
+		if err := json.Unmarshal(got[i-1], &b); err != nil {
+			t.Fatalf("decode block %d: %v", i, err)
+		}
+		if b.Hash != blocks[i].Hash {
+			t.Fatalf("order mismatch at %d: got %s want %s", i, b.Hash, blocks[i].Hash)
+		}
+	}
+}
+
 func TestFetchBlocksByHashes(t *testing.T) {
 	b1 := block.NewPoHBlock(1, "0", "m", 1, 20, 1, "", "formula")
 	b2 := block.NewPoHBlock(2, b1.Hash, "m", 2, 27, 1, "", "formula")
@@ -294,7 +402,7 @@ func TestFetchBlocksByHashes(t *testing.T) {
 	}))
 	defer srv.Close()
 	m := NewManager("n1", []string{srv.URL}, "", false, "", "ph1")
-	got, err := m.FetchBlocksByHashes(context.Background(), srv.URL, []string{
+	got, err := m.FetchBlocksByHashes(context.Background(), srv.URL, 1, []string{
 		b1.Hash,
 		b2.Hash,
 	})
