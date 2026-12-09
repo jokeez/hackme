@@ -467,6 +467,10 @@ func (s *Service) BurnHMSForService(ctx context.Context, from string, amountUnit
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Recheck the gate under the lock (see BurnSUPForService): no synchronous burn past activation.
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "hms_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "internal_error", err
