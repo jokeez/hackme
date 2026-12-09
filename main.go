@@ -2542,32 +2542,37 @@ func (a *app) handleChain(w http.ResponseWriter, r *http.Request) {
 	// miner_address_effective (same derivation as block.EffectiveMinerAddress) for explorers.
 	out := make([]any, 0, len(blocks))
 	for _, raw := range blocks {
-		var b block.Block
-		if err := json.Unmarshal(raw, &b); err != nil {
-			out = append(out, raw)
-			continue
-		}
-		eff := strings.TrimSpace(b.EffectiveMinerAddress())
-		producer := strings.TrimSpace(addressFromPubKeyHex(b.MinerPubKey))
-		var m map[string]any
-		if err := json.Unmarshal(raw, &m); err != nil {
-			out = append(out, raw)
-			continue
-		}
-		if eff != "" {
-			m["miner_address_effective"] = eff
-		}
-		if producer != "" {
-			m["miner_producer_address"] = producer
-		}
-		fixed, err := json.Marshal(m)
-		if err != nil {
-			out = append(out, raw)
-			continue
-		}
-		out = append(out, json.RawMessage(fixed))
+		out = append(out, annotateChainBlockJSON(raw))
 	}
 	writeJSON(w, map[string]any{"blocks": out})
+}
+
+// annotateChainBlockJSON adds explorer address fields without parsing JSON
+// numbers into float64. A nonce above 2^53 (normal for this chain) is not an
+// exact float64; the old map round-trip changed it, HeaderHashHex no longer
+// matched, and a follower dropped every block as missing.
+func annotateChainBlockJSON(raw json.RawMessage) any {
+	var b block.Block
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return raw
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		return raw
+	}
+	if eff := strings.TrimSpace(b.EffectiveMinerAddress()); eff != "" {
+		m["miner_address_effective"] = eff
+	}
+	if producer := strings.TrimSpace(addressFromPubKeyHex(b.MinerPubKey)); producer != "" {
+		m["miner_producer_address"] = producer
+	}
+	fixed, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return json.RawMessage(fixed)
 }
 
 // handleChainHeaders serves header-only block projections for sync preview.
