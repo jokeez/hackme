@@ -447,7 +447,12 @@ func main() {
 	}
 	nodeID := computeNodeID(signer)
 	ch := chain.NewWithSigner(db, signer)
-	if err := ch.RebindWalletToSigner(context.Background()); err != nil {
+	// A witness that opens a copy of the hub DB has its own signing key. Rebind
+	// would move the primary wallet balance onto that key and split the ledger
+	// from the hub without changing the block hash.
+	if envBool("HACKME_SKIP_WALLET_REBIND", false) {
+		log.Printf("wallet signer rebind skipped (HACKME_SKIP_WALLET_REBIND=1)")
+	} else if err := ch.RebindWalletToSigner(context.Background()); err != nil {
 		log.Printf("wallet signer rebind skipped: %v", err)
 	}
 	if err := ch.MirrorWalletRowFromAccounts(context.Background()); err != nil {
