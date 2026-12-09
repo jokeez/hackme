@@ -531,6 +531,80 @@ func (m *Manager) BuildSyncHint(localHeight uint64, localTip string) SyncHint {
 	return hint
 }
 
+// syncHeader is the header-only projection a peer returns for sync preview.
+type syncHeader struct {
+	Index    uint64 `json:"index"`
+	Hash     string `json:"hash"`
+	PrevHash string `json:"prev_hash"`
+}
+
+// fetchSyncHeaders pulls header-only projections for preview planning. It
+// prefers the header-only endpoint (tiny payload, cannot be truncated by a
+// read cap even for large economy blocks) and falls back to the legacy
+// full-block endpoint for peers that predate /api/chain/headers. The returned
+// reason is "" on success.
+func (m *Manager) fetchSyncHeaders(ctx context.Context, peerURL string, fromHeight, limit uint64) ([]syncHeader, string) {
+	// Preferred: header-only endpoint.
+	headerPath := "/api/chain/headers?from_height=" + strconv.FormatUint(fromHeight, 10) + "&limit=" + strconv.FormatUint(limit, 10)
+	if hs, ok := func() ([]syncHeader, bool) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, peerURL+headerPath, nil)
+		m.headersFor(req.Header, peerURL)
+		resp, err := m.httpFor(peerURL).Do(req)
+		if err != nil {
+			return nil, false
+		}
+		// Headers are tiny; 2 MiB is ample for a full 512-header window and keeps
+		// the read bounded regardless of block size.
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		_ = resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			return nil, false
+		}
+		var payload struct {
+			Headers []syncHeader `json:"headers"`
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return nil, false
+		}
+		return payload.Headers, true
+	}(); ok {
+		return hs, ""
+	}
+
+	// Fallback: legacy full-block endpoint (older peers). Bounded read; project
+	// headers out of whatever blocks fit under the cap.
+	chainPath := "/api/chain?from_height=" + strconv.FormatUint(fromHeight, 10) + "&limit=" + strconv.FormatUint(limit, 10)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, peerURL+chainPath, nil)
+	m.headersFor(req.Header, peerURL)
+	resp, err := m.httpFor(peerURL).Do(req)
+	if err != nil {
+		return nil, "fetch_failed: " + strings.TrimSpace(err.Error())
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	_ = resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return nil, "http " + resp.Status
+	}
+	var payload struct {
+		Blocks []json.RawMessage `json:"blocks"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, "decode_failed"
+	}
+	headers := make([]syncHeader, 0, len(payload.Blocks))
+	for _, b := range payload.Blocks {
+		var h syncHeader
+		if err := json.Unmarshal(b, &h); err != nil {
+			continue
+		}
+		if h.Hash == "" {
+			continue
+		}
+		headers = append(headers, h)
+	}
+	return headers, ""
+}
+
 func (m *Manager) BuildLinearPullPreview(ctx context.Context, localHeight uint64, localTip string, depthLimit uint64) SyncPullPreview {
 	if depthLimit == 0 {
 		depthLimit = 64
@@ -558,49 +632,13 @@ func (m *Manager) BuildLinearPullPreview(ctx context.Context, localHeight uint64
 	if localHeight == 0 && strings.TrimSpace(localTip) == "" {
 		fwd = 0
 	}
-	chainPath := "/api/chain?from_height=" + strconv.FormatUint(fwd, 10) + "&limit=" + strconv.FormatUint(limit, 10)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, hint.BestPeerURL+chainPath, nil)
-	m.headersFor(req.Header, hint.BestPeerURL)
-	resp, err := m.httpFor(hint.BestPeerURL).Do(req)
-	if err != nil {
-		out.Reason = "fetch_failed: " + strings.TrimSpace(err.Error())
+	headers, reason := m.fetchSyncHeaders(ctx, hint.BestPeerURL, fwd, limit)
+	if reason != "" {
+		out.Reason = reason
 		return out
-	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	_ = resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		out.Reason = "http " + resp.Status
-		return out
-	}
-	var payload struct {
-		Blocks []json.RawMessage `json:"blocks"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		out.Reason = "decode_failed"
-		return out
-	}
-	if len(payload.Blocks) == 0 {
-		out.Reason = "empty_remote_chain_window"
-		return out
-	}
-	type hdr struct {
-		Index    uint64 `json:"index"`
-		Hash     string `json:"hash"`
-		PrevHash string `json:"prev_hash"`
-	}
-	headers := make([]hdr, 0, len(payload.Blocks))
-	for _, b := range payload.Blocks {
-		var h hdr
-		if err := json.Unmarshal(b, &h); err != nil {
-			continue
-		}
-		if h.Hash == "" {
-			continue
-		}
-		headers = append(headers, h)
 	}
 	if len(headers) == 0 {
-		out.Reason = "no_valid_headers"
+		out.Reason = "empty_remote_chain_window"
 		return out
 	}
 	// Bootstrap case: local DB is empty (no genesis yet), but healthy peer has
@@ -659,7 +697,26 @@ func (m *Manager) BuildLinearPullPreview(ctx context.Context, localHeight uint64
 	return out
 }
 
-func (m *Manager) FetchBlocksByHashes(ctx context.Context, peerURL string, hashes []string) ([]json.RawMessage, error) {
+// syncFetchPageBlocks is how many whole blocks one fetch page requests. Paging
+// bounds the memory a single fetch request holds to the page, not the entire
+// sync window: before this, a 512-block plan tried to read the whole window
+// through one 8 MiB cap, which both OOM-risked and truncated once
+// economy-in-block makes blocks large.
+const syncFetchPageBlocks = 8
+
+// maxBlockWireBytes is a generous ceiling for one encoded block on the wire
+// (committed set up to ~2 MiB plus header/envelope overhead). The per-page read
+// cap is derived from it so a page can always hold its blocks without being
+// truncated, while still bounding one request's memory.
+const maxBlockWireBytes = 4 << 20
+
+// FetchBlocksByHashes pulls the planned contiguous block run starting at
+// fromHeight, in bounded pages, and returns the blocks in hashes order. hashes
+// is the chain-validated plan from BuildLinearPullPreview; fromHeight is its
+// PlannedFrom. Each page reads at most syncFetchPageBlocks whole blocks through
+// a cap derived from maxBlockWireBytes, so one request never has to hold the
+// entire window.
+func (m *Manager) FetchBlocksByHashes(ctx context.Context, peerURL string, fromHeight uint64, hashes []string) ([]json.RawMessage, error) {
 	if m == nil {
 		return nil, fmt.Errorf("p2p manager is nil")
 	}
@@ -670,39 +727,76 @@ func (m *Manager) FetchBlocksByHashes(ctx context.Context, peerURL string, hashe
 	if len(hashes) == 0 {
 		return nil, nil
 	}
-	limit := len(hashes) + 4
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, peerURL+"/api/chain?limit="+strconv.Itoa(limit), nil)
-	m.headersFor(req.Header, peerURL)
-	resp, err := m.httpFor(peerURL).Do(req)
-	if err != nil {
-		return nil, err
+	want := make(map[string]struct{}, len(hashes))
+	for _, h := range hashes {
+		want[h] = struct{}{}
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	_ = resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("fetch blocks: http %s", resp.Status)
-	}
-	var payload struct {
-		Blocks []json.RawMessage `json:"blocks"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil, err
-	}
-	byHash := make(map[string]json.RawMessage, len(payload.Blocks))
-	for _, one := range payload.Blocks {
-		var b block.Block
-		if err := json.Unmarshal(one, &b); err != nil {
-			continue
+	perPageCap := int64(syncFetchPageBlocks)*maxBlockWireBytes + (1 << 20)
+	byHash := make(map[string]json.RawMessage, len(hashes))
+
+	// One extra page past the nominal count tolerates a peer that returns fewer
+	// blocks per page than requested; the loop still ends when all wanted hashes
+	// are collected or a page yields nothing new.
+	maxPages := (len(hashes)+syncFetchPageBlocks-1)/syncFetchPageBlocks + 2
+	pageFrom := fromHeight
+	for page := 0; page < maxPages && len(byHash) < len(hashes); page++ {
+		path := "/api/chain?from_height=" + strconv.FormatUint(pageFrom, 10) + "&limit=" + strconv.Itoa(syncFetchPageBlocks)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, peerURL+path, nil)
+		m.headersFor(req.Header, peerURL)
+		resp, err := m.httpFor(peerURL).Do(req)
+		if err != nil {
+			return nil, err
 		}
-		if strings.TrimSpace(b.Hash) == "" {
-			continue
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, perPageCap))
+		_ = resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			return nil, fmt.Errorf("fetch blocks: http %s", resp.Status)
 		}
-		// Basic integrity check before staging any remote block.
-		if b.HeaderHashHex() != strings.TrimSpace(b.Hash) {
-			continue
+		var payload struct {
+			Blocks []json.RawMessage `json:"blocks"`
 		}
-		byHash[b.Hash] = one
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return nil, err
+		}
+		if len(payload.Blocks) == 0 {
+			break
+		}
+		var maxIdx uint64
+		progressed := false
+		for _, one := range payload.Blocks {
+			var b block.Block
+			if err := json.Unmarshal(one, &b); err != nil {
+				continue
+			}
+			if b.Index > maxIdx {
+				maxIdx = b.Index
+			}
+			bh := strings.TrimSpace(b.Hash)
+			if bh == "" {
+				continue
+			}
+			// Basic integrity check before staging any remote block.
+			if b.HeaderHashHex() != bh {
+				continue
+			}
+			if _, ok := want[bh]; !ok {
+				continue
+			}
+			if _, seen := byHash[bh]; !seen {
+				byHash[bh] = one
+				progressed = true
+			}
+		}
+		// Advance past the highest block this page actually returned; if the page
+		// held no decodable block or did not move the window forward, stop rather
+		// than spin.
+		next := maxIdx + 1
+		if next <= pageFrom || (!progressed && maxIdx == 0) {
+			break
+		}
+		pageFrom = next
 	}
+
 	out := make([]json.RawMessage, 0, len(hashes))
 	for _, h := range hashes {
 		rawBlock, ok := byHash[h]
