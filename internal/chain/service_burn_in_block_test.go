@@ -17,6 +17,23 @@ func signServiceBurn(priv ed25519.PrivateKey, pubHex, cid, asset, from string, a
 	}
 }
 
+// TestEconomyInBlockActivePredicate locks the exported app-layer gate the audit-discount guard uses:
+// false below the economy activation height, true at/above it.
+func TestEconomyInBlockActivePredicate(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
+	svc, ctx, _ := newSUPTestChain(t, "")
+
+	if svc.EconomyInBlockActive(ctx) {
+		t.Fatal("want inactive below the height")
+	}
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
+	ResetEconomyInBlockActivationHeightForTest()
+	if !svc.EconomyInBlockActive(ctx) {
+		t.Fatal("want active at/above the height")
+	}
+}
+
 // TestSubmitServiceBurnV1RefusedBelowHeight proves the signed in-block submit refuses below the
 // economy activation height (where the pool is never drained): nothing is enqueued and the caller is
 // pointed at the synchronous out-of-band burn.

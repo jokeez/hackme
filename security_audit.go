@@ -348,6 +348,18 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	// cash cut. Opt-in alone would still burn SUP with no customer benefit and a
 	// lying budget_hmc_cash — so we neither burn nor advertise a discount.
 	useSUP := req.UseSUPDiscount != nil && *req.UseSUPDiscount
+	// At/above the economy activation height the unsigned BurnSUPForService (reached below at the
+	// supDiscountUsed>0 branch) is retired and refuses, which would otherwise roll back an already-
+	// opened escrow. Refuse the discount up front here — before any escrow/campaign side effect — with
+	// a clear pointer to the signed path. The discount itself is currently disabled (no treasury top-up,
+	// see below), so this is forward-looking for whenever it is re-enabled; a signed + pending in-block
+	// burn flow is the proper migration at that point.
+	if useSUP && a.chain.EconomyInBlockActive(r.Context()) {
+		writeAPIError(w, http.StatusConflict, "sup_discount_unavailable",
+			"SUP audit discount is unavailable at/above the economy activation height; the unsigned service burn is retired there — submit a signed burn via POST /api/service/burn instead",
+			nil)
+		return
+	}
 	var supDiscountUsed float64
 	escrowBudgetHMC := budgetHMC
 	cashBudgetHMC := budgetHMC
