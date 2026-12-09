@@ -182,12 +182,12 @@ func (s *Service) applyServiceBurnV1(ctx context.Context, tx *sql.Tx, blockIndex
 // committed-set applier. Returns applied=false with a reject code for a soft failure.
 func (s *Service) burnAssetWithinTx(ctx context.Context, tx *sql.Tx, asset, from string, amountUnits uint64, memo, idemTxHash string) (bool, string, error) {
 	var (
-		balCol      string
-		historyTbl  string
-		op          string
-		burnedMeta  string
-		bumpBurned  func(cur uint64) error
-		curBurned   uint64
+		balCol     string
+		historyTbl string
+		op         string
+		burnedMeta string
+		bumpBurned func(cur uint64) error
+		curBurned  uint64
 	)
 	switch asset {
 	case ServiceBurnAssetSUP:
