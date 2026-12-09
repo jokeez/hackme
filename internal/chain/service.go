@@ -203,7 +203,9 @@ func (s *Service) Economics(ctx context.Context) (EconomicsSnapshot, error) {
 	// Both figures stay in the payload: total_minted_hmc and total_burned_hmc are
 	// still the raw counters, and supply_counter_delta_hmc below is the difference,
 	// so anyone who recomputes minted-burned can see why it disagrees instead of
-	// concluding the books are being massaged.
+	// concluding the books are being massaged. The 61.48985163 HMC piece of that
+	// difference is removed once, inside the block at
+	// HACKME_PHANTOM_BURN_REVERSAL_HEIGHT, on every node that applies it.
 	circUnits, err := s.circulatingUnits(ctx, s.db)
 	if err != nil {
 		return EconomicsSnapshot{}, err
@@ -1136,6 +1138,9 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.reverseV1PhantomBurnTx(ctx, tx, nextIdx); err != nil {
+		return nil, err
 	}
 	nextModStr := strconv.FormatUint(nextMod, 10)
 	if _, err := tx.ExecContext(ctx,
