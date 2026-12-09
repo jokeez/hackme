@@ -42,6 +42,11 @@ func main() {
 	// spread next to it: without the spread there is no way to tell a real gain
 	// from boost noise.
 	warmupSec := flag.Float64("warmup-sec", 0, "run untimed until this many seconds elapse, to settle boost clocks")
+	// A live claim hashes a 64-char tip plus the miner address, which is the
+	// kernel's fast path (one compressed block, then only the tail). The short
+	// default measures the other path. Set these to time the shape miners run.
+	prevHash := flag.String("prev", "00", "previous hash hex, as the pool sends it")
+	minerAddr := flag.String("miner", "HMC-bench", "miner address appended after the previous hash")
 	flag.Parse()
 
 	if *prefixSweep {
@@ -54,9 +59,10 @@ func main() {
 	req := gpupoh.SearchRequest{
 		Base: 1, Count: *batch, Mod: *mod,
 		FormulaVersion: 3,
-		PrevHash:       "00",
-		MinerAddress:   "HMC-bench",
+		PrevHash:       *prevHash,
+		MinerAddress:   *minerAddr,
 	}
+	fmt.Printf("prefix_bytes=%d\n", len(*prevHash)+len(*minerAddr))
 
 	var (
 		label string
