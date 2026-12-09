@@ -59,6 +59,15 @@ func (s *Service) SubmitSupMintV1(ctx context.Context, to string, amountUnits ui
 	if !ec.MintEnabled && !supMintEnabledFromEnv() {
 		return "", errors.New("sup mint: not enabled")
 	}
+	// Admission cap check (best-effort; applier + producer re-filter authoritatively): refuse a
+	// clearly over-cap mint rather than leaving it to hard-fail block production on every attempt.
+	if maxU, err := s.supMintCapUnits(ctx, s.db); err != nil {
+		return "", err
+	} else if mintedU, err := s.supTotalMintedUnits(ctx, s.db); err != nil {
+		return "", err
+	} else if mintedU+amountUnits > maxU {
+		return "", ErrSupMintCapExceeded
+	}
 	body := SupMintBody{To: to, AmountUnits: amountUnits, Memo: memo}
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {

@@ -262,6 +262,11 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 	if balUnits < body.TotalDebitUnits {
 		return "", ErrInsufficientBalance
 	}
+	// Hourly escrow cap: ADMISSION-ONLY anti-spam courtesy, deliberately NOT a consensus rule. It uses
+	// a per-node env value and wall-clock, so it must never gate canonical booking (applyOrderCreateV1
+	// does not consult it). Two orders admitted concurrently can jointly exceed the cap in one block;
+	// that is acceptable because the escrow is fully funded by the payer's debit — no invariant breaks,
+	// only the rate limit is soft. Do not move this check into the applier with the env value.
 	hourCap := defaultMaxOrderEscrowPerHourHMC
 	if v := strings.TrimSpace(os.Getenv("HACKME_MAX_ORDER_ESCROW_PER_HOUR_HMC")); v != "" {
 		if x, err := strconv.ParseFloat(v, 64); err == nil && x > 0 {
@@ -280,6 +285,11 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
 		return "", err
+	}
+	// Bound the committed order body so no single entry can approach the p2p block-fetch limit; with
+	// this and the set-level byte budget at assembly, a block always stays fetchable (8 MiB).
+	if len(bodyJSON) > maxOrderBodyBytes {
+		return "", ErrOrderBodyTooLarge
 	}
 	bt := BlockTx{Kind: BlockTxOrderCreate, Body: bodyJSON}
 	hash := bt.HashHex()
@@ -344,6 +354,27 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 // booking: debit payer by total, apply the fee leg (v2 real burn+platform, or v1 dev fee +
 // counter-only burn), raise the escrow counter, and insert the open task dated at blockTime.
 func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex uint64, blockTime int64, b OrderCreateBody) (bool, string, error) {
+	// Validate the amount contract BEFORE any mutation. The committed body decoded and matched the
+	// tx_set_root, but the root does not establish that the debit funds the escrow and the fee: an
+	// imported body could carry a large PrepaidUnits with a tiny TotalDebitUnits and book escrow the
+	// payer never funded. Re-derive the relationship priceOrderCreateV1 guarantees
+	// (TotalDebitUnits == PrepaidUnits + OrderFeeUnits, OrderFeeUnits == FeeV2.HMCUnits() in v2) with
+	// checked arithmetic. A legitimately priced order always passes; an inconsistent body is a soft
+	// reject (deterministic on every node — never a hard block error that would stall the chain).
+	if b.PrepaidUnits == 0 {
+		return false, "invalid_amount", nil
+	}
+	if b.FeeV2 != nil {
+		if b.FeeV2.Asset != FeeAssetHMC && b.FeeV2.Asset != FeeAssetSUP {
+			return false, "invalid_fee_asset", nil
+		}
+		if b.OrderFeeUnits != b.FeeV2.HMCUnits() {
+			return false, "amount_mismatch", nil
+		}
+	}
+	if b.OrderFeeUnits > ^uint64(0)-b.PrepaidUnits || b.PrepaidUnits+b.OrderFeeUnits != b.TotalDebitUnits {
+		return false, "amount_mismatch", nil
+	}
 	var balUnits uint64
 	var walletAddr string
 	if err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id = 1`).Scan(&walletAddr, &balUnits); err != nil {
@@ -368,6 +399,20 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 		return false, "duplicate_id", nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return false, "", err
+	}
+
+	// Pre-check SUP fee bookability BEFORE any debit. A v2 SUP-fee order burns FeeV2.SUPUnits from the
+	// payer via applyOrderFeeV2Tx below; if the payer is short, burnSUPForFeeTx returns a hard error
+	// AFTER the HMC debit has run, which would roll back (and fail) the whole block rather than reject
+	// just this order. Mirror burnSUPForFeeTx's check here and soft-reject instead, before mutating.
+	if b.FeeV2 != nil && b.FeeV2.Asset == FeeAssetSUP && b.FeeV2.SUPUnits > 0 {
+		var supBal uint64
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address = ?`, walletAddr).Scan(&supBal)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && supBal < b.FeeV2.SUPUnits) {
+			return false, "insufficient_sup_fee", nil
+		} else if err != nil {
+			return false, "", err
+		}
 	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id = 1`, b.TotalDebitUnits, b.TotalDebitUnits, float64(UnitsPerHMC)); err != nil {

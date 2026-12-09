@@ -100,3 +100,84 @@ func TestHmsMintCapAndIdempotency(t *testing.T) {
 		t.Fatalf("replay: applied=%v rej=%q err=%v, want false/idempotent_replay/nil", applied2, rej, err)
 	}
 }
+
+// TestProducerExcludesOverCapMint proves the producer-side guard: a pending mint candidate that
+// would breach the supply cap is dropped from the economy tier and marked rejected in the pool, so
+// block production advances instead of hard-failing on it every round (the import path still hard-
+// rejects such a block). A fitting candidate in the same tier is kept.
+func TestProducerExcludesOverCapMint(t *testing.T) {
+	ResetTxSetActivationHeightForTest()
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, _, _ := hmsSettleWallet(t) // 5 HMS minted, cap 21M
+
+	t.Setenv("HACKME_TXSET_ACTIVATION_HEIGHT", "1")
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
+	ResetTxSetActivationHeightForTest()
+	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetTxSetActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
+
+	// Tighten the cap to minted+3 HMS: a 2-HMS mint fits but a 5-HMS mint breaches, in either tier
+	// order (minted+2<=cap keep; minted+5 or (minted+2)+5 >cap reject).
+	mintedU, err := svc.hmsTotalMintedUnits(ctx, svc.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.upsertMetaUint(ctx, svc.db, metaHMSMaxSupplyUnits, mintedU+HMSToUnits(3)); err != nil {
+		t.Fatal(err)
+	}
+	pubF, _, _ := ed25519.GenerateKey(rand.Reader)
+	addrFit, _ := addressFromPubKeyHex(hex.EncodeToString(pubF))
+	pubO, _, _ := ed25519.GenerateKey(rand.Reader)
+	addrOver, _ := addressFromPubKeyHex(hex.EncodeToString(pubO))
+
+	// Insert both directly (bypassing the submit-time cap refusal) to simulate a candidate that was
+	// valid at submit but became over-cap before its block.
+	insert := func(to string, amt uint64, memo string) string {
+		body := HmsMintBody{To: to, AmountUnits: amt, Memo: memo}
+		bj, _ := json.Marshal(body)
+		bt := BlockTx{Kind: BlockTxHmsMint, Body: bj}
+		h := bt.HashHex()
+		if _, err := svc.db.ExecContext(ctx,
+			`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
+			 VALUES (?,?,?,'',?, 'pending', '')`, h, BlockTxHmsMint, string(bj), 1_700_000_000); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	_ = insert(addrFit, HMSToUnits(2), "fit")
+	hOver := insert(addrOver, HMSToUnits(5), "over")
+
+	tier, err := svc.economyTier(ctx)
+	if err != nil {
+		t.Fatalf("economyTier: %v", err)
+	}
+	if len(tier) != 1 || tier[0].Kind != BlockTxHmsMint {
+		t.Fatalf("tier = %d entries, want 1 HMS mint (the fitting one)", len(tier))
+	}
+	var fitBody HmsMintBody
+	_ = json.Unmarshal(tier[0].Body, &fitBody)
+	if fitBody.To != addrFit {
+		t.Fatalf("kept mint to=%q, want the fitting one %q", fitBody.To, addrFit)
+	}
+	var st, rc string
+	_ = svc.db.QueryRowContext(ctx, `SELECT status, reject_code FROM economy_pool WHERE tx_hash=?`, hOver).Scan(&st, &rc)
+	if st != "rejected" || rc != "cap_exceeded" {
+		t.Fatalf("over-cap pool row = (%q,%q), want (rejected, cap_exceeded)", st, rc)
+	}
+
+	// Block production advances (no hard cap error) and commits only the fitting mint.
+	m, err := svc.PoHTargetMod(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, e := firstPoHHit(m)
+	b, err := svc.AppendPoHBlock(ctx, "HMC-node", n, e, 0, m, "")
+	if err != nil {
+		t.Fatalf("mine with over-cap candidate present: %v", err)
+	}
+	if len(b.TxSet) != 1 {
+		t.Fatalf("committed set = %d, want 1 (only the fitting mint)", len(b.TxSet))
+	}
+}

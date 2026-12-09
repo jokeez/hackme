@@ -249,3 +249,43 @@ func TestCommittedSetRootRejectsDuplicate(t *testing.T) {
 		t.Fatal("duplicate committed entry accepted, want rejection")
 	}
 }
+
+// TestTruncateCommittedSetToBudget proves the producer bounds a block's committed set under the
+// byte budget (keeping it fetchable under the 8 MiB p2p limit): small leading entries are all kept,
+// and large trailing entries spill once the budget is reached, with the kept prefix within budget.
+func TestTruncateCommittedSetToBudget(t *testing.T) {
+	pad := make([]byte, 900*1024) // ~0.9 MiB each
+	for i := range pad {
+		pad[i] = 'x'
+	}
+	big, _ := json.Marshal(map[string]string{"m": string(pad)})
+
+	var set []BlockTx
+	// Two tiny transfer entries first (must always survive truncation).
+	set = append(set, BlockTx{Kind: BlockTxTransfer, Body: json.RawMessage(`{"a":1}`)})
+	set = append(set, BlockTx{Kind: BlockTxTransfer, Body: json.RawMessage(`{"a":2}`)})
+	// Ten ~0.9 MiB order bodies (~9 MiB total) — well over the 6 MiB budget.
+	for i := 0; i < 10; i++ {
+		set = append(set, BlockTx{Kind: BlockTxOrderCreate, Body: json.RawMessage(big)})
+	}
+
+	kept, err := truncateCommittedSetToBudget(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) >= len(set) {
+		t.Fatalf("expected truncation, kept %d of %d", len(kept), len(set))
+	}
+	if kept[0].Kind != BlockTxTransfer || kept[1].Kind != BlockTxTransfer {
+		t.Fatal("leading transfer entries must be kept (prioritized over the economy tier)")
+	}
+	// The kept prefix must re-encode within budget.
+	total := 2
+	for _, bt := range kept {
+		raw, _ := json.Marshal(bt)
+		total += len(raw) + 1
+	}
+	if total > maxCommittedSetBytes {
+		t.Fatalf("kept prefix %d bytes exceeds budget %d", total, maxCommittedSetBytes)
+	}
+}

@@ -158,3 +158,73 @@ func TestOrderCreateV1RejectsUnderfundedAtApply(t *testing.T) {
 		t.Fatal("rejected order must not insert a task row")
 	}
 }
+
+// TestApplyOrderCreateV1RejectsBadAmounts proves the amount-contract validation: a committed body
+// whose TotalDebitUnits does not equal PrepaidUnits+OrderFeeUnits is soft-rejected (not applied,
+// no hard error, no task booked) so a tampered body cannot book unfunded escrow and cannot stall
+// the block.
+func TestApplyOrderCreateV1RejectsBadAmounts(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, _ := setupOrderService(t, 100_000_000_000)
+
+	body, err := svc.priceOrderCreateV1(ctx, []byte(`{"id":"ord-bad","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inflate escrow without raising the debit: Prepaid+Fee no longer equals TotalDebit.
+	body.PrepaidUnits += HMCToUnits(100)
+	bodyJSON, _ := json.Marshal(body)
+
+	dbtx, _ := svc.db.BeginTx(ctx, nil)
+	applied, rej, err := svc.applyEconomyBlockTx(ctx, dbtx, 5, 1_700_000_000, BlockTx{Kind: BlockTxOrderCreate, Body: bodyJSON})
+	_ = dbtx.Rollback()
+	if err != nil {
+		t.Fatalf("apply err (must be soft reject, not hard error): %v", err)
+	}
+	if applied || rej != "amount_mismatch" {
+		t.Fatalf("bad amounts: applied=%v rej=%q, want false/amount_mismatch", applied, rej)
+	}
+	var taskN int
+	_ = svc.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE id='ord-bad'`).Scan(&taskN)
+	if taskN != 0 {
+		t.Fatal("amount-mismatch order must not insert a task row")
+	}
+}
+
+// TestApplyOrderCreateV1SoftRejectsUnfundedSUPFee proves an underfunded SUP-fee order is a SOFT
+// reject (applied=false, nil error) rather than a hard error that would roll back and fail the whole
+// block. The HMC legs are fine; only the SUP fee is unaffordable.
+func TestApplyOrderCreateV1SoftRejectsUnfundedSUPFee(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, _ := setupOrderService(t, 100_000_000_000) // wallet funded in HMC, 0 SUP
+
+	prepaid := HMCToUnits(10)
+	body := OrderCreateBody{
+		ID:              "ord-sup",
+		Artifact:        "art",
+		Kind:            string(TaskKindSyntheticPoH),
+		ManifestJSON:    `{"id":"ord-sup"}`,
+		TargetSolves:    1,
+		RewardHMC:       10,
+		PrepaidHMC:      10,
+		PrepaidUnits:    prepaid,
+		OrderFeeUnits:   0, // SUP fee contributes no HMC leg (HMCUnits()==0)
+		TotalDebitUnits: prepaid,
+		FeeAsset:        FeeAssetSUP,
+		FeeV2:           &OrderFeeV2{Asset: FeeAssetSUP, SUPUnits: 1_000_000, BurnUnits: 0, PlatformUnits: 0},
+		TTLSeconds:      7200,
+	}
+	bodyJSON, _ := json.Marshal(body)
+
+	dbtx, _ := svc.db.BeginTx(ctx, nil)
+	applied, rej, err := svc.applyEconomyBlockTx(ctx, dbtx, 5, 1_700_000_000, BlockTx{Kind: BlockTxOrderCreate, Body: bodyJSON})
+	_ = dbtx.Rollback()
+	if err != nil {
+		t.Fatalf("unfunded SUP fee must be a soft reject, got hard error: %v", err)
+	}
+	if applied || rej != "insufficient_sup_fee" {
+		t.Fatalf("unfunded SUP fee: applied=%v rej=%q, want false/insufficient_sup_fee", applied, rej)
+	}
+}

@@ -21,6 +21,10 @@ import (
 var ErrInsufficientBalance = errors.New("chain: insufficient wallet balance for order escrow (reward_hmc × target_solves)")
 var ErrOrderEscrowRateLimited = errors.New("chain: order escrow rate limited (hourly cap)")
 
+// ErrOrderBodyTooLarge rejects an order whose committed body would make a block approach the p2p
+// block-fetch limit. Bounded at admission so the set-level byte budget always makes forward progress.
+var ErrOrderBodyTooLarge = errors.New("chain: order body too large")
+
 // TaskSourceOrder marks a task row loaded from SQLite (POST /api/tasks).
 const TaskSourceOrder = "order"
 
