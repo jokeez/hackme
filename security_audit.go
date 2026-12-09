@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,18 +22,23 @@ import (
 )
 
 type securityAuditRequest struct {
-	Title            string   `json:"title"`
-	PayerRef         string   `json:"payer_ref"`
-	OrderID          string   `json:"order_id"`
-	CampaignID       string   `json:"campaign_id"`
-	Language         string   `json:"language"`
-	Code             string   `json:"code"`
-	WasmCheckHex     string   `json:"wasm_check_hex"`
-	WasmPath         string   `json:"wasm_path"`  // relative .wasm under repo (tasks/artifacts/…)
-	DigPreset        string   `json:"dig_preset"` // one-click named pack → shipped WASM
-	BudgetHMC        float64  `json:"budget_hmc"`
-	UseSUPDiscount   *bool    `json:"use_sup_discount"`
-	PayerWallet      string   `json:"payer_wallet"`
+	Title          string  `json:"title"`
+	PayerRef       string  `json:"payer_ref"`
+	OrderID        string  `json:"order_id"`
+	CampaignID     string  `json:"campaign_id"`
+	Language       string  `json:"language"`
+	Code           string  `json:"code"`
+	WasmCheckHex   string  `json:"wasm_check_hex"`
+	WasmPath       string  `json:"wasm_path"`  // relative .wasm under repo (tasks/artifacts/…)
+	DigPreset      string  `json:"dig_preset"` // one-click named pack → shipped WASM
+	BudgetHMC      float64 `json:"budget_hmc"`
+	UseSUPDiscount *bool   `json:"use_sup_discount"`
+	PayerWallet    string  `json:"payer_wallet"`
+	// Signed SUP burn for the loyalty discount. Required when the economy set is
+	// active: the unsigned service burn is retired there, and the burn rides in
+	// the next block. Escrow stays the full HMC budget either way.
+	SUPBurnPubKey    string   `json:"sup_burn_pubkey_ed25519"`
+	SUPBurnSig       string   `json:"sup_burn_sig_ed25519"`
 	BudgetRuns       int      `json:"budget_runs"`
 	BudgetSeconds    int      `json:"budget_seconds"`
 	SeedCorpus       []uint64 `json:"seed_corpus"`
@@ -344,28 +348,35 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 			payerWallet = strings.TrimSpace(addr)
 		}
 	}
-	// SUP loyalty discount stays OFF until treasury can top up escrow for a real
-	// cash cut. Opt-in alone would still burn SUP with no customer benefit and a
-	// lying budget_hmc_cash — so we neither burn nor advertise a discount.
+	// Loyalty discount: burn up to 15% of the budget in SUP. The miner escrow stays
+	// the full HMC budget — shrinking it made workers fund the discount, and an
+	// automatic treasury top-up is not a block transaction. Cash charged equals
+	// the escrow. The SUP burn is the discount.
 	useSUP := req.UseSUPDiscount != nil && *req.UseSUPDiscount
-	// At/above the economy activation height the unsigned BurnSUPForService (reached below at the
-	// supDiscountUsed>0 branch) is retired and refuses, which would otherwise roll back an already-
-	// opened escrow. Refuse the discount up front here — before any escrow/campaign side effect — with
-	// a clear pointer to the signed path. The discount itself is currently disabled (no treasury top-up,
-	// see below), so this is forward-looking for whenever it is re-enabled; a signed + pending in-block
-	// burn flow is the proper migration at that point.
-	if useSUP && a.chain.EconomyInBlockActive(r.Context()) {
-		writeAPIError(w, http.StatusConflict, "sup_discount_unavailable",
-			"SUP audit discount is unavailable at/above the economy activation height; the unsigned service burn is retired there — submit a signed burn via POST /api/service/burn instead",
-			nil)
-		return
-	}
 	var supDiscountUsed float64
 	escrowBudgetHMC := budgetHMC
 	cashBudgetHMC := budgetHMC
+	var supDiscountUnits uint64
 	if useSUP {
-		// Do not log escrowBudgetHMC: it is derived from req.BudgetHMC (user input).
-		log.Printf("security_audit: use_sup_discount ignored (no treasury top-up); full escrow retained")
+		st, err := a.chain.SupAddressState(r.Context(), payerWallet)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "sup_balance_failed", err.Error(), nil)
+			return
+		}
+		_, supDiscountUsed = chain.ApplyAuditSUPDiscount(budgetHMC, st.BalanceSUP)
+		supDiscountUnits = chain.SUPToUnits(supDiscountUsed)
+		if supDiscountUnits == 0 {
+			writeAPIError(w, http.StatusPaymentRequired, "insufficient_sup",
+				"SUP audit discount needs a SUP balance; none is available for this payer", nil)
+			return
+		}
+		if a.chain.EconomyInBlockActive(r.Context()) &&
+			(strings.TrimSpace(req.SUPBurnPubKey) == "" || strings.TrimSpace(req.SUPBurnSig) == "") {
+			writeAPIError(w, http.StatusBadRequest, "sup_burn_signature_required",
+				"SUP audit discount burns in the next block; send sup_burn_pubkey_ed25519 and sup_burn_sig_ed25519 over service_burn_v1 for this campaign",
+				map[string]any{"amount_units": supDiscountUnits, "memo": "security_audit:" + campaignID})
+			return
+		}
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
@@ -650,17 +661,40 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 		return
 	}
 
+	supBurnStatus := ""
 	if supDiscountUsed > 0 {
-		units := chain.SUPToUnits(supDiscountUsed)
-		code, burnErr := a.chain.BurnSUPForService(r.Context(), payerWallet, units, "security_audit:"+campaignID)
-		if burnErr != nil || code != "" {
-			a.rollbackNewCampaignEscrow(r.Context(), campaignID)
-			msg := "sup burn failed"
-			if burnErr != nil {
-				msg = burnErr.Error()
+		memo := "security_audit:" + campaignID
+		if a.chain.EconomyInBlockActive(r.Context()) {
+			code, burnErr := a.chain.SubmitServiceBurnV1(r.Context(), chain.ServiceBurnBody{
+				Asset:         chain.ServiceBurnAssetSUP,
+				From:          payerWallet,
+				AmountUnits:   supDiscountUnits,
+				Memo:          memo,
+				PubKeyEd25519: strings.TrimSpace(req.SUPBurnPubKey),
+				SigEd25519:    strings.TrimSpace(req.SUPBurnSig),
+			})
+			if burnErr != nil || code != "" {
+				a.rollbackNewCampaignEscrow(r.Context(), campaignID)
+				msg := "sup burn failed"
+				if burnErr != nil {
+					msg = burnErr.Error()
+				}
+				writeAPIError(w, http.StatusBadRequest, "sup_burn_failed", msg, map[string]any{"code": code})
+				return
 			}
-			writeAPIError(w, http.StatusBadRequest, "sup_burn_failed", msg, map[string]any{"code": code})
-			return
+			supBurnStatus = "pending"
+		} else {
+			code, burnErr := a.chain.BurnSUPForService(r.Context(), payerWallet, supDiscountUnits, memo)
+			if burnErr != nil || code != "" {
+				a.rollbackNewCampaignEscrow(r.Context(), campaignID)
+				msg := "sup burn failed"
+				if burnErr != nil {
+					msg = burnErr.Error()
+				}
+				writeAPIError(w, http.StatusBadRequest, "sup_burn_failed", msg, map[string]any{"code": code})
+				return
+			}
+			supBurnStatus = "applied"
 		}
 	}
 
@@ -678,6 +712,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	resp["escrow_split"] = escrowSplit
 	if supDiscountUsed > 0 {
 		resp["sup_discount_used"] = supDiscountUsed
+		resp["sup_discount_units"] = supDiscountUnits
+		resp["sup_burn_status"] = supBurnStatus
+		// Cash charged is the full budget. The discount is the SUP burn, not a smaller escrow.
 		resp["budget_hmc_cash"] = cashBudgetHMC
 		resp["budget_hmc_nominal"] = budgetHMC
 		resp["budget_hmc_escrow"] = escrowBudgetHMC
