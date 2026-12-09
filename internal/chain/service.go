@@ -627,7 +627,9 @@ func (s *Service) ListBlockHeadersFromHeight(ctx context.Context, minHeight uint
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]BlockHeader, 0, limit)
+	// No capacity hint from the (user-derived) limit — the SQL LIMIT already bounds the row
+	// count, and feeding the request value into make() is an uncontrolled-allocation footgun.
+	var out []BlockHeader
 	for rows.Next() {
 		var (
 			h       BlockHeader
