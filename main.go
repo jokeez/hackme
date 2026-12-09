@@ -566,6 +566,7 @@ func main() {
 	mux.HandleFunc("/api/wallet/earnings", a.handleWalletEarnings)
 	mux.HandleFunc("/api/wallet/activity", a.handleWalletActivity)
 	mux.HandleFunc("/api/chain", a.handleChain)
+	mux.HandleFunc("/api/chain/headers", a.handleChainHeaders)
 	mux.HandleFunc("/api/reports/blocks", a.handleReportsBlocks)
 	mux.HandleFunc("/api/reports/block", a.handleReportsBlockLookup)
 	mux.HandleFunc("/api/reports/hardware", a.handleReportsHardware)
@@ -2566,6 +2567,51 @@ func (a *app) handleChain(w http.ResponseWriter, r *http.Request) {
 		out = append(out, json.RawMessage(fixed))
 	}
 	writeJSON(w, map[string]any{"blocks": out})
+}
+
+// handleChainHeaders serves header-only block projections for sync preview.
+// A syncing peer plans its pull from these (index/hash/prev_hash chaining)
+// without transferring committed-set bodies, so the preview cannot be
+// truncated by a read cap once economy-in-block makes blocks large. Falls
+// under the same rate bucket as full-chain reads.
+func (a *app) handleChainHeaders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !a.allowRate("chain_get:"+clientIP(r), 20) {
+		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
+		return
+	}
+	limit := 64
+	if s := r.URL.Query().Get("limit"); s != "" {
+		if n, err := strconv.Atoi(s); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	var fromHeight uint64
+	if fh := strings.TrimSpace(r.URL.Query().Get("from_height")); fh != "" {
+		n, perr := strconv.ParseUint(fh, 10, 64)
+		if perr != nil {
+			http.Error(w, "bad from_height", http.StatusBadRequest)
+			return
+		}
+		if perr = chain.CheckSQLiteBlockHeight(n); perr != nil {
+			http.Error(w, "bad from_height", http.StatusBadRequest)
+			return
+		}
+		fromHeight = n
+	}
+	headers, err := a.chain.ListBlockHeadersFromHeight(r.Context(), fromHeight, limit)
+	if err != nil {
+		if errors.Is(err, chain.ErrHeightOutOfRange) {
+			http.Error(w, "bad from_height", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"headers": headers})
 }
 
 func (a *app) handleMiningStart(w http.ResponseWriter, r *http.Request) {
@@ -5358,7 +5404,7 @@ func (a *app) handleP2PSyncPull(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	rawBlocks, err := a.p2p.FetchBlocksByHashes(r.Context(), preview.PeerURL, preview.Hashes)
+	rawBlocks, err := a.p2p.FetchBlocksByHashes(r.Context(), preview.PeerURL, preview.PlannedFrom, preview.Hashes)
 	if err != nil {
 		writeJSON(w, map[string]any{
 			"ok":      false,
@@ -5572,7 +5618,7 @@ func (a *app) p2pSyncRunExecute(ctx context.Context, depthLimit uint64, maxApply
 		}
 	}
 	if preview.PlanReady && preview.PeerURL != "" && len(preview.Hashes) > 0 {
-		rawBlocks, err := a.p2p.FetchBlocksByHashes(ctx, preview.PeerURL, preview.Hashes)
+		rawBlocks, err := a.p2p.FetchBlocksByHashes(ctx, preview.PeerURL, preview.PlannedFrom, preview.Hashes)
 		if err != nil {
 			return map[string]any{"ok": false, "code": "pull_failed", "error": "failed to fetch blocks from peer", "preview": preview}
 		}
