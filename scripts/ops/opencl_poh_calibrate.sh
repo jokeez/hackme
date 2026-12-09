@@ -75,12 +75,30 @@ for rr in 32 40 48 64; do
 done
 
 echo
-echo "== launch shape =="
+echo "== launch shape (blake3bench default prefix, the slow kernel) =="
 for npt in 1 2 8 32; do
   for loc in 0 128 256; do
     run "nonces/thread=$npt local=$loc" "HACKME_OPENCL_NPT=$npt" "HACKME_OPENCL_LOCAL=$loc"
   done
 done
+
+echo
+echo "== path a live claim hashes (64-hex tip + miner address) =="
+# The grid above times blake3bench's short default prefix. A claim hashes a
+# 64-char tip plus the miner address, and that is a different kernel path.
+# On polaris the launch shape moved this path and left the short one flat.
+PREV=0000000000000000000000000000000000000000000000000000000000000000
+MINER=HMC-73bdd7dd362e93d1
+mine() { # mine <label> <env assignments...>
+  local label="$1"; shift
+  local out med spread
+  out="$(env "$@" "$BIN" -backend "$BACKEND" -batch "$BATCH" -mod "$MOD" -samples "$SAMPLES" -prev "$PREV" -miner "$MINER" 2>&1 || true)"
+  med="$(grep -oE 'MEDIAN_GHS=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
+  spread="$(grep -oE 'spread=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
+  printf '%-44s %8s GH/s  ±%s%%\n' "$label" "${med:-FAILED}" "${spread:-?}"
+}
+mine "old launch npt=2 local=0" HACKME_OPENCL_NPT=2 HACKME_OPENCL_LOCAL=0
+mine "polaris launch npt=32 local=64" HACKME_OPENCL_NPT=32 HACKME_OPENCL_LOCAL=64
 
 cat <<'NOTE'
 
@@ -88,6 +106,7 @@ Reading this: pick the best line only if it beats the others by more than their
 spread. On the RTX 5060 Ti this was written against, the launch shape made no
 difference at all (every combination within 1%) and only the build options moved
 the number, so do not assume nonces/thread matters on a given card - measure.
+On an RX 580 (polaris10, rusticl) the mining-prefix rows are the ones that move.
 
 To keep a value, put it in the worker's environment:
   HACKME_OPENCL_BUILD_OPTS, HACKME_OPENCL_NPT, HACKME_OPENCL_LOCAL

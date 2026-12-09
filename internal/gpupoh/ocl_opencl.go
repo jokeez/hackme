@@ -75,14 +75,34 @@ var oclKernelSource string
 // oclBlake3NoncesPerThreadDefault is how many nonces one work item walks. It is
 // passed to the kernel build as -D BLAKE3_NONCES_PER_THREAD so host and device
 // cannot disagree, and it is tunable because the best value is a property of the
-// GPU, not of the algorithm: see oclTuning.
+// GPU, not of the algorithm: see oclTuningFor.
 const oclBlake3NoncesPerThreadDefault = 2
 
 // oclLocalSizeDefault is the work-group size. 0 means "let the driver pick",
 // which is what this code did before anyone measured it.
 const oclLocalSizeDefault = 0
 
-// oclTuning carries the two launch parameters worth calibrating per GPU.
+// Polaris launch, measured on an RX 580 2048SP (polaris10, rusticl, ACO) with
+// a full scan of the path miners run: 64 hex chars of previous hash plus an
+// HMC address. Interleaved against the old default (2 nonces/thread, local
+// size left to the driver), three interleaved runs, median of three samples
+// after a warmup: 1.090 GH/s (spreads 0.4, 0.6, 0.1%) versus 1.650 GH/s
+// (spreads 0.1 and 0.6%). That is +51%.
+// 48 and 64 nonces/thread at local size 64 were 1.67, within 2% of 32, so 32
+// is the plateau rather than the top of a climb. Local size 32 was 0.91 and
+// 96 was 1.31; 128 and 256 matched 64. Leaving the local size unset at 24
+// nonces/thread reset the GPU (amdgpu soft recovery), so this pair is shipped
+// together.
+//
+// Only this chip. On the RTX 5060 Ti the same axis was noise, and a longer
+// unroll would fight the register cap the NVIDIA build flags exist for.
+// RDNA was not measured. HACKME_OPENCL_NPT and HACKME_OPENCL_LOCAL still win.
+const (
+	oclPolarisBlake3NoncesPerThread = 32
+	oclPolarisLocalSize             = 64
+)
+
+// oclTuningCfg carries the two launch parameters worth calibrating per GPU.
 // HACKME_OPENCL_NPT and HACKME_OPENCL_LOCAL override them, which is how the
 // sweep in scripts/ops/opencl_poh_calibrate.sh finds the values below.
 type oclTuningCfg struct {
@@ -90,10 +110,47 @@ type oclTuningCfg struct {
 	localSize       int
 }
 
-func oclTuning() oclTuningCfg {
+// oclPolarisLaunch reports whether this OpenCL device is the Polaris chip the
+// launch above was measured on. "rx 580" must not match "rx 5800".
+func oclPolarisLaunch(vendor, deviceName string) bool {
+	blob := strings.ToLower(vendor + " " + deviceName)
+	if !strings.Contains(blob, "amd") && !strings.Contains(blob, "advanced micro") {
+		return false
+	}
+	for _, s := range []string{"polaris", "ellesmere", "gfx803"} {
+		if strings.Contains(blob, s) {
+			return true
+		}
+	}
+	return oclNameHasRX580(blob)
+}
+
+func oclNameHasRX580(blob string) bool {
+	for _, s := range []string{"rx 580", "rx580"} {
+		rest := blob
+		for {
+			i := strings.Index(rest, s)
+			if i < 0 {
+				break
+			}
+			end := i + len(s)
+			if end >= len(rest) || rest[end] < '0' || rest[end] > '9' {
+				return true
+			}
+			rest = rest[end:]
+		}
+	}
+	return false
+}
+
+func oclTuningFor(vendor, deviceName string) oclTuningCfg {
 	cfg := oclTuningCfg{
 		noncesPerThread: oclBlake3NoncesPerThreadDefault,
 		localSize:       oclLocalSizeDefault,
+	}
+	if oclPolarisLaunch(vendor, deviceName) {
+		cfg.noncesPerThread = oclPolarisBlake3NoncesPerThread
+		cfg.localSize = oclPolarisLocalSize
 	}
 	if v := strings.TrimSpace(os.Getenv("HACKME_OPENCL_NPT")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 1024 {
@@ -690,7 +747,7 @@ func newOCLAccelerator(globalIndex int, dev C.cl_device_id) (Accelerator, error)
 		_ = C.clReleaseContext(ctx)
 		return nil, fmt.Errorf("gpupoh ocl: CreateCommandQueue %d", int(err))
 	}
-	tune := oclTuning()
+	tune := oclTuningFor(oclDeviceVendor(dev), oclDeviceName(dev))
 	csrc := C.CString(oclKernelSource)
 	defer C.free(unsafe.Pointer(csrc))
 	// -D keeps the kernel's nonces-per-thread and the host's global-size stride
