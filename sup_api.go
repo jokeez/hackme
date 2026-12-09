@@ -154,6 +154,56 @@ func (a *app) handleSUPBurn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "burned_sup_units": units, "address_state": st})
 }
 
+// handleServiceBurn is the signed, in-block service-burn entry (activation blocker 4). It is the only
+// HTTP way to burn SUP/HMS for a service at/above the economy activation height, where the synchronous
+// /api/sup/burn refuses. The ed25519 signature over ServiceBurnCanonicalMessage is the authorization
+// (owner-proof), so the endpoint is public + rate-limited rather than admin-gated. The burn is booked
+// when the next block commits the entry; this returns a pending acknowledgement.
+func (a *app) handleServiceBurn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !a.allowRate("service_burn:"+clientIP(r), 20) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusTooManyRequests)
+		writeJSON(w, map[string]any{"ok": false, "error": "rate limited", "code": "rate_limited"})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	var body chain.ServiceBurnBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]any{"ok": false, "error": "invalid json", "code": "invalid_json"})
+		return
+	}
+	code, err := a.chain.SubmitServiceBurnV1(r.Context(), body)
+	if err != nil {
+		status := http.StatusBadRequest
+		switch code {
+		case "economy_in_block_inactive":
+			status = http.StatusConflict
+		case "invalid_signature", "address_pubkey_mismatch":
+			status = http.StatusForbidden
+		case "internal_error":
+			status = http.StatusInternalServerError
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(status)
+		writeJSON(w, map[string]any{"ok": false, "error": err.Error(), "code": code})
+		return
+	}
+	writeJSON(w, map[string]any{
+		"ok":           true,
+		"status":       "pending",
+		"asset":        body.Asset,
+		"from":         body.From,
+		"amount_units": body.AmountUnits,
+		"note":         "committed in the next block",
+	})
+}
+
 func (a *app) handleSUPTransferSend(w http.ResponseWriter, r *http.Request) {
 	if !a.allowRate("sup_tx_send:"+clientIP(r), 20) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

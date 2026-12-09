@@ -17,6 +17,40 @@ func signServiceBurn(priv ed25519.PrivateKey, pubHex, cid, asset, from string, a
 	}
 }
 
+// TestSubmitServiceBurnV1RefusedBelowHeight proves the signed in-block submit refuses below the
+// economy activation height (where the pool is never drained): nothing is enqueued and the caller is
+// pointed at the synchronous out-of-band burn.
+func TestSubmitServiceBurnV1RefusedBelowHeight(t *testing.T) {
+	ResetTxSetActivationHeightForTest()
+	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
+	svc, ctx, _ := newSUPTestChain(t, "")
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubHex := hex.EncodeToString(pub)
+	addr, err := addressFromPubKeyHex(pubHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, err := svc.MintSUP(ctx, addr, 10_000, "fund-sup"); err != nil {
+		t.Fatalf("mint sup: %s %v", code, err)
+	}
+	// Activation height is NOT set → below the height.
+	body := signServiceBurn(priv, pubHex, svc.ChainID(ctx), ServiceBurnAssetSUP, addr, 3000, "svc-sup")
+	code, err := svc.SubmitServiceBurnV1(ctx, body)
+	if err == nil || code != "economy_in_block_inactive" {
+		t.Fatalf("want economy_in_block_inactive refusal, got code=%q err=%v", code, err)
+	}
+	var pending int
+	_ = svc.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM economy_pool WHERE kind=?`, BlockTxServiceBurn).Scan(&pending)
+	if pending != 0 {
+		t.Fatalf("nothing should be enqueued below height, got %d", pending)
+	}
+}
+
 // TestServiceBurnOwnerRidesInBlock proves the owner-signed SUP service burn rides in a block above
 // the economy activation height: enqueue (no synchronous mutation), then the producer's committed
 // set debits the holder's SUP and raises the burned counter when the block is mined.

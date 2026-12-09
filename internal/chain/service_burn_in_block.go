@@ -84,6 +84,13 @@ func serviceBurnIdemTxHash(sig []byte) string {
 // SubmitServiceBurnV1 admits an owner-signed service burn and enqueues it for block inclusion. The
 // signature is verified at submit against the next block's chain id; the applier re-verifies.
 func (s *Service) SubmitServiceBurnV1(ctx context.Context, b ServiceBurnBody) (string, error) {
+	// The signed in-block service burn only makes sense at/above the economy activation height: that
+	// is the only place the economy pool is drained into blocks. Below it, an enqueued entry would sit
+	// pending forever, so refuse and point callers at the synchronous out-of-band burn instead (which
+	// in turn refuses at/above the height — the two paths are mutually exclusive by design).
+	if !s.serviceBurnGatedAboveHeight(ctx) {
+		return "economy_in_block_inactive", errors.New("chain: signed in-block service burn requires the economy activation height; use the synchronous burn below it")
+	}
 	from := strings.TrimSpace(b.From)
 	if code, err := validateServiceBurnShape(b); err != nil {
 		return code, err
