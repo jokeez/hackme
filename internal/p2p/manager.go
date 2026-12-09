@@ -710,6 +710,13 @@ const syncFetchPageBlocks = 8
 // truncated, while still bounding one request's memory.
 const maxBlockWireBytes = 4 << 20
 
+// syncFetchMaxRetries / syncFetchRetryBackoff bound the per-page retry on a peer 429 (per-client
+// chain_get rate limit): backoff grows 1x,2x,... so the total wait clears a one-second rate window.
+const (
+	syncFetchMaxRetries   = 4
+	syncFetchRetryBackoff = 250 * time.Millisecond
+)
+
 // FetchBlocksByHashes pulls the planned contiguous block run starting at
 // fromHeight, in bounded pages, and returns the blocks in hashes order. hashes
 // is the chain-validated plan from BuildLinearPullPreview; fromHeight is its
@@ -741,16 +748,32 @@ func (m *Manager) FetchBlocksByHashes(ctx context.Context, peerURL string, fromH
 	pageFrom := fromHeight
 	for page := 0; page < maxPages && len(byHash) < len(hashes); page++ {
 		path := "/api/chain?from_height=" + strconv.FormatUint(pageFrom, 10) + "&limit=" + strconv.Itoa(syncFetchPageBlocks)
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, peerURL+path, nil)
-		m.headersFor(req.Header, peerURL)
-		resp, err := m.httpFor(peerURL).Do(req)
-		if err != nil {
-			return nil, err
-		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, perPageCap))
-		_ = resp.Body.Close()
-		if resp.StatusCode/100 != 2 {
-			return nil, fmt.Errorf("fetch blocks: http %s", resp.Status)
+		// A pull now issues one header request plus several page requests; a deep or
+		// concurrent pull can momentarily exceed the peer's per-client chain_get rate
+		// limit. Retry a 429 with bounded backoff instead of failing the whole sync.
+		var raw []byte
+		for attempt := 0; ; attempt++ {
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, peerURL+path, nil)
+			m.headersFor(req.Header, peerURL)
+			resp, err := m.httpFor(peerURL).Do(req)
+			if err != nil {
+				return nil, err
+			}
+			raw, _ = io.ReadAll(io.LimitReader(resp.Body, perPageCap))
+			status := resp.StatusCode
+			_ = resp.Body.Close()
+			if status == http.StatusTooManyRequests && attempt < syncFetchMaxRetries {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(time.Duration(attempt+1) * syncFetchRetryBackoff):
+				}
+				continue
+			}
+			if status/100 != 2 {
+				return nil, fmt.Errorf("fetch blocks: http %d", status)
+			}
+			break
 		}
 		var payload struct {
 			Blocks []json.RawMessage `json:"blocks"`

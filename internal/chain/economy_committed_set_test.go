@@ -293,9 +293,10 @@ func TestTruncateCommittedSetToBudget(t *testing.T) {
 }
 
 // TestLoadPendingEconomyTxsByteBound verifies the producer bounds the bytes it pulls out of
-// economy_pool per block build: with a backlog far larger than maxEconomyLoadBytes it loads only
-// a prefix up to the byte budget, never the whole backlog (the pre-fix 512-row cap could
-// materialize ~512 MiB under s.mu).
+// economy_pool per block build AND loads in canonical tx_hash order. With a backlog far larger than
+// maxEconomyLoadBytes it loads only a prefix up to the byte budget (the pre-fix 512-row cap could
+// materialize ~512 MiB under s.mu), and the prefix is the lowest-HashHex entries in ascending order
+// (== orderBlockTxs / commit order), independent of insertion order.
 func TestLoadPendingEconomyTxsByteBound(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := setupOrderService(t, 1_000_000)
@@ -305,13 +306,15 @@ func TestLoadPendingEconomyTxsByteBound(t *testing.T) {
 		bodySize = 512 << 10 // 0.5 MiB each => ~20 MiB backlog, well past the 8 MiB cap
 	)
 	pad := strings.Repeat("a", bodySize)
-	for i := 0; i < nRows; i++ {
-		body := `{"pad":"` + pad + `"}`
-		txHash := fmt.Sprintf("%064x", i) // ascending tx_hash, matches load/order direction
+	// Distinct bodies keyed by their REAL HashHex (as production does), inserted in reverse index
+	// order so DB insertion order is not the hash order the loader must return.
+	for i := nRows - 1; i >= 0; i-- {
+		body := fmt.Sprintf(`{"n":%d,"pad":"%s"}`, i, pad)
+		bt := BlockTx{Kind: BlockTxOrderCreate, Body: json.RawMessage(body)}
 		if _, err := svc.db.ExecContext(ctx,
 			`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
-			 VALUES (?, 'order_create', ?, '', 0, 'pending', '')`,
-			txHash, body); err != nil {
+			 VALUES (?, ?, ?, '', 0, 'pending', '')`,
+			bt.HashHex(), BlockTxOrderCreate, body); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -332,11 +335,14 @@ func TestLoadPendingEconomyTxsByteBound(t *testing.T) {
 		t.Fatalf("loaded %d bytes, expected to reach the %d budget", loaded, maxEconomyLoadBytes)
 	}
 	// And it must not overshoot by more than one extra entry past the crossing one.
-	if loaded > maxEconomyLoadBytes+2*(bodySize+16) {
+	if loaded > maxEconomyLoadBytes+2*(bodySize+32) {
 		t.Fatalf("loaded %d bytes overshoots budget %d too far", loaded, maxEconomyLoadBytes)
 	}
-	// Lowest tx_hash first: the prefix must start at tx_hash 0.
-	if got[0].HashHex() == "" {
-		t.Fatalf("unexpected empty hash")
+	// The loaded prefix must be in strictly ascending HashHex order (canonical commit order),
+	// regardless of insertion order — this is what makes the bounded prefix equal the kept prefix.
+	for i := 1; i < len(got); i++ {
+		if got[i-1].HashHex() >= got[i].HashHex() {
+			t.Fatalf("entries not in ascending hash order at %d: %s >= %s", i, got[i-1].HashHex(), got[i].HashHex())
+		}
 	}
 }
