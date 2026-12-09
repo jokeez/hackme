@@ -1151,6 +1151,7 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 	if err := s.checkEconomicInvariants(ctx, tx); err != nil {
 		return nil, err
 	}
+	s.logStateRootShadow(ctx, tx, nextIdx)
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
