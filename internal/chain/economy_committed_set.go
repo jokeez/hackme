@@ -127,15 +127,18 @@ const defaultEconomyTxMaxBatch = 512
 
 const (
 	// maxOrderBodyBytes bounds a single committed order body at admission so no one entry can
-	// approach the p2p block-fetch limit (8 MiB, io.LimitReader in p2p/manager.go). Combined with the
-	// set-level budget below this guarantees forward progress (every entry is far smaller than the
-	// budget, so truncation never has to strand an oversized single entry).
+	// approach the p2p limits. Combined with the set-level budget below this guarantees forward
+	// progress (every entry is smaller than the budget, so truncation never strands a single entry).
 	maxOrderBodyBytes = 1 << 20 // 1 MiB
-	// maxCommittedSetBytes bounds the whole committed set a producer puts in one block, leaving
-	// headroom under the 8 MiB fetch limit for the block header and JSON envelope. Entries beyond the
-	// budget stay pending for a later block. Producer-side only: a follower verifies tx_set_root over
-	// whatever the block carries, so truncation cannot cause divergence.
-	maxCommittedSetBytes = 6 << 20 // 6 MiB
+	// maxCommittedSetBytes bounds the whole committed set a producer puts in one block. Producer-side
+	// only: a follower verifies tx_set_root over whatever the block carries, so truncation cannot
+	// cause divergence. This is DEFENSE-IN-DEPTH, not a full sync-safety guarantee: the linear-sync
+	// preview reads several WHOLE blocks through a 4 MiB limit (p2p/manager.go:569) before the 8 MiB
+	// block-fetch limit applies, so no fixed per-block budget makes a backlog of near-budget blocks
+	// reliably syncable. The real fix (header-only preview + byte-bounded paged fetch) is an
+	// ACTIVATION BLOCKER tracked in step3-economy-impl.md; the conservative 2 MiB here keeps a single
+	// block well under the 4 MiB preview in the meantime.
+	maxCommittedSetBytes = 2 << 20 // 2 MiB
 )
 
 // truncateCommittedSetToBudget returns the longest prefix of the ordered set whose encoded size
