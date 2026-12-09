@@ -125,6 +125,83 @@ func TestOrderCreateV1EnqueueAndApply(t *testing.T) {
 	}
 }
 
+// TestInBlockOrderExpiryRefundsEscrowAboveHeight proves the in-block expiry/refund path is live
+// ABOVE the economy activation height: an order booked in-block that goes overdue by the committed
+// block timestamp has its unused escrow refunded to the canonical wallet/account and its escrow
+// meta drawn down during block apply (expireOpenOrderTasksTx, the function AppendPoHBlock and
+// ImportPoHBlock both call) — i.e. escrow is NOT stranded above the height. Only the out-of-band
+// ExpireOpenOrderTasks wrapper is suppressed above the height (see TestBootstrapAndExpireAreNoopAboveHeight).
+func TestInBlockOrderExpiryRefundsEscrowAboveHeight(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, walletAddr := setupOrderService(t, 100_000_000_000)
+
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
+	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
+
+	// Book an order in-block (no solves, so the whole prepaid escrow is refundable on expiry).
+	body, err := svc.priceOrderCreateV1(ctx, []byte(`{"id":"ord-exp","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodyJSON, _ := json.Marshal(body)
+
+	const blockTime = int64(1_700_000_000)
+	dbtx, _ := svc.db.BeginTx(ctx, nil)
+	applied, rej, err := svc.applyEconomyBlockTx(ctx, dbtx, 5, blockTime, BlockTx{Kind: BlockTxOrderCreate, Body: json.RawMessage(bodyJSON)})
+	if err != nil || !applied || rej != "" {
+		_ = dbtx.Rollback()
+		t.Fatalf("book order: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	if err := dbtx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	acctAfterBook := acctUnits(t, svc, ctx, walletAddr)
+	escrowAfterBook, _ := svc.metaUint(ctx, svc.db, metaOrderEscrowUnits, 0)
+	if escrowAfterBook == 0 {
+		t.Fatalf("escrow not booked above height: %d", escrowAfterBook)
+	}
+
+	// Apply expiry at a block timestamp past the order's TTL — the in-block path both commit
+	// routines invoke. Escrow must be refunded; no out-of-band call involved.
+	extx, _ := svc.db.BeginTx(ctx, nil)
+	n, err := svc.expireOpenOrderTasksTx(ctx, extx, blockTime+7200+1)
+	if err != nil {
+		_ = extx.Rollback()
+		t.Fatalf("in-block expire: %v", err)
+	}
+	if n != 1 {
+		_ = extx.Rollback()
+		t.Fatalf("expired %d orders, want 1", n)
+	}
+	if err := svc.checkEconomicInvariants(ctx, extx); err != nil {
+		_ = extx.Rollback()
+		t.Fatalf("invariants after refund: %v", err)
+	}
+	if err := extx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	acctAfterExpiry := acctUnits(t, svc, ctx, walletAddr)
+	escrowAfterExpiry, _ := svc.metaUint(ctx, svc.db, metaOrderEscrowUnits, 0)
+	refund := escrowAfterBook - escrowAfterExpiry
+	if refund == 0 {
+		t.Fatalf("escrow not refunded above height (escrow %d -> %d)", escrowAfterBook, escrowAfterExpiry)
+	}
+	if got := acctAfterExpiry - acctAfterBook; got != refund {
+		t.Fatalf("account credited %d, want escrow refund %d", got, refund)
+	}
+	var status, reason string
+	if err := svc.db.QueryRowContext(ctx, `SELECT status, cancel_reason FROM tasks WHERE id='ord-exp'`).Scan(&status, &reason); err != nil {
+		t.Fatalf("task row: %v", err)
+	}
+	if status != TaskStatusCancelled || reason != "timeout" {
+		t.Fatalf("expired task status=%q reason=%q, want cancelled/timeout", status, reason)
+	}
+}
+
 func TestOrderCreateV1RejectsUnderfundedAtApply(t *testing.T) {
 	ResetEconomyInBlockActivationHeightForTest()
 	ctx := context.Background()
