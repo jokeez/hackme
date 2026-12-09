@@ -174,25 +174,43 @@ func truncateCommittedSetToBudget(ordered []BlockTx) ([]BlockTx, error) {
 	return ordered, nil
 }
 
-// loadPendingEconomyTxs reads pending economy pool entries as typed envelopes (producer side). The
-// caller tiers/orders them; this just decodes kind+body.
+// maxEconomyLoadBytes caps the body bytes one block build pulls out of economy_pool while holding
+// s.mu. The committed economy tier can contribute at most maxCommittedSetBytes to a block (and the
+// transfer tiers compete for that same budget), so loading far past it is wasted memory — the excess
+// would only be dropped by truncateCommittedSetToBudget. Without this cap a backlog of up to
+// defaultEconomyTxMaxBatch entries at maxEncodedBlockTxBytes each (~512 MiB) could be materialized
+// under the lock on every block. The cap sits comfortably above the committed budget so filtering
+// (oversized / over-cap) still has headroom to leave a full block's worth of valid entries.
+const maxEconomyLoadBytes = 8 << 20
+
+// loadPendingEconomyTxs reads pending economy pool entries as typed envelopes (producer side),
+// lowest tx_hash first — the same order the tier is committed in (orderBlockTxs), so the bounded
+// prefix loaded here is exactly the prefix the committed set would keep. The caller re-orders/tiers;
+// this bounds both the row count (limit) and the bytes materialized (maxEconomyLoadBytes).
 func (s *Service) loadPendingEconomyTxs(ctx context.Context, limit int) ([]BlockTx, error) {
 	if limit <= 0 {
 		limit = defaultEconomyTxMaxBatch
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT kind, body_json FROM economy_pool WHERE status='pending' LIMIT ?`, limit)
+		`SELECT kind, body_json FROM economy_pool WHERE status='pending' ORDER BY tx_hash ASC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []BlockTx
+	var loaded int
 	for rows.Next() {
 		var kind, body string
 		if err := rows.Scan(&kind, &body); err != nil {
 			return nil, err
 		}
 		out = append(out, BlockTx{Kind: kind, Body: json.RawMessage(body)})
+		// Stop after the entry that crosses the byte budget: we always load enough
+		// to fill a block, but never the whole backlog. Rows beyond this point are
+		// never Scanned, so their bodies are not materialized.
+		if loaded += len(body); loaded >= maxEconomyLoadBytes {
+			break
+		}
 	}
 	return out, rows.Err()
 }

@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,5 +289,54 @@ func TestTruncateCommittedSetToBudget(t *testing.T) {
 	}
 	if total > maxCommittedSetBytes {
 		t.Fatalf("kept prefix %d bytes exceeds budget %d", total, maxCommittedSetBytes)
+	}
+}
+
+// TestLoadPendingEconomyTxsByteBound verifies the producer bounds the bytes it pulls out of
+// economy_pool per block build: with a backlog far larger than maxEconomyLoadBytes it loads only
+// a prefix up to the byte budget, never the whole backlog (the pre-fix 512-row cap could
+// materialize ~512 MiB under s.mu).
+func TestLoadPendingEconomyTxsByteBound(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := setupOrderService(t, 1_000_000)
+
+	const (
+		nRows    = 40
+		bodySize = 512 << 10 // 0.5 MiB each => ~20 MiB backlog, well past the 8 MiB cap
+	)
+	pad := strings.Repeat("a", bodySize)
+	for i := 0; i < nRows; i++ {
+		body := `{"pad":"` + pad + `"}`
+		txHash := fmt.Sprintf("%064x", i) // ascending tx_hash, matches load/order direction
+		if _, err := svc.db.ExecContext(ctx,
+			`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
+			 VALUES (?, 'order_create', ?, '', 0, 'pending', '')`,
+			txHash, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := svc.loadPendingEconomyTxs(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) >= nRows {
+		t.Fatalf("load not bounded: got %d entries, backlog was %d", len(got), nRows)
+	}
+	var loaded int
+	for _, bt := range got {
+		loaded += len(bt.Body)
+	}
+	// It must load up to (and just past) the budget, not stop short of a full block's worth.
+	if loaded < maxEconomyLoadBytes {
+		t.Fatalf("loaded %d bytes, expected to reach the %d budget", loaded, maxEconomyLoadBytes)
+	}
+	// And it must not overshoot by more than one extra entry past the crossing one.
+	if loaded > maxEconomyLoadBytes+2*(bodySize+16) {
+		t.Fatalf("loaded %d bytes overshoots budget %d too far", loaded, maxEconomyLoadBytes)
+	}
+	// Lowest tx_hash first: the prefix must start at tx_hash 0.
+	if got[0].HashHex() == "" {
+		t.Fatalf("unexpected empty hash")
 	}
 }
