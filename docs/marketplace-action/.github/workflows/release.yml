@@ -32,8 +32,8 @@ jobs:
           # Pin the monorepo source the binary is built from. Independent of this
           # repo's release tag, so the action version and the source version are
           # decoupled — bump this (or pass monorepo_ref on a manual run) to ship a
-          # new source. Defaults to jokeez/hackme main @ PR #215 (embedded packs).
-          DEFAULT_MONOREPO_REF: "12e839bdcfca05e908fd95cb6d8ad481c203d3c2"
+          # new source. jokeez/hackme main @ 7ce8f6b0: publish signs owner-proof v2.
+          DEFAULT_MONOREPO_REF: "7ce8f6b07e3c0b5ebd337c49d4336833400f2e20"
         run: |
           set -euo pipefail
           r="${{ github.event.inputs.monorepo_ref }}"
