@@ -126,3 +126,11 @@ func (s *Service) applySupBurnFeeV1(ctx context.Context, tx *sql.Tx, blockIndex 
 func (s *Service) serviceBurnGatedAboveHeight(ctx context.Context) bool {
 	return EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1)
 }
+
+// EconomyInBlockActive reports whether the next block is at/above the economy activation height, so
+// out-of-band canonical mutations (the synchronous service burns, audit-discount SUP burn, etc.) are
+// retired. Exported for app-layer callers that must refuse an out-of-band flow up front rather than
+// let it hard-fail after side effects. Same predicate the synchronous burns gate on.
+func (s *Service) EconomyInBlockActive(ctx context.Context) bool {
+	return s.serviceBurnGatedAboveHeight(ctx)
+}
