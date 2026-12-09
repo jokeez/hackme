@@ -36,12 +36,14 @@ import (
 // OrderCreateBody is the priced, validated order carried in the pool and (later) in the block's
 // committed set. Every amount is fixed at enqueue so the applier is a pure booking.
 type OrderCreateBody struct {
-	ID              string      `json:"id"`
-	Artifact        string      `json:"artifact_hash"`
-	Kind            string      `json:"kind"`
-	ManifestJSON    string      `json:"manifest_json"`
-	TargetSolves    int         `json:"target_solves"`
-	PayerRef        string      `json:"payer_ref,omitempty"`
+	ID           string `json:"id"`
+	Artifact     string `json:"artifact_hash"`
+	Kind         string `json:"kind"`
+	ManifestJSON string `json:"manifest_json"`
+	TargetSolves int    `json:"target_solves"`
+	// payer_ref is intentionally NOT committed (#181): it is a non-consensus payer label used
+	// nowhere in execution, and /api/chain serves committed bodies unauthenticated. It is stripped
+	// from the committed manifest and kept hub-local (order_payer_ref), served access-controlled.
 	RewardHMC       float64     `json:"reward_hmc"`
 	PrepaidHMC      float64     `json:"prepaid_hmc"`
 	PrepaidUnits    uint64      `json:"prepaid_units"`
@@ -51,6 +53,23 @@ type OrderCreateBody struct {
 	FeeV2           *OrderFeeV2 `json:"fee_v2,omitempty"`
 	BurnUnitsV1     uint64      `json:"burn_units_v1,omitempty"`
 	TTLSeconds      int64       `json:"ttl_sec"`
+}
+
+// stripManifestPayerRef returns the manifest with any "payer_ref" key removed, for committing
+// publicly (#181). If the key is absent the original bytes are returned unchanged (no churn to the
+// committed manifest or any artifact hash derived from it); otherwise the object is re-marshaled
+// without it (object key order is not consensus — the artifact hash is taken over these bytes, and
+// solvers read fields by name, not by byte layout).
+func stripManifestPayerRef(manifestJSON []byte) ([]byte, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(manifestJSON, &obj); err != nil {
+		return nil, err
+	}
+	if _, ok := obj["payer_ref"]; !ok {
+		return manifestJSON, nil
+	}
+	delete(obj, "payer_ref")
+	return json.Marshal(obj)
 }
 
 // priceOrderCreateV1 runs the read-only validation + pricing of a create manifest and returns the
@@ -97,13 +116,20 @@ func (s *Service) priceOrderCreateV1(ctx context.Context, manifestJSON []byte) (
 	if utf8.RuneCountInString(payerRef) > maxPayerRefRunes {
 		return OrderCreateBody{}, fmt.Errorf("chain: payer_ref too long (max %d runes)", maxPayerRefRunes)
 	}
+	// #181: strip payer_ref from the manifest that gets committed (served publicly via /api/chain);
+	// it is kept hub-local. The committed manifest and any derived artifact hash use the sanitized
+	// bytes so every node reproduces the same committed order from the block alone.
+	committedManifest, err := stripManifestPayerRef(manifestJSON)
+	if err != nil {
+		return OrderCreateBody{}, fmt.Errorf("chain: sanitize manifest: %w", err)
+	}
 	artifact := strings.TrimSpace(m.ArtifactHash)
 	if strings.TrimSpace(m.WasmArtifactPath) != "" {
 		if artifact == "" {
 			return OrderCreateBody{}, errors.New("chain: artifact_hash required when wasm_artifact_path is set")
 		}
 	} else if artifact == "" {
-		sum := sha256.Sum256(manifestJSON)
+		sum := sha256.Sum256(committedManifest)
 		artifact = hex.EncodeToString(sum[:])
 	}
 	target := m.TargetSolves
@@ -176,9 +202,8 @@ func (s *Service) priceOrderCreateV1(ctx context.Context, manifestJSON []byte) (
 		ID:              id,
 		Artifact:        artifact,
 		Kind:            string(kind),
-		ManifestJSON:    string(manifestJSON),
+		ManifestJSON:    string(committedManifest),
 		TargetSolves:    target,
-		PayerRef:        payerRef,
 		RewardHMC:       m.RewardHMC,
 		PrepaidHMC:      prepaid,
 		PrepaidUnits:    prepaidUnits,
@@ -225,9 +250,14 @@ func (s *Service) submitOrderCreateInBlock(ctx context.Context, manifestJSON []b
 	if body.FeeV2 != nil {
 		burnUnits = body.FeeV2.BurnUnits
 	}
+	// payer_ref is not committed; echo the submitter's own label back in the API response (hub-local).
+	var mref struct {
+		PayerRef string `json:"payer_ref"`
+	}
+	_ = json.Unmarshal(manifestJSON, &mref)
 	return &InsertOrderResult{
 		ID:            body.ID,
-		PayerRef:      body.PayerRef,
+		PayerRef:      strings.TrimSpace(mref.PayerRef),
 		PrepaidHMC:    body.PrepaidHMC,
 		OrderFeeHMC:   UnitsToHMC(body.OrderFeeUnits),
 		TotalDebitHMC: UnitsToHMC(body.TotalDebitUnits),
@@ -304,6 +334,21 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 		   WHERE economy_pool.status='rejected'`,
 		hash, BlockTxOrderCreate, string(bodyJSON), walletAddr, time.Now().Unix()); err != nil {
 		return "", err
+	}
+	// Keep the payer_ref hub-local (#181): it is NOT in the committed body, so persist the
+	// submitter's own label keyed by order id. applyOrderCreateV1 reads it here when it books the
+	// task row on this node; other nodes simply have no row and serve an empty payer_ref.
+	var mref struct {
+		PayerRef string `json:"payer_ref"`
+	}
+	_ = json.Unmarshal(manifestJSON, &mref)
+	if pr := strings.TrimSpace(mref.PayerRef); pr != "" {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO order_payer_ref (order_id, payer_ref) VALUES (?, ?)
+			 ON CONFLICT(order_id) DO UPDATE SET payer_ref=excluded.payer_ref`,
+			body.ID, pr); err != nil {
+			return "", err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return "", err
@@ -479,12 +524,17 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 	if b.FeeV2 != nil {
 		feeRecord = *b.FeeV2
 	}
+	// payer_ref is hub-local (#181): not in the committed body. On the originating node it was stored
+	// at submit (order_payer_ref); other nodes have no row and book an empty label. Non-consensus, so
+	// this per-node difference never affects the committed set or any hash.
+	var payerRef string
+	_ = tx.QueryRowContext(ctx, `SELECT payer_ref FROM order_payer_ref WHERE order_id=?`, b.ID).Scan(&payerRef)
 	expiresAt := blockTime + b.TTLSeconds
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO tasks (id, artifact_hash, reward, status, created_at, manifest_json, kind, target_solves, progress_count, payer_ref, prepaid_hmc, expires_at,
 		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units)
 		 VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
-		b.ID, b.Artifact, b.RewardHMC, TaskStatusOpen, blockTime, b.ManifestJSON, b.Kind, b.TargetSolves, b.PayerRef, b.PrepaidHMC, expiresAt,
+		b.ID, b.Artifact, b.RewardHMC, TaskStatusOpen, blockTime, b.ManifestJSON, b.Kind, b.TargetSolves, payerRef, b.PrepaidHMC, expiresAt,
 		feeRecord.Asset, feeRecord.BurnUnits, feeRecord.PlatformUnits, feeRecord.SUPUnits,
 	); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hackme/internal/store"
@@ -199,6 +200,71 @@ func TestInBlockOrderExpiryRefundsEscrowAboveHeight(t *testing.T) {
 	}
 	if status != TaskStatusCancelled || reason != "timeout" {
 		t.Fatalf("expired task status=%q reason=%q, want cancelled/timeout", status, reason)
+	}
+}
+
+// TestOrderPayerRefNotCommittedButHubLocal proves #181: an in-block order's payer_ref is stripped
+// from the committed body AND the committed manifest (so /api/chain never exposes it), yet the
+// originating node keeps it hub-local (order_payer_ref) and books it into its own tasks row.
+func TestOrderPayerRefNotCommittedButHubLocal(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, _ := setupOrderService(t, 100_000_000_000)
+
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
+	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
+
+	const payer = "audit:acme-9f2a"
+	manifest := []byte(`{"id":"ord-pr","kind":"synthetic_poh_v1","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200,"payer_ref":"` + payer + `"}`)
+	res, err := svc.InsertOrderTask(ctx, manifest) // above height -> enqueues
+	if err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	// API response still echoes the submitter's own label (hub-local).
+	if res.PayerRef != payer {
+		t.Fatalf("api payer_ref = %q, want %q", res.PayerRef, payer)
+	}
+
+	// The committed body (and the manifest inside it) must not carry the payer_ref value.
+	var bodyJSON string
+	if err := svc.db.QueryRowContext(ctx,
+		`SELECT body_json FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxOrderCreate).Scan(&bodyJSON); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(bodyJSON, payer) || strings.Contains(bodyJSON, "payer_ref") {
+		t.Fatalf("committed body leaks payer_ref: %s", bodyJSON)
+	}
+
+	// The label is kept hub-local keyed by order id.
+	var hubRef string
+	if err := svc.db.QueryRowContext(ctx, `SELECT payer_ref FROM order_payer_ref WHERE order_id='ord-pr'`).Scan(&hubRef); err != nil {
+		t.Fatalf("order_payer_ref: %v", err)
+	}
+	if hubRef != payer {
+		t.Fatalf("hub-local payer_ref = %q, want %q", hubRef, payer)
+	}
+
+	// Booking the committed body on this (originating) node sources payer_ref from the hub-local row.
+	var body OrderCreateBody
+	if err := json.Unmarshal([]byte(bodyJSON), &body); err != nil {
+		t.Fatal(err)
+	}
+	dbtx, _ := svc.db.BeginTx(ctx, nil)
+	applied, rej, err := svc.applyOrderCreateV1(ctx, dbtx, 5, 1_700_000_000, body)
+	if err != nil || !applied || rej != "" {
+		_ = dbtx.Rollback()
+		t.Fatalf("apply: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	if err := dbtx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var taskRef string
+	if err := svc.db.QueryRowContext(ctx, `SELECT payer_ref FROM tasks WHERE id='ord-pr'`).Scan(&taskRef); err != nil {
+		t.Fatalf("task row: %v", err)
+	}
+	if taskRef != payer {
+		t.Fatalf("booked task payer_ref = %q, want %q (hub-local)", taskRef, payer)
 	}
 }
 
