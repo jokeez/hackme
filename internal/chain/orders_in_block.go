@@ -288,7 +288,8 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
 		 VALUES (?,?,?,?,?, 'pending', '')
-		 ON CONFLICT(tx_hash) DO NOTHING`,
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='pending', reject_code='', received_at=excluded.received_at
+		   WHERE economy_pool.status='rejected'`,
 		hash, BlockTxOrderCreate, string(bodyJSON), walletAddr, time.Now().Unix()); err != nil {
 		return "", err
 	}

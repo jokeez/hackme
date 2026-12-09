@@ -458,6 +458,11 @@ func (s *Service) BurnSUPForService(ctx context.Context, from string, amountUnit
 	from = strings.TrimSpace(from)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Recheck the gate under the lock: a block crossing the activation height between the pre-lock
+	// check and here must not leave a synchronous burn on the out-of-block path.
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	var walletAddr string
 	if err := s.db.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&walletAddr); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -511,6 +516,10 @@ func (s *Service) BurnSUPWithOwnerProof(ctx context.Context, from string, amount
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Recheck the gate under the lock (see BurnSUPForService): no synchronous burn past activation.
+	if s.serviceBurnGatedAboveHeight(ctx) {
+		return "sup_burn_in_block_required", ErrServiceBurnInBlockRequired
+	}
 	// The v1 message has no nonce: key the burn by its signature so a seen signature cannot be
 	// replayed to burn the owner's SUP again. New callers use BurnSUPForFee (product/ref, chain_id).
 	if code, msg := s.checkSpendRulesNextQ(ctx, s.db, from, "", pubKeyHex); code != "" {
