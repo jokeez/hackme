@@ -122,7 +122,11 @@ Requires Dig `dig_package` (`scan`/`starter`/`audit`/`pro`/`deep`/`enterprise`) 
 2. Dig/Hunt with `pool_distributed=true` → customer proxies to hub
    `/api/orders/pool/dig|hunt` with publish token + Owner-Ref + **Ed25519 owner proof**
    (`X-Hackme-Orders-Owner-PubKey` / `-Sig` / `-Ts`) so a leaked fleet token cannot spend
-   another tenant's prepaid. Hub opens escrow from **tenant prepaid**, mints `hubv1`,
+   another tenant's prepaid. Clients send **owner-proof v2**: the signed message is
+   `hackme-orders-pool-owner-v2`, then the normalized owner address, the HTTP method,
+   the request path, a hex nonce, and the unix timestamp, each on its own line. The
+   nonce goes in `X-Hackme-Orders-Owner-Nonce` (16–128 hex chars). v1 (owner + timestamp
+   only) is still accepted while `ORDERS_OWNER_PROOF_REQUIRE_V2` is off. Hub opens escrow from **tenant prepaid**, mints `hubv1`,
    registers on coordinator. Customer does **not** open local escrow.
 3. Package price is fee-from-price (e.g. 60 = 54 escrow + 6 fee). Cancel/finalize unused
    escrow → Orders prepaid (not on-chain wallet).

@@ -102,8 +102,53 @@ func (s *Service) payFuzzRunFloorTx(ctx context.Context, tx *sql.Tx, campaignID,
 	return s.payFuzzRunAmountTx(ctx, tx, campaignID, minerAddress, HuntEngineFloorPayBPS())
 }
 
+// fuzzPreviewRunPay is the run-slice formula shared by queue-time stamping and apply.
+// floorBPS==0 pays the full per-run slice; otherwise perRun * bps / 10000 (min 1),
+// capped at the unpaid run pool.
+func fuzzPreviewRunPay(row *fuzzEscrowDBRow, floorBPS int) (uint64, bool) {
+	if row == nil || (row.status != "open" && row.status != "bounty_paid") {
+		return 0, false
+	}
+	pay := row.perRunUnits
+	if floorBPS > 0 {
+		pay = row.perRunUnits * uint64(floorBPS) / 10000
+		if pay == 0 && row.perRunUnits > 0 {
+			pay = 1
+		}
+	}
+	if row.runsPaidUnits+pay > row.runsPoolUnits {
+		if row.runsPoolUnits <= row.runsPaidUnits {
+			return 0, false
+		}
+		pay = row.runsPoolUnits - row.runsPaidUnits
+	}
+	if pay == 0 {
+		return 0, false
+	}
+	return pay, true
+}
+
 // payFuzzRunAmountTx credits one run. floorBPS==0 → full perRunUnits; else pay = perRun * bps / 10000 (min 1).
 func (s *Service) payFuzzRunAmountTx(ctx context.Context, tx *sql.Tx, campaignID, minerAddress string, floorBPS int) error {
+	if !IsValidAddress(minerAddress) {
+		return errors.New("chain: valid miner_address required")
+	}
+	row, err := s.lockFuzzEscrowTx(ctx, tx, campaignID)
+	if err != nil {
+		return err
+	}
+	pay, ok := fuzzPreviewRunPay(row, floorBPS)
+	if !ok {
+		if row.status != "open" && row.status != "bounty_paid" {
+			return ErrFuzzEscrowClosed
+		}
+		return ErrFuzzEscrowDepleted
+	}
+	return s.creditFuzzRunPay(ctx, tx, campaignID, minerAddress, pay)
+}
+
+// payFuzzRunFixedTx credits the committed pay_units, still capped by the unpaid run pool.
+func (s *Service) payFuzzRunFixedTx(ctx context.Context, tx *sql.Tx, campaignID, minerAddress string, pay uint64) error {
 	if !IsValidAddress(minerAddress) {
 		return errors.New("chain: valid miner_address required")
 	}
@@ -114,23 +159,23 @@ func (s *Service) payFuzzRunAmountTx(ctx context.Context, tx *sql.Tx, campaignID
 	if row.status != "open" && row.status != "bounty_paid" {
 		return ErrFuzzEscrowClosed
 	}
-	pay := row.perRunUnits
-	if floorBPS > 0 {
-		pay = row.perRunUnits * uint64(floorBPS) / 10000
-		if pay == 0 && row.perRunUnits > 0 {
-			pay = 1
-		}
-	}
 	if row.runsPaidUnits+pay > row.runsPoolUnits {
+		if row.runsPoolUnits <= row.runsPaidUnits {
+			return ErrFuzzEscrowDepleted
+		}
 		pay = row.runsPoolUnits - row.runsPaidUnits
 	}
 	if pay == 0 {
 		return ErrFuzzEscrowDepleted
 	}
+	return s.creditFuzzRunPay(ctx, tx, campaignID, minerAddress, pay)
+}
+
+func (s *Service) creditFuzzRunPay(ctx context.Context, tx *sql.Tx, campaignID, minerAddress string, pay uint64) error {
 	if err := s.creditUnits(ctx, tx, minerAddress, pay); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx,
+	_, err := tx.ExecContext(ctx,
 		`UPDATE fuzz_campaign_escrow SET runs_paid_units=runs_paid_units+?, runs_done=runs_done+1 WHERE campaign_id=?`,
 		pay, campaignID)
 	return err

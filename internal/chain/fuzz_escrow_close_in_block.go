@@ -1,0 +1,312 @@
+package chain
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+)
+
+// FuzzEscrowCloseBody is the committed cancel/finalize refund. The hub may report
+// the escrow closed immediately; both nodes credit DebitAddress only when this body
+// is applied. A second apply sees status=closed and does not pay again.
+type FuzzEscrowCloseBody struct {
+	CampaignID        string `json:"campaign_id"`
+	RefundUnits       uint64 `json:"refund_units"`
+	RunsRefundUnits   uint64 `json:"runs_refund_units"`
+	BountyRefundUnits uint64 `json:"bounty_refund_units"`
+	DebitAddress      string `json:"debit_address"`
+	PayerAddress      string `json:"payer_address,omitempty"`
+}
+
+// FuzzEscrowReopenBody re-locks the unpaid run pool. It is a debit, so it sorts
+// before settles. The hub does not move HMC until apply.
+type FuzzEscrowReopenBody struct {
+	CampaignID   string `json:"campaign_id"`
+	DebitUnits   uint64 `json:"debit_units"`
+	DebitAddress string `json:"debit_address"`
+	PayerAddress string `json:"payer_address,omitempty"`
+}
+
+func (s *Service) queueFuzzEscrowCloseTx(ctx context.Context, tx *sql.Tx, campaignID string, runsRefund, bountyRefund uint64) error {
+	body, err := s.fuzzEscrowCloseBody(ctx, tx, campaignID, runsRefund, bountyRefund)
+	if err != nil {
+		return err
+	}
+	return insertEconomyPoolTx(ctx, tx, BlockTxFuzzEscrowClose, body, body.DebitAddress)
+}
+
+func (s *Service) queueFuzzEscrowReopenTx(ctx context.Context, tx *sql.Tx, campaignID string, need uint64) error {
+	debit, payer, err := s.fuzzEscrowMoveTarget(ctx, tx, campaignID)
+	if err != nil {
+		return err
+	}
+	body := FuzzEscrowReopenBody{
+		CampaignID:   campaignID,
+		DebitUnits:   need,
+		DebitAddress: debit,
+		PayerAddress: payer,
+	}
+	return insertEconomyPoolTx(ctx, tx, BlockTxFuzzEscrowReopen, body, debit)
+}
+
+func (s *Service) fuzzEscrowCloseBody(ctx context.Context, tx *sql.Tx, campaignID string, runsRefund, bountyRefund uint64) (FuzzEscrowCloseBody, error) {
+	debit, payer, err := s.fuzzEscrowMoveTarget(ctx, tx, campaignID)
+	if err != nil {
+		return FuzzEscrowCloseBody{}, err
+	}
+	refund := runsRefund + bountyRefund
+	return FuzzEscrowCloseBody{
+		CampaignID:        campaignID,
+		RefundUnits:       refund,
+		RunsRefundUnits:   runsRefund,
+		BountyRefundUnits: bountyRefund,
+		DebitAddress:      debit,
+		PayerAddress:      payer,
+	}, nil
+}
+
+// fuzzEscrowMoveTarget is the accounts address to credit or debit, plus the tenant
+// prepaid owner when the escrow was opened from prepaid (payer non-empty).
+func (s *Service) fuzzEscrowMoveTarget(ctx context.Context, tx *sql.Tx, campaignID string) (debit, payer string, err error) {
+	addr, tenant, err := s.fuzzEscrowRefundAddr(ctx, tx, campaignID)
+	if err != nil {
+		return "", "", err
+	}
+	if tenant {
+		return DevFeeAddress, addr, nil
+	}
+	return addr, "", nil
+}
+
+func insertEconomyPoolTx(ctx context.Context, tx *sql.Tx, kind string, body any, from string) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	bt := BlockTx{Kind: kind, Body: raw}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
+		 VALUES (?,?,?,?,?, 'pending', '') ON CONFLICT(tx_hash) DO NOTHING`,
+		bt.HashHex(), kind, string(raw), strings.TrimSpace(from), time.Now().Unix())
+	return err
+}
+
+func (s *Service) applyFuzzEscrowCloseV1(ctx context.Context, tx *sql.Tx, body FuzzEscrowCloseBody) (bool, string, error) {
+	body.CampaignID = strings.TrimSpace(body.CampaignID)
+	body.DebitAddress = strings.TrimSpace(body.DebitAddress)
+	body.PayerAddress = OrdersPrepaidNormalizeAddr(body.PayerAddress)
+	if body.CampaignID == "" || body.DebitAddress == "" {
+		return false, "malformed_body", nil
+	}
+	row, err := s.lockFuzzEscrowTx(ctx, tx, body.CampaignID)
+	if errors.Is(err, ErrFuzzEscrowNotFound) {
+		return false, "escrow_closed", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	if row.status == "closed" {
+		return false, "idempotent_replay", nil
+	}
+	runsLeft := uint64(0)
+	if row.runsPoolUnits > row.runsPaidUnits {
+		runsLeft = row.runsPoolUnits - row.runsPaidUnits
+	}
+	bountyLeft := row.bountyLeftUnits()
+	runsCredit, bountyCredit := body.RunsRefundUnits, body.BountyRefundUnits
+	if runsCredit == 0 && bountyCredit == 0 && body.RefundUnits > 0 {
+		credit := body.RefundUnits
+		totalLeft := runsLeft + bountyLeft
+		if credit > totalLeft {
+			credit = totalLeft
+		}
+		bountyCredit = bountyLeft
+		if bountyCredit > credit {
+			bountyCredit = credit
+		}
+		runsCredit = credit - bountyCredit
+	}
+	if runsCredit > runsLeft {
+		runsCredit = runsLeft
+	}
+	if bountyCredit > bountyLeft {
+		bountyCredit = bountyLeft
+	}
+	total := runsCredit + bountyCredit
+	if total > 0 {
+		if err := s.creditEscrowRefundTo(ctx, tx, body.DebitAddress, body.PayerAddress, total); err != nil {
+			return false, "", err
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE fuzz_campaign_escrow SET status='closed', refunded_bounty_units=refunded_bounty_units+? WHERE campaign_id=?`,
+		bountyCredit, body.CampaignID); err != nil {
+		return false, "", err
+	}
+	if err := s.checkEconomicInvariants(ctx, tx); err != nil {
+		return false, "", err
+	}
+	return true, "", nil
+}
+
+func (s *Service) applyFuzzEscrowReopenV1(ctx context.Context, tx *sql.Tx, body FuzzEscrowReopenBody) (bool, string, error) {
+	body.CampaignID = strings.TrimSpace(body.CampaignID)
+	body.DebitAddress = strings.TrimSpace(body.DebitAddress)
+	body.PayerAddress = OrdersPrepaidNormalizeAddr(body.PayerAddress)
+	if body.CampaignID == "" || body.DebitAddress == "" || body.DebitUnits == 0 {
+		return false, "malformed_body", nil
+	}
+	row, err := s.lockFuzzEscrowTx(ctx, tx, body.CampaignID)
+	if errors.Is(err, ErrFuzzEscrowNotFound) {
+		return false, "escrow_closed", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	if row.status == "open" {
+		return false, "idempotent_replay", nil
+	}
+	if row.status != "closed" {
+		return false, "not_closed", nil
+	}
+	need := uint64(0)
+	if row.runsPoolUnits > row.runsPaidUnits {
+		need = row.runsPoolUnits - row.runsPaidUnits
+	}
+	if need == 0 {
+		return false, "nothing_to_relock", nil
+	}
+	debit := body.DebitUnits
+	if debit > need {
+		debit = need
+	}
+	if err := s.debitEscrowRelock(ctx, tx, body.DebitAddress, body.PayerAddress, debit); err != nil {
+		if errors.Is(err, ErrFuzzInsufficientBalance) {
+			return false, "insufficient_balance", nil
+		}
+		return false, "", err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE fuzz_campaign_escrow SET status='open' WHERE campaign_id=?`, body.CampaignID); err != nil {
+		return false, "", err
+	}
+	if err := s.checkEconomicInvariants(ctx, tx); err != nil {
+		return false, "", err
+	}
+	return true, "", nil
+}
+
+func (s *Service) creditEscrowRefundTo(ctx context.Context, tx *sql.Tx, debitAddr, payerAddr string, units uint64) error {
+	if units == 0 {
+		return nil
+	}
+	payerAddr = OrdersPrepaidNormalizeAddr(payerAddr)
+	if payerAddr != "" {
+		if err := s.creditOrdersPrepaidTx(ctx, tx, payerAddr, units); err != nil {
+			return err
+		}
+		return s.creditAccountsOnly(ctx, tx, debitAddr, units)
+	}
+	return s.creditUnits(ctx, tx, debitAddr, units)
+}
+
+func (s *Service) debitEscrowRelock(ctx context.Context, tx *sql.Tx, debitAddr, payerAddr string, units uint64) error {
+	if units == 0 {
+		return nil
+	}
+	debitAddr = strings.TrimSpace(debitAddr)
+	payerAddr = OrdersPrepaidNormalizeAddr(payerAddr)
+	if payerAddr != "" {
+		if err := s.debitOrdersPrepaidTx(ctx, tx, payerAddr, units); err != nil {
+			return err
+		}
+		return s.debitAccountsOnly(ctx, tx, debitAddr, units)
+	}
+	var walletAddr string
+	var bal uint64
+	err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id=1`).Scan(&walletAddr, &bal)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && strings.TrimSpace(walletAddr) == debitAddr {
+		if bal < units {
+			return ErrFuzzInsufficientBalance
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1`,
+			units, units, float64(UnitsPerHMC)); err != nil {
+			return err
+		}
+	}
+	return s.debitAccountsOnly(ctx, tx, debitAddr, units)
+}
+
+// detachPendingFuzzEscrowOpen removes a not-yet-included fuzz_escrow_open row in this
+// transaction so the refund and the delete commit together. If a block already
+// committed the open, it returns ErrFuzzEscrowOpenIncluded and does not leave a
+// balance change in the caller's transaction (a stray pending twin is deleted and
+// committed on its own so the next block cannot book the open again).
+func (s *Service) detachPendingFuzzEscrowOpen(ctx context.Context, tx *sql.Tx, campaignID string) error {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT tx_hash, status, reject_code, body_json FROM economy_pool WHERE kind=?`, BlockTxFuzzEscrowOpen)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var pending []string
+	included := false
+	for rows.Next() {
+		var hash, status, reject, bodyJSON string
+		if err := rows.Scan(&hash, &status, &reject, &bodyJSON); err != nil {
+			return err
+		}
+		var body FuzzEscrowOpenBody
+		if json.Unmarshal([]byte(bodyJSON), &body) != nil || body.CampaignID != campaignID {
+			continue
+		}
+		if status == "pending" {
+			pending = append(pending, hash)
+			continue
+		}
+		if reject == "idempotent_replay" {
+			included = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if !included && EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx)+1) {
+		var n int
+		needle := `"campaign_id":"` + campaignID + `"`
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(1) FROM blocks WHERE instr(json, ?) > 0 AND instr(json, ?) > 0`,
+			BlockTxFuzzEscrowOpen, needle).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			included = true
+		}
+	}
+	if included {
+		if len(pending) > 0 {
+			for _, hash := range pending {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM economy_pool WHERE tx_hash=? AND status='pending'`, hash); err != nil {
+					return err
+				}
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+		}
+		return ErrFuzzEscrowOpenIncluded
+	}
+	for _, hash := range pending {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM economy_pool WHERE tx_hash=? AND status='pending'`, hash); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -53,6 +53,9 @@ type OrderCreateBody struct {
 	FeeV2           *OrderFeeV2 `json:"fee_v2,omitempty"`
 	BurnUnitsV1     uint64      `json:"burn_units_v1,omitempty"`
 	TTLSeconds      int64       `json:"ttl_sec"`
+	// PayerAddress is the accounts address the producer debits. Empty bodies from
+	// older code keep the local-wallet path only below the economy height.
+	PayerAddress string `json:"payer_address,omitempty"`
 }
 
 // stripManifestPayerRef returns the manifest with any "payer_ref" key removed, for committing
@@ -198,6 +201,8 @@ func (s *Service) priceOrderCreateV1(ctx context.Context, manifestJSON []byte) (
 		burnUnitsV1 = HMCToUnits(prepaid * OrderBurnRateAt(tipH)) // v1 counter-only burn
 	}
 
+	var payerAddr string
+	_ = s.db.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&payerAddr)
 	return OrderCreateBody{
 		ID:              id,
 		Artifact:        artifact,
@@ -213,6 +218,7 @@ func (s *Service) priceOrderCreateV1(ctx context.Context, manifestJSON []byte) (
 		FeeV2:           feeV2,
 		BurnUnitsV1:     burnUnitsV1,
 		TTLSeconds:      ttlSec,
+		PayerAddress:    strings.TrimSpace(payerAddr),
 	}, nil
 }
 
@@ -409,6 +415,18 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 			return false, "malformed_body", nil
 		}
 		return s.applyFuzzEscrowOpenV1(ctx, tx, body)
+	case BlockTxFuzzEscrowClose:
+		var body FuzzEscrowCloseBody
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applyFuzzEscrowCloseV1(ctx, tx, body)
+	case BlockTxFuzzEscrowReopen:
+		var body FuzzEscrowReopenBody
+		if err := json.Unmarshal(bt.Body, &body); err != nil {
+			return false, "malformed_body", nil
+		}
+		return s.applyFuzzEscrowReopenV1(ctx, tx, body)
 	default:
 		return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
 	}
@@ -440,22 +458,32 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 	if b.OrderFeeUnits > ^uint64(0)-b.PrepaidUnits || b.PrepaidUnits+b.OrderFeeUnits != b.TotalDebitUnits {
 		return false, "amount_mismatch", nil
 	}
-	var balUnits uint64
+	payer := strings.TrimSpace(b.PayerAddress)
 	var walletAddr string
-	if err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id = 1`).Scan(&walletAddr, &balUnits); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	var walletBal uint64
+	walletErr := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id = 1`).Scan(&walletAddr, &walletBal)
+	if walletErr != nil && !errors.Is(walletErr, sql.ErrNoRows) {
+		return false, "", walletErr
+	}
+	if payer == "" {
+		if EconomyInBlockActiveForIndex(blockIndex) {
+			return false, "missing_payer", nil
+		}
+		if walletErr != nil {
 			return false, "no_wallet", nil
 		}
-		return false, "", err
+		payer = strings.TrimSpace(walletAddr)
 	}
+	walletAddr = strings.TrimSpace(walletAddr)
+	touchWallet := walletErr == nil && walletAddr == payer
 	var accountUnits uint64
-	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, walletAddr).Scan(&accountUnits); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, payer).Scan(&accountUnits); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, "insufficient_balance", nil
 		}
 		return false, "", err
 	}
-	if balUnits < b.TotalDebitUnits || accountUnits < b.TotalDebitUnits {
+	if accountUnits < b.TotalDebitUnits || (touchWallet && walletBal < b.TotalDebitUnits) {
 		return false, "insufficient_balance", nil
 	}
 	// Reject a duplicate id up front so the UNIQUE insert below never aborts the block.
@@ -472,7 +500,7 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 	// just this order. Mirror burnSUPForFeeTx's check here and soft-reject instead, before mutating.
 	if b.FeeV2 != nil && b.FeeV2.Asset == FeeAssetSUP && b.FeeV2.SUPUnits > 0 {
 		var supBal uint64
-		err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address = ?`, walletAddr).Scan(&supBal)
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address = ?`, payer).Scan(&supBal)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && supBal < b.FeeV2.SUPUnits) {
 			return false, "insufficient_sup_fee", nil
 		} else if err != nil {
@@ -480,16 +508,18 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 		}
 	}
 
-	if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id = 1`, b.TotalDebitUnits, b.TotalDebitUnits, float64(UnitsPerHMC)); err != nil {
-		return false, "", err
+	if touchWallet {
+		if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id = 1`, b.TotalDebitUnits, b.TotalDebitUnits, float64(UnitsPerHMC)); err != nil {
+			return false, "", err
+		}
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE accounts SET balance_units = balance_units - ?, updated_at = ? WHERE address = ?`,
-		b.TotalDebitUnits, blockTime, walletAddr); err != nil {
+		b.TotalDebitUnits, blockTime, payer); err != nil {
 		return false, "", err
 	}
 	if b.FeeV2 != nil {
-		if _, err := s.applyOrderFeeV2Tx(ctx, tx, walletAddr, *b.FeeV2, "order:"+b.ID); err != nil {
+		if _, err := s.applyOrderFeeV2Tx(ctx, tx, payer, *b.FeeV2, "order:"+b.ID); err != nil {
 			return false, "", err
 		}
 	} else if b.OrderFeeUnits > 0 {

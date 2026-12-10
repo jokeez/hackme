@@ -2,6 +2,7 @@ package chain
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -61,9 +62,53 @@ func TestOrderBlockTxsDeterministicByHash(t *testing.T) {
 		}
 	}
 	for i := 1; i < len(a); i++ {
-		if a[i-1].HashHex() >= a[i].HashHex() {
-			t.Fatal("not strictly ascending by hash")
+		ri, rj := blockTxApplyRank(a[i-1]), blockTxApplyRank(a[i])
+		if ri > rj {
+			t.Fatal("apply rank decreased")
 		}
+		if ri == rj && a[i-1].HashHex() >= a[i].HashHex() {
+			t.Fatal("hash tiebreak is not ascending")
+		}
+	}
+}
+
+func TestOrderBlockTxsOpenBeforeSettleBeforeClose(t *testing.T) {
+	var openTx, settleTx, closeTx BlockTx
+	found := false
+	for n := 0; n < 10000; n++ {
+		openTx = BlockTx{Kind: BlockTxFuzzEscrowOpen, Body: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n))}
+		settleTx = BlockTx{Kind: BlockTxFuzzSettle, Body: json.RawMessage(fmt.Sprintf(`{"settle_kind":"run","n":%d}`, n))}
+		closeTx = BlockTx{Kind: BlockTxFuzzEscrowClose, Body: json.RawMessage(fmt.Sprintf(`{"n":%d}`, n))}
+		// Hash order would apply close, then settle, then open. Rank order must not.
+		if closeTx.HashHex() < settleTx.HashHex() && settleTx.HashHex() < openTx.HashHex() {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("could not find a hash order that would apply close before open")
+	}
+	got := orderBlockTxs([]BlockTx{closeTx, settleTx, openTx})
+	if got[0].Kind != BlockTxFuzzEscrowOpen || got[1].Kind != BlockTxFuzzSettle || got[2].Kind != BlockTxFuzzEscrowClose {
+		t.Fatalf("kind order = %s %s %s", got[0].Kind, got[1].Kind, got[2].Kind)
+	}
+	// A fuzz_settle finalize is a close: it follows a run settle even when its hash is lower.
+	var runTx, finTx BlockTx
+	found = false
+	for n := 0; n < 10000; n++ {
+		runTx = BlockTx{Kind: BlockTxFuzzSettle, Body: json.RawMessage(fmt.Sprintf(`{"settle_kind":"run","n":%d}`, n))}
+		finTx = BlockTx{Kind: BlockTxFuzzSettle, Body: json.RawMessage(fmt.Sprintf(`{"settle_kind":"close","n":%d}`, n))}
+		if finTx.HashHex() < runTx.HashHex() {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("could not find a close settle that hashes before a run")
+	}
+	got = orderBlockTxs([]BlockTx{finTx, runTx})
+	if got[0].Kind != BlockTxFuzzSettle || fuzzSettleKindCloses(got[0].Body) || !fuzzSettleKindCloses(got[1].Body) {
+		t.Fatal("run settle must apply before a finalize/close settle")
 	}
 }
 

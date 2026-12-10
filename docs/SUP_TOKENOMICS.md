@@ -37,7 +37,7 @@ Full policy: [SUPPORT_COIN_UTILITY.md](SUPPORT_COIN_UTILITY.md) · Phase C on-ch
 |---------|--------|
 | Order fee payable in SUP (escrow stays HMC) | Live since block **550,000** (Economics v2; first in 0.1.0-rc19) |
 | On-chain transfers | Live (`transfer_sup` / settle-by-transfer path for v2) |
-| ~~Security Audit discount (15% escrow)~~ / ~~pool priority~~ | Not enforced; dropped in v2 |
+| Security audit discount | Burns SUP up to 15% of budget; does not reduce HMC escrow. Pool priority was dropped in v2 |
 | Support-miner reputation tier | Explorer / dashboard |
 | Governance signal (non-binding param votes) | Planned |
 | Early ORD / Alpha slots | Planned |

@@ -58,6 +58,23 @@ func (a *app) handleFuzzPoolSettle(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "outbox_event_id", "numeric event_id reserved for settle-pull; use admin:<id> for manual settle", nil)
 		return
 	}
+	if a.chain.EconomyInBlockActive(ctx) {
+		disp, qerr := a.chain.QueueFuzzSettleForBlock(ctx, eventID, kind, campaignID, req.MinerAddress, req.Severity)
+		if qerr != nil {
+			writeAPIError(w, http.StatusInternalServerError, "settle_failed", qerr.Error(), nil)
+			return
+		}
+		if disp.Reject != "" {
+			writeAPIError(w, http.StatusConflict, "escrow_conflict", disp.Reject, nil)
+			return
+		}
+		row, _ = a.chain.GetFuzzEscrow(ctx, campaignID)
+		writeJSON(w, map[string]any{
+			"ok": true, "escrow": row, "event_id": eventID,
+			"pending": disp.Pending, "applied": disp.Applied,
+		})
+		return
+	}
 	row, _, err = a.chain.ApplyFuzzSettleOnce(ctx, eventID, kind, campaignID, req.MinerAddress, req.Severity)
 	if err != nil {
 		status := http.StatusInternalServerError

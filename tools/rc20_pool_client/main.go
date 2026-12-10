@@ -3,11 +3,14 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -154,15 +157,27 @@ func main() {
 	}
 }
 
-func ownerProof(signer *nodecrypto.Signer, owner string) (pub, sig string, ts int64) {
+// ownerProofV2 signs method+path+nonce, the same message as ordersPoolOwnerProofMessageV2.
+// v1 remains accepted on the server while ORDERS_OWNER_PROOF_REQUIRE_V2 is off.
+func ownerProofV2(signer *nodecrypto.Signer, owner, method, rawURL string) (pub, sig, nonce string, ts int64) {
+	owner = chain.OrdersPrepaidNormalizeAddr(owner)
+	path := ""
+	if u, err := url.Parse(rawURL); err == nil && u != nil {
+		path = strings.TrimSpace(u.Path)
+	}
+	var nb [16]byte
+	_, _ = rand.Read(nb[:])
+	nonce = hex.EncodeToString(nb[:])
 	ts = time.Now().Unix()
-	msg := []byte(fmt.Sprintf("hackme-orders-pool-owner-v1\n%s\n%d", owner, ts))
-	return strings.TrimSpace(signer.PublicKeyHex()), strings.TrimSpace(signer.SignHex(msg)), ts
+	method = strings.ToUpper(strings.TrimSpace(method))
+	msg := []byte(fmt.Sprintf("hackme-orders-pool-owner-v2\n%s\n%s\n%s\n%s\n%d",
+		owner, method, path, strings.ToLower(nonce), ts))
+	return strings.TrimSpace(signer.PublicKeyHex()), strings.TrimSpace(signer.SignHex(msg)), nonce, ts
 }
 
-func call(url, tok, owner string, signer *nodecrypto.Signer, body []byte) {
-	pub, sig, ts := ownerProof(signer, owner)
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+func call(rawURL, tok, owner string, signer *nodecrypto.Signer, body []byte) {
+	pub, sig, nonce, ts := ownerProofV2(signer, owner, http.MethodPost, rawURL)
+	req, err := http.NewRequest(http.MethodPost, rawURL, bytes.NewReader(body))
 	if err != nil {
 		fatal("%v", err)
 	}
@@ -172,6 +187,7 @@ func call(url, tok, owner string, signer *nodecrypto.Signer, body []byte) {
 	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
 	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
 	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	req.Header.Set("X-Hackme-Orders-Owner-Nonce", nonce)
 	resp, err := netutil.HTTPClientNoRedirect(120 * time.Second).Do(req)
 	if err != nil {
 		fatal("%v", err)
@@ -185,9 +201,9 @@ func call(url, tok, owner string, signer *nodecrypto.Signer, body []byte) {
 	}
 }
 
-func get(url, tok, owner string, signer *nodecrypto.Signer) {
-	pub, sig, ts := ownerProof(signer, owner)
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+func get(rawURL, tok, owner string, signer *nodecrypto.Signer) {
+	pub, sig, nonce, ts := ownerProofV2(signer, owner, http.MethodGet, rawURL)
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		fatal("%v", err)
 	}
@@ -196,6 +212,7 @@ func get(url, tok, owner string, signer *nodecrypto.Signer) {
 	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
 	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
 	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	req.Header.Set("X-Hackme-Orders-Owner-Nonce", nonce)
 	resp, err := netutil.HTTPClientNoRedirect(30 * time.Second).Do(req)
 	if err != nil {
 		fatal("%v", err)

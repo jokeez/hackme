@@ -19,6 +19,9 @@ var (
 	ErrFuzzEscrowDepleted      = errors.New("chain: fuzz escrow pool depleted")
 	ErrFuzzEscrowAlreadyPaid   = errors.New("chain: fuzz bounty already paid")
 	ErrFuzzInsufficientBalance = errors.New("chain: insufficient wallet balance for fuzz escrow")
+	// ErrFuzzEscrowOpenIncluded: the open is already in a block. A hub-only balance
+	// rollback would diverge from the witness, so callers must not move accounts.
+	ErrFuzzEscrowOpenIncluded = errors.New("chain: fuzz escrow open already included in a block")
 	// ErrFuzzWalletMissing is returned when wallet id=1 is absent (no genesis).
 	// Mapped to HTTP escrow_unavailable — never surface sql.ErrNoRows to clients.
 	ErrFuzzWalletMissing = errors.New("chain: genesis required (wallet row missing)")
@@ -218,15 +221,18 @@ func (s *Service) openFuzzEscrowWithFee(ctx context.Context, campaignID, payerAd
 
 // fuzzEscrowRefundAddr picks tenant prepaid payer or primary wallet for refunds.
 func (s *Service) fuzzEscrowRefundAddr(ctx context.Context, tx *sql.Tx, campaignID string) (string, bool, error) {
-	var payer string
+	var payer, debit string
 	err := tx.QueryRowContext(ctx,
-		`SELECT COALESCE(payer_address,'') FROM fuzz_campaign_escrow WHERE campaign_id=?`, campaignID).Scan(&payer)
+		`SELECT COALESCE(payer_address,''), COALESCE(debit_address,'') FROM fuzz_campaign_escrow WHERE campaign_id=?`, campaignID).Scan(&payer, &debit)
 	if err != nil {
 		return "", false, err
 	}
 	payer = OrdersPrepaidNormalizeAddr(payer)
 	if payer != "" {
 		return payer, true, nil
+	}
+	if debit = strings.TrimSpace(debit); debit != "" {
+		return debit, false, nil
 	}
 	var walletAddr string
 	if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&walletAddr); err != nil {
@@ -446,6 +452,25 @@ func (s *Service) CancelFuzzEscrow(ctx context.Context, campaignID string) (*Fuz
 	// only): without it a second finalize refunded the bounty pool again — HMC from nothing.
 	bountyRefund := row.bountyLeftUnits()
 	refund := runsRefund + bountyRefund
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		if err := s.queueFuzzEscrowCloseTx(ctx, tx, campaignID, runsRefund, bountyRefund); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		out, err := s.GetFuzzEscrow(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
+		// The row stays open until the block credits. Callers still see a closed refund.
+		out.Status = "closed"
+		out.RefundPath = "already_closed"
+		out.RefundableHMC = 0
+		out.RefundedBountyHMC = UnitsToHMC(bountyRefund)
+		out.RefundedRunsHMC = UnitsToHMC(runsRefund)
+		return out, nil
+	}
 	if err := s.creditFuzzEscrowRefund(ctx, tx, campaignID, refund); err != nil {
 		return nil, err
 	}
@@ -500,6 +525,21 @@ func (s *Service) ReopenFuzzEscrowForSettleDrain(ctx context.Context, campaignID
 	if need == 0 {
 		return nil, fmt.Errorf("chain: no unpaid run pool to re-lock")
 	}
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		if err := s.queueFuzzEscrowReopenTx(ctx, tx, campaignID, need); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		out, err := s.getFuzzEscrowUnlocked(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
+		out.Status = "open"
+		out.RefundPath = "finalize_or_cancel_refunds_unused_runs_and_locked_bounty"
+		return out, nil
+	}
 	// Re-lock from the same party the finalize refunded. Debiting the hub wallet
 	// on a tenant escrow, then finalizing again, credited the customer prepaid
 	// a second time out of the hub balance.
@@ -541,6 +581,24 @@ func (s *Service) FinalizeFuzzEscrow(ctx context.Context, campaignID string) (*F
 	// Net of what an earlier finalize already refunded (a reopen for settle drain re-locks runs
 	// only): without it a second finalize refunded the bounty pool again — HMC from nothing.
 	bountyRefund := row.bountyLeftUnits()
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		if err := s.queueFuzzEscrowCloseTx(ctx, tx, campaignID, runsRefund, bountyRefund); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		out, err := s.getFuzzEscrowUnlocked(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
+		out.Status = "closed"
+		out.RefundPath = "already_closed"
+		out.RefundableHMC = 0
+		out.RefundedBountyHMC = UnitsToHMC(bountyRefund)
+		out.RefundedRunsHMC = UnitsToHMC(runsRefund)
+		return out, nil
+	}
 	if err := s.finalizeFuzzEscrowTx(ctx, tx, campaignID); err != nil {
 		return nil, err
 	}
@@ -576,6 +634,8 @@ type fuzzEscrowDBRow struct {
 	feeAsset string
 	// payerAddress is set for hub tenant prepaid escrows (rc20); empty = primary wallet.
 	payerAddress string
+	// debitAddress is the accounts address opened against (wallet or DevFee custody).
+	debitAddress string
 }
 
 // orderFeeTakenAtOpen reports whether this escrow already paid the platform fee at open.
@@ -604,10 +664,10 @@ func (s *Service) readFuzzEscrow(ctx context.Context, q queryRowContext, campaig
 		`SELECT campaign_id, budget_units, runs_pool_units, bounty_pool_units, runs_paid_units, bounty_paid_units,
 		        COALESCE(crash_bonus_paid_units,0), runs_done, budget_runs, per_run_units, finding_winner, status,
 		        COALESCE(refunded_bounty_units,0), COALESCE(escrow_split,'20_80'), COALESCE(fee_asset,''),
-		        COALESCE(payer_address,'')
+		        COALESCE(payer_address,''), COALESCE(debit_address,'')
 		 FROM fuzz_campaign_escrow WHERE campaign_id=?`, campaignID).
 		Scan(&r.campaignID, &r.budgetUnits, &r.runsPoolUnits, &r.bountyPoolUnits, &r.runsPaidUnits, &r.bountyPaidUnits,
-			&r.crashBonusPaidUnits, &r.runsDone, &r.budgetRuns, &r.perRunUnits, &r.findingWinner, &r.status, &r.refundedBountyUnits, &r.escrowSplit, &r.feeAsset, &r.payerAddress)
+			&r.crashBonusPaidUnits, &r.runsDone, &r.budgetRuns, &r.perRunUnits, &r.findingWinner, &r.status, &r.refundedBountyUnits, &r.escrowSplit, &r.feeAsset, &r.payerAddress, &r.debitAddress)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrFuzzEscrowNotFound
 	}
@@ -713,6 +773,11 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 	}
 	if status != "open" || runsPaid != 0 || bountyPaid != 0 || crashPaid != 0 || refunded != 0 {
 		return ErrFuzzEscrowStarted
+	}
+	// Drop a still-pending open so the next block cannot re-apply it after this refund.
+	// An open already in a block must not move balances on this node alone.
+	if err := s.detachPendingFuzzEscrowOpen(ctx, tx, campaignID); err != nil {
+		return err
 	}
 	payerAddr = OrdersPrepaidNormalizeAddr(payerAddr)
 	var walletAddr string

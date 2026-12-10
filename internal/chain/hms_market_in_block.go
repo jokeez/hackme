@@ -35,6 +35,9 @@ type HmsMarketPayBody struct {
 	TotalUnits     uint64 `json:"total_units"`
 	EscrowUnits    uint64 `json:"escrow_units"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// PayerAddress is the accounts address the producer debits. Empty bodies from
+	// older code keep the local-wallet path only below the economy height.
+	PayerAddress string `json:"payer_address,omitempty"`
 }
 
 // priceHmsMarketPay verifies the quote + policy and prices the payment into a committed body.
@@ -103,9 +106,11 @@ func (s *Service) SubmitHmsMarketPayV1(ctx context.Context, label string, sizeBy
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var balUnits uint64
-	if err := s.db.QueryRowContext(ctx, `SELECT balance_units FROM wallet WHERE id = 1`).Scan(&balUnits); err != nil {
+	var payer string
+	if err := s.db.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id = 1`).Scan(&payer, &balUnits); err != nil {
 		return nil, err
 	}
+	body.PayerAddress = strings.TrimSpace(payer)
 	if balUnits < body.TotalUnits {
 		return nil, ErrInsufficientBalance
 	}
@@ -167,31 +172,43 @@ func (s *Service) applyHmsMarketPayV1(ctx context.Context, tx *sql.Tx, blockInde
 			return false, "", err
 		}
 	}
-	var balUnits uint64
+	payer := strings.TrimSpace(b.PayerAddress)
 	var walletAddr string
-	if err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id = 1`).Scan(&walletAddr, &balUnits); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	var walletBal uint64
+	walletErr := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id = 1`).Scan(&walletAddr, &walletBal)
+	if walletErr != nil && !errors.Is(walletErr, sql.ErrNoRows) {
+		return false, "", walletErr
+	}
+	if payer == "" {
+		if EconomyInBlockActiveForIndex(blockIndex) {
+			return false, "missing_payer", nil
+		}
+		if walletErr != nil {
 			return false, "no_wallet", nil
 		}
-		return false, "", err
+		payer = strings.TrimSpace(walletAddr)
 	}
+	walletAddr = strings.TrimSpace(walletAddr)
+	touchWallet := walletErr == nil && walletAddr == payer
 	var accountUnits uint64
-	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, walletAddr).Scan(&accountUnits); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address = ?`, payer).Scan(&accountUnits); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, "insufficient_balance", nil
 		}
 		return false, "", err
 	}
-	if balUnits < b.TotalUnits || accountUnits < b.TotalUnits {
+	if accountUnits < b.TotalUnits || (touchWallet && walletBal < b.TotalUnits) {
 		return false, "insufficient_balance", nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id = 1`,
-		b.TotalUnits, b.TotalUnits, float64(UnitsPerHMC)); err != nil {
-		return false, "", err
+	if touchWallet {
+		if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id = 1`,
+			b.TotalUnits, b.TotalUnits, float64(UnitsPerHMC)); err != nil {
+			return false, "", err
+		}
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE accounts SET balance_units = balance_units - ?, updated_at = ? WHERE address = ?`,
-		b.TotalUnits, blockTime, walletAddr); err != nil {
+		b.TotalUnits, blockTime, payer); err != nil {
 		return false, "", err
 	}
 	if b.FeeUnits > 0 {

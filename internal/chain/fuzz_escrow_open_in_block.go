@@ -85,19 +85,21 @@ func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body Fu
 	if body.DebitWallet {
 		var walletAddr string
 		var balUnits uint64
-		if err := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id=1`).Scan(&walletAddr, &balUnits); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return false, ErrFuzzWalletMissing
+		werr := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id=1`).Scan(&walletAddr, &balUnits)
+		if werr != nil && !errors.Is(werr, sql.ErrNoRows) {
+			return false, werr
+		}
+		// Debit accounts[DebitAddress] below on every node. The primary wallet is only
+		// the hub's mirror of that address; a witness wallet must not block the debit.
+		if werr == nil && strings.TrimSpace(walletAddr) == body.DebitAddress {
+			if balUnits < body.DebitUnits {
+				return false, ErrFuzzInsufficientBalance
 			}
-			return false, err
-		}
-		if strings.TrimSpace(walletAddr) != body.DebitAddress || balUnits < body.DebitUnits {
-			return false, ErrFuzzInsufficientBalance
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1`,
-			body.DebitUnits, body.DebitUnits, float64(UnitsPerHMC)); err != nil {
-			return false, err
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1`,
+				body.DebitUnits, body.DebitUnits, float64(UnitsPerHMC)); err != nil {
+				return false, err
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -120,11 +122,11 @@ func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body Fu
 		`INSERT INTO fuzz_campaign_escrow
 		 (campaign_id, budget_units, runs_pool_units, bounty_pool_units, runs_paid_units, bounty_paid_units,
 		  runs_done, budget_runs, per_run_units, finding_winner, status, created_at, escrow_split,
-		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units, payer_address)
-		 VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?, '', 'open', ?, ?, ?, ?, ?, ?, ?)`,
+		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units, payer_address, debit_address)
+		 VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?, '', 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
 		body.CampaignID, body.BudgetUnits, body.RunsPoolUnits, body.BountyPoolUnits,
 		body.BudgetRuns, body.PerRunUnits, body.CreatedAt, body.EscrowSplit,
-		body.FeeAsset, body.FeeBurnUnits, body.FeePlatformUnits, body.FeeSUPUnits, body.PayerAddress); err != nil {
+		body.FeeAsset, body.FeeBurnUnits, body.FeePlatformUnits, body.FeeSUPUnits, body.PayerAddress, body.DebitAddress); err != nil {
 		return false, err
 	}
 	return false, nil

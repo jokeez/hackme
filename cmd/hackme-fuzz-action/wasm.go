@@ -122,6 +122,8 @@ func loadPackWasm(ctx context.Context, hackmeRoot, tmpDir string, pack fuzzingcl
 	defer cancel()
 	cmd := exec.CommandContext(bctx, "rustc", "--target", "wasm32-unknown-unknown", "-O",
 		"--crate-type=cdylib", src, "-o", out)
+	// Same scrub as the -source build: the pack compiler must not see CI tokens or the delegate key.
+	cmd.Env = compilerEnv(os.Environ())
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("pack %s: rustc: %v: %s", pack.ID, err, strings.TrimSpace(string(b)))
 	}

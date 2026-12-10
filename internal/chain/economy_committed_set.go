@@ -19,8 +19,9 @@ import (
 //
 // Total order is tiered by asset so a fixed tier never reshuffles when another asset's fee is larger
 // (user decision): (1) HMC transfers fee DESC then tx_hash ASC — exactly step 2; (2) HMS transfers;
-// (3) SUP transfers; (4) other economy txs by tx_hash. Tiers 2–3 land with HMS/SUP; this increment
-// builds tier 1 (transfers) and the dispatch slot for the rest.
+// (3) SUP transfers; (4) other economy txs by apply rank (open/create, then settle/burn, then
+// close) and tx_hash. Tiers 2–3 land with HMS/SUP; this increment builds tier 1 (transfers) and
+// the dispatch slot for the rest.
 //
 // The merkle leaf for every entry is its canonical identity hash — a transfer's own HashHex, an
 // economy tx's BlockTx.HashHex — so a transfer-only set has the SAME root here as under step 2.
@@ -184,15 +185,22 @@ func truncateCommittedSetToBudget(ordered []BlockTx) ([]BlockTx, error) {
 const maxEconomyLoadBytes = 8 << 20
 
 // loadPendingEconomyTxs reads pending economy pool entries as typed envelopes (producer side),
-// lowest tx_hash first — the same order the tier is committed in (orderBlockTxs), so the bounded
-// prefix loaded here is exactly the prefix the committed set would keep. The caller re-orders/tiers;
-// this bounds both the row count (limit) and the bytes materialized (maxEconomyLoadBytes).
+// in the same order orderBlockTxs commits (apply rank, then tx_hash), so the bounded prefix
+// loaded here is the prefix the committed set would keep. The caller re-orders/tiers; this
+// bounds both the row count (limit) and the bytes materialized (maxEconomyLoadBytes).
+// The CASE ranks must match blockTxApplyRank.
 func (s *Service) loadPendingEconomyTxs(ctx context.Context, limit int) ([]BlockTx, error) {
 	if limit <= 0 {
 		limit = defaultEconomyTxMaxBatch
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT kind, body_json FROM economy_pool WHERE status='pending' ORDER BY tx_hash ASC LIMIT ?`, limit)
+		`SELECT kind, body_json FROM economy_pool WHERE status='pending'
+		 ORDER BY CASE
+		   WHEN kind IN ('fuzz_escrow_open_v1','order_create_v1','hms_market_pay_v1','fuzz_escrow_reopen_v1') THEN 0
+		   WHEN kind = 'fuzz_escrow_close_v1' THEN 2
+		   WHEN kind = 'fuzz_settle_v1' AND lower(COALESCE(json_extract(body_json,'$.settle_kind'),'')) IN ('finalize','close') THEN 2
+		   ELSE 1
+		 END ASC, tx_hash ASC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

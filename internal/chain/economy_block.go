@@ -22,16 +22,20 @@ import (
 // Block transaction kinds. transfer_v1 is the step-2 transfer; the rest are the economy operations
 // that step 3 moves on-chain. Kinds are added here as their appliers land (later increments).
 const (
-	BlockTxTransfer       = "transfer_v1"
-	BlockTxHmsTransfer    = "hms_transfer_v1"
-	BlockTxHmsMint        = "hms_mint_v1"
-	BlockTxHmsMarketPay   = "hms_market_pay_v1"
-	BlockTxSupTransfer    = "sup_transfer_v1"
-	BlockTxSupMint        = "sup_mint_v1"
-	BlockTxSupBurnFee     = "sup_burn_fee_v1"
-	BlockTxOrderCreate    = "order_create_v1"
-	BlockTxFuzzSettle     = "fuzz_settle_v1"
-	BlockTxFuzzEscrowOpen = "fuzz_escrow_open_v1"
+	BlockTxTransfer        = "transfer_v1"
+	BlockTxHmsTransfer     = "hms_transfer_v1"
+	BlockTxHmsMint         = "hms_mint_v1"
+	BlockTxHmsMarketPay    = "hms_market_pay_v1"
+	BlockTxSupTransfer     = "sup_transfer_v1"
+	BlockTxSupMint         = "sup_mint_v1"
+	BlockTxSupBurnFee      = "sup_burn_fee_v1"
+	BlockTxOrderCreate     = "order_create_v1"
+	BlockTxFuzzSettle      = "fuzz_settle_v1"
+	BlockTxFuzzEscrowOpen  = "fuzz_escrow_open_v1"
+	BlockTxFuzzEscrowClose = "fuzz_escrow_close_v1"
+	// BlockTxFuzzEscrowReopen re-locks a closed run pool. It creates a debit, so it sorts
+	// with opens (before settles that spend the re-locked pool).
+	BlockTxFuzzEscrowReopen = "fuzz_escrow_reopen_v1"
 )
 
 // defaultEconomyInBlockActivationHeight is a far-ahead sentinel: economy-in-block is OFF until an
@@ -100,13 +104,53 @@ func (t BlockTx) HashHex() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// orderBlockTxs returns the set ordered by tx hash ascending — a strict total order (hashes are
-// unique), independent of arrival time, identical on every node. Fee/priority ordering can layer on
-// top per kind in a later increment; hash-ascending is the deterministic base.
+// blockTxApplyRank is the consensus apply order inside one committed economy set.
+// Debit-creating kinds run first so a same-block open exists before a settle spends it.
+// Settles and service burns run next. Finalize, cancel, and close run last so they refund
+// only what those spends left. Hash is the tiebreak: the order stays total and identical
+// on every producer. Apply does not re-sort; both producing nodes must ship this together.
+func blockTxApplyRank(bt BlockTx) int {
+	switch bt.Kind {
+	case BlockTxFuzzEscrowOpen, BlockTxOrderCreate, BlockTxHmsMarketPay, BlockTxFuzzEscrowReopen:
+		return 0
+	case BlockTxFuzzEscrowClose:
+		return 2
+	case BlockTxFuzzSettle:
+		if fuzzSettleKindCloses(bt.Body) {
+			return 2
+		}
+		return 1
+	default:
+		// fuzz_settle spends, service_burn_v1 / sup_burn_fee_v1, and every other kind.
+		return 1
+	}
+}
+
+func fuzzSettleKindCloses(raw json.RawMessage) bool {
+	var body struct {
+		SettleKind string `json:"settle_kind"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &body) != nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(body.SettleKind)) {
+	case "finalize", "close":
+		return true
+	default:
+		return false
+	}
+}
+
+// orderBlockTxs returns the set in apply rank, then tx hash ascending. Hash remains the
+// tiebreak so the order is a strict total order, independent of arrival time.
 func orderBlockTxs(set []BlockTx) []BlockTx {
 	out := make([]BlockTx, len(set))
 	copy(out, set)
 	sort.Slice(out, func(i, j int) bool {
+		ri, rj := blockTxApplyRank(out[i]), blockTxApplyRank(out[j])
+		if ri != rj {
+			return ri < rj
+		}
 		return out[i].HashHex() < out[j].HashHex()
 	})
 	return out

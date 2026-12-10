@@ -14,14 +14,18 @@ import (
 // applied it. Both nodes then run the same escrow pay inside the block transaction.
 // Below the height, ApplyFuzzSettleOnce still pays immediately.
 
-// FuzzSettleBody is the committed payload. Amounts are not stored: every node derives
-// them from its escrow row, so the rows must already agree (they do after a shared snapshot).
+// FuzzSettleBody is the committed payload. PayUnits (and FloorBPS, when the amount
+// depends on HACKME_HUNT_ENGINE_FLOOR_PAY_BPS) are fixed at queue time so two nodes
+// with different floor env pay the same units. Old bodies leave the pointers nil and
+// the applier still derives the amount from the local escrow row.
 type FuzzSettleBody struct {
-	EventID      string `json:"event_id"`
-	SettleKind   string `json:"settle_kind"`
-	CampaignID   string `json:"campaign_id"`
-	MinerAddress string `json:"miner_address"`
-	Severity     string `json:"severity"`
+	EventID      string  `json:"event_id"`
+	SettleKind   string  `json:"settle_kind"`
+	CampaignID   string  `json:"campaign_id"`
+	MinerAddress string  `json:"miner_address"`
+	Severity     string  `json:"severity"`
+	PayUnits     *uint64 `json:"pay_units,omitempty"`
+	FloorBPS     *int    `json:"floor_bps,omitempty"`
 }
 
 // FuzzSettleQueue is the hub-local disposition of one outbox event.
@@ -44,6 +48,7 @@ func (s *Service) QueueFuzzSettleForBlock(ctx context.Context, eventID, kind, ca
 	if err != nil {
 		return out, err
 	}
+	s.stampFuzzSettleAmounts(ctx, &body)
 	applied, err := s.HasFuzzSettleApplied(ctx, body.EventID)
 	if err != nil {
 		return out, err
@@ -98,13 +103,41 @@ func fuzzSettleBody(eventID, kind, campaignID, minerAddress, severity string) (F
 	return body, nil
 }
 
+// stampFuzzSettleAmounts records the pay the hub would make from its row and env.
+// A missing row leaves the pointers nil so apply keeps the legacy derivation.
+func (s *Service) stampFuzzSettleAmounts(ctx context.Context, body *FuzzSettleBody) {
+	if s == nil || body == nil || s.db == nil {
+		return
+	}
+	row, err := s.readFuzzEscrow(ctx, s.db, body.CampaignID)
+	if err != nil || row == nil {
+		return
+	}
+	switch body.SettleKind {
+	case "run":
+		if pay, ok := fuzzPreviewRunPay(row, 0); ok {
+			body.PayUnits = &pay
+		}
+	case "run_floor":
+		bps := HuntEngineFloorPayBPS()
+		body.FloorBPS = &bps
+		if pay, ok := fuzzPreviewRunPay(row, bps); ok {
+			body.PayUnits = &pay
+		}
+	default:
+	}
+}
+
 // applyFuzzSettleV1 books one committed settle. A repeat of the same event_id credits nothing.
 // A drained or closed escrow is a soft reject so it cannot fail the block.
 func (s *Service) applyFuzzSettleV1(ctx context.Context, tx *sql.Tx, blockIndex uint64, body FuzzSettleBody) (bool, string, error) {
-	body, err := fuzzSettleBody(body.EventID, body.SettleKind, body.CampaignID, body.MinerAddress, body.Severity)
+	payUnits, floorBPS := body.PayUnits, body.FloorBPS
+	normalized, err := fuzzSettleBody(body.EventID, body.SettleKind, body.CampaignID, body.MinerAddress, body.Severity)
 	if err != nil {
 		return false, "malformed_body", nil
 	}
+	body = normalized
+	body.PayUnits, body.FloorBPS = payUnits, floorBPS
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM fuzz_settle_applied WHERE event_id=?`, body.EventID).Scan(&n); err != nil {
 		return false, "", err
@@ -115,9 +148,19 @@ func (s *Service) applyFuzzSettleV1(ctx context.Context, tx *sql.Tx, blockIndex 
 	var payErr error
 	switch body.SettleKind {
 	case "run":
-		payErr = s.payFuzzRunTx(ctx, tx, body.CampaignID, body.MinerAddress)
+		if body.PayUnits != nil {
+			payErr = s.payFuzzRunFixedTx(ctx, tx, body.CampaignID, body.MinerAddress, *body.PayUnits)
+		} else {
+			payErr = s.payFuzzRunTx(ctx, tx, body.CampaignID, body.MinerAddress)
+		}
 	case "run_floor":
-		payErr = s.payFuzzRunFloorTx(ctx, tx, body.CampaignID, body.MinerAddress)
+		if body.PayUnits != nil {
+			payErr = s.payFuzzRunFixedTx(ctx, tx, body.CampaignID, body.MinerAddress, *body.PayUnits)
+		} else if body.FloorBPS != nil {
+			payErr = s.payFuzzRunAmountTx(ctx, tx, body.CampaignID, body.MinerAddress, *body.FloorBPS)
+		} else {
+			payErr = s.payFuzzRunFloorTx(ctx, tx, body.CampaignID, body.MinerAddress)
+		}
 	case "finding", "bounty":
 		payErr = s.payFuzzBountyTx(ctx, tx, body.CampaignID, body.MinerAddress, body.Severity)
 	case "crash_bonus", "unique_crash":

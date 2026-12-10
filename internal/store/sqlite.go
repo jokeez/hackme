@@ -839,6 +839,11 @@ func migrateFuzzEscrow(db *sql.DB) error {
 			return err
 		}
 	}
+	if _, err := db.Exec(`ALTER TABLE fuzz_campaign_escrow ADD COLUMN debit_address TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return err
+		}
+	}
 	if err := migrateOrdersPrepaid(db); err != nil {
 		return err
 	}

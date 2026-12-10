@@ -62,7 +62,7 @@
             <tr><th>Consensus</th><td>Blake3 Proof of History (fv≥3); WASM on Dig/Hunt orders</td></tr>
             <tr><th>Block target</th><td>~30 seconds</td></tr>
             <tr><th>Block reward</th><td><strong>0.1 HMC</strong> since block 550,000 (0.01 before) → halving every 4,204,800 blocks (~4 years, counted from genesis; first at #4,204,801) → tail 0.002 HMC</td></tr>
-            <tr><th>Order fees (v2)</th><td>5% burned + 5% platform on top of escrow; the burn steps 5% → 2.5% → 1.25% with the first two halvings</td></tr>
+            <tr><th>Order fees (v2)</th><td>5% burned + 5% platform inside the listed price, not on top of escrow; the burn steps 5% → 2.5% → 1.25% with the first two halvings</td></tr>
             <tr><th>Genesis treasury</th><td>50,000 HMC → <code>HMC-719006d93916ad52</code></td></tr>
             <tr><th>Address format</th><td><code>HMC-</code> + <strong>64 hex</strong> (full SHA-256 of the Ed25519 key) from block 550,000; legacy <code>HMC-</code> + 16 hex stays valid and is bound to its key. No automatic migration — move funds with a normal transfer when you like.</td></tr>
             <tr><th>Chain id</th><td><code>hackme-mainnet-1</code> (signed into every transfer from block 550,000)</td></tr>
