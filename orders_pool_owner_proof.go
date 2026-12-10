@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"hackme/internal/chain"
@@ -25,6 +26,11 @@ const (
 	ordersPoolOwnerNonceMinHex = 16 // >= 8 random bytes
 	ordersPoolOwnerNonceMaxHex = 128
 )
+
+// ordersProofNonceSchemaOnce creates the durable nonce table on first use. The
+// in-memory map dies with the process; a restart inside the 300s window would
+// otherwise accept a proof that was already spent.
+var ordersProofNonceSchemaOnce sync.Once
 
 // ordersOwnerProofRequireV2 rejects legacy v1 proofs when
 // ORDERS_OWNER_PROOF_REQUIRE_V2 is set truthy. Default off, so deploying v2 changes
@@ -193,25 +199,54 @@ func ordersPoolOwnerNonceFromRequest(r *http.Request) string {
 // nonces, so legitimate traffic (even in the same second) is never collapsed.
 func (a *app) consumeOrdersPoolProofNonce(nonce string) bool {
 	nonce = strings.ToLower(strings.TrimSpace(nonce))
-	if nonce == "" {
+	if nonce == "" || len(nonce) > ordersPoolOwnerNonceMaxHex {
 		return false
 	}
 	now := time.Now().Unix()
+	exp := now + ordersPoolOwnerProofTTLSec
 	a.ordersProofNonceMu.Lock()
 	defer a.ordersProofNonceMu.Unlock()
 	if a.ordersProofNonceSeen == nil {
 		a.ordersProofNonceSeen = make(map[string]int64)
 	}
-	for k, exp := range a.ordersProofNonceSeen {
-		if exp <= now {
+	for k, until := range a.ordersProofNonceSeen {
+		if until <= now {
 			delete(a.ordersProofNonceSeen, k)
 		}
 	}
-	if exp, ok := a.ordersProofNonceSeen[nonce]; ok && exp > now {
+	if until, ok := a.ordersProofNonceSeen[nonce]; ok && until > now {
 		return false
 	}
-	a.ordersProofNonceSeen[nonce] = now + ordersPoolOwnerProofTTLSec
+	if a.db != nil && !a.persistOrdersPoolProofNonce(nonce, now, exp) {
+		return false
+	}
+	a.ordersProofNonceSeen[nonce] = exp
 	return true
+}
+
+// persistOrdersPoolProofNonce records the nonce in SQLite. False means it was
+// already spent or the write failed; either way the proof must not be accepted.
+func (a *app) persistOrdersPoolProofNonce(nonce string, now, exp int64) bool {
+	var schemaErr error
+	ordersProofNonceSchemaOnce.Do(func() {
+		_, schemaErr = a.db.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce (
+			nonce TEXT PRIMARY KEY,
+			expires_at INTEGER NOT NULL
+		)`)
+	})
+	if schemaErr != nil {
+		ordersProofNonceSchemaOnce = sync.Once{}
+		return false
+	}
+	if _, err := a.db.Exec(`DELETE FROM orders_owner_proof_nonce WHERE expires_at <= ?`, now); err != nil {
+		return false
+	}
+	res, err := a.db.Exec(`INSERT OR IGNORE INTO orders_owner_proof_nonce (nonce, expires_at) VALUES (?, ?)`, nonce, exp)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n == 1
 }
 
 // verifyWalletOwnerProof verifies that the wallet `owner` itself signed the proof on r.

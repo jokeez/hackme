@@ -1,13 +1,18 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"testing"
 
 	"hackme/internal/chain"
 	"hackme/internal/nodecrypto"
+	"hackme/internal/store"
+
+	_ "modernc.org/sqlite"
 )
 
 func v2ProofApp(t *testing.T) (*app, string) {
@@ -35,6 +40,24 @@ func TestOwnerProofV2BindsMethodAndPath(t *testing.T) {
 	}
 	if err := verifyOrdersPoolOwnerProofV2(owner, http.MethodGet, "/api/orders/pool/cancel", pub, sig, nonce, ts); err == nil {
 		t.Fatal("a POST proof must not verify for GET")
+	}
+}
+
+func TestOwnerProofV2NonceSurvivesRestart(t *testing.T) {
+	db, err := sql.Open("sqlite", store.SQLiteDSN(filepath.Join(t.TempDir(), "nonce.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	const nonce = "0123456789abcdef0123456789abcdef"
+	first := &app{db: db}
+	if !first.consumeOrdersPoolProofNonce(nonce) {
+		t.Fatal("first use must succeed")
+	}
+	// A new process has an empty memory map. The spent nonce is still in the db.
+	restarted := &app{db: db}
+	if restarted.consumeOrdersPoolProofNonce(nonce) {
+		t.Fatal("a nonce spent before restart must stay spent")
 	}
 }
 
