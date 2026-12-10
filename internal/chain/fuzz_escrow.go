@@ -453,7 +453,7 @@ func (s *Service) CancelFuzzEscrow(ctx context.Context, campaignID string) (*Fuz
 	bountyRefund := row.bountyLeftUnits()
 	refund := runsRefund + bountyRefund
 	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
-		if err := s.queueFuzzEscrowCloseTx(ctx, tx, campaignID, runsRefund, bountyRefund); err != nil {
+		if err := s.queueFuzzEscrowCloseTx(ctx, tx, campaignID, runsRefund, bountyRefund, false); err != nil {
 			return nil, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -582,7 +582,7 @@ func (s *Service) FinalizeFuzzEscrow(ctx context.Context, campaignID string) (*F
 	// only): without it a second finalize refunded the bounty pool again — HMC from nothing.
 	bountyRefund := row.bountyLeftUnits()
 	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
-		if err := s.queueFuzzEscrowCloseTx(ctx, tx, campaignID, runsRefund, bountyRefund); err != nil {
+		if err := s.queueFuzzEscrowCloseTx(ctx, tx, campaignID, runsRefund, bountyRefund, false); err != nil {
 			return nil, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -757,14 +757,12 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var status, feeAsset, payerAddr string
-	var budget, runsPaid, bountyPaid, crashPaid, refunded, feeBurn, feePlatform, feeSUP uint64
-	err = tx.QueryRowContext(ctx, `SELECT status, budget_units, runs_paid_units, bounty_paid_units,
-	        COALESCE(crash_bonus_paid_units,0), COALESCE(refunded_bounty_units,0),
-	        COALESCE(fee_asset,''), COALESCE(fee_burn_units,0), COALESCE(fee_platform_units,0), COALESCE(fee_sup_units,0),
-	        COALESCE(payer_address,'')
+	var status string
+	var runsPaid, bountyPaid, crashPaid, refunded uint64
+	err = tx.QueryRowContext(ctx, `SELECT status, runs_paid_units, bounty_paid_units,
+	        COALESCE(crash_bonus_paid_units,0), COALESCE(refunded_bounty_units,0)
 	   FROM fuzz_campaign_escrow WHERE campaign_id=?`, campaignID).Scan(
-		&status, &budget, &runsPaid, &bountyPaid, &crashPaid, &refunded, &feeAsset, &feeBurn, &feePlatform, &feeSUP, &payerAddr)
+		&status, &runsPaid, &bountyPaid, &crashPaid, &refunded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -774,15 +772,66 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 	if status != "open" || runsPaid != 0 || bountyPaid != 0 || crashPaid != 0 || refunded != 0 {
 		return ErrFuzzEscrowStarted
 	}
+	// Above the height the open may already be in a block (both nodes debited). Crediting
+	// here would move DevFee, burn, and prepaid between blocks. Leave the pending open so
+	// a witness still applies it, and enqueue the undo: open sorts before close, and the
+	// credit runs inside that close on every node. A second enqueue is the same tx hash.
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		row, err := s.lockFuzzEscrowTx(ctx, tx, campaignID)
+		if err != nil {
+			return err
+		}
+		runsRefund := uint64(0)
+		if row.runsPoolUnits > row.runsPaidUnits {
+			runsRefund = row.runsPoolUnits - row.runsPaidUnits
+		}
+		if err := s.queueFuzzEscrowCloseTx(ctx, tx, campaignID, runsRefund, row.bountyLeftUnits(), true); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	// Drop a still-pending open so the next block cannot re-apply it after this refund.
 	// An open already in a block must not move balances on this node alone.
 	if err := s.detachPendingFuzzEscrowOpen(ctx, tx, campaignID); err != nil {
 		return err
 	}
+	if err := s.undoUnstartedFuzzEscrowTx(ctx, tx, campaignID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// undoUnstartedFuzzEscrowTx reverses an open that never paid: escrow, platform fee, and
+// burn go back to the payer and the row is removed. Caller holds the chain lock and the
+// transaction. A second call sees no row and does not pay again.
+func (s *Service) undoUnstartedFuzzEscrowTx(ctx context.Context, tx *sql.Tx, campaignID string) error {
+	var status, feeAsset, payerAddr, debitAddr string
+	var budget, runsPaid, bountyPaid, crashPaid, refunded, feeBurn, feePlatform, feeSUP uint64
+	err := tx.QueryRowContext(ctx, `SELECT status, budget_units, runs_paid_units, bounty_paid_units,
+	        COALESCE(crash_bonus_paid_units,0), COALESCE(refunded_bounty_units,0),
+	        COALESCE(fee_asset,''), COALESCE(fee_burn_units,0), COALESCE(fee_platform_units,0), COALESCE(fee_sup_units,0),
+	        COALESCE(payer_address,''), COALESCE(debit_address,'')
+	   FROM fuzz_campaign_escrow WHERE campaign_id=?`, campaignID).Scan(
+		&status, &budget, &runsPaid, &bountyPaid, &crashPaid, &refunded, &feeAsset, &feeBurn, &feePlatform, &feeSUP, &payerAddr, &debitAddr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrFuzzEscrowNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "open" || runsPaid != 0 || bountyPaid != 0 || crashPaid != 0 || refunded != 0 {
+		return ErrFuzzEscrowStarted
+	}
 	payerAddr = OrdersPrepaidNormalizeAddr(payerAddr)
+	debitAddr = strings.TrimSpace(debitAddr)
 	var walletAddr string
 	if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&walletAddr); err != nil {
 		return err
+	}
+	walletAddr = strings.TrimSpace(walletAddr)
+	// SUP was burned from the open's debit address. A witness wallet is not that address.
+	if debitAddr == "" {
+		debitAddr = walletAddr
 	}
 	refund := budget
 	switch feeAsset {
@@ -833,14 +882,14 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 			if err := s.upsertMetaUint(ctx, tx, metaSUPTotalBurnedUnits, burned-feeSUP); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET balance_sup_units=COALESCE(balance_sup_units,0)+?, updated_at=strftime('%s','now') WHERE address=?`, feeSUP, walletAddr); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET balance_sup_units=COALESCE(balance_sup_units,0)+?, updated_at=strftime('%s','now') WHERE address=?`, feeSUP, debitAddr); err != nil {
 				return err
 			}
 			// Keep the record (renamed, status reverted) so the same campaign id can pay a fee again.
 			// rowid is unique per history row; a wall-clock second is not, so two rollbacks
 			// in the same second used to abort the refund and strand the escrow.
 			res, err := tx.ExecContext(ctx, `UPDATE sup_tx_history SET status='reverted', tx_hash=tx_hash||':reverted:'||rowid WHERE tx_hash=?`,
-				supFeeRefKey(SUPFeeProductHMCOrder, walletAddr, "campaign:"+campaignID))
+				supFeeRefKey(SUPFeeProductHMCOrder, debitAddr, "campaign:"+campaignID))
 			if err != nil {
 				return err
 			}
@@ -859,8 +908,5 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 	if _, err := tx.ExecContext(ctx, `DELETE FROM fuzz_campaign_escrow WHERE campaign_id=?`, campaignID); err != nil {
 		return err
 	}
-	if err := s.checkEconomicInvariants(ctx, tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.checkEconomicInvariants(ctx, tx)
 }

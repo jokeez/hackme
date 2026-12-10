@@ -26,6 +26,9 @@ func (s *Service) ApplyFuzzSettleOnce(ctx context.Context, eventID, kind, campai
 	if eventID == "" || campaignID == "" || kind == "" {
 		return nil, false, fmt.Errorf("chain: settle once requires event_id, campaign_id, kind")
 	}
+	if EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx) + 1) {
+		return nil, false, errors.New("chain: fuzz settle must be committed in a block above the economy activation height")
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

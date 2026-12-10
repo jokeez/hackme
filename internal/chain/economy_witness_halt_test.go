@@ -288,49 +288,155 @@ func TestFuzzSettleUsesStoredPayUnitsNotLocalFloor(t *testing.T) {
 	}
 }
 
-func TestRollbackDeletesPendingOpenAndSkipsIncluded(t *testing.T) {
+func TestRollbackAboveHeightCreditsInsideBlockOnce(t *testing.T) {
 	activateEconomyForTest(t)
 	ctx := context.Background()
 	const payer = "HMC-1111111111111111"
-	svc, db := openChainDB(t, "rb.db", payer)
-	preFundEscrow(t, ctx, db, payer, 50)
-	before := accountUnits(t, db, payer)
-	if _, err := svc.OpenFuzzEscrow(ctx, "rb-pending", 10.0, 100); err != nil {
+	const witness = "HMC-3333333333333333"
+	hub, hubDB := openChainDB(t, "rb-hub.db", payer)
+	wit, witDB := openChainDB(t, "rb-wit.db", witness)
+	preFundEscrow(t, ctx, hubDB, payer, 50)
+	before := accountUnits(t, hubDB, payer)
+	setAccountUnits(t, witDB, payer, before)
+	if _, err := hub.OpenFuzzEscrow(ctx, "rb-pending", 10.0, 100); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.RollbackUnstartedFuzzEscrow(ctx, "rb-pending"); err != nil {
+	opened := accountUnits(t, hubDB, payer)
+	if err := hub.RollbackUnstartedFuzzEscrow(ctx, "rb-pending"); err != nil {
 		t.Fatal(err)
 	}
-	if got := accountUnits(t, db, payer); got != before {
-		t.Fatalf("rollback balance %d, want %d", got, before)
+	if got := accountUnits(t, hubDB, payer); got != opened {
+		t.Fatalf("rollback moved balance before the block %d -> %d", opened, got)
 	}
-	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM economy_pool WHERE kind=?`, BlockTxFuzzEscrowOpen).Scan(&n); err != nil {
+	var openN, closeN int
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxFuzzEscrowOpen).Scan(&openN); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("pending open rows left = %d", n)
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxFuzzEscrowClose).Scan(&closeN); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := svc.GetFuzzEscrow(ctx, "rb-pending"); !errors.Is(err, ErrFuzzEscrowNotFound) {
-		t.Fatalf("escrow still present: %v", err)
+	if openN != 1 || closeN != 1 {
+		t.Fatalf("pending open=%d close=%d, want both still queued", openN, closeN)
+	}
+	if err := hub.RollbackUnstartedFuzzEscrow(ctx, "rb-pending"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxFuzzEscrowClose).Scan(&closeN); err != nil {
+		t.Fatal(err)
+	}
+	if closeN != 1 {
+		t.Fatalf("second rollback queued %d closes", closeN)
+	}
+	txs := pendingEconomyTxs(t, hubDB)
+	applyBlockTxs(t, hub, hubDB, txs)
+	applyBlockTxs(t, wit, witDB, txs)
+	if got := accountUnits(t, hubDB, payer); got != before {
+		t.Fatalf("hub after undo %d, want %d", got, before)
+	}
+	if got := accountUnits(t, witDB, payer); got != before {
+		t.Fatalf("witness after undo %d, want %d", got, before)
+	}
+	if _, err := hub.GetFuzzEscrow(ctx, "rb-pending"); !errors.Is(err, ErrFuzzEscrowNotFound) {
+		t.Fatalf("hub escrow still present: %v", err)
+	}
+	if _, err := wit.GetFuzzEscrow(ctx, "rb-pending"); !errors.Is(err, ErrFuzzEscrowNotFound) {
+		t.Fatalf("witness escrow still present: %v", err)
+	}
+	applyBlockTxs(t, hub, hubDB, txs)
+	applyBlockTxs(t, wit, witDB, txs)
+	if got := accountUnits(t, hubDB, payer); got != before {
+		t.Fatalf("replay paid again on hub %d -> %d", before, got)
+	}
+	if got := accountUnits(t, witDB, payer); got != before {
+		t.Fatalf("replay paid again on witness %d -> %d", before, got)
 	}
 
-	if _, err := svc.OpenFuzzEscrow(ctx, "rb-included", 10.0, 100); err != nil {
+	if _, err := hub.OpenFuzzEscrow(ctx, "rb-included", 10.0, 100); err != nil {
 		t.Fatal(err)
 	}
-	var bodyJSON string
-	if err := db.QueryRow(`SELECT body_json FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxFuzzEscrowOpen).Scan(&bodyJSON); err != nil {
+	var openJSON string
+	if err := hubDB.QueryRow(`SELECT body_json FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxFuzzEscrowOpen).Scan(&openJSON); err != nil {
 		t.Fatal(err)
 	}
-	applyBlockTxs(t, svc, db, []BlockTx{{Kind: BlockTxFuzzEscrowOpen, Body: json.RawMessage(bodyJSON)}})
-	locked := accountUnits(t, db, payer)
-	err := svc.RollbackUnstartedFuzzEscrow(ctx, "rb-included")
-	if !errors.Is(err, ErrFuzzEscrowOpenIncluded) {
-		t.Fatalf("included rollback err = %v", err)
+	applyBlockTxs(t, hub, hubDB, []BlockTx{{Kind: BlockTxFuzzEscrowOpen, Body: json.RawMessage(openJSON)}})
+	applyBlockTxs(t, wit, witDB, []BlockTx{{Kind: BlockTxFuzzEscrowOpen, Body: json.RawMessage(openJSON)}})
+	locked := accountUnits(t, hubDB, payer)
+	if got := accountUnits(t, witDB, payer); got != locked {
+		t.Fatalf("after included open hub %d witness %d", locked, got)
 	}
-	if got := accountUnits(t, db, payer); got != locked {
+	if err := hub.RollbackUnstartedFuzzEscrow(ctx, "rb-included"); err != nil {
+		t.Fatal(err)
+	}
+	if got := accountUnits(t, hubDB, payer); got != locked {
 		t.Fatalf("included rollback moved balance %d -> %d", locked, got)
 	}
+	var closeJSON string
+	if err := hubDB.QueryRow(`SELECT body_json FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxFuzzEscrowClose).Scan(&closeJSON); err != nil {
+		t.Fatal(err)
+	}
+	closeTx := BlockTx{Kind: BlockTxFuzzEscrowClose, Body: json.RawMessage(closeJSON)}
+	applyBlockTxs(t, hub, hubDB, []BlockTx{closeTx})
+	applyBlockTxs(t, wit, witDB, []BlockTx{closeTx})
+	if got := accountUnits(t, hubDB, payer); got != before {
+		t.Fatalf("included undo hub %d, want %d", got, before)
+	}
+	if got := accountUnits(t, witDB, payer); got != before {
+		t.Fatalf("included undo witness %d, want %d", got, before)
+	}
+	applyBlockTxs(t, hub, hubDB, []BlockTx{closeTx})
+	applyBlockTxs(t, wit, witDB, []BlockTx{closeTx})
+	if got := accountUnits(t, hubDB, payer); got != before {
+		t.Fatalf("second included undo paid again %d -> %d", before, got)
+	}
+}
+
+func pendingEconomyTxs(t *testing.T, db *sql.DB) []BlockTx {
+	t.Helper()
+	rows, err := db.Query(`SELECT kind, body_json FROM economy_pool WHERE status='pending'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var txs []BlockTx
+	for rows.Next() {
+		var kind, body string
+		if err := rows.Scan(&kind, &body); err != nil {
+			t.Fatal(err)
+		}
+		txs = append(txs, BlockTx{Kind: kind, Body: json.RawMessage(body)})
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return txs
+}
+
+func TestBlockCommitsFuzzEscrowOpenQuotesCampaignID(t *testing.T) {
+	id := `camp"id`
+	raw, err := json.Marshal(map[string]any{
+		"tx_set": []BlockTx{{
+			Kind: BlockTxFuzzEscrowOpen,
+			Body: mustRaw(t, FuzzEscrowOpenBody{CampaignID: id}),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !blockCommitsFuzzEscrowOpen(raw, id) {
+		t.Fatal("quoted campaign id was not matched by JSON decode")
+	}
+	if blockCommitsFuzzEscrowOpen(raw, "camp") {
+		t.Fatal("prefix matched a different campaign id")
+	}
+}
+
+func mustRaw(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func TestOrderCreateDebitsBodyPayerAboveHeight(t *testing.T) {

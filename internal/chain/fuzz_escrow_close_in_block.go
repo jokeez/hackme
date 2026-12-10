@@ -19,6 +19,10 @@ type FuzzEscrowCloseBody struct {
 	BountyRefundUnits uint64 `json:"bounty_refund_units"`
 	DebitAddress      string `json:"debit_address"`
 	PayerAddress      string `json:"payer_address,omitempty"`
+	// UndoUnstartedFee is set only for a failed create. Apply reverses the v2 fee
+	// (platform leg and burn) and deletes the row. A normal cancel or finalize leaves
+	// it false and keeps the fee. Replay after the row is gone does not pay again.
+	UndoUnstartedFee bool `json:"undo_unstarted_fee,omitempty"`
 }
 
 // FuzzEscrowReopenBody re-locks the unpaid run pool. It is a debit, so it sorts
@@ -30,11 +34,12 @@ type FuzzEscrowReopenBody struct {
 	PayerAddress string `json:"payer_address,omitempty"`
 }
 
-func (s *Service) queueFuzzEscrowCloseTx(ctx context.Context, tx *sql.Tx, campaignID string, runsRefund, bountyRefund uint64) error {
+func (s *Service) queueFuzzEscrowCloseTx(ctx context.Context, tx *sql.Tx, campaignID string, runsRefund, bountyRefund uint64, undoUnstarted bool) error {
 	body, err := s.fuzzEscrowCloseBody(ctx, tx, campaignID, runsRefund, bountyRefund)
 	if err != nil {
 		return err
 	}
+	body.UndoUnstartedFee = undoUnstarted
 	return insertEconomyPoolTx(ctx, tx, BlockTxFuzzEscrowClose, body, body.DebitAddress)
 }
 
@@ -110,6 +115,29 @@ func (s *Service) applyFuzzEscrowCloseV1(ctx context.Context, tx *sql.Tx, body F
 	}
 	if row.status == "closed" {
 		return false, "idempotent_replay", nil
+	}
+	if body.UndoUnstartedFee {
+		err := s.undoUnstartedFuzzEscrowTx(ctx, tx, body.CampaignID)
+		switch {
+		case err == nil:
+			return true, "", nil
+		case errors.Is(err, ErrFuzzEscrowNotFound):
+			return false, "escrow_closed", nil
+		case errors.Is(err, ErrFuzzEscrowStarted):
+			// A payout won the race. Refund only the leftover and keep the fee.
+			row, err = s.lockFuzzEscrowTx(ctx, tx, body.CampaignID)
+			if errors.Is(err, ErrFuzzEscrowNotFound) {
+				return false, "escrow_closed", nil
+			}
+			if err != nil {
+				return false, "", err
+			}
+			if row.status == "closed" {
+				return false, "idempotent_replay", nil
+			}
+		default:
+			return false, "", err
+		}
 	}
 	runsLeft := uint64(0)
 	if row.runsPoolUnits > row.runsPaidUnits {
@@ -279,15 +307,14 @@ func (s *Service) detachPendingFuzzEscrowOpen(ctx context.Context, tx *sql.Tx, c
 	}
 	rows.Close()
 	if !included && EconomyInBlockActiveForIndex(s.FeeEraTipHeight(ctx)+1) {
-		var n int
-		needle := `"campaign_id":"` + campaignID + `"`
-		if err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(1) FROM blocks WHERE instr(json, ?) > 0 AND instr(json, ?) > 0`,
-			BlockTxFuzzEscrowOpen, needle).Scan(&n); err != nil {
-			return err
-		}
-		if n > 0 {
+		// The open is inserted into economy_pool in the same transaction as the
+		// escrow row. Once a block applies it, that pool row is deleted. An empty
+		// pending set means the open is already consensus — do not miss it because
+		// a JSON search failed to see the campaign id.
+		if len(pending) == 0 {
 			included = true
+		} else if err := s.blocksCommitFuzzEscrowOpen(ctx, tx, campaignID, &included); err != nil {
+			return err
 		}
 	}
 	if included {
@@ -309,4 +336,53 @@ func (s *Service) detachPendingFuzzEscrowOpen(ctx context.Context, tx *sql.Tx, c
 		}
 	}
 	return nil
+}
+
+// blocksCommitFuzzEscrowOpen reports whether any stored block commits an open for
+// campaignID. The kind filter is a bound constant. The campaign id is compared in Go
+// after JSON decode, so a quote inside the id cannot break out of a search string.
+func (s *Service) blocksCommitFuzzEscrowOpen(ctx context.Context, tx *sql.Tx, campaignID string, included *bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT json FROM blocks WHERE instr(json, ?) > 0`, BlockTxFuzzEscrowOpen)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		if blockCommitsFuzzEscrowOpen([]byte(raw), campaignID) {
+			*included = true
+			return nil
+		}
+	}
+	return rows.Err()
+}
+
+func blockCommitsFuzzEscrowOpen(raw []byte, campaignID string) bool {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" || len(raw) == 0 {
+		return false
+	}
+	var blk struct {
+		TxSet []json.RawMessage `json:"tx_set"`
+	}
+	if json.Unmarshal(raw, &blk) != nil {
+		return false
+	}
+	for _, rawTx := range blk.TxSet {
+		var bt BlockTx
+		if json.Unmarshal(rawTx, &bt) != nil || bt.Kind != BlockTxFuzzEscrowOpen {
+			continue
+		}
+		var body FuzzEscrowOpenBody
+		if json.Unmarshal(bt.Body, &body) != nil {
+			continue
+		}
+		if strings.TrimSpace(body.CampaignID) == campaignID {
+			return true
+		}
+	}
+	return false
 }

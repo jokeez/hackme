@@ -1328,6 +1328,8 @@ func (a *app) tryCloseFuzzEscrowForStatus(ctx context.Context, campaignID, statu
 			_, _ = a.chain.FinalizeFuzzEscrow(closeCtx, campaignID)
 		}
 		// Customer-funded per-order pool escrow (hub): send the unspent part back to the payer.
+		// Above the economy height the chain row is still open, so this does not queue a transfer
+		// until the block has credited the close.
 		a.ordersPoolRefundOnClose(closeCtx, campaignID)
 	}
 }

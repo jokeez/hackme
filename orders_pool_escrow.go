@@ -472,6 +472,9 @@ func (a *app) queueOrdersPoolRefund(ctx context.Context, campaignID string, unit
 // hub closed it (the close itself returned those units to the hub wallet). Runs once per
 // campaign: closed_queued + refund_units flip atomically so a crash/DB blip cannot mark
 // queued without recording the amount (U20-03).
+// Above the economy height the chain row is closed only inside the block. Until then this
+// returns without queueing. The later send is a transfer_v1, applied in a block, not a
+// second escrow credit.
 func (a *app) ordersPoolRefundOnClose(ctx context.Context, campaignID string) {
 	if a.db == nil || a.chain == nil {
 		return

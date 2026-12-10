@@ -935,6 +935,13 @@ func (a *app) finalizeLocalCampaignEscrow(ctx context.Context, campaignID string
 		log.Printf("fuzz escrow: finalize local campaign %s: %v", logsafe.ID(campaignID), err)
 		return
 	}
+	// Above the economy height Finalize only enqueues. The chain row stays open until
+	// the block credits, and the customer transfer waits for that close.
+	closed, gerr := a.chain.GetFuzzEscrow(ctx, campaignID)
+	if gerr != nil || closed == nil || !strings.EqualFold(strings.TrimSpace(closed.Status), "closed") {
+		log.Printf("fuzz escrow: local campaign %s close queued in the next block", logsafe.ID(campaignID))
+		return
+	}
 	log.Printf("fuzz escrow: local campaign %s completed — unused budget returned to prepaid", logsafe.ID(campaignID))
 	a.ordersPoolRefundOnClose(ctx, campaignID) // customer-funded (hub): unspent part back to the payer
 }
