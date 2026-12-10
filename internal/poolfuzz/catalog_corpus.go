@@ -35,14 +35,20 @@ func catalogSharedTarget(cfg map[string]any) string {
 }
 
 // sharesResearchNamespace reports whether coverage bytes may land in the
-// research:<target> table. Inventory orders stay campaign-local: that table is
-// listed by target id, so a customer input labeled mpack would otherwise be
-// visible to the next campaign on the same id.
+// research:<target> table. Inventory and customer_repo orders stay
+// campaign-local: that table is listed by target id, so a customer input
+// whose upstream_target_id is a catalog id would otherwise be visible to the
+// next catalog order on the same id. Pay does not read this flag.
 func sharesResearchNamespace(cfg map[string]any) bool {
 	if cfg == nil {
 		return true
 	}
-	return strings.ToLower(strings.TrimSpace(jsonString(cfg["hunt_source"]))) != "inventory"
+	switch strings.ToLower(strings.TrimSpace(jsonString(cfg["hunt_source"]))) {
+	case "inventory", "customer_repo":
+		return false
+	default:
+		return true
+	}
 }
 
 // mergeCatalogSeedCache pulls the shared catalog seed directory into cfg when

@@ -175,10 +175,23 @@ func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID str
 		 (campaign_id, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 		 ON CONFLICT(campaign_id, input_u64) DO UPDATE SET
-		   energy=excluded.energy,
-		   edge_bucket=excluded.edge_bucket,
-		   path_bucket=excluded.path_bucket,
-		   is_crash=MAX(fuzz_pool_corpus.is_crash, excluded.is_crash),
+		   energy=CASE
+		     WHEN length(fuzz_pool_corpus.input_bytes)=0
+		       OR fuzz_pool_corpus.input_bytes=excluded.input_bytes
+		     THEN excluded.energy ELSE fuzz_pool_corpus.energy END,
+		   edge_bucket=CASE
+		     WHEN length(fuzz_pool_corpus.input_bytes)=0
+		       OR fuzz_pool_corpus.input_bytes=excluded.input_bytes
+		     THEN excluded.edge_bucket ELSE fuzz_pool_corpus.edge_bucket END,
+		   path_bucket=CASE
+		     WHEN length(fuzz_pool_corpus.input_bytes)=0
+		       OR fuzz_pool_corpus.input_bytes=excluded.input_bytes
+		     THEN excluded.path_bucket ELSE fuzz_pool_corpus.path_bucket END,
+		   is_crash=CASE
+		     WHEN length(fuzz_pool_corpus.input_bytes)=0
+		       OR fuzz_pool_corpus.input_bytes=excluded.input_bytes
+		     THEN MAX(fuzz_pool_corpus.is_crash, excluded.is_crash)
+		     ELSE fuzz_pool_corpus.is_crash END,
 		   input_bytes=CASE
 		     WHEN length(fuzz_pool_corpus.input_bytes)=0 AND length(excluded.input_bytes)>0
 		       THEN excluded.input_bytes
@@ -623,11 +636,22 @@ func (s *Service) exportNamespaceCorpus(ctx context.Context, cfg map[string]any,
 		 (namespace, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
 		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 1)
 		 ON CONFLICT(namespace, input_u64) DO UPDATE SET
-		   energy=MAX(fuzz_corpus_namespace.energy, excluded.energy),
-		   edge_bucket=excluded.edge_bucket,
-		   path_bucket=excluded.path_bucket,
+		   energy=CASE
+		     WHEN length(fuzz_corpus_namespace.input_bytes)=0
+		       OR fuzz_corpus_namespace.input_bytes=excluded.input_bytes
+		     THEN MAX(fuzz_corpus_namespace.energy, excluded.energy)
+		     ELSE fuzz_corpus_namespace.energy END,
+		   edge_bucket=CASE
+		     WHEN length(fuzz_corpus_namespace.input_bytes)=0
+		       OR fuzz_corpus_namespace.input_bytes=excluded.input_bytes
+		     THEN excluded.edge_bucket ELSE fuzz_corpus_namespace.edge_bucket END,
+		   path_bucket=CASE
+		     WHEN length(fuzz_corpus_namespace.input_bytes)=0
+		       OR fuzz_corpus_namespace.input_bytes=excluded.input_bytes
+		     THEN excluded.path_bucket ELSE fuzz_corpus_namespace.path_bucket END,
 		   input_bytes=CASE
-		     WHEN length(excluded.input_bytes) > length(fuzz_corpus_namespace.input_bytes) THEN excluded.input_bytes
+		     WHEN length(fuzz_corpus_namespace.input_bytes)=0 AND length(excluded.input_bytes)>0
+		       THEN excluded.input_bytes
 		     ELSE fuzz_corpus_namespace.input_bytes END,
 		   last_seen_at=excluded.last_seen_at,
 		   exec_count=fuzz_corpus_namespace.exec_count+1`,
@@ -693,11 +717,22 @@ func (s *Service) UpsertNamespaceCorpusSeeds(ctx context.Context, namespace stri
 			 (namespace, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
 			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 1)
 			 ON CONFLICT(namespace, input_u64) DO UPDATE SET
-			   energy=MAX(fuzz_corpus_namespace.energy, excluded.energy),
-			   edge_bucket=excluded.edge_bucket,
-			   path_bucket=excluded.path_bucket,
+			   energy=CASE
+			     WHEN length(fuzz_corpus_namespace.input_bytes)=0
+			       OR fuzz_corpus_namespace.input_bytes=excluded.input_bytes
+			     THEN MAX(fuzz_corpus_namespace.energy, excluded.energy)
+			     ELSE fuzz_corpus_namespace.energy END,
+			   edge_bucket=CASE
+			     WHEN length(fuzz_corpus_namespace.input_bytes)=0
+			       OR fuzz_corpus_namespace.input_bytes=excluded.input_bytes
+			     THEN excluded.edge_bucket ELSE fuzz_corpus_namespace.edge_bucket END,
+			   path_bucket=CASE
+			     WHEN length(fuzz_corpus_namespace.input_bytes)=0
+			       OR fuzz_corpus_namespace.input_bytes=excluded.input_bytes
+			     THEN excluded.path_bucket ELSE fuzz_corpus_namespace.path_bucket END,
 			   input_bytes=CASE
-			     WHEN length(excluded.input_bytes) > length(fuzz_corpus_namespace.input_bytes) THEN excluded.input_bytes
+			     WHEN length(fuzz_corpus_namespace.input_bytes)=0 AND length(excluded.input_bytes)>0
+			       THEN excluded.input_bytes
 			     ELSE fuzz_corpus_namespace.input_bytes END,
 			   last_seen_at=excluded.last_seen_at,
 			   exec_count=fuzz_corpus_namespace.exec_count+1`,

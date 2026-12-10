@@ -159,6 +159,74 @@ func TestNoteLibFuzzerReloadCapsFutureStampAndSkipsSymlink(t *testing.T) {
 	}
 }
 
+// libFuzzer skips a file whose mtime is strictly older than the directory epoch.
+// now+1 on the directory hides a unit written in the current second. Claim seeds
+// stamped to that same second are still loaded.
+func TestReloadEpochDoesNotHideSameSecondUnit(t *testing.T) {
+	now := time.Unix(1_700_000_100, 400_000_000)
+	dirEpoch, seedStamp := reloadStamps(now)
+	unit := now.Truncate(time.Second)
+	if dirEpoch.After(unit) {
+		t.Fatalf("directory epoch %s is ahead of a same-second unit %s", dirEpoch, unit)
+	}
+	if !libFuzzerReloadWouldLoad(unit, dirEpoch) {
+		t.Fatal("same-second fuzzer unit would be skipped")
+	}
+	if !libFuzzerReloadWouldLoad(seedStamp, dirEpoch) {
+		t.Fatal("claim seed would be skipped")
+	}
+	if libFuzzerReloadWouldLoad(unit, dirEpoch.Add(time.Second)) {
+		t.Fatal("premise: a now+1 directory epoch should hide the unit")
+	}
+}
+
+func TestNoteLibFuzzerReloadDoesNotAdvancePastFreshUnit(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "fuzzer-owned")
+	if err := os.WriteFile(unit, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(dir, "claim-seed-abc.bin")
+	if err := os.WriteFile(seed, []byte("peer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var dst, ust, sst os.FileInfo
+	for attempt := 0; attempt < 3; attempt++ {
+		want, _ := reloadStamps(time.Now())
+		if err := os.Chtimes(unit, want, want); err != nil {
+			t.Fatal(err)
+		}
+		if err := noteLibFuzzerReload(dir); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		dst, err = os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ust, err = os.Stat(unit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sst, err = os.Stat(seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !dst.ModTime().Truncate(time.Second).After(want) {
+			break
+		}
+		if attempt == 2 {
+			t.Fatalf("dir %s stayed ahead of the current second %s", dst.ModTime(), want)
+		}
+	}
+	if !libFuzzerReloadWouldLoad(ust.ModTime(), dst.ModTime()) {
+		t.Fatalf("fuzzer unit %s hidden by dir %s", ust.ModTime(), dst.ModTime())
+	}
+	if !libFuzzerReloadWouldLoad(sst.ModTime(), dst.ModTime()) {
+		t.Fatalf("claim seed %s hidden by dir %s", sst.ModTime(), dst.ModTime())
+	}
+}
+
 func TestFastLibFuzzerDeathStopsDespiteExecs(t *testing.T) {
 	stalls := 0
 	stop := false

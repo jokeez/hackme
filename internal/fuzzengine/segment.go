@@ -195,12 +195,15 @@ func SegmentExecInput(inputN, execIdx uint64, cfg map[string]any, seeds []PoolCo
 
 // SegmentResult is the outcome of replaying a full work segment on the coordinator.
 type SegmentResult struct {
-	ExecDone       int
-	ExecExpected   int
-	CheckResult    int32
-	Trap           string
-	Pass           bool
-	RecordFinding  bool
+	ExecDone      int
+	ExecExpected  int
+	CheckResult   int32
+	Trap          string
+	Pass          bool
+	RecordFinding bool
+	// FindingExec is the exec index that faulted. Zero is a real exec (the
+	// anchor). It is meaningful only when RecordFinding is set.
+	FindingExec    int
 	FindingInputU  uint64
 	FindingInputB  []byte
 	UniqueEdgeSeen int
@@ -242,6 +245,7 @@ func EvalSegment(ctx context.Context, inputN uint64, cfg map[string]any, seeds [
 		if record && !findingSet {
 			findingSet = true
 			findingU, findingB = inU, append([]byte(nil), inB...)
+			out.FindingExec = int(execIdx)
 			out.CheckResult = checkRet
 			out.Trap = trap
 			out.Pass = pass

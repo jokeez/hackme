@@ -1135,18 +1135,34 @@ func libFuzzerWallArgs(corpusDir, crashPrefix string, wallSec int, dictPath stri
 // open time. Callers must not fall back to os.Chtimes, which follows links.
 var errChtimeSkip = errors.New("hunt: skip chtime")
 
+// reloadStamps is the directory epoch and the claim-seed mtime for one reload.
+// libFuzzer's epoch is the directory mtime in whole seconds. ReadDirToVectorOfUnits
+// skips a file whose mtime is strictly older than that epoch. A directory stamp
+// of now+1 is newer than a unit the fuzzer writes in the current second, so the
+// next reload never reads it. Both stamps stay on the current second: equality
+// is not older, so the scan still loads claim seeds and same-second units.
+// A directory that was already in the future is not copied forward.
+func reloadStamps(now time.Time) (dirStamp, seedStamp time.Time) {
+	sec := now.Truncate(time.Second)
+	return sec, sec
+}
+
+// libFuzzerReloadWouldLoad reports whether ReadDirToVectorOfUnits keeps a file
+// once the directory epoch is dirEpoch. The skip is mtime < epoch.
+func libFuzzerReloadWouldLoad(fileMTime, dirEpoch time.Time) bool {
+	return !fileMTime.Truncate(time.Second).Before(dirEpoch.Truncate(time.Second))
+}
+
 // noteLibFuzzerReload makes claim-seed files visible to libFuzzer -reload.
 // ListFilesInDirRecursive does not rescan until the directory mtime, in
-// whole seconds, increases. ReadDirToVectorOfUnits then skips any file
-// older than the stamp saved from the previous scan. The stamp is now+1s
-// and never a directory mtime that is already in the future: copying that
-// forward each tick hides every older file and the publisher keeps the
-// future-dated seeds. A claim-seed symlink is not followed.
+// whole seconds, increases. The directory is not pushed past the current
+// second, so a unit created in that second is not hidden. A claim-seed
+// symlink is not followed.
 func noteLibFuzzerReload(corpusDir string) error {
 	if corpusDir == "" {
 		return nil
 	}
-	stamp := time.Now().Add(time.Second)
+	dirStamp, seedStamp := reloadStamps(time.Now())
 	ents, err := os.ReadDir(corpusDir)
 	if err != nil {
 		return err
@@ -1160,14 +1176,14 @@ func noteLibFuzzerReload(corpusDir string) error {
 			continue
 		}
 		path := filepath.Join(corpusDir, name)
-		if err := chtimeNoFollow(path, stamp); err != nil {
+		if err := chtimeNoFollow(path, seedStamp); err != nil {
 			if err == errChtimeSkip || os.IsNotExist(err) {
 				continue
 			}
 			return err
 		}
 	}
-	if err := chtimeNoFollow(corpusDir, stamp); err != nil {
+	if err := chtimeNoFollow(corpusDir, dirStamp); err != nil {
 		return err
 	}
 	return nil

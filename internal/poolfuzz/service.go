@@ -2001,16 +2001,6 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 			}
 			return nil
 		}
-		var newEdge, newPath bool
-		var covErr error
-		if len(seg.ExecCoverage) > 0 {
-			newEdge, newPath, covErr = s.recordSegmentCoverage(ctx, req.CampaignID, inputN, cfg, seeds, seg, now)
-		} else {
-			newEdge, newPath, covErr = s.recordCoverage(ctx, req.CampaignID, cfg, req.ActualInput, req.InputBytes, nil, now)
-		}
-		if covErr != nil {
-			return covErr
-		}
 		ftHint := ""
 		if recordFinding {
 			if IsHuntCampaign(cfg) {
@@ -2023,7 +2013,20 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 				ftHint = ft
 			}
 		}
-		if err := s.observePoolCorpusNovelty(ctx, req.CampaignID, req.ActualInput, req.InputBytes, recordFinding, now, true, newEdge, newPath, ftHint); err != nil {
+		var newEdge, newPath bool
+		var covErr error
+		if len(seg.ExecCoverage) > 0 {
+			newEdge, newPath, covErr = s.recordSegmentCoverage(ctx, req.CampaignID, inputN, cfg, seeds, seg, now, ftHint)
+		} else {
+			newEdge, newPath, covErr = s.recordCoverage(ctx, req.CampaignID, cfg, req.ActualInput, req.InputBytes, nil, now)
+		}
+		if covErr != nil {
+			return covErr
+		}
+		// A fault on exec 2+ belongs to that input. The locked claim bytes stay
+		// the pay anchor and only pick up a finding when exec 0 itself faulted.
+		anchorFinding := recordFinding && segmentAnchorReceivesFinding(seg)
+		if err := s.observePoolCorpusNovelty(ctx, req.CampaignID, req.ActualInput, req.InputBytes, anchorFinding, now, true, newEdge, newPath, ftHint); err != nil {
 			return err
 		}
 		var findingSeverity string
@@ -2273,12 +2276,36 @@ func (s *Service) evalSubmitCheck(ctx context.Context, cfg map[string]any, sem f
 	return seg.CheckResult, seg.Trap, seg.Pass, seg.RecordFinding, findingU, findingB, seg, nil
 }
 
+// segmentAnchorReceivesFinding reports whether the locked claim input is the
+// exec that faulted. A later exec keeps the finding; exec 0 stays the pay anchor.
+func segmentAnchorReceivesFinding(seg fuzzengine.SegmentResult) bool {
+	if !seg.RecordFinding {
+		return true
+	}
+	return seg.FindingExec <= 0
+}
+
 // recordSegmentCoverage marks each exec's buckets seen. Returned flags are only
-// the claim anchor (exec 0). A later exec that actually added an edge is stored
-// as its own corpus row; that novelty is not credited to the anchor, and miner
-// edges_touched is not consulted.
-func (s *Service) recordSegmentCoverage(ctx context.Context, campaignID string, inputN uint64, cfg map[string]any, seeds []fuzzengine.PoolCorpusSeed, seg fuzzengine.SegmentResult, now int64) (newEdge, newPath bool, err error) {
+// the claim anchor (exec 0). A later exec that added an edge, or that faulted,
+// is stored as its own corpus row. That novelty and any crash/hang are not
+// credited to the anchor. Miner edges_touched is not consulted.
+func (s *Service) recordSegmentCoverage(ctx context.Context, campaignID string, inputN uint64, cfg map[string]any, seeds []fuzzengine.PoolCorpusSeed, seg fuzzengine.SegmentResult, now int64, findingHint string) (newEdge, newPath bool, err error) {
 	replayCfg := poolReplayConfig(cfg)
+	storeLater := func(execIdx int, inU uint64, inB []byte, e, p bool) error {
+		fault := seg.RecordFinding && execIdx == seg.FindingExec && execIdx > 0
+		if !e && !p && !fault {
+			return nil
+		}
+		if fault && (len(seg.FindingInputB) > 0 || seg.FindingInputU != 0) {
+			inU = seg.FindingInputU
+			inB = append([]byte(nil), seg.FindingInputB...)
+		}
+		hint := ""
+		if fault {
+			hint = findingHint
+		}
+		return s.observePoolCorpusNovelty(ctx, campaignID, inU, inB, fault, now, true, e, p, hint)
+	}
 	if len(seg.ExecCoverage) > 0 {
 		for i, c := range seg.ExecCoverage {
 			e, p, err := s.recordCoverageBuckets(ctx, campaignID, c.Edge, c.Path, now)
@@ -2289,11 +2316,8 @@ func (s *Service) recordSegmentCoverage(ctx context.Context, campaignID string, 
 				newEdge, newPath = e, p
 				continue
 			}
-			if !e && !p {
-				continue
-			}
 			inU, inB := fuzzengine.SegmentExecInput(inputN, uint64(i), replayCfg, seeds)
-			if err := s.observePoolCorpusNovelty(ctx, campaignID, inU, inB, false, now, true, e, p, ""); err != nil {
+			if err := storeLater(i, inU, inB, e, p); err != nil {
 				return false, false, err
 			}
 		}
@@ -2311,10 +2335,7 @@ func (s *Service) recordSegmentCoverage(ctx context.Context, campaignID string, 
 			newEdge, newPath = e, p
 			continue
 		}
-		if !e && !p {
-			continue
-		}
-		if err := s.observePoolCorpusNovelty(ctx, campaignID, inU, inB, false, now, true, e, p, ""); err != nil {
+		if err := storeLater(int(execIdx), inU, inB, e, p); err != nil {
 			return false, false, err
 		}
 	}
