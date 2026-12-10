@@ -612,7 +612,7 @@ func ApplyAuditSUPDiscount(budgetHMC, payerSUPBalance float64) (cashHMC, supUsed
 	return cashHMC, supUsed
 }
 
-func (s *Service) validateSupTransferTx(ctx context.Context, tx SupTransferTx, q queryRowExecContext) (string, string) {
+func (s *Service) validateSupTransferTx(ctx context.Context, tx SupTransferTx, q queryRowExecContext, asOf int64) (string, string) {
 	if code, msg := ValidateSupTransferShape(tx); code != "" {
 		return code, msg
 	}
@@ -641,15 +641,8 @@ func (s *Service) validateSupTransferTx(ctx context.Context, tx SupTransferTx, q
 	if !pubKeyOwnsAddress(tx.PubKeyEd25519, tx.From) {
 		return "address_pubkey_mismatch", "from does not match pubkey"
 	}
-	if tx.TimestampUnix <= 0 {
-		return "invalid_timestamp", "timestamp required"
-	}
-	now := time.Now().Unix()
-	if tx.TimestampUnix < now-86400 {
-		return "tx_too_old", "tx too old"
-	}
-	if tx.TimestampUnix > now+3600 {
-		return "tx_too_far_in_future", "tx too far in future"
+	if code, msg := transferTimestampWindow(tx.TimestampUnix, asOf); code != "" {
+		return code, msg
 	}
 	var bal, nonce uint64
 	err = q.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0), COALESCE(sup_next_nonce,0) FROM accounts WHERE address=?`, tx.From).
@@ -673,7 +666,7 @@ func (s *Service) validateSupTransferTx(ctx context.Context, tx SupTransferTx, q
 func (s *Service) SubmitSupTransferTx(ctx context.Context, tx SupTransferTx) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	code, msg := s.validateSupTransferTx(ctx, tx, s.db)
+	code, msg := s.validateSupTransferTx(ctx, tx, s.db, time.Now().Unix())
 	if code == "" {
 		code, msg = s.checkTxChainIDNextQ(ctx, s.db, tx.ChainID)
 	}
@@ -745,7 +738,7 @@ func (s *Service) SupTransferPool(ctx context.Context, limit int) ([]TransferSta
 	return out, rows.Err()
 }
 
-func (s *Service) applyPendingSupTransfers(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string) error {
+func (s *Service) applyPendingSupTransfers(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, asOf int64) error {
 	rows, err := txq.QueryContext(ctx,
 		`SELECT tx_hash, tx_json, received_at FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, DefaultSUPTransferMaxBatch)
 	if err != nil {
@@ -769,7 +762,7 @@ func (s *Service) applyPendingSupTransfers(ctx context.Context, txq queryRowExec
 		return err
 	}
 	for _, item := range pool {
-		if _, err := s.applySupTransferItem(ctx, txq, blockIndex, blockHash, item); err != nil {
+		if _, err := s.applySupTransferItem(ctx, txq, blockIndex, blockHash, item, asOf); err != nil {
 			return err
 		}
 	}
@@ -787,9 +780,9 @@ type pendingSup struct {
 // (balance_sup_units / sup_next_nonce), credits the recipient (skipping a self-send so it cannot mint)
 // and the dev fee, moves the SUP burn counter, writes history, binds the pubkey, deletes the pool row,
 // and returns true. Behaviour is identical to the inline loop it replaced.
-func (s *Service) applySupTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingSup) (bool, error) {
+func (s *Service) applySupTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingSup, asOf int64) (bool, error) {
 	devAddr := DevFeeAddress
-	code, _ := s.validateSupTransferTx(ctx, item.tx, txq)
+	code, _ := s.validateSupTransferTx(ctx, item.tx, txq, asOf)
 	if code == "" {
 		code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
 	}

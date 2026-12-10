@@ -511,7 +511,7 @@ func (s *Service) BurnHMSForService(ctx context.Context, from string, amountUnit
 	return "", nil
 }
 
-func (s *Service) validateHmsTransferTx(ctx context.Context, tx HmsTransferTx, q queryRowExecContext) (string, string) {
+func (s *Service) validateHmsTransferTx(ctx context.Context, tx HmsTransferTx, q queryRowExecContext, asOf int64) (string, string) {
 	if code, msg := ValidateHmsTransferShape(tx); code != "" {
 		return code, msg
 	}
@@ -540,15 +540,8 @@ func (s *Service) validateHmsTransferTx(ctx context.Context, tx HmsTransferTx, q
 	if !pubKeyOwnsAddress(tx.PubKeyEd25519, tx.From) {
 		return "address_pubkey_mismatch", "from does not match pubkey"
 	}
-	if tx.TimestampUnix <= 0 {
-		return "invalid_timestamp", "timestamp required"
-	}
-	now := time.Now().Unix()
-	if tx.TimestampUnix < now-86400 {
-		return "tx_too_old", "tx too old"
-	}
-	if tx.TimestampUnix > now+3600 {
-		return "tx_too_far_in_future", "tx too far in future"
+	if code, msg := transferTimestampWindow(tx.TimestampUnix, asOf); code != "" {
+		return code, msg
 	}
 	var bal, nonce uint64
 	err = q.QueryRowContext(ctx, `SELECT COALESCE(balance_hms_units,0), COALESCE(hms_next_nonce,0) FROM accounts WHERE address=?`, tx.From).
@@ -572,7 +565,7 @@ func (s *Service) validateHmsTransferTx(ctx context.Context, tx HmsTransferTx, q
 func (s *Service) SubmitHmsTransferTx(ctx context.Context, tx HmsTransferTx) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	code, msg := s.validateHmsTransferTx(ctx, tx, s.db)
+	code, msg := s.validateHmsTransferTx(ctx, tx, s.db, time.Now().Unix())
 	if code == "" {
 		code, msg = s.checkTxChainIDNextQ(ctx, s.db, tx.ChainID)
 	}
@@ -621,7 +614,7 @@ func (s *Service) SubmitHmsTransferTx(ctx context.Context, tx HmsTransferTx) (st
 	return txHash, "pending", nil
 }
 
-func (s *Service) applyPendingHmsTransfers(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string) error {
+func (s *Service) applyPendingHmsTransfers(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, asOf int64) error {
 	treasury, err := s.hmsTreasuryAddress(ctx, txq)
 	if err != nil {
 		return nil
@@ -650,7 +643,7 @@ func (s *Service) applyPendingHmsTransfers(ctx context.Context, txq queryRowExec
 		return err
 	}
 	for _, it := range pool {
-		if _, err := s.applyHmsTransferItem(ctx, txq, blockIndex, blockHash, it, treasury); err != nil {
+		if _, err := s.applyHmsTransferItem(ctx, txq, blockIndex, blockHash, it, treasury, asOf); err != nil {
 			return err
 		}
 	}
@@ -670,8 +663,8 @@ type pendingHms struct {
 // recipient (skipping a self-send so it cannot mint) and the treasury fee, moves the burn counter,
 // writes history, binds the pubkey, deletes the pool row, and returns true. Behaviour is identical
 // to the inline loop it replaced.
-func (s *Service) applyHmsTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingHms, treasury string) (bool, error) {
-	code, _ := s.validateHmsTransferTx(ctx, item.tx, txq)
+func (s *Service) applyHmsTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingHms, treasury string, asOf int64) (bool, error) {
+	code, _ := s.validateHmsTransferTx(ctx, item.tx, txq, asOf)
 	if code == "" {
 		code, _ = checkTxChainID(blockIndex, item.tx.ChainID)
 	}

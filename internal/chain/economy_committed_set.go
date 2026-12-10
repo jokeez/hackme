@@ -450,7 +450,7 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 			if err != nil {
 				return err
 			}
-			if _, err := s.applyTransferItem(ctx, tx, b.Index, b.Hash, pendingTransfer{hash: h, tx: txv}, walletAddr, devAddr); err != nil {
+			if _, err := s.applyTransferItem(ctx, tx, b.Index, b.Hash, pendingTransfer{hash: h, tx: txv}, walletAddr, devAddr, b.Timestamp); err != nil {
 				return err
 			}
 			continue
@@ -479,7 +479,7 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 				hmsTreasuryLoaded = true
 			}
 			// applyHmsTransferItem manages its own hms_tx_pool row (same as the HMC transfer path).
-			if _, err := s.applyHmsTransferItem(ctx, tx, b.Index, b.Hash, pendingHms{hash: h, tx: txv}, hmsTreasury); err != nil {
+			if _, err := s.applyHmsTransferItem(ctx, tx, b.Index, b.Hash, pendingHms{hash: h, tx: txv}, hmsTreasury, b.Timestamp); err != nil {
 				return err
 			}
 			continue
@@ -494,7 +494,7 @@ func (s *Service) applyCommittedBlockTxs(ctx context.Context, tx *sql.Tx, b *blo
 				return err
 			}
 			// applySupTransferItem manages its own sup_tx_pool row (same as the HMC transfer path).
-			if _, err := s.applySupTransferItem(ctx, tx, b.Index, b.Hash, pendingSup{hash: h, tx: txv}); err != nil {
+			if _, err := s.applySupTransferItem(ctx, tx, b.Index, b.Hash, pendingSup{hash: h, tx: txv}, b.Timestamp); err != nil {
 				return err
 			}
 			continue

@@ -267,16 +267,16 @@ func (s *Service) ImportPoHBlock(ctx context.Context, b *block.Block) error {
 		if err := s.applyCommittedBlockTxs(ctx, tx, b); err != nil {
 			return err
 		}
-	} else if err := s.applyPendingTransfers(ctx, tx, b.Index, b.Hash); err != nil {
+	} else if err := s.applyPendingTransfers(ctx, tx, b.Index, b.Hash, b.Timestamp); err != nil {
 		return err
 	}
 	// HMS and SUP transfers arrive in the committed set at/above the tx-set activation height; drain
 	// their local pools only below it.
 	if !TxSetActiveForIndex(b.Index) {
-		if err := s.applyPendingSupTransfers(ctx, tx, b.Index, b.Hash); err != nil {
+		if err := s.applyPendingSupTransfers(ctx, tx, b.Index, b.Hash, b.Timestamp); err != nil {
 			return err
 		}
-		if err := s.applyPendingHmsTransfers(ctx, tx, b.Index, b.Hash); err != nil {
+		if err := s.applyPendingHmsTransfers(ctx, tx, b.Index, b.Hash, b.Timestamp); err != nil {
 			return err
 		}
 	}

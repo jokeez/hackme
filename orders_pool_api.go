@@ -224,7 +224,7 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	// and overspend the cap. Keyed by the presented proof key, so only the same signer
 	// contends. Taken before the proof check and held by defer through recordDelegateUse.
 	presentedPub, _, _ := ordersPoolOwnerProofFromRequest(r)
-	unlockSigner := a.lockOrdersPoolDigSigner(presentedPub)
+	unlockSigner := a.lockOrdersPoolDig(owner, presentedPub)
 	defer unlockSigner()
 
 	// The owner proof is checked after the body is read, not before, because a delegate

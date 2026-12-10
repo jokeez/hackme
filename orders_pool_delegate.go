@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -126,31 +127,51 @@ func normalizeDelegatePubKey(s string) string {
 	return s
 }
 
-// lockOrdersPoolDigSigner serialises one signer's concurrent pool-order creates. The
-// delegate daily cap is a read (delegateSpentHMCLastDay) then, after the order is made, a
-// write (recordDelegateUse); without serialisation two parallel requests both read the
-// same spend, both pass the cap, and the leaked-delegate bound the cap promises is
-// exceeded. Keyed by the presented proof key, so only requests signing with the same key
-// contend — a single delegate's CI jobs, which are not high-rate. It also makes an
-// Idempotency-Key race create once and replay the rest. A non-delegate (short or absent)
-// key is a no-op. Returns the unlock to defer.
-func (a *app) lockOrdersPoolDigSigner(presentedPubHex string) func() {
-	key := normalizeDelegatePubKey(presentedPubHex)
-	if key == "" {
+// lockOrdersPoolDig serialises pool-order creates for one owner and one signer.
+// The delegate daily cap is a read then a later write; two requests with the same
+// key would both pass the cap. Idempotency is per owner, so two delegates of the
+// same owner must also take turns or one Idempotency-Key opens two paid campaigns.
+// Locks are taken in sorted key order. A wallet proof has no delegate key and
+// still locks the owner. Returns the unlock to defer.
+func (a *app) lockOrdersPoolDig(owner, presentedPubHex string) func() {
+	var keys []string
+	if o := chain.OrdersPrepaidNormalizeAddr(owner); o != "" {
+		keys = append(keys, "owner:"+o)
+	}
+	if p := normalizeDelegatePubKey(presentedPubHex); p != "" {
+		keys = append(keys, "pub:"+p)
+	}
+	if len(keys) == 0 {
 		return func() {}
 	}
+	sort.Strings(keys)
 	a.ordersPoolDelegateMu.Lock()
 	if a.ordersPoolDelegateLocks == nil {
 		a.ordersPoolDelegateLocks = make(map[string]*sync.Mutex)
 	}
-	mu := a.ordersPoolDelegateLocks[key]
-	if mu == nil {
-		mu = &sync.Mutex{}
-		a.ordersPoolDelegateLocks[key] = mu
+	mus := make([]*sync.Mutex, len(keys))
+	for i, key := range keys {
+		mu := a.ordersPoolDelegateLocks[key]
+		if mu == nil {
+			mu = &sync.Mutex{}
+			a.ordersPoolDelegateLocks[key] = mu
+		}
+		mus[i] = mu
 	}
 	a.ordersPoolDelegateMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
+	for _, mu := range mus {
+		mu.Lock()
+	}
+	return func() {
+		for i := len(mus) - 1; i >= 0; i-- {
+			mus[i].Unlock()
+		}
+	}
+}
+
+// lockOrdersPoolDigSigner is the single-key form used by the cap concurrency test.
+func (a *app) lockOrdersPoolDigSigner(presentedPubHex string) func() {
+	return a.lockOrdersPoolDig("", presentedPubHex)
 }
 
 // verifyOrdersPoolDigProof is requireOrdersPoolOwnerProof for the one operation a

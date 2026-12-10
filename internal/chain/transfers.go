@@ -189,20 +189,30 @@ func ValidateTransferShape(tx TransferTx) (code, msg string) {
 	if len(tx.Memo) > 256 {
 		return "invalid_memo", "memo too long"
 	}
-	if tx.TimestampUnix <= 0 {
+	return transferTimestampWindow(tx.TimestampUnix, time.Now().Unix())
+}
+
+// transferTimestampWindow is the admission window for a transfer timestamp.
+// Submit checks it against the wall clock. Apply checks it against the block
+// timestamp: a witness replaying a committed transfer days later must reach the
+// same include/reject the producer did, or the state root diverges.
+func transferTimestampWindow(txTs, asOf int64) (string, string) {
+	if txTs <= 0 {
 		return "invalid_timestamp", "timestamp required"
 	}
-	now := time.Now().Unix()
-	if tx.TimestampUnix < now-86400 {
+	if asOf <= 0 {
+		asOf = time.Now().Unix()
+	}
+	if txTs < asOf-86400 {
 		return "tx_too_old", "tx too old"
 	}
-	if tx.TimestampUnix > now+3600 {
+	if txTs > asOf+3600 {
 		return "tx_too_far_in_future", "tx too far in future"
 	}
 	return "", ""
 }
 
-func (s *Service) validateTransferTx(ctx context.Context, tx TransferTx, q queryRowContext) (string, string) {
+func (s *Service) validateTransferTx(ctx context.Context, tx TransferTx, q queryRowContext, asOf int64) (string, string) {
 	if tx.TxType != "transfer_v1" {
 		return "invalid_tx_type", "tx_type must be transfer_v1"
 	}
@@ -227,15 +237,8 @@ func (s *Service) validateTransferTx(ctx context.Context, tx TransferTx, q query
 	if len(tx.Memo) > 256 {
 		return "invalid_memo", "memo too long"
 	}
-	if tx.TimestampUnix <= 0 {
-		return "invalid_timestamp", "timestamp required"
-	}
-	now := time.Now().Unix()
-	if tx.TimestampUnix < now-86400 {
-		return "tx_too_old", "tx too old"
-	}
-	if tx.TimestampUnix > now+3600 {
-		return "tx_too_far_in_future", "tx too far in future"
+	if code, msg := transferTimestampWindow(tx.TimestampUnix, asOf); code != "" {
+		return code, msg
 	}
 	alg := strings.TrimSpace(strings.ToLower(tx.SigAlg))
 	if alg == "" {
@@ -283,7 +286,7 @@ func (s *Service) validateTransferTx(ctx context.Context, tx TransferTx, q query
 func (s *Service) SubmitTransferTx(ctx context.Context, tx TransferTx) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	code, msg := s.validateTransferTx(ctx, tx, s.db)
+	code, msg := s.validateTransferTx(ctx, tx, s.db, time.Now().Unix())
 	if code == "" {
 		code, msg = s.checkTxChainIDNextQ(ctx, s.db, tx.ChainID)
 	}
@@ -832,7 +835,7 @@ func (s *Service) loadPendingTransfers(ctx context.Context, limit int) ([]pendin
 // applier itself does not mint when a self-send reaches the balance write.
 var hmcApplyBypassValidate bool
 
-func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string) error {
+func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, asOf int64) error {
 	pool, err := s.loadPendingTransfers(ctx, DefaultTransferMaxBatch)
 	if err != nil {
 		return err
@@ -845,7 +848,7 @@ func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecCon
 	shadow := TxSetShadowEnabled()
 	var shadowApplied []pendingTransfer
 	for _, item := range pool {
-		applied, err := s.applyTransferItem(ctx, txq, blockIndex, blockHash, item, walletAddr, devAddr)
+		applied, err := s.applyTransferItem(ctx, txq, blockIndex, blockHash, item, walletAddr, devAddr, asOf)
 		if err != nil {
 			return err
 		}
@@ -867,10 +870,10 @@ func (s *Service) applyPendingTransfers(ctx context.Context, txq queryRowExecCon
 // the committed-set path (applyCommittedBlockTxs, at/above it), so both apply byte-identical
 // per-tx effects. The verdict is a deterministic function of prior state + the tx, so every node
 // reaches the same include/reject result.
-func (s *Service) applyTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingTransfer, walletAddr, devAddr string) (bool, error) {
+func (s *Service) applyTransferItem(ctx context.Context, txq queryRowExecContext, blockIndex uint64, blockHash string, item pendingTransfer, walletAddr, devAddr string, asOf int64) (bool, error) {
 	code := ""
 	if !hmcApplyBypassValidate {
-		code, _ = s.validateTransferTx(ctx, item.tx, txq)
+		code, _ = s.validateTransferTx(ctx, item.tx, txq, asOf)
 	}
 	if code == "" {
 		code, _ = checkTxChainID(blockIndex, item.tx.ChainID)

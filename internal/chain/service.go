@@ -1126,16 +1126,16 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		if err := s.applyCommittedBlockTxs(ctx, tx, b); err != nil {
 			return nil, err
 		}
-	} else if err := s.applyPendingTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+	} else if err := s.applyPendingTransfers(ctx, tx, nextIdx, b.Hash, b.Timestamp); err != nil {
 		return nil, err
 	}
 	// HMS and SUP transfers are carried in the committed set at/above the tx-set activation height;
 	// drain their local pools only below it.
 	if !TxSetActiveForIndex(nextIdx) {
-		if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+		if err := s.applyPendingSupTransfers(ctx, tx, nextIdx, b.Hash, b.Timestamp); err != nil {
 			return nil, err
 		}
-		if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash); err != nil {
+		if err := s.applyPendingHmsTransfers(ctx, tx, nextIdx, b.Hash, b.Timestamp); err != nil {
 			return nil, err
 		}
 	}

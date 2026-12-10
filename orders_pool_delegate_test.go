@@ -543,3 +543,39 @@ func TestDelegateCapHoldsUnderConcurrency(t *testing.T) {
 		t.Fatalf("recorded spend %.3f exceeds cap %.3f", final, cap)
 	}
 }
+
+// Two delegates of one owner share an Idempotency-Key. The lock must cover the
+// owner, not only each public key, or both creates pass the lookup.
+func TestOrdersPoolDigLockSerializesOwnerAcrossDelegates(t *testing.T) {
+	a := &app{}
+	const owner = "HMC-aaaaaaaaaaaaaaaa"
+	pubs := []string{
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+	}
+	var in, max int32
+	var wg sync.WaitGroup
+	for _, pub := range pubs {
+		wg.Add(1)
+		go func(pub string) {
+			defer wg.Done()
+			for n := 0; n < 30; n++ {
+				unlock := a.lockOrdersPoolDig(owner, pub)
+				cur := atomic.AddInt32(&in, 1)
+				for {
+					old := atomic.LoadInt32(&max)
+					if cur <= old || atomic.CompareAndSwapInt32(&max, old, cur) {
+						break
+					}
+				}
+				time.Sleep(time.Millisecond)
+				atomic.AddInt32(&in, -1)
+				unlock()
+			}
+		}(pub)
+	}
+	wg.Wait()
+	if max > 1 {
+		t.Fatalf("two delegates of one owner ran together (overlap %d)", max)
+	}
+}
