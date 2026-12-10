@@ -1117,7 +1117,7 @@
       "title": "Release 0.1.0-rc11o — analytics fix, PDF packs, full rebuild",
       "summary": "Production channel bumped to rc11o: embedded dashboard analytics (pool ON, Command node rigs, GPU telemetry for pool workers), five branded listing/legal PDFs on hackme.tech, MiningPoolStats marked live in docs. Windows installer, Linux tarball, and HackMe OS ISO rebuilt and verified.",
       "impact": "Miners see accurate Analytics tab (no pool off / empty rigs). CEX and partners get downloadable PDF packs. One version across installer, tarball, and USB ISO.",
-      "action": "Downloads: https://hackme.tech/downloads.html · Listing PDFs: https://hackme.tech/listing.html · Pool: https://miningpoolstats.app/coins/HMC",
+      "action": "Downloads: https://hackme.tech/downloads.html · Listing PDFs: https://hackme.tech/listing.html · Pool: https://hackme.tech/pool/coordinator/api/pool/stats",
       "tags": [
         "release",
         "mining",
@@ -1298,7 +1298,7 @@
       "title": "Official pool restored after VPS incident",
       "summary": "HackMe Official Pool is live again: node, coordinator, nginx, and worker settlement timers recovered. Public pool stats API is responding; /api/status latency optimized (fast tip cache, non-blocking coordinator lane).",
       "impact": "Miners can reconnect with confidence; MPS pool registration can proceed with stable stats endpoint.",
-      "action": "Pool stats: https://hackme.tech/pool/coordinator/api/pool/stats · Dashboard: https://hackme.tech/dashboard.html · MPS coin: https://miningpoolstats.app/coins/HMC",
+      "action": "Pool stats: https://hackme.tech/pool/coordinator/api/pool/stats · Dashboard: https://hackme.tech/dashboard.html",
       "tags": [
         "infrastructure",
         "mining",
@@ -1313,7 +1313,7 @@
       "title": "HMC listed on MiningPoolStats (coin page live)",
       "summary": "HackMe (HMC) is visible on MiningPoolStats. Pool operator registration submitted for HackMe Official Pool; hashrate will populate after MPS indexes our public stats API.",
       "impact": "Discoverability for solo miners and aggregators; SUP stays off MPS (utility coin, HMC-first listing policy).",
-      "action": "Coin: https://miningpoolstats.app/coins/HMC · Pool API: https://hackme.tech/pool/coordinator/api/pool/stats ·",
+      "action": "Pool API: https://hackme.tech/pool/coordinator/api/pool/stats",
       "tags": [
         "marketing",
         "mining",

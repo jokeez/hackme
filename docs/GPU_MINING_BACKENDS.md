@@ -152,9 +152,9 @@ tail -n 5 "$(ls -t logs/workerpoh-*.log | head -1)"
 curl -fsS http://127.0.0.1:18083/api/work/stats | jq .pool_hashrate_gh_s
 ```
 
-## MiningPoolStats / listing
+## Pool hashrate
 
-Pool API exposes `pool_hashrate_gh_s` from live worker submits. Use **CUDA on the main GPU rig** so listed hashrate reflects real contribution; MSK CPU worker stays on low OpenCL/CPU settings.
+Pool API exposes `pool_hashrate_gh_s` from live worker submits. Use **CUDA on the main GPU rig** so the published hashrate reflects real contribution; MSK CPU worker stays on low OpenCL/CPU settings. The public tracker is MiningBoard. miningpoolstats.app is closed.
 
 ## Multi-GPU fleet (one worker per card, up to 20)
 

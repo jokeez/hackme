@@ -41,7 +41,7 @@ cd /opt/hackme && MIN_SETTLE_SUP=0.01 bash scripts/ops/settle_worker_sup.sh
 
 ## Remaining (Phase D + utility)
 
-- MiningPoolStats / exchange outreach
+- Exchange outreach, when HMC itself has a market someone else can check
 - Orders audit discount in SUP (utility U.1)
 - Pool priority by SUP balance (utility U.2)
 - 30-day public emission chart page

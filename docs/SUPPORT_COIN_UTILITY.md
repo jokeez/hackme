@@ -45,7 +45,7 @@ SUP is designed for **exchange listing**: fixed policy, on-chain transfers, publ
 - Ticker: **SUP**
 - Pair readiness: on-chain `transfer_v1` same as HMC
 - Transparency: emission formula published on [hackme.tech/coins.html](https://hackme.tech/coins.html)
-- Companion to HMC on aggregators (MiningPoolStats: secondary ticker under same project)
+- Companion to HMC on aggregators. miningpoolstats.app is closed; do not cite it.
 
 ## Implementation phases
 

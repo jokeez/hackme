@@ -60,8 +60,7 @@ bash scripts/vast/local_dashboard_probe.sh <worker_id>
 
 ### Prod
 
-- https://hackme.tech/dashboard.html#mining  
-- https://miningpoolstats.app/coins/HMC  
+- https://hackme.tech/dashboard.html#mining
 
 ---
 
@@ -70,7 +69,7 @@ bash scripts/vast/local_dashboard_probe.sh <worker_id>
 | Check | API / UI |
 |-------|----------|
 | Difficulty `target_mod` | `/api/status`, mining KPI |
-| Pool GH/s | coordinator pool/stats, MPS |
+| Pool GH/s | coordinator pool/stats |
 | Work distribution | `/api/work/stats` workers list |
 | Blocks / lead miner | `/api/network/stats`, #chain |
 | Settlement path | accrual moves (longer runs) |
