@@ -61,6 +61,25 @@ func TestOwnerProofV2NonceSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestOwnerProofV2NonceStoreIsPerDatabase(t *testing.T) {
+	open := func() *sql.DB {
+		t.Helper()
+		db, err := sql.Open("sqlite", store.SQLiteDSN(filepath.Join(t.TempDir(), "nonce.db")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+	const nonce = "0123456789abcdef0123456789abcdef"
+	if !(&app{db: open()}).consumeOrdersPoolProofNonce(nonce) {
+		t.Fatal("first database must accept the nonce")
+	}
+	if !(&app{db: open()}).consumeOrdersPoolProofNonce(nonce) {
+		t.Fatal("a second database must not treat the nonce as already spent")
+	}
+}
+
 func TestOwnerProofV2NonceIsSingleUse(t *testing.T) {
 	a, _ := v2ProofApp(t)
 	const nonce = "0123456789abcdef0123456789abcdef"

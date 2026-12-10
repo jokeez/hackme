@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -27,10 +28,14 @@ const (
 	ordersPoolOwnerNonceMaxHex = 128
 )
 
-// ordersProofNonceSchemaOnce creates the durable nonce table on first use. The
-// in-memory map dies with the process; a restart inside the 300s window would
-// otherwise accept a proof that was already spent.
-var ordersProofNonceSchemaOnce sync.Once
+// ordersProofNonceSchemaDB is the database that already has the nonce table.
+// One process can open many databases (tests, and a restarted app is a new
+// file). A process-wide once would skip CREATE on the next file and then
+// treat every proof as a replay.
+var (
+	ordersProofNonceSchemaMu sync.Mutex
+	ordersProofNonceSchemaDB *sql.DB
+)
 
 // ordersOwnerProofRequireV2 rejects legacy v1 proofs when
 // ORDERS_OWNER_PROOF_REQUIRE_V2 is set truthy. Default off, so deploying v2 changes
@@ -227,17 +232,18 @@ func (a *app) consumeOrdersPoolProofNonce(nonce string) bool {
 // persistOrdersPoolProofNonce records the nonce in SQLite. False means it was
 // already spent or the write failed; either way the proof must not be accepted.
 func (a *app) persistOrdersPoolProofNonce(nonce string, now, exp int64) bool {
-	var schemaErr error
-	ordersProofNonceSchemaOnce.Do(func() {
-		_, schemaErr = a.db.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce (
+	ordersProofNonceSchemaMu.Lock()
+	if ordersProofNonceSchemaDB != a.db {
+		if _, err := a.db.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce (
 			nonce TEXT PRIMARY KEY,
 			expires_at INTEGER NOT NULL
-		)`)
-	})
-	if schemaErr != nil {
-		ordersProofNonceSchemaOnce = sync.Once{}
-		return false
+		)`); err != nil {
+			ordersProofNonceSchemaMu.Unlock()
+			return false
+		}
+		ordersProofNonceSchemaDB = a.db
 	}
+	ordersProofNonceSchemaMu.Unlock()
 	if _, err := a.db.Exec(`DELETE FROM orders_owner_proof_nonce WHERE expires_at <= ?`, now); err != nil {
 		return false
 	}

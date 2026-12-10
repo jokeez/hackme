@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"hackme/internal/block"
 )
@@ -40,10 +39,12 @@ func TestApplyCommittedBlockTxsMixed(t *testing.T) {
 	_ = svc.upsertMetaUint(ctx, svc.db, metaTotalMintedUnits, minted+fundS)
 	_ = svc.upsertMetaFloat(ctx, svc.db, metaTotalMintedHMC, UnitsToHMC(minted+fundS))
 
-	// Build the HMC transfer (tier 1).
+	// Build the HMC transfer (tier 1). Apply judges the timestamp against the
+	// block, so the transfer has to sit inside that block's window.
+	const blockTime = int64(1_700_000_000)
 	transfer := TransferTx{
 		TxType: "transfer_v1", From: addrS, To: addrR, AmountUnits: 500_000,
-		FeeUnits: DefaultTransferMinFee, Nonce: 0, TimestampUnix: time.Now().Unix(),
+		FeeUnits: DefaultTransferMinFee, Nonce: 0, TimestampUnix: blockTime,
 		PubKeyEd25519: hex.EncodeToString(pubS),
 	}
 	transfer = signTransfer(t, transfer, privS)
@@ -69,7 +70,6 @@ func TestApplyCommittedBlockTxsMixed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const blockTime = int64(1_700_000_000)
 	b := &block.Block{Index: 5, Hash: "hash-mix", Timestamp: blockTime, TxSet: encoded, TxSetRoot: root}
 
 	dbtx, _ := svc.db.BeginTx(ctx, nil)
