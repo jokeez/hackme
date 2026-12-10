@@ -165,6 +165,20 @@ func escapeFormatPercent(s string) string {
 // The stored command names the coordinator's own artifact directory, which the
 // customer cannot reach and should not be shown — it is our server layout. The
 // file name is the part that matters, so paths collapse to it.
+// localiseArtifactPath collapses a stored artifact path to its file name.
+// WriteInput returns an absolute path under data/fuzz-artifacts. The repro
+// command was already collapsed; this line was still printing the server layout.
+func localiseArtifactPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if base, ok := customerArtifactPath(p); ok {
+		return base
+	}
+	return p
+}
+
 func localiseRepro(cmd string) string {
 	var out []string
 	for _, tok := range strings.Fields(cmd) {

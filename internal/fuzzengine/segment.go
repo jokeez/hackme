@@ -2,6 +2,8 @@ package fuzzengine
 
 import (
 	"context"
+	"os"
+	"strconv"
 	"strings"
 )
 
@@ -14,6 +16,26 @@ const (
 
 // MaxExecPerUnitHardCeil is the absolute upper bound for exec_per_unit (pool override clamp).
 func MaxExecPerUnitHardCeil() int { return maxExecPerUnitHardCeil }
+
+// poolExecCapDefault is the hub clamp for distributed Dig. Override with
+// HACKME_POOL_EXEC_PER_UNIT_CAP. Local (non-pool) runs keep ExecPerUnit.
+const poolExecCapDefault = 64
+
+// PoolExecCap is the distributed-pool exec/unit clamp (default 64).
+func PoolExecCap() int {
+	v := strings.TrimSpace(os.Getenv("HACKME_POOL_EXEC_PER_UNIT_CAP"))
+	if v == "" {
+		return poolExecCapDefault
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return poolExecCapDefault
+	}
+	if n > maxExecPerUnitHardCeil {
+		return maxExecPerUnitHardCeil
+	}
+	return n
+}
 
 // CoverageKind describes how corpus scheduling buckets inputs (honest product copy).
 func CoverageKind(cfg map[string]any) string {

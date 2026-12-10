@@ -397,6 +397,126 @@ func TestCustomerReproLocalisesServerPath(t *testing.T) {
 	}
 }
 
+func TestRenderPaidDigReportsMatchTheRun(t *testing.T) {
+	t.Setenv("HACKME_POOL_EXEC_PER_UNIT_CAP", "")
+	t.Setenv("HACKME_POOL_HYGIENE_SEGMENT_PROVE", "")
+	t.Setenv("HACKME_POOL_REPLAY_SAMPLE_PCT", "")
+	t.Setenv("HACKME_POOL_REPLAY_SAMPLE_PCT_DEEP", "")
+	t.Setenv("HACKME_WORKER_RESEARCH_SLOT", "")
+	t.Setenv("HACKME_WORKER_RESEARCH_SLOT_DIG", "")
+	t.Setenv("HACKME_WORKER_RESEARCH_WINDOW_SEC", "")
+
+	deep := map[string]any{
+		"pool_distributed":  true,
+		"dig_package":       "deep",
+		"depth_tier":        "bytes_corpus",
+		"budget_hmc":        20.0,
+		"exec_per_unit":     512,
+		"guard_pack":        "secrets",
+		"dig_depth_profile": "Dig · Deep · tier=bytes_corpus · pack=secrets · exec/unit=512",
+	}
+	audit := map[string]any{
+		"pool_distributed":  true,
+		"dig_package":       "audit",
+		"depth_tier":        "wasm_native",
+		"budget_hmc":        5.0,
+		"exec_per_unit":     256,
+		"guard_pack":        "filter_utf8",
+		"dig_depth_profile": "Dig · Audit · tier=wasm_native · pack=filter_utf8 · exec/unit=256",
+	}
+	deepHTML := renderPaidDigReport(deep)
+	auditHTML := renderPaidDigReport(audit)
+
+	for _, want := range []string{
+		"exec/unit=64",
+		"prove=full segment",
+		"lf_budget=off",
+		"exec=64/512 (cap 64)",
+	} {
+		if !strings.Contains(deepHTML, want) {
+			t.Fatalf("deep report missing %q", want)
+		}
+	}
+	for _, bad := range []string{"exec/unit=512", "sample=40%", "sample=5%", "lf_budget=45"} {
+		if strings.Contains(deepHTML, bad) {
+			t.Fatalf("deep report still says %q", bad)
+		}
+	}
+	for _, want := range []string{
+		"exec/unit=64",
+		"prove=full segment",
+		"lf_budget=off",
+		"exec=64/256 (cap 64)",
+	} {
+		if !strings.Contains(auditHTML, want) {
+			t.Fatalf("audit report missing %q", want)
+		}
+	}
+	for _, bad := range []string{"exec/unit=256", "sample=5%", "sample=40%", "lf_budget=45"} {
+		if strings.Contains(auditHTML, bad) {
+			t.Fatalf("audit report still says %q", bad)
+		}
+	}
+}
+
+func renderPaidDigReport(cfg map[string]any) string {
+	card := buildDigDepthCard(cfg)
+	profile := toString(card["depth_profile"])
+	return renderFuzzReportHTML(map[string]any{
+		"report_version": "fuzz_report_v2",
+		"verdict":        "clean",
+		"human_summary":  buildDigHumanSummary(cfg, 128, 4, 2, 0, 0),
+		"campaign": fuzzCampaign{
+			ID: "paid-dig", Title: "Paid", CampaignType: "property", Status: "completed", BudgetRuns: 64,
+		},
+		"dig_depth": card,
+		"gate":      map[string]any{"pass": true, "reasons": []string{"ok"}},
+		"security_summary": map[string]any{
+			"runs_done": 128, "coverage_edges": 4, "coverage_paths": 2,
+		},
+		"verdict_card":  map[string]any{"lines": []string{"Runs: 128"}},
+		"fuzz_engine":   map[string]any{"dig_depth_profile": profile},
+		"baseline_diff": stubBaselineDiff("none"),
+	})
+}
+
+func TestReportArtifactDropsServerPath(t *testing.T) {
+	raw := "/home/kapa/Desktop/hackme/data/fuzz-artifacts/camp-x/abc123.input"
+	issue := toProductTopIssue(fuzzFinding{
+		ID: "f1", FindingType: "crash", Severity: "critical", Title: "trap",
+		ReproCmd:    "go run ./tools/check_repro -wasm " + raw,
+		Artifact:    raw,
+		InputSHA256: "abc",
+		Detail:      map[string]any{"input_hex": "01"},
+	})
+	if issue.Artifact != "./abc123.input" {
+		t.Fatalf("artifact=%q", issue.Artifact)
+	}
+	if strings.Contains(issue.ReproCmd, "/home/") || strings.Contains(issue.Repro.Command, "fuzz-artifacts") {
+		t.Fatalf("repro=%q", issue.ReproCmd)
+	}
+	shown := issue
+	shown.Artifact = raw
+	htmlOut := renderFuzzReportHTML(map[string]any{
+		"report_version": "fuzz_report_v2",
+		"verdict":        "fail_critical",
+		"human_summary":  "1 crash",
+		"campaign": fuzzCampaign{
+			ID: "camp-1", Title: "T", CampaignType: "property", Status: "completed",
+		},
+		"gate":             map[string]any{"pass": false, "reasons": []string{"crash"}},
+		"security_summary": map[string]any{},
+		"top_issues":       []fuzzProductTopIssue{shown},
+		"baseline_diff":    stubBaselineDiff("none"),
+	})
+	if strings.Contains(htmlOut, "/home/") || strings.Contains(htmlOut, "fuzz-artifacts") {
+		t.Fatal("server path reached the rendered report")
+	}
+	if !strings.Contains(htmlOut, "./abc123.input") {
+		t.Fatal("artifact file name missing from report")
+	}
+}
+
 func TestCustomerReproStaysAGapWithoutInput(t *testing.T) {
 	repro := buildFindingRepro(fuzzFinding{FindingType: "crash", Severity: "critical"})
 	if repro.Ready || repro.Command != "" || repro.Gap == "" {

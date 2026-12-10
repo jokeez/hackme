@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -137,7 +138,7 @@ func buildFindingRepro(f fuzzFinding) fuzzReproBlock {
 	if cmd == "" {
 		cmd = localiseRepro(customerReproCommand(inHex, inN))
 	}
-	art := strings.TrimSpace(f.Artifact)
+	art := localiseArtifactPath(f.Artifact)
 	ready := cmd != "" && (inSHA != "" || inHex != "" || inN != "")
 	gap := ""
 	if fuzzengine.IsCrashClass(f.FindingType) && !ready {
@@ -219,7 +220,7 @@ func toProductTopIssue(f fuzzFinding) fuzzProductTopIssue {
 		Title:            fuzzengine.RedactSensitiveString(f.Title),
 		Impact:           severityImpact(f.Severity),
 		ReproCmd:         repro.Command,
-		Artifact:         f.Artifact,
+		Artifact:         localiseArtifactPath(f.Artifact),
 		InputSHA256:      f.InputSHA256,
 		TriageClass:      triage.Class,
 		TriageNote:       triage.Note,
@@ -492,14 +493,38 @@ func buildHumanSummaryLine(runsDone, edges, paths, crashCount, criticalCrash int
 
 func buildDigHumanSummary(cfg map[string]any, runsDone, edges, paths, crashCount, criticalCrash int) string {
 	base := buildHumanSummaryLine(runsDone, edges, paths, crashCount, criticalCrash)
-	profile := strings.TrimSpace(cfgString(cfg, "dig_depth_profile"))
-	if profile == "" {
-		profile = fuzzingcli.DigDepthProfile(cfg, fuzzingcli.DigPackageFromDepthTier(fuzzengine.ParseDepthTier(cfg)), cfgString(cfg, "guard_pack"))
-	}
+	profile := honestDigDepthProfile(cfg)
 	if profile != "" {
 		return base + " · " + profile
 	}
 	return base
+}
+
+// execUnitToken matches the exec/unit clause stamped into dig_depth_profile.
+// Campaigns store the package depth (Deep is 512). The hub runs PoolExecCap.
+var execUnitToken = regexp.MustCompile(`exec/unit=\d+`)
+
+// honestDigDepthProfile is the depth line a customer should read. A stored
+// profile keeps its pack and mutator clauses, but exec/unit is rewritten to
+// the exec count the hub actually scheduled.
+func honestDigDepthProfile(cfg map[string]any) string {
+	profile := strings.TrimSpace(cfgString(cfg, "dig_depth_profile"))
+	if profile == "" {
+		pkg := fuzzingcli.DigPackageFromDepthTier(fuzzengine.ParseDepthTier(cfg))
+		if p := strings.TrimSpace(strings.ToLower(cfgString(cfg, "dig_package"))); p != "" {
+			pkg = p
+		}
+		profile = fuzzingcli.DigDepthProfile(cfg, pkg, cfgString(cfg, "guard_pack"))
+	}
+	eff := poolfuzz.DigPoolExecTruth(cfg).Effective
+	if eff <= 0 || profile == "" {
+		return profile
+	}
+	repl := "exec/unit=" + strconv.Itoa(eff)
+	if execUnitToken.MatchString(profile) {
+		return execUnitToken.ReplaceAllString(profile, repl)
+	}
+	return profile + " · " + repl
 }
 
 func cfgString(cfg map[string]any, key string) string {
@@ -529,7 +554,7 @@ func buildDigDepthCard(cfg map[string]any) map[string]any {
 		"package_key":           pkg,
 		"product_mode":          honesty.ProductMode,
 		"guard_pack":            pack,
-		"depth_profile":         cfgString(cfg, "dig_depth_profile"),
+		"depth_profile":         honestDigDepthProfile(cfg),
 		"mutator_profile":       cfgString(cfg, "dig_mutator_profile"),
 		"power_mut_cap":         fuzzengine.PowerMutCap(cfg),
 		"mutation_rounds":       fuzzengine.MutationRounds(cfg),
@@ -541,6 +566,7 @@ func buildDigDepthCard(cfg map[string]any) map[string]any {
 		"coverage_kind":         fuzzengine.CoverageKind(cfg),
 		"replay_policy":         honesty.ReplayPolicy,
 		"replay_sample_pct":     honesty.ReplaySamplePct,
+		"clean_prove":           honesty.CleanProve,
 		"lf_budget_sec":         honesty.LFBudgetSec,
 		"exec_configured":       honesty.ExecConfigured,
 		"exec_effective":        honesty.ExecEffective,

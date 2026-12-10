@@ -16,6 +16,7 @@ type SKUHonesty struct {
 	DepthTier        string `json:"depth_tier,omitempty"`
 	ReplayPolicy     string `json:"replay_policy"` // sampled | full | hygiene_allowed
 	ReplaySamplePct  int    `json:"replay_sample_pct"`
+	CleanProve       string `json:"clean_prove,omitempty"` // full_segment when every multi-exec CLEAN is segment-proved
 	LFBudgetSec      int    `json:"lf_budget_sec"`
 	SeedsMerged      bool   `json:"seeds_merged"`
 	SeedsMergedN     int    `json:"seeds_merged_count"`
@@ -101,6 +102,19 @@ func BuildDigSKUHonesty(cfg map[string]any, execConfigured, execEffective, hubCa
 	} else if samplePct > 0 {
 		policy = "sampled"
 	}
+	proveExec := execEffective
+	if proveExec <= 0 {
+		proveExec = execConfigured
+	}
+	fullProve := digCleanFullProve(cfg, pkg, proveExec)
+	cleanProve := ""
+	if fullProve {
+		// The sample percentage still labels an internal branch, but the other
+		// branch segment-proves the same CLEAN submits. The customer saw a prove.
+		policy = "full"
+		cleanProve = "full_segment"
+		samplePct = 0
+	}
 	seedsN := intFromCfg(cfg, "dig_external_seeds_merged")
 	researchN := intFromCfg(cfg, "dig_research_seeds_fed")
 	out := SKUHonesty{
@@ -109,7 +123,8 @@ func BuildDigSKUHonesty(cfg map[string]any, execConfigured, execEffective, hubCa
 		DepthTier:        string(fuzzengine.ParseDepthTier(cfg)),
 		ReplayPolicy:     policy,
 		ReplaySamplePct:  samplePct,
-		LFBudgetSec:      envIntDefault("HACKME_WORKER_RESEARCH_WINDOW_SEC", 45),
+		CleanProve:       cleanProve,
+		LFBudgetSec:      digResearchLFBudgetSec(),
 		SeedsMerged:      seedsN > 0,
 		SeedsMergedN:     seedsN,
 		SeedFromResearch: researchN > 0,
@@ -119,7 +134,13 @@ func BuildDigSKUHonesty(cfg map[string]any, execConfigured, execEffective, hubCa
 		CappedOnPool:     capped,
 		PromiseNote:      skuPromiseNote,
 	}
-	if mode == "smoke" {
+	if fullProve {
+		if mode == "smoke" {
+			out.HonestyNote = "Paid Dig: every multi-exec CLEAN submit is segment-proved on the hub, not a replay sample. Customer Dig does not run a libFuzzer window."
+		} else {
+			out.HonestyNote = "Deep Dig: every multi-exec CLEAN submit is segment-proved on the hub, not a replay sample. Customer Dig does not run a libFuzzer window. Still not a CVE warranty."
+		}
+	} else if mode == "smoke" {
 		out.HonestyNote = "Smoke Dig: distributed smoke + attested report; external seed merge off by default; CLEAN uses floor+canary+sampled replay (not full OSS-Fuzz depth)."
 	} else {
 		out.HonestyNote = "Deep Dig: paid depth — seed merge enabled, higher replay sample, longer budgets; still not a CVE warranty."
@@ -128,6 +149,79 @@ func BuildDigSKUHonesty(cfg map[string]any, execConfigured, execEffective, hubCa
 		out.HonestyNote += " Hub pool exec_per_unit is capped vs local package depth."
 	}
 	return out
+}
+
+// digCleanFullProve mirrors poolfuzz hygieneSegmentProveApplies for the report.
+// Default auto: deep, and any campaign with budget_hmc > 0, full-proves every
+// multi-exec CLEAN submit. An explicit HACKME_POOL_HYGIENE_SEGMENT_PROVE off
+// is the only rollback. This does not change the prove.
+func digCleanFullProve(cfg map[string]any, pkg string, execPer int) bool {
+	if execPer <= 1 {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("HACKME_POOL_HYGIENE_SEGMENT_PROVE"))) {
+	case "0", "false", "no", "off":
+		return false
+	case "1", "true", "yes", "on":
+		return true
+	}
+	if pkg == "deep" || pkg == "enterprise" {
+		return true
+	}
+	return digBudgetHMC(cfg) > 0
+}
+
+func digBudgetHMC(cfg map[string]any) float64 {
+	if cfg == nil {
+		return 0
+	}
+	switch x := cfg["budget_hmc"].(type) {
+	case float64:
+		return x
+	case int:
+		return float64(x)
+	default:
+		return 0
+	}
+}
+
+// digResearchLFBudgetSec is the libFuzzer window customer Dig actually runs.
+// The research slot is hunt-only unless HACKME_WORKER_RESEARCH_SLOT_DIG is set.
+// The window matches ResearchSlotFromEnv (default 30, clamp 5–120), not a
+// separate default.
+func digResearchLFBudgetSec() int {
+	if !envOn(os.Getenv("HACKME_WORKER_RESEARCH_SLOT_DIG")) {
+		return 0
+	}
+	if v := strings.TrimSpace(os.Getenv("HACKME_WORKER_RESEARCH_SLOT")); v != "" && envOff(v) {
+		return 0
+	}
+	sec := envIntDefault("HACKME_WORKER_RESEARCH_WINDOW_SEC", 30)
+	if sec < 5 {
+		sec = 5
+	}
+	if sec > 120 {
+		sec = 120
+	}
+	return sec
+}
+
+func envOn(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func envOff(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "0", "false", "no", "off":
+		return true
+	default:
+		return false
+	}
 }
 
 // BuildHuntSKUHonesty documents Hunt campaign SKU truth for reports/API.

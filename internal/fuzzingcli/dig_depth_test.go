@@ -113,6 +113,26 @@ func TestDigDepthProfile(t *testing.T) {
 	}
 }
 
+func TestDigDepthProfilePoolPrintsHubCap(t *testing.T) {
+	t.Setenv("HACKME_POOL_EXEC_PER_UNIT_CAP", "")
+	cfg := map[string]any{
+		"pool_distributed": true,
+		"depth_tier":       "bytes_corpus",
+		"exec_per_unit":    512,
+	}
+	got := DigDepthProfile(cfg, "deep", "secrets")
+	if !strings.Contains(got, "exec/unit=64") || strings.Contains(got, "exec/unit=512") {
+		t.Fatalf("pool profile=%q", got)
+	}
+	local := DigDepthProfile(map[string]any{
+		"depth_tier":    "bytes_corpus",
+		"exec_per_unit": 512,
+	}, "deep", "")
+	if !strings.Contains(local, "exec/unit=512") {
+		t.Fatalf("local profile=%q", local)
+	}
+}
+
 func TestApplyDigGPUMutatorsWiresSegmentPath(t *testing.T) {
 	off := map[string]any{
 		"input_mode":      "bytes",

@@ -553,8 +553,8 @@ func renderFuzzReproSection(report map[string]any) string {
 			inputLine += fmt.Sprintf(`<p class="muted">input: <code>%s</code></p>`, html.EscapeString(i.Repro.InputN))
 		}
 		art := ""
-		if strings.TrimSpace(i.Artifact) != "" {
-			art = fmt.Sprintf(`<p class="muted">Artifact: <code>%s</code></p>`, html.EscapeString(i.Artifact))
+		if path := localiseArtifactPath(i.Artifact); path != "" {
+			art = fmt.Sprintf(`<p class="muted">Artifact: <code>%s</code></p>`, html.EscapeString(path))
 		}
 		cmdHTML := html.EscapeString(cmd)
 		if cmdHTML == "" {
@@ -628,14 +628,21 @@ func renderDigDepthBlock(report map[string]any) string {
 	if promise == "" {
 		promise = html.EscapeString(toString(m["honesty_note"]))
 	}
+	prove := "sample=" + html.EscapeString(toString(m["replay_sample_pct"])) + "%"
+	if toString(m["clean_prove"]) == "full_segment" {
+		prove = "prove=full segment"
+	}
+	lfRaw := strings.TrimSpace(toString(m["lf_budget_sec"]))
+	lf := "lf_budget=" + html.EscapeString(lfRaw) + "s"
+	if lfRaw == "" || lfRaw == "0" {
+		lf = "lf_budget=off"
+	}
 	return fmt.Sprintf(`<div class="card"><p class="lbl">SKU · depth honesty</p>
 <p><strong>%s</strong> · mode <code>%s</code> · pack <code>%s</code></p>
 <p class="muted">%s</p>
-<p class="muted">replay=%s · sample=%s%% · lf_budget=%ss · seeds_merged=%s · exec=%s/%s (cap %s) · coverage=%s</p>
+<p class="muted">replay=%s · %s · %s · seeds_merged=%s · exec=%s/%s (cap %s) · coverage=%s</p>
 <p class="muted">%s</p></div>`,
-		pkg, mode, pack, profile, replay,
-		html.EscapeString(toString(m["replay_sample_pct"])),
-		html.EscapeString(toString(m["lf_budget_sec"])),
+		pkg, mode, pack, profile, replay, prove, lf,
 		html.EscapeString(toString(m["seeds_merged"])),
 		html.EscapeString(toString(m["exec_effective"])),
 		html.EscapeString(toString(m["exec_configured"])),

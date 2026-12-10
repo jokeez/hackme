@@ -177,7 +177,7 @@ func DigDepthProfile(cfg map[string]any, pkgName, packID string) string {
 	parts = append(parts,
 		"mut_cap="+itoa(fuzzengine.PowerMutCap(cfg)),
 		"mut_rounds="+itoa(fuzzengine.MutationRounds(cfg)),
-		"exec/unit="+itoa(fuzzengine.ExecPerUnit(cfg)),
+		"exec/unit="+itoa(displayedDigExecPerUnit(cfg)),
 	)
 	if ns := fuzzengine.CorpusPersistNamespace(cfg); ns != "" {
 		parts = append(parts, "corpus_ns="+ns)
@@ -209,6 +209,40 @@ func digMutatorDictForPack(packID string) ([]byte, string) {
 	default:
 		return nil, ""
 	}
+}
+
+// displayedDigExecPerUnit is the exec count a pool campaign actually runs.
+// The hub clamps distributed Dig to PoolExecCap (default 64). A local run
+// keeps the package depth, which is what ExecPerUnit returns.
+func displayedDigExecPerUnit(cfg map[string]any) int {
+	n := fuzzengine.ExecPerUnit(cfg)
+	if !digCampaignOnPool(cfg) {
+		return n
+	}
+	if capN := fuzzengine.PoolExecCap(); n > capN {
+		return capN
+	}
+	return n
+}
+
+func digCampaignOnPool(cfg map[string]any) bool {
+	if cfg == nil {
+		return false
+	}
+	for _, k := range []string{"pool_distributed", "pool_workers", "distributed_pool"} {
+		switch x := cfg[k].(type) {
+		case bool:
+			if x {
+				return true
+			}
+		case string:
+			switch strings.ToLower(strings.TrimSpace(x)) {
+			case "1", "true", "yes", "on":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func cfgString(cfg map[string]any, key string) string {

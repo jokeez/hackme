@@ -1,36 +1,20 @@
 package poolfuzz
 
 import (
-	"os"
-	"strconv"
-	"strings"
-
 	"hackme/internal/fuzzengine"
 	"hackme/internal/hunt"
 	"hackme/internal/sandbox"
 )
 
-// poolExecPerUnitCap limits Dig exec/unit on distributed pool (hub default 64).
-// Sampled hygiene skip (HACKME_POOL_REPLAY_SAMPLE_PCT*) reduces coordinator replay load;
-// override with HACKME_POOL_EXEC_PER_UNIT_CAP (e.g. 256) when fleet + sampled replay can absorb deeper segments.
+// poolExecPerUnitCap is the default hub clamp the exec-cap test pins.
+// The live value is fuzzengine.PoolExecCap (HACKME_POOL_EXEC_PER_UNIT_CAP).
 const poolExecPerUnitCap = 64
 
 // huntExecTimeoutMS matches fuzzupstream.RunInputDetailed per-exec wall budget.
 const huntExecTimeoutMS = 3000
 
 func effectivePoolExecPerUnitCap() int {
-	v := strings.TrimSpace(os.Getenv("HACKME_POOL_EXEC_PER_UNIT_CAP"))
-	if v == "" {
-		return poolExecPerUnitCap
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 1 {
-		return poolExecPerUnitCap
-	}
-	if n > fuzzengine.MaxExecPerUnitHardCeil() {
-		return fuzzengine.MaxExecPerUnitHardCeil()
-	}
-	return n
+	return fuzzengine.PoolExecCap()
 }
 
 // PoolExecPerUnit returns exec_per_unit for pool claim/submit/replay (capped on distributed pool).

@@ -2711,6 +2711,7 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 		}
 		f.Detail = parseMapJSON(detail)
 		f.ReproCmd = localiseRepro(f.ReproCmd)
+		f.Artifact = localiseArtifactPath(f.Artifact)
 		findings = append(findings, f)
 		bySeverity[normalizeFindingSeverity(f.Severity)]++
 		byType[f.FindingType]++
@@ -2918,6 +2919,9 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 	fingerprint := buildTargetFingerprint(c.Config)
 	baseline := a.buildReportBaselineDiff(ctx, campaignID, c.Config)
 	engineMeta := fuzzEngineMetaFromConfig(c.Config)
+	if p, ok := digDepthCard["depth_profile"].(string); ok && strings.TrimSpace(p) != "" {
+		engineMeta["dig_depth_profile"] = strings.TrimSpace(p)
+	}
 	sampleN := len(findings)
 	groupedRowsVisible := len(topIssues) + len(sanitizerHygiene) + len(coverageNoise)
 	groupedRowsHidden := (crashCount - len(topIssues)) + (hygieneCount - len(sanitizerHygiene)) + (noiseCount - len(coverageNoise))
