@@ -166,6 +166,11 @@ func MaybeRunResearchSlot(ctx context.Context, run ResearchSlotRun) ResearchSlot
 			SkippedReason: "upload", Err: upErr.Error(),
 		}
 	}
+	// Same marker as the engine lease: the next snapshot treats these bytes as
+	// already sent, and a later wipe may delete them. Unmarked crashes stay.
+	if len(crashes) > 0 {
+		_ = hunt.NoteUploadedCrashBytes(corpusDir, crashes)
+	}
 	return ResearchSlotResult{
 		Ran:          true,
 		CorpusDeltas: accepted,
@@ -207,6 +212,9 @@ func snapshotHuntCrashHashes(corpusDir string) (map[string]string, error) {
 	}
 	runRoot := filepath.Join(corpusDir, ".hunt-run")
 	out := map[string]string{}
+	// Only contents that already made a delta are "known". A crash the 8-file
+	// upload cap left behind is not known, so the next delta can still send it.
+	uploaded := hunt.UploadedCrashHashes(corpusDir)
 	for _, sub := range []string{"crashes", "crash", "artifacts"} {
 		dir := filepath.Join(runRoot, sub)
 		if st, lerr := os.Lstat(dir); lerr != nil || st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
@@ -226,7 +234,11 @@ func snapshotHuntCrashHashes(corpusDir string) (map[string]string, error) {
 				continue
 			}
 			sum := sha256.Sum256(b)
-			out[hex.EncodeToString(sum[:])] = hex.EncodeToString(sum[:])
+			hexSum := hex.EncodeToString(sum[:])
+			if _, ok := uploaded[hexSum]; !ok {
+				continue
+			}
+			out[hexSum] = hexSum
 		}
 	}
 	return out, nil

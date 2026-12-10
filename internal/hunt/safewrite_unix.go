@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -23,6 +24,32 @@ import (
 // name and creates it O_CREAT|O_EXCL|O_NOFOLLOW relative to the parent fd. No step
 // resolves a symlink and no step re-resolves a path string, so swapping a directory
 // mid-operation cannot redirect the write.
+
+// chtimeNoFollow sets path's timestamps without following a symlink. The
+// descriptor is opened O_NOFOLLOW and then stamped, so a harness that swaps
+// claim-seed-*.bin for a symlink between a prior Lstat and Chtimes cannot
+// move the mtime of the link target.
+func chtimeNoFollow(path string, stamp time.Time) error {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		if err == unix.ELOOP {
+			return errChtimeSkip
+		}
+		return err
+	}
+	defer unix.Close(fd)
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return err
+	}
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFREG, unix.S_IFDIR:
+	default:
+		return errChtimeSkip
+	}
+	ts := unix.NsecToTimespec(stamp.UnixNano())
+	return unix.UtimesNanoAt(fd, "", []unix.Timespec{ts, ts}, unix.AT_EMPTY_PATH)
+}
 
 // writeFileBeneath replaces path (which must be under root) with data.
 func writeFileBeneath(root, path string, data []byte, perm os.FileMode) error {

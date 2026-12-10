@@ -2,8 +2,10 @@ package fuzzengine
 
 // FounderB v2.8/v2.9 helpers retained alongside upstream DeepHavocV28.
 
-func spliceCmpConst(buf []byte, corpus [][]byte, mix uint64, maxLen int) []byte {
-	consts := ExtractCmpConstants(corpus...)
+// spliceCmpConst inserts one comparison token the caller already extracted.
+// Re-scanning the corpus here was most of a Dig byte exec: the same tokens
+// are built once per segment and passed in.
+func spliceCmpConst(buf []byte, consts [][]byte, mix uint64, maxLen int) []byte {
 	if len(consts) == 0 {
 		return append([]byte(nil), buf...)
 	}

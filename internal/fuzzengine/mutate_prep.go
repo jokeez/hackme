@@ -1,103 +1,96 @@
 package fuzzengine
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"sync"
-	"unsafe"
 )
 
 // Dictionary tokens and corpus comparison constants do not depend on the
 // stage or the salt. A Dig segment calls the mutator once per exec, so
 // reparsing them every time dominated the byte path after deep havoc.
+//
+// The cache key is a hash of the bytes. A pointer plus a length is not
+// enough: after those slices are freed, a later corpus or dict of the same
+// size can be allocated at the same addresses with different contents and
+// would otherwise take a hit. The worker and the coordinator each run this
+// path, so a stale hit would make replay store bytes the worker did not run.
 
 var (
 	dictTokMu  sync.Mutex
-	dictTokPtr uintptr
-	dictTokN   int
+	dictTokKey [32]byte
+	dictTokSet bool
 	dictTok    [][]byte
 
-	mutPrepMu    sync.Mutex
-	mutPrepValid bool
-	mutPrepDPtr  uintptr
-	mutPrepDN    int
-	mutPrepStamp []corpusItem
-	mutPrepDict  []byte
-	mutPrepCmp   [][]byte
+	mutPrepMu        sync.Mutex
+	mutPrepValid     bool
+	mutPrepDictKey   [32]byte
+	mutPrepCorpusKey [32]byte
+	mutPrepDict      []byte
+	mutPrepCmp       [][]byte
 )
-
-type corpusItem struct {
-	p uintptr
-	n int
-}
 
 func resetMutPrepForTest() {
 	dictTokMu.Lock()
-	dictTokPtr, dictTokN, dictTok = 0, 0, nil
+	dictTokKey = [32]byte{}
+	dictTokSet = false
+	dictTok = nil
 	dictTokMu.Unlock()
 	mutPrepMu.Lock()
 	mutPrepValid = false
-	mutPrepDPtr, mutPrepDN = 0, 0
-	mutPrepStamp = nil
+	mutPrepDictKey = [32]byte{}
+	mutPrepCorpusKey = [32]byte{}
 	mutPrepDict, mutPrepCmp = nil, nil
 	mutPrepMu.Unlock()
 }
 
-func mutDictIdentity(cfg map[string]any) (uintptr, int, bool) {
+// mutDictBytes is the dictionary text this config will parse. A non-string
+// value is not cached: two campaigns must not share a key we cannot hash.
+func mutDictBytes(cfg map[string]any) (raw []byte, cacheable bool) {
 	if cfg == nil {
-		return 0, 0, true
+		return nil, true
 	}
-	raw, ok := cfg["mutator_dict"]
-	if !ok || raw == nil {
-		return 1, 0, true
+	v, ok := cfg["mutator_dict"]
+	if !ok || v == nil {
+		return nil, true
 	}
-	switch v := raw.(type) {
+	switch d := v.(type) {
 	case string:
-		if v == "" {
-			return 1, 0, true
-		}
-		return uintptr(unsafe.Pointer(unsafe.StringData(v))), len(v), true
+		return []byte(d), true
 	case []byte:
-		if len(v) == 0 {
-			return 2, 0, true
-		}
-		return uintptr(unsafe.Pointer(unsafe.SliceData(v))), len(v), true
+		return append([]byte(nil), d...), true
 	default:
-		return 0, 0, false
+		return nil, false
 	}
 }
 
-func corpusStamp(corpus [][]byte) []corpusItem {
-	out := make([]corpusItem, len(corpus))
-	for i := range corpus {
-		out[i].n = len(corpus[i])
-		if len(corpus[i]) > 0 {
-			out[i].p = uintptr(unsafe.Pointer(unsafe.SliceData(corpus[i])))
-		}
+// contentKey hashes length-prefixed parts. Equal pointers with different
+// bytes do not match, and a freed backing array cannot collide by address.
+func contentKey(parts ...[]byte) [32]byte {
+	h := sha256.New()
+	var n [8]byte
+	binary.LittleEndian.PutUint64(n[:], uint64(len(parts)))
+	_, _ = h.Write(n[:])
+	for _, p := range parts {
+		binary.LittleEndian.PutUint64(n[:], uint64(len(p)))
+		_, _ = h.Write(n[:])
+		_, _ = h.Write(p)
 	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
 	return out
 }
 
-func stampEqual(a, b []corpusItem) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // huntMutMaterials returns the merged dictionary and comparison constants for
-// this config and corpus. A repeated call with the same dict backing and the
-// same input bytes reuses the previous result. The bytes of a cached input
-// must not be edited in place.
+// this config and corpus. A repeated call with the same dict bytes and the
+// same corpus bytes reuses the previous result.
 func huntMutMaterials(cfg map[string]any, corpus [][]byte) (dict []byte, cmp [][]byte) {
-	dptr, dn, cacheable := mutDictIdentity(cfg)
-	stamp := corpusStamp(corpus)
+	rawDict, cacheable := mutDictBytes(cfg)
+	dictKey := contentKey(rawDict)
+	corpusKey := contentKey(corpus...)
 	if cacheable {
 		mutPrepMu.Lock()
-		if mutPrepValid && mutPrepDPtr == dptr && mutPrepDN == dn && stampEqual(mutPrepStamp, stamp) {
+		if mutPrepValid && mutPrepDictKey == dictKey && mutPrepCorpusKey == corpusKey {
 			dict, cmp = mutPrepDict, mutPrepCmp
 			mutPrepMu.Unlock()
 			return dict, cmp
@@ -109,12 +102,14 @@ func huntMutMaterials(cfg map[string]any, corpus [][]byte) (dict []byte, cmp [][
 		cmp = ExtractCmpConstants(corpus...)
 	}
 	if cacheable {
+		stored := append([]byte(nil), dict...)
 		mutPrepMu.Lock()
 		mutPrepValid = true
-		mutPrepDPtr, mutPrepDN = dptr, dn
-		mutPrepStamp = append(mutPrepStamp[:0], stamp...)
-		mutPrepDict, mutPrepCmp = dict, cmp
+		mutPrepDictKey, mutPrepCorpusKey = dictKey, corpusKey
+		mutPrepDict = stored
+		mutPrepCmp = cmp
 		mutPrepMu.Unlock()
+		dict = stored
 	}
 	return dict, cmp
 }

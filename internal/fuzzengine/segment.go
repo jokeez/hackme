@@ -69,6 +69,57 @@ func byteAnchorBase(inputN uint64, cfg map[string]any) []byte {
 	return buf[:]
 }
 
+func poolSeedBytes(seed PoolCorpusSeed) []byte {
+	if len(seed.InputBytes) > 0 {
+		return append([]byte(nil), seed.InputBytes...)
+	}
+	if seed.Input != 0 {
+		return U64LayoutToBytes(seed.Input)
+	}
+	return nil
+}
+
+// poolCorpusBase walks distinct live pool rows. inputN phases the walk so
+// neighboring work items do not all open on the same row. Empty rows are skipped.
+func poolCorpusBase(seeds []PoolCorpusSeed, inputN, execIdx uint64) []byte {
+	n := uint64(len(seeds))
+	if n == 0 {
+		return nil
+	}
+	start := (inputN + execIdx) % n
+	for step := uint64(0); step < n; step++ {
+		if b := poolSeedBytes(seeds[(start+step)%n]); len(b) > 0 {
+			return b
+		}
+	}
+	return nil
+}
+
+// segmentByteBase is the pre-mutation parent for one byte-mode exec.
+// Exec 0 is not handled here: SegmentExecInput returns GuidedInputForWork so the
+// locked claim input stays put. Later execs splice on the existing cadence, and
+// every other exec round-robins the live pool instead of one frozen seed_byte_corpus row.
+func segmentByteBase(inputN, execIdx uint64, cfg map[string]any, seeds []PoolCorpusSeed, maxLen int) []byte {
+	if execIdx > 0 && len(seeds) >= 2 && execIdx%19 == 0 {
+		a := PickWeightedSeedForConfig(seeds, inputN, cfg)
+		b := PickWeightedSeedForConfig(seeds, inputN+execIdx, cfg)
+		ab, bb := a.InputBytes, b.InputBytes
+		if len(ab) == 0 {
+			ab = U64LayoutToBytes(a.Input)
+		}
+		if len(bb) == 0 {
+			bb = U64LayoutToBytes(b.Input)
+		}
+		return spliceBytes(ab, bb, maxLen)
+	}
+	if execIdx > 0 && len(seeds) > 0 {
+		if base := poolCorpusBase(seeds, inputN, execIdx); len(base) > 0 {
+			return base
+		}
+	}
+	return byteAnchorBase(inputN, cfg)
+}
+
 func spliceBytes(a, b []byte, maxLen int) []byte {
 	if maxLen <= 0 {
 		maxLen = DefaultMaxInputBytesStd
@@ -106,27 +157,7 @@ func SegmentExecInput(inputN, execIdx uint64, cfg map[string]any, seeds []PoolCo
 	salt := segmentSalt(inputN, execIdx)
 
 	if ParseInputMode(cfg) == InputModeBytes {
-		var base []byte
-		if execIdx == 0 && len(seeds) > 0 && GuidedSchedulingEnabled(cfg) {
-			seed := PickWeightedSeedForConfig(seeds, inputN, cfg)
-			base = seed.InputBytes
-			if len(base) == 0 {
-				base = U64LayoutToBytes(seed.Input)
-			}
-		} else if execIdx > 0 && len(seeds) >= 2 && execIdx%19 == 0 {
-			a := PickWeightedSeedForConfig(seeds, inputN, cfg)
-			b := PickWeightedSeedForConfig(seeds, inputN+execIdx, cfg)
-			ab, bb := a.InputBytes, b.InputBytes
-			if len(ab) == 0 {
-				ab = U64LayoutToBytes(a.Input)
-			}
-			if len(bb) == 0 {
-				bb = U64LayoutToBytes(b.Input)
-			}
-			base = spliceBytes(ab, bb, maxLen)
-		} else {
-			base = byteAnchorBase(inputN, cfg)
-		}
+		base := segmentByteBase(inputN, execIdx, cfg, seeds, maxLen)
 		corpus := CorpusBytesFromSeeds(seeds)
 		var b []byte
 		// Hunt / explore_v2 / deep Dig guided paths use corpus-aware havoc; shallow Dig keeps MutateBytesForConfig.

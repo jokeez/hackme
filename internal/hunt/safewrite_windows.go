@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Windows runs no Hunt cage (bwrap is Linux-only), so there is no untrusted writer
@@ -46,4 +47,15 @@ func removeRegularBeneath(_ string, path string) error {
 
 func mkdirAllBeneath(_ string, dir string, perm os.FileMode) error {
 	return os.MkdirAll(filepath.Clean(dir), perm)
+}
+
+func chtimeNoFollow(path string, stamp time.Time) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 || (!st.Mode().IsRegular() && !st.IsDir()) {
+		return errChtimeSkip
+	}
+	return os.Chtimes(path, stamp, stamp)
 }

@@ -272,6 +272,10 @@ func runLibFuzzerEngineShard(ctx context.Context, repoRoot, targetID string, wal
 		PullSeeds:       opts.PullSeeds,
 		PublishSeeds:    opts.PublishSeeds,
 	}
+	// Time spent waiting on a cold in-process build. The lease floor below
+	// counts it, and the fuzzer's own -max_total_time is shortened by the
+	// same amount so the shard still ends with the claim.
+	var buildWait time.Duration
 	// Inventory with in-process LLVMFuzzerTestOneInput (e.g. heavywire fuzz_parse.c).
 	if pin := strings.TrimSpace(opts.PinPath); pin != "" {
 		if src := strings.TrimSpace(opts.SourceRel); src != "" && InventorySourceHasLibFuzzerEntry(pin, src) {
@@ -316,17 +320,31 @@ func runLibFuzzerEngineShard(ctx context.Context, repoRoot, targetID string, wal
 					}
 					break
 				}
-				// Targets without a dedicated harness build from their stdin driver, and
-				// a cold one costs a git clone plus a clang build. That can outlive both
-				// the engine wall and the claim lease, and an expired lease loses the
-				// shard's submit and makes the next worker repeat the build. So this
-				// lease runs the wrapper and the build happens off the lease; the next
-				// shard finds it cached and takes the fast rail.
+				// No hand-written harness. The stdin wrapper is ~140 exec/s and cov 11
+				// on jsmn; the in-process build of the same driver is ~18k exec/s
+				// and cov 144 (45s, same three seeds, nice 15, one core already
+				// busy). Clang with the clone already on disk was 0.48s (jsmn),
+				// 0.88s (cwalk) and 43.6s (pcre2). Wait for that build, then fuzz
+				// in-process for the rest of this wall. A missing clone can be a
+				// git fetch, so that case still fuzzes the wrapper immediately
+				// and builds off to the side. A clang that misses the cap does too.
 				if bin, ready := CachedInprocLibFuzzerBin(repoRoot, targetID); ready {
 					sess.FuzzerBin = bin
 					out.Subprocess = false
+				} else if waited, bin, ok := waitForCatalogInproc(ctx, repoRoot, targetID, wall); ok {
+					buildWait = waited
+					remain := wallAfterWait(wall, waited)
+					sess.FuzzerBin = bin
+					sess.WallSec = remain
+					out.WallSec = remain
+					out.Subprocess = false
 				} else {
-					startInprocWarmBuild(repoRoot, targetID)
+					buildWait = waited
+					if waited > 0 {
+						remain := wallAfterWait(wall, waited)
+						sess.WallSec = remain
+						out.WallSec = remain
+					}
 					sess.StdinBin = stdinPath
 					out.Subprocess = true
 				}
@@ -342,7 +360,7 @@ func runLibFuzzerEngineShard(ctx context.Context, repoRoot, targetID string, wal
 	// Stats are written even when the session returns an error after the wall.
 	// A missing file stays 0 so a shard that never executed is visible.
 	out.Execs = readLibFuzzerSessionExecs(corpusDir)
-	elapsed := time.Since(started)
+	elapsed := time.Since(started) + buildWait
 	after, _ := countCorpusFilesUnder(corpusDir, corpusDir)
 	out.CorpusAfter = after
 	if after > before {
@@ -824,9 +842,92 @@ func collectCrashArtifacts(root, dir string, max int) []string {
 	return out
 }
 
-// resetHuntSessionCrashDir clears corpusDir/.hunt-run/crashes before a libFuzzer
-// wall so artifacts from earlier leases cannot be re-collected. Recreates the dir
-// beneath root without following symlinks (mkdirAllBeneath).
+// crashResetDeletes reports whether a crash artifact may be removed before the
+// next wall. An uploaded artifact is cleared so a later CLEAN shard cannot
+// re-harvest it. A file that never made the delta stays for the uploader.
+// The upload cap is unchanged.
+func crashResetDeletes(uploaded bool) bool {
+	return uploaded
+}
+
+func uploadedCrashMarkerPath(corpusDir string) string {
+	return filepath.Join(corpusDir, ".hunt-run", "uploaded-crash-hashes")
+}
+
+func validCrashHash(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// UploadedCrashHashes is the set of crash contents that already made a delta.
+// A missing or unreadable marker is empty. Symlinks are not followed.
+func UploadedCrashHashes(corpusDir string) map[string]struct{} {
+	out := map[string]struct{}{}
+	if strings.TrimSpace(corpusDir) == "" {
+		return out
+	}
+	b, err := ReadRegularCorpusFileUnder(corpusDir, uploadedCrashMarkerPath(corpusDir), 1<<20)
+	if err != nil || len(b) == 0 {
+		return out
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if validCrashHash(line) {
+			out[line] = struct{}{}
+		}
+	}
+	return out
+}
+
+// NoteUploadedCrashBytes records crash contents that a delta actually sent.
+// The next session wipe deletes those files and leaves the rest.
+func NoteUploadedCrashBytes(corpusDir string, crashes [][]byte) error {
+	if strings.TrimSpace(corpusDir) == "" || len(crashes) == 0 {
+		return nil
+	}
+	uploaded := UploadedCrashHashes(corpusDir)
+	for _, b := range crashes {
+		if len(b) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(b)
+		uploaded[hex.EncodeToString(sum[:])] = struct{}{}
+	}
+	return saveUploadedCrashHashes(corpusDir, uploaded)
+}
+
+func saveUploadedCrashHashes(corpusDir string, uploaded map[string]struct{}) error {
+	sessionDir := filepath.Join(corpusDir, ".hunt-run")
+	if err := mkdirAllBeneath(corpusDir, sessionDir, 0o755); err != nil {
+		return err
+	}
+	lines := make([]string, 0, len(uploaded))
+	for h := range uploaded {
+		if validCrashHash(h) {
+			lines = append(lines, h)
+		}
+	}
+	sort.Strings(lines)
+	body := strings.Join(lines, "\n")
+	if len(body) > 0 {
+		body += "\n"
+	}
+	return writeFileBeneath(corpusDir, uploadedCrashMarkerPath(corpusDir), []byte(body), 0o600)
+}
+
+// resetHuntSessionCrashDir drops crash artifacts that already made a delta.
+// Files that never uploaded stay, so the 8-file upload cap cannot erase the
+// rest before the next lease. A symlink crash dir is unlinked, not followed.
+// The directory is recreated beneath root (mkdirAllBeneath).
 func resetHuntSessionCrashDir(corpusDir, crashDir string) error {
 	// Create .hunt-run first: CorpusPathConfined EvalSymlinks-fails when neither
 	// crashes nor its parent exist yet, which soft-skipped fresh corpora
@@ -838,8 +939,52 @@ func resetHuntSessionCrashDir(corpusDir, crashDir string) error {
 	if !CorpusPathConfined(corpusDir, crashDir) {
 		return fmt.Errorf("hunt: crash dir escapes corpus root")
 	}
-	if err := os.RemoveAll(crashDir); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("hunt: clear session crashes: %w", err)
+	if st, err := os.Lstat(crashDir); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(crashDir); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("hunt: unlink session crashes: %w", err)
+		}
+	}
+	uploaded := UploadedCrashHashes(corpusDir)
+	if st, err := os.Lstat(crashDir); err == nil && st.IsDir() {
+		ents, rerr := os.ReadDir(crashDir)
+		if rerr != nil {
+			return fmt.Errorf("hunt: read session crashes: %w", rerr)
+		}
+		for _, e := range ents {
+			name := e.Name()
+			if name == "." || name == ".." || !filepath.IsLocal(name) {
+				continue
+			}
+			path := filepath.Join(crashDir, name)
+			lst, lerr := os.Lstat(path)
+			if lerr != nil {
+				continue
+			}
+			if lst.Mode()&os.ModeSymlink != 0 {
+				_ = os.Remove(path)
+				continue
+			}
+			if !lst.Mode().IsRegular() {
+				continue
+			}
+			b, err := ReadRegularCorpusFileUnder(corpusDir, path, 1<<20)
+			if err != nil || len(b) == 0 {
+				continue
+			}
+			sum := sha256.Sum256(b)
+			hexSum := hex.EncodeToString(sum[:])
+			_, alreadyUploaded := uploaded[hexSum]
+			if !crashResetDeletes(alreadyUploaded) {
+				continue
+			}
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("hunt: clear uploaded crash: %w", err)
+			}
+			delete(uploaded, hexSum)
+		}
+		if err := saveUploadedCrashHashes(corpusDir, uploaded); err != nil {
+			return fmt.Errorf("hunt: record uploaded crashes: %w", err)
+		}
 	}
 	if err := mkdirAllBeneath(corpusDir, crashDir, 0o755); err != nil {
 		return fmt.Errorf("hunt: recreate session crashes: %w", err)
@@ -860,15 +1005,204 @@ func CatalogTargetRunsInProcess(repoRoot, targetID string) bool {
 	return in
 }
 
+// inprocBuildWait is how long a cold catalog shard may sit before the
+// in-process binary is ready. Measured with the clone already on disk,
+// nice 15, and one core busy: jsmn 0.48s, cwalk 0.88s, pcre2 43.6s. 50s
+// covers that set. Anything slower (a git clone, a compile that does not
+// finish) is not waited out. The wait is also at most a third of this wall,
+// so a short lease is not spent on pcre2-sized clang.
+func inprocBuildWait(wallSec int) time.Duration {
+	if wallSec < 3 {
+		return 0
+	}
+	wait := 50 * time.Second
+	if third := time.Duration(wallSec) * time.Second / 3; third < wait {
+		wait = third
+	}
+	if wait < time.Second {
+		return 0
+	}
+	return wait
+}
+
+// wallAfterWait is the libFuzzer -max_total_time left after a build wait,
+// so wait plus fuzzing stays inside the claim. At least one second.
+func wallAfterWait(wallSec int, waited time.Duration) int {
+	spent := int((waited + time.Second - 1) / time.Second)
+	if spent < 0 {
+		spent = 0
+	}
+	remain := wallSec - spent
+	if remain < 1 {
+		return 1
+	}
+	return remain
+}
+
+// catalogClonePresent reports whether the catalog sources are already on
+// disk. A missing directory means EnsureClone may git-fetch, which is not
+// bounded by inprocBuildWait.
+func catalogClonePresent(repoRoot, targetID string) bool {
+	id, ok := fuzzupstream.SanitizeCatalogID(targetID)
+	if !ok {
+		return false
+	}
+	if repoRoot == "" {
+		repoRoot = RepoRoot()
+	}
+	st, err := os.Stat(filepath.Join(repoRoot, ".cache", "oss-cve-clones", id))
+	return err == nil && st.IsDir()
+}
+
+// inprocAttempt is what this target's warm-up goroutine last did.
+type inprocAttempt int
+
+const (
+	inprocAttemptNone inprocAttempt = iota
+	inprocAttemptSkipped
+	inprocAttemptRan
+)
+
+// inprocWaitAction is the pure decision for one poll of a cold in-process build.
+type inprocWaitAction int
+
+const (
+	inprocWaitPoll inprocWaitAction = iota
+	inprocWaitRetry
+	inprocWaitUseBin
+	inprocWaitGiveUp
+)
+
+// inprocWaitInput is the state catalogInprocWaitAction reads. SlotHeld means
+// the single clang slot is taken by some target. Busy means this target's
+// goroutine is still inside the build. AttemptSkipped means this target
+// asked and the slot was already taken, so the compile did not fail.
+type inprocWaitInput struct {
+	Busy     bool
+	SlotHeld bool
+	HaveBin  bool
+	Elapsed  time.Duration
+	Attempt  inprocAttempt
+}
+
+// catalogInprocWaitAction distinguishes "clang is busy with another target"
+// from "this target's compile finished without a binary". A held slot keeps
+// the wait. A skipped attempt retries only once the slot is free, so a second
+// compile is not started on top of the one already running.
+func catalogInprocWaitAction(in inprocWaitInput) inprocWaitAction {
+	if in.HaveBin {
+		return inprocWaitUseBin
+	}
+	if in.Elapsed <= 200*time.Millisecond || in.Busy {
+		return inprocWaitPoll
+	}
+	if in.SlotHeld {
+		return inprocWaitPoll
+	}
+	if in.Attempt == inprocAttemptSkipped {
+		return inprocWaitRetry
+	}
+	return inprocWaitGiveUp
+}
+
+// waitForCatalogInproc starts the off-lease build and, when the clone is
+// already local, polls until the binary is cached or the cap hits. A failed
+// compile for this target returns as soon as that goroutine exits. Another
+// target holding the clang slot is not a failed compile: this wait keeps
+// going and does not start a second clang.
+func waitForCatalogInproc(ctx context.Context, repoRoot, targetID string, wallSec int) (time.Duration, string, bool) {
+	startInprocWarmBuild(repoRoot, targetID)
+	if !catalogClonePresent(repoRoot, targetID) {
+		return 0, "", false
+	}
+	budget := inprocBuildWait(wallSec)
+	if budget <= 0 {
+		return 0, "", false
+	}
+	start := time.Now()
+	deadline := start.Add(budget)
+	for {
+		bin, haveBin := CachedInprocLibFuzzerBin(repoRoot, targetID)
+		if ctx.Err() != nil || !time.Now().Before(deadline) {
+			if haveBin {
+				return time.Since(start), bin, true
+			}
+			return time.Since(start), "", false
+		}
+		switch catalogInprocWaitAction(inprocWaitInput{
+			Busy:     inprocWarmIsBusy(repoRoot, targetID),
+			SlotHeld: inprocWarmSlotHeld(),
+			HaveBin:  haveBin,
+			Elapsed:  time.Since(start),
+			Attempt:  inprocWarmAttemptFor(repoRoot, targetID),
+		}) {
+		case inprocWaitUseBin:
+			return time.Since(start), bin, true
+		case inprocWaitRetry:
+			startInprocWarmBuild(repoRoot, targetID)
+		case inprocWaitGiveUp:
+			if haveBin {
+				return time.Since(start), bin, true
+			}
+			return time.Since(start), "", false
+		}
+		timer := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			if bin, ok := CachedInprocLibFuzzerBin(repoRoot, targetID); ok {
+				return time.Since(start), bin, true
+			}
+			return time.Since(start), "", false
+		case <-timer.C:
+		}
+	}
+}
+
+func inprocWarmIsBusy(repoRoot, targetID string) bool {
+	id, ok := fuzzupstream.SanitizeCatalogID(targetID)
+	if !ok {
+		return false
+	}
+	if repoRoot == "" {
+		repoRoot = RepoRoot()
+	}
+	key := repoRoot + "\x00" + id
+	inprocWarmMu.Lock()
+	defer inprocWarmMu.Unlock()
+	return inprocWarmBusy[key]
+}
+
+func inprocWarmAttemptFor(repoRoot, targetID string) inprocAttempt {
+	id, ok := fuzzupstream.SanitizeCatalogID(targetID)
+	if !ok {
+		return inprocAttemptNone
+	}
+	if repoRoot == "" {
+		repoRoot = RepoRoot()
+	}
+	key := repoRoot + "\x00" + id
+	inprocWarmMu.Lock()
+	defer inprocWarmMu.Unlock()
+	return inprocWarmAttempt[key]
+}
+
+func inprocWarmSlotHeld() bool {
+	return len(inprocWarmSlots) > 0
+}
+
 // Warm-up builds run one at a time per worker: a miner box should not host three
 // concurrent clang builds, and nothing here may block the lease that triggered it.
 var (
-	inprocWarmMu    sync.Mutex
-	inprocWarmBusy  = map[string]bool{}
-	inprocWarmSlots = make(chan struct{}, 1)
+	inprocWarmMu      sync.Mutex
+	inprocWarmBusy    = map[string]bool{}
+	inprocWarmAttempt = map[string]inprocAttempt{}
+	inprocWarmSlots   = make(chan struct{}, 1)
 )
 
 // startInprocWarmBuild builds a catalog target's in-process binary off the lease.
+// The clang slot is one buffered send. If another target holds it, this
+// goroutine records a skip and returns without starting a second compile.
 func startInprocWarmBuild(repoRoot, targetID string) {
 	id, ok := fuzzupstream.SanitizeCatalogID(targetID)
 	if !ok {
@@ -887,24 +1221,26 @@ func startInprocWarmBuild(repoRoot, targetID string) {
 	inprocWarmMu.Unlock()
 
 	go func() {
-		defer func() {
-			inprocWarmMu.Lock()
-			delete(inprocWarmBusy, key)
-			inprocWarmMu.Unlock()
-		}()
+		attempt := inprocAttemptSkipped
 		select {
 		case inprocWarmSlots <- struct{}{}:
-			defer func() { <-inprocWarmSlots }()
+			attempt = inprocAttemptRan
+			func() {
+				defer func() { <-inprocWarmSlots }()
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+				defer cancel()
+				if _, err := BuildInprocLibFuzzerForTarget(ctx, repoRoot, id); err != nil {
+					log.Printf("hunt libfuzzer: in-process warm build %s failed: %v", id, err)
+					return
+				}
+				log.Printf("hunt libfuzzer: in-process binary ready for %s (next shard skips the fork wrapper)", id)
+			}()
 		default:
-			return // another warm-up holds the slot; a later shard will ask again
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-		defer cancel()
-		if _, err := BuildInprocLibFuzzerForTarget(ctx, repoRoot, id); err != nil {
-			log.Printf("hunt libfuzzer: in-process warm build %s failed: %v", id, err)
-			return
-		}
-		log.Printf("hunt libfuzzer: in-process binary ready for %s (next shard skips the fork wrapper)", id)
+		inprocWarmMu.Lock()
+		inprocWarmAttempt[key] = attempt
+		delete(inprocWarmBusy, key)
+		inprocWarmMu.Unlock()
 	}()
 }
 

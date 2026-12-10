@@ -311,6 +311,15 @@ func MergeLibFuzzerSeedCorpus(cfg map[string]any, repoRoot, targetID string) (in
 
 // RankLibFuzzerSeeds orders LF corpus by structural rarity / compactness and keeps at most cap.
 func RankLibFuzzerSeeds(seeds [][]byte, capN int) [][]byte {
+	return rankLibFuzzerSeeds(seeds, capN, 0)
+}
+
+// rankLibFuzzerSeeds is RankLibFuzzerSeeds with an optional size split.
+// heavyAt > 0 moves non-pinned units larger than that behind smaller ones
+// before the cap is applied. Zero keeps the historical order. The newest
+// third is pinned first in either case: LoadLibFuzzerSeedFiles is newest-first,
+// and compactness alone used to keep a short boot seed over a unit just written.
+func rankLibFuzzerSeeds(seeds [][]byte, capN int, heavyAt int) [][]byte {
 	if len(seeds) == 0 {
 		return nil
 	}
@@ -365,6 +374,9 @@ func RankLibFuzzerSeeds(seeds [][]byte, capN int) [][]byte {
 		}
 		ranked = append(ranked, i)
 	}
+	if heavyAt > 0 {
+		ranked = demoteHeavyFill(pool, ranked, heavyAt)
+	}
 	merged := make([]int, 0, len(pinned)+len(ranked)+len(boots))
 	merged = append(merged, pinned...)
 	merged = append(merged, ranked...)
@@ -376,6 +388,32 @@ func RankLibFuzzerSeeds(seeds [][]byte, capN int) [][]byte {
 	for _, i := range merged {
 		out = append(out, pool[i].InputBytes)
 	}
+	return out
+}
+
+// demoteHeavyFill keeps structural order inside each size group and puts
+// units above heavyAt after the smaller ones. Published small units are
+// remembered, so a heavy unit is first in line on a later tick instead of
+// being dropped. The pinned prefix is not in ranked.
+func demoteHeavyFill(pool []fuzzengine.PoolCorpusSeed, ranked []int, heavyAt int) []int {
+	if heavyAt <= 0 || len(ranked) < 2 {
+		return ranked
+	}
+	light := make([]int, 0, len(ranked))
+	heavy := make([]int, 0)
+	for _, i := range ranked {
+		if len(pool[i].InputBytes) > heavyAt {
+			heavy = append(heavy, i)
+		} else {
+			light = append(light, i)
+		}
+	}
+	if len(light) == 0 || len(heavy) == 0 {
+		return ranked
+	}
+	out := make([]int, 0, len(ranked))
+	out = append(out, light...)
+	out = append(out, heavy...)
 	return out
 }
 

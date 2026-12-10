@@ -343,6 +343,158 @@ func TestPublishTickCountsDuplicateAndRare(t *testing.T) {
 	}
 }
 
+// A structural singleton is not a libFuzzer feature. CoverageBucketsStructural
+// hashes byte shape into 257 buckets, and corpusBetterEx keeps every hits<=1
+// bucket ahead of a shared one before it looks at length. Three heavy unique
+// blobs therefore fill a 4-slot tick (one slot is the newest-third pin) and
+// the small input that shares the pin's bucket is dropped, even though every
+// hash is new and the byte cap still has room.
+func TestPublishTickKeepsSmallInputOverHeavySingleton(t *testing.T) {
+	pinBody, featureBody, edge := sharedStructuralPair(t)
+	heavies := heavyStructuralSingletons(t, edge, 3, LibFuzzerPublishTickBytes/8+4096)
+	dir := t.TempDir()
+	now := time.Now()
+	writeAt := func(name string, body []byte, age time.Duration) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(age)
+		if err := os.Chtimes(path, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Newest-first: the pin, then the heavy blobs, then the older small input.
+	writeAt("pin.bin", pinBody, 0)
+	for i, body := range heavies {
+		writeAt(fmt.Sprintf("heavy-%d.bin", i), body, -time.Duration(i+1)*time.Hour)
+	}
+	writeAt("feature.bin", featureBody, -4*time.Hour)
+
+	seeds := [][]byte{pinBody}
+	seeds = append(seeds, heavies...)
+	seeds = append(seeds, featureBody)
+	old := RankLibFuzzerSeeds(seeds, 4)
+	if bytesHave(old, featureBody) || !bytesHaveAll(old, heavies) {
+		t.Fatalf("fixture: structural rank did not prefer the heavy singletons: %d units", len(old))
+	}
+
+	units := CollectLibFuzzerPublishUnits(dir, nil, 4, LibFuzzerPublishTickBytes)
+	if len(units) != 4 {
+		t.Fatalf("tick took %d units", len(units))
+	}
+	if !bytes.Equal(units[0], pinBody) {
+		t.Fatalf("newest third not pinned: %d bytes", len(units[0]))
+	}
+	if !bytesHave(units, featureBody) {
+		t.Fatal("small input dropped for heavy structural singletons")
+	}
+	if bytesHaveAll(units, heavies) {
+		t.Fatal("heavy singletons still filled every non-pin slot")
+	}
+}
+
+func TestPublishTickPinsNewestHeavyUnit(t *testing.T) {
+	heavy := bytes.Repeat([]byte{0x5a}, LibFuzzerPublishTickBytes/8+4096)
+	heavy[0] = 0x11
+	heavy[len(heavy)/2] = 0x22
+	if genericBootSeed(heavy) {
+		t.Fatal("heavy fixture is a boot seed")
+	}
+	dir := t.TempDir()
+	now := time.Now()
+	writeAt := func(name string, body []byte, age time.Duration) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(age)
+		if err := os.Chtimes(path, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAt("just-written.bin", heavy, 0)
+	for i := 0; i < 8; i++ {
+		writeAt(fmt.Sprintf("small-%d.bin", i), []byte{0x41, byte(i + 1), 0x42, 0x43}, -time.Hour)
+	}
+	units := CollectLibFuzzerPublishUnits(dir, nil, 4, LibFuzzerPublishTickBytes)
+	if len(units) == 0 || !bytes.Equal(units[0], heavy) {
+		t.Fatalf("newest heavy unit was not pinned: %d units", len(units))
+	}
+}
+
+func sharedStructuralPair(t *testing.T) (pin, feature []byte, edge int) {
+	t.Helper()
+	seen := map[int][]byte{}
+	for i := 0; i < 180; i++ {
+		for j := 0; j < 180; j++ {
+			body := []byte{byte(i), byte(j), 'k'}
+			if genericBootSeed(body) {
+				continue
+			}
+			e, _ := fuzzengine.CoverageBucketsStructural(body)
+			if e == 0 {
+				continue
+			}
+			if prev, ok := seen[e]; ok && !bytes.Equal(prev, body) {
+				return append([]byte(nil), prev...), append([]byte(nil), body...), e
+			}
+			seen[e] = append([]byte(nil), body...)
+		}
+	}
+	t.Fatal("no shared structural bucket")
+	return nil, nil, 0
+}
+
+func heavyStructuralSingletons(t *testing.T, avoid, n, size int) [][]byte {
+	t.Helper()
+	if size > libFuzzerSeedMaxBytes {
+		t.Fatalf("heavy fixture %d exceeds seed max", size)
+	}
+	used := map[int]bool{avoid: true, 0: true}
+	out := make([][]byte, 0, n)
+	for k := 0; len(out) < n && k < 2000; k++ {
+		body := bytes.Repeat([]byte{0x41}, size)
+		body[0] = byte(k + 1)
+		body[size/4] = byte(k*3 + 1)
+		body[size/2] = byte(k*5 + 2)
+		body[size-1] = byte(k*7 + 3)
+		if genericBootSeed(body) {
+			continue
+		}
+		e, _ := fuzzengine.CoverageBucketsStructural(body)
+		if used[e] {
+			continue
+		}
+		used[e] = true
+		out = append(out, body)
+	}
+	if len(out) < n {
+		t.Fatalf("found %d heavy singletons, want %d", len(out), n)
+	}
+	return out
+}
+
+func bytesHave(units [][]byte, want []byte) bool {
+	for _, u := range units {
+		if bytes.Equal(u, want) {
+			return true
+		}
+	}
+	return false
+}
+
+func bytesHaveAll(units [][]byte, wants [][]byte) bool {
+	for _, w := range wants {
+		if !bytesHave(units, w) {
+			return false
+		}
+	}
+	return true
+}
+
 func TestAccountLibFuzzerSeedsCountsDuplicate(t *testing.T) {
 	root := t.TempDir()
 	first, err := AccountLibFuzzerSeeds(root, "mpack", [][]byte{[]byte("unit-a"), []byte("unit-b")})

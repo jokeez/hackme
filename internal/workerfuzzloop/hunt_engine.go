@@ -216,7 +216,15 @@ func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) 
 				out.SkipReason = "lease_lost_during_engine"
 			}
 			return out
-		} else if findings > 0 {
+		}
+		// Mark only crashes this delta sent. The next wipe deletes those and
+		// leaves anything past the upload cap.
+		if len(crashes) > 0 {
+			if nerr := hunt.NoteUploadedCrashBytes(corpusDir, crashes); nerr != nil {
+				fmt.Fprintf(os.Stderr, "hunt_engine: note uploaded crashes: %v\n", nerr)
+			}
+		}
+		if findings > 0 {
 			out.CheckResult = 1
 			out.Trap = "hunt_crash:engine_corpus_delta"
 		}

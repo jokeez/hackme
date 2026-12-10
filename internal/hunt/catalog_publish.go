@@ -21,6 +21,10 @@ const (
 	// LibFuzzerPublishTickBytes matches the claim wire byte cap. Together with
 	// the item cap, one tick cannot carry the whole live directory.
 	LibFuzzerPublishTickBytes = 256 << 10
+	// publishFillHeavyBytes is one eighth of the tick. A non-pinned unit
+	// above this yields to a smaller input, so one structurally unique blob
+	// cannot fill the item cap. The newest third is pinned before the split.
+	publishFillHeavyBytes = LibFuzzerPublishTickBytes / 8
 )
 
 type fileStamp struct {
@@ -139,7 +143,8 @@ type PublishTickStats struct {
 // Crash artifacts, boot starters, symlinks, and anything that is not a regular
 // file are left out. skipHashes are contents already shared or already on disk
 // when the wall started. A tick pins its newest third, then fills by structural
-// rarity and compactness, and stops at the item and byte caps.
+// rarity and compactness, with units above an eighth of the tick behind
+// smaller ones. It stops at the item and byte caps.
 func CollectLibFuzzerPublishUnits(corpusDir string, skipHashes map[string]struct{}, maxItems, maxBytes int) [][]byte {
 	units, _, _, _ := scanLibFuzzerPublish(corpusDir, nil, skipHashes, maxItems, maxBytes)
 	return units
@@ -275,7 +280,9 @@ func corpusPullNovelty(corpusDir string, seeds [][]byte) (fresh, dup int) {
 // rankPublishCandidates orders a newest-first candidate list the way
 // RankLibFuzzerSeeds orders a claim: the newest third of the tick stays
 // pinned, and structural rarity / compactness fills the rest. A pile of
-// newer trivial mutants no longer crowds out the unit that opened a new edge.
+// newer trivial mutants no longer crowds out a structurally distinct older
+// unit. That distinctness is a hash of byte shape, not a coverage edge, so
+// a unit larger than an eighth of the tick waits behind smaller new inputs.
 func rankPublishCandidates(candidates []publishHit, maxItems int) []publishHit {
 	if len(candidates) == 0 {
 		return nil
@@ -284,7 +291,7 @@ func rankPublishCandidates(candidates []publishHit, maxItems int) []publishHit {
 	for i, hit := range candidates {
 		bodies[i] = hit.body
 	}
-	ranked := RankLibFuzzerSeeds(bodies, maxItems)
+	ranked := rankLibFuzzerSeeds(bodies, maxItems, publishFillHeavyBytes)
 	used := make([]bool, len(candidates))
 	ordered := make([]publishHit, 0, len(ranked))
 	for _, b := range ranked {

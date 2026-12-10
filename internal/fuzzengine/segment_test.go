@@ -1,7 +1,9 @@
 package fuzzengine
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"testing"
 )
 
@@ -112,5 +114,62 @@ func TestDigDeepSegmentUsesCorpusAwareHavoc(t *testing.T) {
 	_, b := SegmentExecInput(9, 3, deep, seeds)
 	if string(a) == string(b) {
 		t.Fatal("deep Dig guided segment should use corpus-aware havoc vs shallow Dig")
+	}
+}
+
+func TestSegmentExecInputWalksPoolNotStaticAnchor(t *testing.T) {
+	static := bytes.Repeat([]byte{0x11}, 24)
+	cfg := map[string]any{
+		"input_mode":        "bytes",
+		"depth_tier":        "wasm_native",
+		"guided_scheduling": true,
+		"max_input_bytes":   64,
+		"seed_byte_corpus":  []any{hex.EncodeToString(static)},
+	}
+	seeds := []PoolCorpusSeed{
+		{Input: 1, InputBytes: bytes.Repeat([]byte{0x21}, 24), Energy: 2, Edge: 1},
+		{Input: 2, InputBytes: bytes.Repeat([]byte{0x32}, 24), Energy: 2, Edge: 2},
+		{Input: 3, InputBytes: bytes.Repeat([]byte{0x43}, 24), Energy: 2, Edge: 3},
+		{Input: 4, InputBytes: bytes.Repeat([]byte{0x54}, 24), Energy: 2, Edge: 4},
+	}
+	const inputN = uint64(7)
+	gotU, gotB := SegmentExecInput(inputN, 0, cfg, seeds)
+	wantU, wantB := GuidedInputForWork(inputN, cfg, seeds)
+	if gotU != wantU || !bytes.Equal(gotB, wantB) {
+		t.Fatal("exec 0 must stay the guided claim input")
+	}
+
+	parents := map[int]int{}
+	staticHits := 0
+	for exec := uint64(0); exec < 64; exec++ {
+		_, withPool := SegmentExecInput(inputN, exec, cfg, seeds)
+		_, staticOnly := SegmentExecInput(inputN, exec, cfg, nil)
+		if bytes.Equal(withPool, staticOnly) {
+			staticHits++
+		}
+		if exec == 0 || exec%19 == 0 {
+			continue
+		}
+		matched := -1
+		for i, seed := range seeds {
+			_, one := SegmentExecInput(inputN, exec, cfg, []PoolCorpusSeed{seed})
+			if bytes.Equal(withPool, one) {
+				if matched >= 0 {
+					t.Fatalf("exec %d matched more than one pool seed", exec)
+				}
+				matched = i
+			}
+		}
+		if matched < 0 {
+			t.Fatalf("exec %d did not use a live pool row", exec)
+		}
+		parents[matched]++
+	}
+	if len(parents) < 2 {
+		t.Fatalf("execs 1..63 used %d pool seeds, want more than one", len(parents))
+	}
+	t.Logf("static-seed execs in 0..63: %d", staticHits)
+	if staticHits != 0 {
+		t.Fatalf("static seed still selected for %d of execs 0..63", staticHits)
 	}
 }

@@ -109,9 +109,9 @@ type ClaimedWork struct {
 	DigGPUMutators  bool
 	CorpusExploreV2 bool
 	// SeedByteCorpus mirrors the campaign seed_byte_corpus (LF-imported or pack byte
-	// seeds) onto the claim: the verification replay derives mutating exec bases from
-	// it (corpus round-robin), so the worker must rebuild its cfg with the same corpus
-	// or the two exec input streams diverge.
+	// seeds) onto the claim. Mutating execs walk the live pool snapshot when it has
+	// rows; this pack is only the fallback base when that snapshot is empty, so the
+	// worker must still rebuild cfg with the same pack or those fallback streams diverge.
 	SeedByteCorpus []any
 	// MutatorDict is the Dig/Hunt pack dictionary the worker must apply for SegmentExecInput
 	// parity with coordinator replay (hex-decoded bytes).
@@ -2273,27 +2273,50 @@ func (s *Service) evalSubmitCheck(ctx context.Context, cfg map[string]any, sem f
 	return seg.CheckResult, seg.Trap, seg.Pass, seg.RecordFinding, findingU, findingB, seg, nil
 }
 
+// recordSegmentCoverage marks each exec's buckets seen. Returned flags are only
+// the claim anchor (exec 0). A later exec that actually added an edge is stored
+// as its own corpus row; that novelty is not credited to the anchor, and miner
+// edges_touched is not consulted.
 func (s *Service) recordSegmentCoverage(ctx context.Context, campaignID string, inputN uint64, cfg map[string]any, seeds []fuzzengine.PoolCorpusSeed, seg fuzzengine.SegmentResult, now int64) (newEdge, newPath bool, err error) {
+	replayCfg := poolReplayConfig(cfg)
 	if len(seg.ExecCoverage) > 0 {
-		for _, c := range seg.ExecCoverage {
+		for i, c := range seg.ExecCoverage {
 			e, p, err := s.recordCoverageBuckets(ctx, campaignID, c.Edge, c.Path, now)
 			if err != nil {
 				return false, false, err
 			}
-			newEdge = newEdge || e
-			newPath = newPath || p
+			if i == 0 {
+				newEdge, newPath = e, p
+				continue
+			}
+			if !e && !p {
+				continue
+			}
+			inU, inB := fuzzengine.SegmentExecInput(inputN, uint64(i), replayCfg, seeds)
+			if err := s.observePoolCorpusNovelty(ctx, campaignID, inU, inB, false, now, true, e, p, ""); err != nil {
+				return false, false, err
+			}
 		}
 		return newEdge, newPath, nil
 	}
-	execPer := fuzzengine.ExecPerUnit(cfg)
+	execPer := fuzzengine.ExecPerUnit(replayCfg)
 	for execIdx := uint64(0); execIdx < uint64(execPer); execIdx++ {
-		inU, inB := fuzzengine.SegmentExecInput(inputN, execIdx, cfg, seeds)
-		e, p, err := s.recordCoverage(ctx, campaignID, cfg, inU, inB, nil, now)
+		inU, inB := fuzzengine.SegmentExecInput(inputN, execIdx, replayCfg, seeds)
+		edge, path := fuzzengine.CoverageBucketsForExec(replayCfg, inU, inB, nil)
+		e, p, err := s.recordCoverageBuckets(ctx, campaignID, edge, path, now)
 		if err != nil {
 			return false, false, err
 		}
-		newEdge = newEdge || e
-		newPath = newPath || p
+		if execIdx == 0 {
+			newEdge, newPath = e, p
+			continue
+		}
+		if !e && !p {
+			continue
+		}
+		if err := s.observePoolCorpusNovelty(ctx, campaignID, inU, inB, false, now, true, e, p, ""); err != nil {
+			return false, false, err
+		}
 	}
 	return newEdge, newPath, nil
 }

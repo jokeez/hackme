@@ -1,9 +1,9 @@
 package fuzzengine
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"sort"
-	"unsafe"
 )
 
 // Interesting8 returns AFL-class single-byte values for parser fuzzing.
@@ -137,15 +137,16 @@ func overwriteWithToken(out []byte, idx int, tok []byte) []byte {
 }
 
 // ParseDictTokens splits a flat dictionary byte stream into splice tokens.
-// The same backing array is parsed once: havoc calls this on every splice.
+// The same bytes are parsed once: havoc calls this on every splice. The key
+// is the content hash, not the slice address, so a recycled buffer cannot
+// reuse another dict's tokens.
 func ParseDictTokens(dict []byte) [][]byte {
 	if len(dict) == 0 {
 		return nil
 	}
-	p := uintptr(unsafe.Pointer(unsafe.SliceData(dict)))
-	n := len(dict)
+	key := sha256.Sum256(dict)
 	dictTokMu.Lock()
-	if dictTokN == n && dictTokPtr == p {
+	if dictTokSet && dictTokKey == key {
 		out := dictTok
 		dictTokMu.Unlock()
 		return out
@@ -153,7 +154,7 @@ func ParseDictTokens(dict []byte) [][]byte {
 	dictTokMu.Unlock()
 	out := parseDictTokens(dict)
 	dictTokMu.Lock()
-	dictTokPtr, dictTokN, dictTok = p, n, out
+	dictTokKey, dictTokSet, dictTok = key, true, out
 	dictTokMu.Unlock()
 	return out
 }

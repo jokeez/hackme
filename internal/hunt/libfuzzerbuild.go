@@ -3,6 +3,7 @@ package hunt
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -295,8 +296,9 @@ type LibFuzzerSessionOpts struct {
 	// seed. A non-zero value makes two leases walk different mutations.
 	RngSeed uint64
 	// PullSeeds, when set, is called during a long wall. New units are written
-	// into the live corpus directory and -reload makes libFuzzer pick them up
-	// before the lease ends. Nil keeps a single local run unchanged.
+	// into the live corpus directory. The process is started without -fork and
+	// with -reload so it executes them before the lease ends. Nil keeps the
+	// forked schedule.
 	PullSeeds func(context.Context) ([][]byte, error)
 	// PublishSeeds, when set, is called on that same cadence with units this
 	// wall grew. The coordinator writes them into the shared catalog cache
@@ -452,18 +454,17 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 		}
 		log.Printf("hunt libfuzzer: dict %s (%d bytes) for %s", dictSource, len(dictBytes), logsafe.ID(targetID))
 	}
-	// -fork runs extra libFuzzer jobs in this process. In-process
-	// LLVMFuzzer binaries keep the full schedule (3 at >=300s). The stdin
-	// driver fork/execs the published harness on every unit, so each extra
-	// job multiplies processes; cap that driver at 2 even on a heavy wall.
-	forkJobs := libFuzzerSessionForkJobs(wallSec, stdinBin != "")
-	args := libFuzzerSessionArgs(corpusDir, filepath.Join(crashDir, "crash-"), wallSec, dictPath, forkJobs)
+	// Fork schedule: in-process binaries use 3 jobs at >=300s. The stdin
+	// driver fork/execs the harness on every unit, so that path stays at 2.
+	// A catalog pull drops to one process so -reload can see corpusDir.
+	reloadSec := libFuzzerReloadSec(wallSec)
+	// A catalog pull writes into corpusDir while this process is alive.
+	// libFuzzerWallArgs drops -fork in that case: fork mode never re-reads
+	// corpusDir, so the peer file would sit until the next wall.
+	liveReload := opts.PullSeeds != nil && reloadSec > 0
+	args := libFuzzerWallArgs(corpusDir, filepath.Join(crashDir, "crash-"), wallSec, dictPath, stdinBin != "", liveReload)
 	if flag := libFuzzerSeedFlag(opts.RngSeed); flag != "" {
 		args = append(args, flag)
-	}
-	reloadSec := libFuzzerReloadSec(wallSec)
-	if opts.PullSeeds != nil && reloadSec > 0 {
-		args = append(args, "-reload="+fmt.Sprint(reloadSec))
 	}
 	// share stops as soon as the fuzzer process returns. The deferred stop
 	// covers an early return; the explicit stop below runs before any corpus
@@ -495,22 +496,19 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 	// Native LF under the same cage as AFL++ (bwrap when required).
 	// Do NOT set RLIMIT_AS for ASAN/libFuzzer — a 2GiB AS cap makes
 	// ReserveShadowMemoryRange fail immediately (errno 12) → ~0.2s "walls".
-	isoErr := RunIsolated(runCtx, IsolateOpts{
-		Bin:         binPath,
-		Args:        args,
-		Env:         env,
-		Dir:         corpusDir,
-		ExtraBind:   []string{corpusDir},
-		ExtraRoBind: extraRo,
-		Wall:        time.Duration(wallSec+15) * time.Second,
-		RSSLimitMB:  0,
-		Stdout:      stderrFile,
-		Stderr:      stderrFile,
+	// LLVM 18 applies -ignore_crashes only in the fork parent. A single
+	// process (the reload wall, and any wall under 180s) writes crash-* in
+	// DeathCallback and then ASAN abort_on_error kills it. Respawn keeps
+	// that crash file and spends the rest of this same wall. The fork parent
+	// already survives, so a -fork run is left alone — ASAN options too.
+	quarantineDir := filepath.Join(sessionDir, "quarantine")
+	defer restoreQuarantinedCorpus(corpusDir, quarantineDir)
+	sessionLog, isoErr := runLibFuzzerWall(runCtx, libFuzzerWall{
+		Bin: binPath, Args: args, Env: env, CorpusDir: corpusDir,
+		QuarantineDir: quarantineDir, ExtraRo: extraRo, Log: stderrFile,
+		Budget: time.Duration(wallSec) * time.Second,
 	})
 	share.stop()
-	// Read the still-open fd — never re-open session.stderr by path (harness can
-	// unlink+symlink to host secrets inside the RW corpus Dir bind).
-	sessionLog := readOpenSessionLog(stderrFile)
 	if isoErr != nil {
 		low := strings.ToLower(isoErr.Error())
 		// Only STRICT isolate failures soft-skip; userns/RTM_NEWADDR already bare-retried.
@@ -607,6 +605,312 @@ func readOpenSessionLog(f *os.File) string {
 		return ""
 	}
 	return string(b)
+}
+
+// libFuzzerWall is one bounded libFuzzer invocation, possibly several
+// processes when the first one dies on an ASAN abort.
+type libFuzzerWall struct {
+	Bin           string
+	Args          []string
+	Env           []string
+	CorpusDir     string
+	QuarantineDir string
+	ExtraRo       []string
+	Log           *os.File
+	Budget        time.Duration
+}
+
+// runLibFuzzerWall runs args for Budget. When the process is a single
+// libFuzzer (no -fork) with -ignore_crashes=1, an ASAN abort ends that
+// process after crash-* is written. The fork parent already continues; this
+// loop is the same idea for the process that must stay single so -reload
+// can see CorpusDir. Units whose bytes match a crash file are moved aside
+// for the rest of the wall so the next process does not die during the
+// initial corpus pass, then restored by the caller.
+func runLibFuzzerWall(ctx context.Context, w libFuzzerWall) (string, error) {
+	// A shard killed mid-wall leaves the crashing units beside the corpus.
+	// Put them back before this wall so they are not dropped on the floor.
+	restoreQuarantinedCorpus(w.CorpusDir, w.QuarantineDir)
+	start := time.Now()
+	var isoErr error
+	var lastLog string
+	totalExecs := 0
+	lives := 0
+	stalls := 0
+	for {
+		remain := w.Budget - time.Since(start)
+		if lives > 0 && (ctx.Err() != nil || remain < 2*time.Second) {
+			break
+		}
+		lifeArgs := w.Args
+		isoWall := w.Budget + 15*time.Second
+		if lives > 0 {
+			sec := int(remain.Seconds())
+			if sec < 1 {
+				sec = 1
+			}
+			lifeArgs = withMaxTotalTime(w.Args, sec)
+			isoWall = remain + 5*time.Second
+		}
+		off := seekFileEnd(w.Log)
+		lifeStart := time.Now()
+		isoErr = RunIsolated(ctx, IsolateOpts{
+			Bin:         w.Bin,
+			Args:        lifeArgs,
+			Env:         w.Env,
+			Dir:         w.CorpusDir,
+			ExtraBind:   []string{w.CorpusDir},
+			ExtraRoBind: w.ExtraRo,
+			Wall:        isoWall,
+			RSSLimitMB:  0,
+			Stdout:      w.Log,
+			Stderr:      w.Log,
+		})
+		lifeDur := time.Since(lifeStart)
+		lives++
+		delta := readLifeLog(w.Log, off)
+		lastLog = delta
+		lifeExecs := libFuzzerExecutedUnits(delta)
+		totalExecs += lifeExecs
+		if fatalIsolateErr(isoErr) || ctx.Err() != nil || !libFuzzerRespawn(lifeArgs) {
+			break
+		}
+		if lifeDur >= remain-1500*time.Millisecond {
+			break
+		}
+		moved := quarantineCrashedCorpusUnits(w.CorpusDir, w.QuarantineDir)
+		var stop bool
+		stalls, stop = noteFastLibFuzzerDeath(stalls, lifeExecs, moved, lifeDur)
+		if stop {
+			break
+		}
+	}
+	if lives > 1 {
+		// The stats parser sums every stat::number_of_executed_units line.
+		// lastLog already counts the final life; the extra line is the rest.
+		parsed := libFuzzerExecutedUnits(lastLog)
+		extra := totalExecs - parsed
+		if extra < 0 {
+			extra = 0
+		}
+		lastLog = fmt.Sprintf("[respawn] lives=%d execs=%d\n%s\nstat::number_of_executed_units: %d\n", lives, totalExecs, lastLog, extra)
+	}
+	return lastLog, isoErr
+}
+
+func seekFileEnd(f *os.File) int64 {
+	if f == nil {
+		return 0
+	}
+	off, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return 0
+	}
+	return off
+}
+
+func readLifeLog(f *os.File, off int64) string {
+	if f == nil {
+		return ""
+	}
+	if _, err := f.Seek(off, io.SeekStart); err != nil {
+		_, _ = f.Seek(0, io.SeekEnd)
+		return ""
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	_, _ = f.Seek(0, io.SeekEnd)
+	if err != nil && len(b) == 0 {
+		return ""
+	}
+	return string(b)
+}
+
+func fatalIsolateErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "bwrap required") || strings.Contains(low, "isolate_strict")
+}
+
+// libFuzzerFastDeath is a life that ended before it spent the wall.
+// asanlab rediscovered the crash in about 1.2s, printed well over 10 execs,
+// and then quarantined nothing. That streak must stop the respawn. A life
+// that actually ran resets it. Crash files are not deleted here.
+const libFuzzerFastDeath = 2 * time.Second
+
+const libFuzzerFastDeathLimit = 3
+
+// noteFastLibFuzzerDeath counts consecutive fast deaths. lifeExecs and moved
+// are accepted so a caller cannot forget them, and they do not gate the cap:
+// a rediscovery with thousands of execs and zero quarantined files still counts.
+func noteFastLibFuzzerDeath(stalls, lifeExecs, moved int, lifeDur time.Duration) (int, bool) {
+	if lifeExecs < 0 || moved < 0 {
+		return stalls, false
+	}
+	if lifeDur < libFuzzerFastDeath {
+		stalls++
+		return stalls, stalls >= libFuzzerFastDeathLimit
+	}
+	return 0, false
+}
+
+// libFuzzerRespawn reports whether a dead process should be started again
+// for the leftover wall. -fork already has a parent that keeps going after
+// a child abort (measured: asanlab -fork=2 ran the full budget and wrote
+// crash files). -ignore_crashes is absent on overnight walls, which are
+// supposed to stop on the first bug.
+func libFuzzerRespawn(args []string) bool {
+	ignore, fork := false, false
+	for _, a := range args {
+		if a == "-ignore_crashes=1" {
+			ignore = true
+		}
+		if strings.HasPrefix(a, "-fork=") {
+			fork = true
+		}
+	}
+	return ignore && !fork
+}
+
+func withMaxTotalTime(args []string, sec int) []string {
+	if sec < 1 {
+		sec = 1
+	}
+	flag := "-max_total_time=" + strconv.Itoa(sec)
+	out := append([]string(nil), args...)
+	for i, a := range out {
+		if strings.HasPrefix(a, "-max_total_time=") {
+			out[i] = flag
+			return out
+		}
+	}
+	return append(out, flag)
+}
+
+// quarantineCrashedCorpusUnits moves top-level corpus files whose bytes
+// equal a crash artifact into quarantineDir. libFuzzer does not descend into
+// dot directories, so a later process will not execute them during startup.
+// The caller restores them after the wall. Symlinks are left in place.
+func quarantineCrashedCorpusUnits(corpusDir, quarantineDir string) int {
+	if corpusDir == "" || quarantineDir == "" {
+		return 0
+	}
+	crashDir := filepath.Join(corpusDir, ".hunt-run", "crashes")
+	ents, err := os.ReadDir(crashDir)
+	if err != nil {
+		return 0
+	}
+	seen := make([][]byte, 0, len(ents))
+	for _, e := range ents {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		b, rerr := ReadRegularCorpusFileUnder(corpusDir, filepath.Join(crashDir, name), 1<<20)
+		if rerr != nil || len(b) == 0 {
+			continue
+		}
+		dup := false
+		for _, prev := range seen {
+			if bytes.Equal(prev, b) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			seen = append(seen, b)
+		}
+	}
+	if len(seen) == 0 {
+		return 0
+	}
+	if err := mkdirAllBeneath(corpusDir, quarantineDir, 0o755); err != nil {
+		return 0
+	}
+	corpusEnts, err := os.ReadDir(corpusDir)
+	if err != nil {
+		return 0
+	}
+	moved := 0
+	for _, e := range corpusEnts {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		src := filepath.Join(corpusDir, name)
+		b, rerr := ReadRegularCorpusFileUnder(corpusDir, src, 1<<20)
+		if rerr != nil || len(b) == 0 {
+			continue
+		}
+		match := false
+		for _, prev := range seen {
+			if bytes.Equal(prev, b) {
+				match = true
+				break
+			}
+		}
+		if !match {
+			continue
+		}
+		if moveRegularFile(corpusDir, src, quarantineDir) == nil {
+			moved++
+		}
+	}
+	return moved
+}
+
+func moveRegularFile(root, src, dir string) error {
+	name := filepath.Base(src)
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("hunt: bad corpus name")
+	}
+	st, err := os.Lstat(src)
+	if err != nil || !st.Mode().IsRegular() {
+		return fmt.Errorf("hunt: not a regular corpus file")
+	}
+	dst := filepath.Join(dir, name)
+	if !corpusPathConfined(root, src) || !corpusPathConfined(root, dst) {
+		return fmt.Errorf("hunt: corpus move escapes root")
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		dst = filepath.Join(dir, fmt.Sprintf("%s-%d", name, time.Now().UnixNano()))
+		if !corpusPathConfined(root, dst) {
+			return fmt.Errorf("hunt: corpus move escapes root")
+		}
+	}
+	return os.Rename(src, dst)
+}
+
+// restoreQuarantinedCorpus puts units moved aside during a wall back into
+// the live corpus. A symlink planted in the quarantine dir is not followed.
+func restoreQuarantinedCorpus(corpusDir, quarantineDir string) {
+	if corpusDir == "" || quarantineDir == "" {
+		return
+	}
+	ents, err := os.ReadDir(quarantineDir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		name := e.Name()
+		if name == "" || name == "." || name == ".." || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\`) {
+			continue
+		}
+		src := filepath.Join(quarantineDir, name)
+		st, lerr := os.Lstat(src)
+		if lerr != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		dst := filepath.Join(corpusDir, name)
+		if !corpusPathConfined(corpusDir, src) || !corpusPathConfined(corpusDir, dst) {
+			continue
+		}
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		_ = os.Rename(src, dst)
+	}
 }
 
 // libFuzzerForkJobs is how many in-process libFuzzer jobs share one lease wall.
@@ -802,39 +1106,122 @@ func libFuzzerReloadSec(wallSec int) int {
 	return 0
 }
 
+// libFuzzerWallArgs is the argv for one Hunt libFuzzer wall.
+// liveReload is set when peer units are written into corpusDir after startup.
+// LLVM 18 -fork (FuzzerFork.cpp CreateNewJob) removes the corpus argument,
+// passes -reload=0, and fuzzes a private temp directory. The parent never
+// reaches Fuzzer::Loop, so a file added to corpusDir is not executed until
+// the next process. liveReload keeps one process and -reload=N: Loop calls
+// RereadOutputCorpus on the first argument (corpusDir) and RunOne executes
+// each new unit. A wall that does not pull keeps its -fork schedule. Below
+// 120s reload stays off, including an explicit HACKME_HUNT_LF_FORK.
+func libFuzzerWallArgs(corpusDir, crashPrefix string, wallSec int, dictPath string, stdinDriver, liveReload bool) []string {
+	forkJobs := libFuzzerSessionForkJobs(wallSec, stdinDriver)
+	sec := 0
+	if liveReload {
+		sec = libFuzzerReloadSec(wallSec)
+		if sec > 0 {
+			forkJobs = 1
+		}
+	}
+	args := libFuzzerSessionArgs(corpusDir, crashPrefix, wallSec, dictPath, forkJobs)
+	if sec > 0 {
+		args = append(args, "-reload="+fmt.Sprint(sec))
+	}
+	return args
+}
+
+// errChtimeSkip means the path was a symlink or not a regular file/dir at
+// open time. Callers must not fall back to os.Chtimes, which follows links.
+var errChtimeSkip = errors.New("hunt: skip chtime")
+
+// noteLibFuzzerReload makes claim-seed files visible to libFuzzer -reload.
+// ListFilesInDirRecursive does not rescan until the directory mtime, in
+// whole seconds, increases. ReadDirToVectorOfUnits then skips any file
+// older than the stamp saved from the previous scan. The stamp is now+1s
+// and never a directory mtime that is already in the future: copying that
+// forward each tick hides every older file and the publisher keeps the
+// future-dated seeds. A claim-seed symlink is not followed.
+func noteLibFuzzerReload(corpusDir string) error {
+	if corpusDir == "" {
+		return nil
+	}
+	stamp := time.Now().Add(time.Second)
+	ents, err := os.ReadDir(corpusDir)
+	if err != nil {
+		return err
+	}
+	for _, ent := range ents {
+		name := ent.Name()
+		if !strings.HasPrefix(name, "claim-seed-") || !strings.HasSuffix(name, ".bin") {
+			continue
+		}
+		if !filepath.IsLocal(name) {
+			continue
+		}
+		path := filepath.Join(corpusDir, name)
+		if err := chtimeNoFollow(path, stamp); err != nil {
+			if err == errChtimeSkip || os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+	}
+	if err := chtimeNoFollow(corpusDir, stamp); err != nil {
+		return err
+	}
+	return nil
+}
+
 // pullLibFuzzerSeeds writes units from other shards into the live corpus.
-// libFuzzer -reload picks up new files; this does not delete what is already there.
+// The session omits -fork when this runs, so libFuzzer -reload executes new
+// files. This does not delete what is already there.
 func pullLibFuzzerSeeds(ctx context.Context, corpusDir string, every time.Duration, pull func(context.Context) ([][]byte, error), known *publishCursor, share *libFuzzerShare) {
 	if pull == nil || every <= 0 {
 		return
 	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
+	// armed stays set after the first install. Later ticks restamp even
+	// when the coordinator has nothing new, because the first stamp can
+	// lose a race with a corpus file the fuzzer itself creates.
+	armed := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			if ctx.Err() != nil || !share.allowWrite() {
+				return
+			}
 			seeds, err := pull(ctx)
 			if ctx.Err() != nil || !share.allowWrite() {
 				return
 			}
-			if err != nil || len(seeds) == 0 {
+			if err == nil && len(seeds) > 0 {
+				fresh, dup := corpusPullNovelty(corpusDir, seeds)
+				// Remember before the write so a publish tick does not echo a
+				// unit that another shard already put in the shared cache.
+				if known != nil {
+					known.rememberBytes(seeds)
+				}
+				if ctx.Err() != nil || !share.allowWrite() {
+					return
+				}
+				written, werr := InstallEngineSeedFiles(corpusDir, seeds)
+				if written > 0 {
+					armed = true
+				}
+				if fresh > 0 || dup > 0 {
+					log.Printf("hunt corpus pull: offered=%d fresh=%d duplicate=%d written=%d err=%v",
+						len(seeds), fresh, dup, written, werr)
+				}
+			}
+			if !armed {
 				continue
 			}
-			fresh, dup := corpusPullNovelty(corpusDir, seeds)
-			// Remember before the write so a publish tick does not echo a
-			// unit that another shard already put in the shared cache.
-			if known != nil {
-				known.rememberBytes(seeds)
-			}
-			if ctx.Err() != nil || !share.allowWrite() {
-				return
-			}
-			written, werr := InstallEngineSeedFiles(corpusDir, seeds)
-			if fresh > 0 || dup > 0 {
-				log.Printf("hunt corpus pull: offered=%d fresh=%d duplicate=%d written=%d err=%v",
-					len(seeds), fresh, dup, written, werr)
+			if berr := noteLibFuzzerReload(corpusDir); berr != nil {
+				log.Printf("hunt corpus reload stamp: %v", berr)
 			}
 		}
 	}

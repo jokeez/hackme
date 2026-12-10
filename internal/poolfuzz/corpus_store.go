@@ -180,11 +180,8 @@ func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID str
 		   path_bucket=excluded.path_bucket,
 		   is_crash=MAX(fuzz_pool_corpus.is_crash, excluded.is_crash),
 		   input_bytes=CASE
-		     WHEN length(excluded.input_bytes) > 0 AND (
-		       length(fuzz_pool_corpus.input_bytes)=0 OR
-		       length(excluded.input_bytes) < length(fuzz_pool_corpus.input_bytes)
-		     ) THEN excluded.input_bytes
-		     WHEN length(excluded.input_bytes) > length(fuzz_pool_corpus.input_bytes) THEN excluded.input_bytes
+		     WHEN length(fuzz_pool_corpus.input_bytes)=0 AND length(excluded.input_bytes)>0
+		       THEN excluded.input_bytes
 		     ELSE fuzz_pool_corpus.input_bytes END,
 		   last_seen_at=excluded.last_seen_at,
 		   exec_count=fuzz_pool_corpus.exec_count+1`,

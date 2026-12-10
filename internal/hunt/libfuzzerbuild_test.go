@@ -3,12 +3,16 @@ package hunt
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLibFuzzerFleetSeedAndReload(t *testing.T) {
@@ -24,6 +28,329 @@ func TestLibFuzzerFleetSeedAndReload(t *testing.T) {
 	if libFuzzerReloadSec(90) != 0 || libFuzzerReloadSec(120) != 5 {
 		t.Fatalf("reload 90=%d 120=%d", libFuzzerReloadSec(90), libFuzzerReloadSec(120))
 	}
+}
+
+// TestLibFuzzerLiveReloadOmitsFork is the argv the catalog pull actually
+// starts. Pool walls are 300/360/600, all of which otherwise pass -fork.
+// Fork mode never re-reads the live corpus, so a mid-wall seed needs one
+// process and -reload. A wall that does not pull keeps -fork.
+func TestLibFuzzerLiveReloadOmitsFork(t *testing.T) {
+	t.Setenv("HACKME_HUNT_LF_FORK", "")
+	// Lite/standard/heavy are the pool walls (300/360/600). Each one otherwise
+	// passes -fork, which is the schedule this test keeps for a local wall.
+	walls := []int{PoolEngineLeaseSecLite, PoolEngineLeaseSecStandard, PoolEngineLeaseSecHeavy}
+	for _, wall := range walls {
+		for _, stdin := range []bool{false, true} {
+			argv := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", wall, "", stdin, true), " ")
+			if strings.Contains(argv, "-fork=") || !strings.Contains(argv, "-reload=5") || !strings.Contains(argv, "-rss_limit_mb=2048") {
+				t.Fatalf("wall %d stdin %v live argv: %s", wall, stdin, argv)
+			}
+			if !strings.HasPrefix(argv, "/tmp/c ") {
+				t.Fatalf("corpus dir is not the output corpus: %s", argv)
+			}
+			plain := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", wall, "", stdin, false), " ")
+			wantFork := libFuzzerSessionForkJobs(wall, stdin)
+			if !strings.Contains(plain, fmt.Sprintf("-fork=%d", wantFork)) || strings.Contains(plain, "-reload=") {
+				t.Fatalf("wall %d stdin %v no-pull argv: %s", wall, stdin, plain)
+			}
+		}
+	}
+	// An explicit fork override must not put -fork back on a live pull.
+	t.Setenv("HACKME_HUNT_LF_FORK", "4")
+	over := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, true), " ")
+	if strings.Contains(over, "-fork=") || !strings.Contains(over, "-reload=5") {
+		t.Fatalf("override still forked: %s", over)
+	}
+	kept := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, false), " ")
+	if !strings.Contains(kept, "-fork=4") || strings.Contains(kept, "-reload=") {
+		t.Fatalf("no-pull override: %s", kept)
+	}
+	// Below 120s a pull is not started, so fork stays and -reload stays off.
+	short := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 90, "", false, true), " ")
+	if strings.Contains(short, "-reload=") || !strings.Contains(short, "-fork=4") {
+		t.Fatalf("short pull argv: %s", short)
+	}
+}
+
+// TestLibFuzzerReloadExecutesMidRunSeed runs the clang 18 libFuzzer this tree
+// links. A unit written after INITED, under the name InstallEngineSeedFiles
+// uses, must be executed. The token is random so a memcmp interceptor cannot
+// invent it from the binary. The run stays under 20s.
+func TestNoteLibFuzzerReloadAdvancesMtime(t *testing.T) {
+	dir := t.TempDir()
+	seed := filepath.Join(dir, "claim-seed-abc.bin")
+	if err := os.WriteFile(seed, []byte("peer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * time.Second)
+	if err := os.Chtimes(seed, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := noteLibFuzzerReload(dir); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.ModTime().After(past) {
+		t.Fatalf("claim seed mtime %s did not move", st.ModTime())
+	}
+	other := filepath.Join(dir, "fuzzer-owned")
+	if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(other, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := noteLibFuzzerReload(dir); err != nil {
+		t.Fatal(err)
+	}
+	st, err = os.Stat(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.ModTime().Equal(past) && st.ModTime().After(past.Add(time.Second)) {
+		t.Fatalf("fuzzer-owned file was restamped: %s", st.ModTime())
+	}
+}
+
+func TestNoteLibFuzzerReloadCapsFutureStampAndSkipsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	seed := filepath.Join(dir, "claim-seed-abc.bin")
+	if err := os.WriteFile(seed, []byte("peer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hostile := time.Now().Add(time.Hour)
+	if err := os.Chtimes(dir, hostile, hostile); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "not-a-seed")
+	if err := os.WriteFile(target, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(target, past, past); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "claim-seed-link.bin")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := noteLibFuzzerReload(dir); err != nil {
+		t.Fatal(err)
+	}
+	ceiling := time.Now().Add(2 * time.Second)
+	for _, path := range []string{dir, seed} {
+		st, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.ModTime().After(ceiling) {
+			t.Fatalf("%s mtime %s followed a future directory stamp", path, st.ModTime())
+		}
+	}
+	st, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.ModTime().After(past.Add(time.Second)) {
+		t.Fatalf("symlink claim-seed was followed: target mtime %s", st.ModTime())
+	}
+}
+
+func TestFastLibFuzzerDeathStopsDespiteExecs(t *testing.T) {
+	stalls := 0
+	stop := false
+	for i := 0; i < 2; i++ {
+		stalls, stop = noteFastLibFuzzerDeath(stalls, 1000, 0, 1200*time.Millisecond)
+		if stop {
+			t.Fatalf("stopped after %d fast deaths", i+1)
+		}
+	}
+	stalls, stop = noteFastLibFuzzerDeath(stalls, 4000, 0, 1200*time.Millisecond)
+	if stalls != 3 || !stop {
+		t.Fatalf("three ~1.2s deaths with execs>=10 and moved=0: stalls=%d stop=%v", stalls, stop)
+	}
+	stalls, stop = noteFastLibFuzzerDeath(2, 0, 5, 5*time.Second)
+	if stalls != 0 || stop {
+		t.Fatalf("a life that ran must reset the streak: stalls=%d stop=%v", stalls, stop)
+	}
+}
+
+func TestLibFuzzerReloadExecutesMidRunSeed(t *testing.T) {
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("clang required")
+	}
+	token := reloadToken()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "reload.c")
+	// The filter constant is not the token. libFuzzer's cmp interceptor can
+	// satisfy the filter with other bytes; only a reload of this file has the token.
+	body := `#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+static uint32_t mix(const uint8_t *p, size_t n) {
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 16777619u; }
+  return h;
+}
+int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size) {
+  if (Size != 32 || (mix(Data, 32) & 0xffff) != 0x3c91) return 0;
+  const char *path = getenv("HUNT_RELOAD_MARKER");
+  if (!path) return 0;
+  FILE *f = fopen(path, "a");
+  if (!f) return 0;
+  for (size_t i = 0; i < Size; i++) fprintf(f, "%02x", Data[i]);
+  fputc('\n', f);
+  fclose(f);
+  return 0;
+}
+`
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "reload-fuzzer")
+	compileFixture(t, clang, bin, []string{"-fsanitize=fuzzer", "-O1", "-g0", "-o", bin, src})
+	corpus := filepath.Join(dir, "corpus")
+	if err := os.MkdirAll(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus, "seed"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "marker")
+	logPath := filepath.Join(dir, "lf.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+	cmd := exec.Command(bin, corpus,
+		"-max_total_time=12",
+		"-reload=1",
+		"-verbosity=2",
+		"-timeout=2",
+		"-rss_limit_mb=512",
+		"-detect_leaks=0",
+		"-len_control=0",
+		"-max_len=32",
+	)
+	cmd.Dir = dir
+	cmd.Env = append(sanitizerEnv(nil), "HUNT_RELOAD_MARKER="+marker)
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	defer func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	}()
+	// 15s covers startup, one extra second so the corpus directory mtime moves
+	// past libFuzzer's second-resolution epoch, and a reload tick.
+	deadline := time.Now().Add(15 * time.Second)
+	if !waitForFileSubstr(t, logPath, "INITED", deadline) {
+		t.Fatalf("libFuzzer did not reach INITED\n%s", tailFile(logPath, 2000))
+	}
+	want := hex.EncodeToString(token)
+	if fileContains(marker, want) {
+		t.Fatal("token was already executed before the mid-run write")
+	}
+	// This target stops writing corpus files within a second. Wait that
+	// out so the stamp is not immediately replaced by a fuzzer-owned create.
+	time.Sleep(2 * time.Second)
+	n, err := InstallEngineSeedFiles(corpus, [][]byte{token})
+	if err != nil || n != 1 {
+		t.Fatalf("install seed n=%d err=%v", n, err)
+	}
+	// Same helper the pull loop uses. Without it, a file written in the
+	// same second as the last scan is skipped for the rest of the run.
+	if err := noteLibFuzzerReload(corpus); err != nil {
+		t.Fatal(err)
+	}
+	if !waitForFileSubstr(t, marker, want, deadline) {
+		var names []string
+		ents, _ := os.ReadDir(corpus)
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("mid-run seed was not executed token=%s corpus=%v marker=%q\n%s", want, names, tailFile(marker, 400), tailFile(logPath, 2500))
+	}
+}
+
+func reloadToken() []byte {
+	token := make([]byte, 32)
+	for {
+		if _, err := rand.Read(token); err != nil {
+			panic(err)
+		}
+		if reloadMix(token)&0xffff == 0x3c91 {
+			return token
+		}
+	}
+}
+
+func reloadMix(b []byte) uint32 {
+	h := uint32(2166136261)
+	for _, c := range b {
+		h ^= uint32(c)
+		h *= 16777619
+	}
+	return h
+}
+
+func fileContains(path, needle string) bool {
+	b, err := os.ReadFile(path)
+	return err == nil && strings.Contains(string(b), needle)
+}
+
+func waitForFileSubstr(t *testing.T, path, needle string, deadline time.Time) bool {
+	t.Helper()
+	for time.Now().Before(deadline) {
+		b, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(b), needle) {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
+}
+
+func tailFile(path string, n int) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return err.Error()
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err.Error()
+	}
+	start := int64(0)
+	if st.Size() > int64(n) {
+		start = st.Size() - int64(n)
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return err.Error()
+	}
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return err.Error()
+	}
+	return string(b)
 }
 
 func TestPoolVsLocalInProcessBreakEven(t *testing.T) {
@@ -656,4 +983,178 @@ func TestRunLibFuzzerImportSessionSynthetic(t *testing.T) {
 
 func fmtSeedName(i int) string {
 	return fmt.Sprintf("seed-%02d.bin", i)
+}
+
+func TestLibFuzzerRespawnSkipsForkParent(t *testing.T) {
+	// -fork keeps a parent alive across child aborts. Respawn would start a
+	// second wall. Overnight runs do not pass -ignore_crashes, so they stop.
+	forked := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, false)
+	if libFuzzerRespawn(forked) {
+		t.Fatalf("fork parent must not respawn: %v", forked)
+	}
+	single := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, true)
+	if !libFuzzerRespawn(single) {
+		t.Fatalf("reload is one process and dies on the first ASAN abort: %v", single)
+	}
+	short := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 90, "", false, false)
+	if !libFuzzerRespawn(short) {
+		t.Fatalf("a wall under 180s is one process: %v", short)
+	}
+	overnight := libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 700, "", 1)
+	if libFuzzerRespawn(overnight) {
+		t.Fatalf("overnight must stop on the first bug: %v", overnight)
+	}
+	rewritten := withMaxTotalTime(single, 12)
+	if !strings.Contains(strings.Join(rewritten, " "), "-max_total_time=12") || strings.Contains(strings.Join(rewritten, " "), "-max_total_time=300") {
+		t.Fatalf("leftover wall not applied: %v", rewritten)
+	}
+}
+
+func TestQuarantineRestoresMatchingCorpusUnit(t *testing.T) {
+	corpus := filepath.Join(t.TempDir(), "corpus")
+	crashDir := filepath.Join(corpus, ".hunt-run", "crashes")
+	if err := os.MkdirAll(crashDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const uaf = "AL\x13U"
+	if err := os.WriteFile(filepath.Join(corpus, "uaf.bin"), []byte(uaf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus, "ok.bin"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crashDir, "crash-crash-abc"), []byte(uaf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(corpus, "ok.bin"), filepath.Join(corpus, "link.bin")); err != nil {
+		t.Fatal(err)
+	}
+	quar := filepath.Join(corpus, ".hunt-run", "quarantine")
+	if n := quarantineCrashedCorpusUnits(corpus, quar); n != 1 {
+		t.Fatalf("moved %d corpus files, want 1", n)
+	}
+	if _, err := os.Lstat(filepath.Join(corpus, "uaf.bin")); !os.IsNotExist(err) {
+		t.Fatal("crashing unit still in the live corpus")
+	}
+	if _, err := os.Lstat(filepath.Join(corpus, "ok.bin")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(corpus, "link.bin")); err != nil {
+		t.Fatal("symlink should stay put")
+	}
+	restoreQuarantinedCorpus(corpus, quar)
+	b, err := os.ReadFile(filepath.Join(corpus, "uaf.bin"))
+	if err != nil || string(b) != uaf {
+		t.Fatalf("restore got %q err=%v", b, err)
+	}
+}
+
+// A single libFuzzer process with abort_on_error dies on the first ASAN bug
+// even with -ignore_crashes=1 (LLVM 18 only honors that flag in the fork
+// parent). The wall has to keep going, and the crash file has to stay.
+func TestLibFuzzerRespawnContinuesAfterASANCrash(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang not installed")
+	}
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
+	root := RepoRoot()
+	selftest := filepath.Join(root, "tasks", "sources", "fuzz", "selftest")
+	shim := filepath.Join(root, "tasks", "sources", "fuzz", "benchmark", "stdin_inproc_libfuzzer.c")
+	for _, p := range []string{shim, filepath.Join(selftest, "asanlab.c"), filepath.Join(selftest, "asanlab_stdin.c")} {
+		if _, err := os.Stat(p); err != nil {
+			t.Skipf("missing %s", p)
+		}
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "asanlab")
+	build := exec.Command("clang", "-g", "-O1", "-fsanitize=address,fuzzer", "-fno-omit-frame-pointer",
+		"-Dmain=hackme_stdin_main", "-I", selftest,
+		shim, filepath.Join(selftest, "asanlab.c"), filepath.Join(selftest, "asanlab_stdin.c"),
+		"-o", bin)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Skipf("asanlab build unavailable: %v: %s", err, out)
+	}
+	corpus := filepath.Join(dir, "corpus")
+	crashDir := filepath.Join(corpus, ".hunt-run", "crashes")
+	if err := os.MkdirAll(crashDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const uaf = "AL\x13U"
+	if err := os.WriteFile(filepath.Join(corpus, "uaf.bin"), []byte(uaf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus, "ok.bin"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logFile, err := os.Create(filepath.Join(corpus, ".hunt-run", "session.stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+	quar := filepath.Join(corpus, ".hunt-run", "quarantine")
+	args := []string{
+		corpus,
+		"-max_total_time=8",
+		"-timeout=5",
+		"-rss_limit_mb=2048",
+		"-max_len=64",
+		"-detect_leaks=0",
+		"-mutate_depth=8",
+		"-entropic=1",
+		"-use_value_profile=1",
+		"-len_control=0",
+		"-ignore_crashes=1",
+		"-reduce_inputs=0",
+		"-reload=5",
+		"-artifact_prefix=" + filepath.Join(crashDir, "crash-"),
+		"-print_final_stats=1",
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	log, _ := runLibFuzzerWall(ctx, libFuzzerWall{
+		Bin: bin, Args: args,
+		Env: []string{
+			"PATH=" + os.Getenv("PATH"),
+			"HOME=" + os.Getenv("HOME"),
+			"ASAN_OPTIONS=" + LibFuzzerASANOptions,
+			"UBSAN_OPTIONS=halt_on_error=0:print_stacktrace=0",
+		},
+		CorpusDir: corpus, QuarantineDir: quar, Log: logFile,
+		Budget: 8 * time.Second,
+	})
+	execs := libFuzzerExecutedUnits(log)
+	if execs < 1 {
+		t.Fatalf("execs=%d, wall did not run\n%s", execs, tail(log, 1500))
+	}
+	if strings.Contains(log, "[respawn] lives=") {
+		var lives int
+		if _, err := fmt.Sscanf(log[strings.Index(log, "[respawn] lives="):], "[respawn] lives=%d", &lives); err != nil || lives > 4 {
+			t.Fatalf("fast deaths respawned lives=%d\n%s", lives, tail(log, 800))
+		}
+	}
+	crashes, _ := os.ReadDir(crashDir)
+	nCrash := 0
+	for _, e := range crashes {
+		if !e.IsDir() {
+			nCrash++
+		}
+	}
+	if nCrash == 0 {
+		t.Fatal("crash artifact was not written")
+	}
+	if _, err := os.Lstat(filepath.Join(corpus, "uaf.bin")); !os.IsNotExist(err) {
+		t.Fatal("crashing seed was executed again from the live corpus")
+	}
+	restoreQuarantinedCorpus(corpus, quar)
+	got, err := os.ReadFile(filepath.Join(corpus, "uaf.bin"))
+	if err != nil || string(got) != uaf {
+		t.Fatalf("corpus seed not restored: %q err=%v", got, err)
+	}
+}
+
+func tail(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[len(s)-n:]
 }

@@ -180,7 +180,12 @@ func TestResearchSlotDoesNotReuploadStaleCrash(t *testing.T) {
 	if err := os.MkdirAll(crashDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(crashDir, "crash-old"), []byte("stale-crash"), 0o600); err != nil {
+	stale := []byte("stale-crash")
+	if err := os.WriteFile(filepath.Join(crashDir, "crash-old"), stale, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Already sent on a previous window. An unmarked leftover must still upload.
+	if err := hunt.NoteUploadedCrashBytes(corpus, [][]byte{stale}); err != nil {
 		t.Fatal(err)
 	}
 	prev := researchLFRunner

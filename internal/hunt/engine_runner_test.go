@@ -1,11 +1,13 @@
 package hunt
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestIsLibFuzzerPreflightErr(t *testing.T) {
@@ -173,5 +175,101 @@ func TestJoinEngineErr(t *testing.T) {
 	}
 	if got := joinEngineErr("", "mid", ""); got != "mid" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestInprocBuildWaitCaps(t *testing.T) {
+	if got := inprocBuildWait(45); got != 15*time.Second {
+		t.Fatalf("45s wall wait %s", got)
+	}
+	if got := inprocBuildWait(300); got != 50*time.Second {
+		t.Fatalf("300s wall wait %s", got)
+	}
+	if got := inprocBuildWait(2); got != 0 {
+		t.Fatalf("tiny wall wait %s", got)
+	}
+	if got := wallAfterWait(300, 43*time.Second); got != 257 {
+		t.Fatalf("remain after 43s = %d", got)
+	}
+	if got := wallAfterWait(45, 500*time.Millisecond); got != 44 {
+		t.Fatalf("remain after 0.5s = %d", got)
+	}
+}
+
+func TestCatalogInprocWaitKeepsGoingWhileSlotHeld(t *testing.T) {
+	held := inprocWaitInput{
+		SlotHeld: true,
+		Elapsed:  time.Second,
+		Attempt:  inprocAttemptSkipped,
+	}
+	if got := catalogInprocWaitAction(held); got != inprocWaitPoll {
+		t.Fatalf("another target holds clang: action %v", got)
+	}
+	select {
+	case inprocWarmSlots <- struct{}{}:
+		if !inprocWarmSlotHeld() {
+			<-inprocWarmSlots
+			t.Fatal("fake slot was not held")
+		}
+		held.SlotHeld = true
+		if got := catalogInprocWaitAction(held); got != inprocWaitPoll {
+			<-inprocWarmSlots
+			t.Fatalf("real held slot: action %v", got)
+		}
+		<-inprocWarmSlots
+	default:
+		// A warm-up goroutine from another test still holds the one clang slot.
+		// The SlotHeld input above is the same decision.
+	}
+	freed := inprocWaitInput{Elapsed: time.Second, Attempt: inprocAttemptSkipped}
+	if got := catalogInprocWaitAction(freed); got != inprocWaitRetry {
+		t.Fatalf("slot free after a skip: action %v, want retry of this target only", got)
+	}
+	failed := inprocWaitInput{Elapsed: time.Second, Attempt: inprocAttemptRan}
+	if got := catalogInprocWaitAction(failed); got != inprocWaitGiveUp {
+		t.Fatalf("compile finished with no binary: action %v", got)
+	}
+	ready := failed
+	ready.HaveBin = true
+	if got := catalogInprocWaitAction(ready); got != inprocWaitUseBin {
+		t.Fatalf("cached binary: action %v", got)
+	}
+	if got := catalogInprocWaitAction(inprocWaitInput{Elapsed: 100 * time.Millisecond}); got != inprocWaitPoll {
+		t.Fatalf("startup window: action %v", got)
+	}
+}
+
+func TestWaitForCatalogInprocUsesCachedBinary(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".cache", "oss-cve-clones", "jsmn"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if catalogClonePresent(dir, "../jsmn") {
+		t.Fatal("catalog id must not escape the clone dir")
+	}
+	if !catalogClonePresent(dir, "jsmn") {
+		t.Fatal("local clone dir was not noticed")
+	}
+	bin := LibFuzzerImportBinPath(dir, "jsmn")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("not-an-elf"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeLibFuzzerBinKind(bin, libFuzzerBinKindDedicated); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inprocMarkerPath(bin), []byte("jsmn\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	waited, got, ok := waitForCatalogInproc(ctx, dir, "jsmn", 300)
+	if !ok || got != bin {
+		t.Fatalf("ok=%v bin=%q waited=%s", ok, got, waited)
+	}
+	if waited > time.Second {
+		t.Fatalf("cached binary waited %s", waited)
 	}
 }

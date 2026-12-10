@@ -30,7 +30,7 @@ func EnableDeepHavocV210(cfg map[string]any) {
 }
 
 // v2.10 deep burst — applied when DeepHavocV210 (still stage+salt keyed).
-func applyDeepV210Burst(buf []byte, stage MutationStage, salt uint64, maxLen int, dict []byte, corpus [][]byte) []byte {
+func applyDeepV210Burst(buf []byte, stage MutationStage, salt uint64, maxLen int, dict []byte, corpus [][]byte, cmp [][]byte) []byte {
 	if len(buf) == 0 {
 		return []byte{byte(salt)}
 	}
@@ -52,7 +52,7 @@ func applyDeepV210Burst(buf []byte, stage MutationStage, salt uint64, maxLen int
 		case 3:
 			out = repeatRareNibble(out, mix)
 		case 4:
-			out = spliceCmpConst(out, corpus, mix, maxLen)
+			out = spliceCmpConst(out, cmp, mix, maxLen)
 		case 5:
 			out = insertUTF8Overlong(out, int(mix%uint64(len(out)+1)), mix, maxLen)
 		case 6:

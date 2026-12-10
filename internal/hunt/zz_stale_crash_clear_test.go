@@ -13,7 +13,11 @@ func TestResetHuntSessionCrashDirWipesPriorArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := filepath.Join(crashDir, "crash-stale")
-	if err := os.WriteFile(stale, []byte("old-crash"), 0o600); err != nil {
+	body := []byte("old-crash")
+	if err := os.WriteFile(stale, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := NoteUploadedCrashBytes(corpus, [][]byte{body}); err != nil {
 		t.Fatal(err)
 	}
 	if err := resetHuntSessionCrashDir(corpus, crashDir); err != nil {
@@ -28,6 +32,41 @@ func TestResetHuntSessionCrashDirWipesPriorArtifacts(t *testing.T) {
 	}
 	if got := collectCrashArtifacts(corpus, filepath.Join(corpus, ".hunt-run"), 16); len(got) != 0 {
 		t.Fatalf("collector must see empty crash dir, got %v", got)
+	}
+}
+
+func TestResetHuntSessionCrashDirKeepsUnuploaded(t *testing.T) {
+	if crashResetDeletes(false) {
+		t.Fatal("an unuploaded crash must stay")
+	}
+	if !crashResetDeletes(true) {
+		t.Fatal("an uploaded crash must be cleared")
+	}
+	corpus := t.TempDir()
+	crashDir := filepath.Join(corpus, ".hunt-run", "crashes")
+	if err := os.MkdirAll(crashDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sent := []byte("already-sent")
+	kept := []byte("not-sent-yet")
+	if err := os.WriteFile(filepath.Join(crashDir, "crash-sent"), sent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crashDir, "crash-keep"), kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := NoteUploadedCrashBytes(corpus, [][]byte{sent}); err != nil {
+		t.Fatal(err)
+	}
+	if err := resetHuntSessionCrashDir(corpus, crashDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(crashDir, "crash-sent")); !os.IsNotExist(err) {
+		t.Fatalf("uploaded crash still present: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(crashDir, "crash-keep"))
+	if err != nil || string(got) != string(kept) {
+		t.Fatalf("unuploaded crash = %q err=%v", got, err)
 	}
 }
 

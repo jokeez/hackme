@@ -42,7 +42,7 @@ func MutateBytesForHunt(base []byte, stage MutationStage, salt uint64, maxLen in
 		out = applyDeepHavocV28(out, stage, salt, maxLen, dict, corpus)
 	}
 	if want210 {
-		out = applyDeepV210Burst(out, stage, salt, maxLen, dict, corpus)
+		out = applyDeepV210Burst(out, stage, salt, maxLen, dict, corpus, cmp)
 	}
 	return out
 }
@@ -520,7 +520,7 @@ func mutateBytesWithDict(base []byte, stage MutationStage, salt uint64, maxLen i
 			out = cmpInsertBoundary(out, mix, maxLen)
 			out = nestBraces(out, mix>>5, maxLen)
 		case 69:
-			out = spliceCmpConst(out, corpus, mix, maxLen)
+			out = spliceCmpConst(out, cmpConsts, mix, maxLen)
 			if len(corpus) > 0 {
 				out = spliceCorpusSlice(out, corpus, mix>>7, maxLen)
 			}
@@ -558,7 +558,7 @@ func mutateBytesWithDict(base []byte, stage MutationStage, salt uint64, maxLen i
 			out = insertFootgunToken(out, int(mix%uint64(len(out)+1)), mix>>4, maxLen)
 			out = utf16LEExpand(out, mix>>8, maxLen)
 		default: // 79 — CmpLog triple + havoc shape
-			out = spliceCmpConst(out, corpus, mix, maxLen)
+			out = spliceCmpConst(out, cmpConsts, mix, maxLen)
 			out = cmpArithTowardInteresting(out, mix>>9)
 			out = cmpInsertBoundary(out, mix>>17, maxLen)
 			out = widenThenNarrow(out, mix>>21, maxLen)
