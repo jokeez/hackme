@@ -240,6 +240,10 @@ func TestFastLibFuzzerDeathStopsDespiteExecs(t *testing.T) {
 	if stalls != 3 || !stop {
 		t.Fatalf("three ~1.2s deaths with execs>=10 and moved=0: stalls=%d stop=%v", stalls, stop)
 	}
+	stalls, stop = noteFastLibFuzzerDeath(0, 10, 0, 2500*time.Millisecond)
+	if stalls != 1 || stop {
+		t.Fatalf("a death just over two seconds must still count: stalls=%d stop=%v", stalls, stop)
+	}
 	stalls, stop = noteFastLibFuzzerDeath(2, 0, 5, 5*time.Second)
 	if stalls != 0 || stop {
 		t.Fatalf("a life that ran must reset the streak: stalls=%d stop=%v", stalls, stop)

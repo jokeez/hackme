@@ -693,7 +693,9 @@ func runLibFuzzerWall(ctx context.Context, w libFuzzerWall) (string, error) {
 		moved := quarantineCrashedCorpusUnits(w.CorpusDir, w.QuarantineDir, w.Hold)
 		var stop bool
 		stalls, stop = noteFastLibFuzzerDeath(stalls, lifeExecs, moved, lifeDur)
-		if stop {
+		// A streak can reset when one death lands just over the fast window.
+		// Four short lives is already the rediscovery loop; do not start a fifth.
+		if stop || (lives >= 4 && lifeDur < libFuzzerFastDeath) {
 			break
 		}
 	}
@@ -746,10 +748,11 @@ func fatalIsolateErr(err error) bool {
 }
 
 // libFuzzerFastDeath is a life that ended before it spent the wall.
-// asanlab rediscovered the crash in about 1.2s, printed well over 10 execs,
-// and then quarantined nothing. That streak must stop the respawn. A life
-// that actually ran resets it. Crash files are not deleted here.
-const libFuzzerFastDeath = 2 * time.Second
+// asanlab rediscovered the crash in about 1.2s. On a loaded runner the same
+// death plus isolate startup sits just over 2s and used to reset the streak,
+// so an 8s wall still started a fifth process. 4s still counts that death.
+// A life that actually ran resets the streak. Crash files are not deleted here.
+const libFuzzerFastDeath = 4 * time.Second
 
 const libFuzzerFastDeathLimit = 3
 
