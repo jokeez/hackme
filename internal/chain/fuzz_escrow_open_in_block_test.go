@@ -269,3 +269,119 @@ func TestApplyFuzzEscrowReopenV1RejectsUnderfund(t *testing.T) {
 		t.Fatalf("status=%s, want open", status)
 	}
 }
+
+func TestApplyFuzzSettleV1RejectsPayAbovePerRun(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "settle.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	svc := New(db)
+	payer := "HMC-1111111111111111"
+	miner := "HMC-2222222222222222"
+	if _, _, err := svc.InitGenesis(ctx, payer); err != nil {
+		t.Fatal(err)
+	}
+	preFundEscrow(t, ctx, db, payer, 50)
+	if _, err := svc.OpenFuzzEscrow(ctx, "cap", 10.0, 100); err != nil {
+		t.Fatal(err)
+	}
+	var per, pool uint64
+	if err := db.QueryRowContext(ctx, `SELECT per_run_units, runs_pool_units FROM fuzz_campaign_escrow WHERE campaign_id=?`, "cap").Scan(&per, &pool); err != nil {
+		t.Fatal(err)
+	}
+	if per == 0 || pool <= per {
+		t.Fatalf("fixture per=%d pool=%d", per, pool)
+	}
+	pay := pool
+	dbtx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, rej, err := svc.applyFuzzSettleV1(ctx, dbtx, 1, FuzzSettleBody{
+		EventID: "evt-over", SettleKind: "run", CampaignID: "cap", MinerAddress: miner, PayUnits: &pay,
+	})
+	_ = dbtx.Rollback()
+	if err != nil || applied || rej != "amount_mismatch" {
+		t.Fatalf("oversize pay: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	var minerBal uint64
+	_ = db.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, miner).Scan(&minerBal)
+	if minerBal != 0 {
+		t.Fatalf("oversize pay credited %d", minerBal)
+	}
+	// A floor slice below per-run still pays.
+	floor := per / 10
+	if floor == 0 {
+		floor = 1
+	}
+	dbtx, err = db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, rej, err = svc.applyFuzzSettleV1(ctx, dbtx, 1, FuzzSettleBody{
+		EventID: "evt-floor", SettleKind: "run_floor", CampaignID: "cap", MinerAddress: miner, PayUnits: &floor,
+	})
+	if err != nil || !applied || rej != "" {
+		_ = dbtx.Rollback()
+		t.Fatalf("floor pay: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	if err := dbtx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplyFuzzEscrowCloseV1RejectsForeignAddress(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "close.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	svc := New(db)
+	payer := "HMC-1111111111111111"
+	stranger := "HMC-3333333333333333"
+	if _, _, err := svc.InitGenesis(ctx, payer); err != nil {
+		t.Fatal(err)
+	}
+	preFundEscrow(t, ctx, db, payer, 50)
+	if _, err := svc.OpenFuzzEscrow(ctx, "close-addr", 10.0, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE fuzz_campaign_escrow SET debit_address=? WHERE campaign_id=?`, payer, "close-addr"); err != nil {
+		t.Fatal(err)
+	}
+	dbtx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, rej, err := svc.applyFuzzEscrowCloseV1(ctx, dbtx, FuzzEscrowCloseBody{
+		CampaignID: "close-addr", DebitAddress: stranger, RefundUnits: 1,
+	})
+	_ = dbtx.Rollback()
+	if err != nil || applied || rej != "amount_mismatch" {
+		t.Fatalf("foreign close: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	var status string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM fuzz_campaign_escrow WHERE campaign_id=?`, "close-addr").Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status == "closed" {
+		t.Fatal("foreign close flipped the row")
+	}
+	dbtx, err = db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, rej, err = svc.applyFuzzEscrowCloseV1(ctx, dbtx, FuzzEscrowCloseBody{
+		CampaignID: "close-addr", DebitAddress: payer,
+	})
+	if err != nil || !applied || rej != "" {
+		_ = dbtx.Rollback()
+		t.Fatalf("matching close: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	if err := dbtx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}

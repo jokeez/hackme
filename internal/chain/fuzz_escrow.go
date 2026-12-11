@@ -51,6 +51,10 @@ type FuzzEscrowRow struct {
 	RefundPath       string  `json:"refund_path"`
 	// PayerAddress is set for hub tenant prepaid escrows (rc20); empty = primary wallet.
 	PayerAddress string `json:"payer_address,omitempty"`
+	// FeeAsset is empty for a v1 lock (100% of the customer price). HMC or SUP
+	// means the row already holds the post-fee budget. Covering must not treat
+	// a v1 lock as if the network's current fee had already been taken.
+	FeeAsset string `json:"fee_asset,omitempty"`
 }
 
 // OpenFuzzEscrow locks budget from the primary wallet into a 20/80 split.
@@ -727,6 +731,7 @@ func fuzzEscrowPublic(r *fuzzEscrowDBRow) *FuzzEscrowRow {
 		RefundableHMC:     UnitsToHMC(refundableU),
 		RefundPath:        path,
 		PayerAddress:      r.payerAddress,
+		FeeAsset:          strings.TrimSpace(r.feeAsset),
 	}
 }
 

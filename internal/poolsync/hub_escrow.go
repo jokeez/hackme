@@ -109,6 +109,18 @@ func EscrowBudgetCoveringClaim(claimHMC float64, tipHeight uint64) float64 {
 	return chain.UnitsToHMC(rem)
 }
 
+// escrowNeedForOpenRow is the lock a specific open row must hold for claimHMC.
+// A v1 row (empty fee_asset) locked 100% of the customer price. The tip's fee
+// era does not shrink that requirement: after the fork a 100 HMC v1 lock must
+// not cover a ~111 HMC price. A v2 row already stores the post-fee budget, so
+// the tip-era remainder is the right floor.
+func escrowNeedForOpenRow(row *chain.FuzzEscrowRow, claimHMC float64, tipHeight uint64) float64 {
+	if row == nil || strings.TrimSpace(row.FeeAsset) == "" {
+		return claimHMC
+	}
+	return EscrowBudgetCoveringClaim(claimHMC, tipHeight)
+}
+
 // MatchOpenHubEscrowForPrepaid checks an open hub escrow covers the claimed prepaid budget.
 // Prefer MatchOpenHubEscrowForPrepaidAt with a live tip after Economics v2.
 func MatchOpenHubEscrowForPrepaid(row *chain.FuzzEscrowRow, campaignID string, budgetHMC float64, budgetRuns int, wantFP string) error {
@@ -135,7 +147,7 @@ func MatchOpenHubEscrowForPrepaidAt(row *chain.FuzzEscrowRow, campaignID string,
 	if budgetHMC <= 0 {
 		return fmt.Errorf("hub escrow: budget_hmc required")
 	}
-	need := EscrowBudgetCoveringClaim(budgetHMC, tipHeight)
+	need := escrowNeedForOpenRow(row, budgetHMC, tipHeight)
 	if row.BudgetHMC+1e-9 < need {
 		return fmt.Errorf("hub escrow: budget_hmc %.4f below claim %.4f (need >= %.4f after order fee)", row.BudgetHMC, budgetHMC, need)
 	}

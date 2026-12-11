@@ -3218,8 +3218,18 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 		st.LastPoHSeenUnix = now
 	}
 	st.LastSeenUnix = time.Now().Unix()
-	st.PayoutHMC += payout
-	st.PayoutUnits += payoutUnits
+	// A share under the public fleet id, while -gpuN rows exist and this id
+	// still has no payout address, used to create a blank unpaid base. Export
+	// then paid each GPU under a new settler id and the lifetime accrual was
+	// paid again. Drop the credit. The share counters above this point stay.
+	if shareMustNotCreditBareFleetBase(req.WorkerID, st.PayoutAddress, m.fleetMemberPresentLocked(req.WorkerID)) {
+		payout = 0
+		payoutUnits = 0
+		workHMC = 0
+	} else {
+		st.PayoutHMC += payout
+		st.PayoutUnits += payoutUnits
+	}
 	if useShares {
 		m.noteShareWorkLocked(len(validShares), sm, now)
 	}
@@ -3230,19 +3240,21 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 	if workHMC > payout {
 		workHMC = payout // never above what was actually credited (submit cap, daily budget)
 	}
-	if sup := m.computeSUPAccrual(req.WorkerID, workHMC, hybridOK, now); sup > 0 {
-		st.PayoutSUP += sup
-		m.totalPayoutSUP += sup
+	if !shareMustNotCreditBareFleetBase(req.WorkerID, st.PayoutAddress, m.fleetMemberPresentLocked(req.WorkerID)) {
+		if sup := m.computeSUPAccrual(req.WorkerID, workHMC, hybridOK, now); sup > 0 {
+			st.PayoutSUP += sup
+			m.totalPayoutSUP += sup
+		}
+		m.worker[req.WorkerID] = st
+		m.totalPayoutHMC += payout
+		// Soft-revoke may have left a durable tombstone; fresh credited work clears it.
+		// Permaban still blocks submit earlier — never clear for hard-banned workers.
+		if !m.isHardPermabannedLocked(req.WorkerID, "") {
+			m.clearAccrualRevokedLocked(req.WorkerID)
+		}
+		// Durable accrual: survive coordinator restart (session_anchor alone abandons unpaid growth).
+		go m.persistWorkerAccrual(req.WorkerID, false)
 	}
-	m.worker[req.WorkerID] = st
-	m.totalPayoutHMC += payout
-	// Soft-revoke may have left a durable tombstone; fresh credited work clears it.
-	// Permaban still blocks submit earlier — never clear for hard-banned workers.
-	if !m.isHardPermabannedLocked(req.WorkerID, "") {
-		m.clearAccrualRevokedLocked(req.WorkerID)
-	}
-	// Durable accrual: survive coordinator restart (session_anchor alone abandons unpaid growth).
-	go m.persistWorkerAccrual(req.WorkerID, false)
 	// Keep pool M aligned with live fleet GH/s even when nothing polls /api/work/stats (top pools
 	// continuously adjust difficulty from observed work; we approximate via submit heartbeats).
 	retNow := time.Now().Unix()
@@ -3402,6 +3414,13 @@ func (m *workManager) recordFoundDedupLocked(foundNonce uint64, resultHashKey st
 	}
 }
 
+// shareMustNotCreditBareFleetBase is the submit-time twin of the export skip:
+// no payout address, this id is the fleet base, and a -gpuN row already exists.
+func shareMustNotCreditBareFleetBase(workerID, payoutAddr string, fleetMembers bool) bool {
+	workerID = strings.TrimSpace(workerID)
+	return fleetMembers && strings.TrimSpace(payoutAddr) == "" && workerID != "" && fleetBaseWorkerID(workerID) == workerID
+}
+
 func fleetBaseWorkerID(id string) string {
 	i := strings.LastIndex(id, "-gpu")
 	if i <= 0 || i+4 >= len(id) {
@@ -3435,10 +3454,12 @@ func shouldExportFleetMemberSeparately(baseRow workerPayoutStat, folded workerPa
 			return true
 		}
 	}
-	// Empty-address destination with preexisting unpaid accruals must not adopt a
-	// stranger's payout address (post-unbind / legacy orphan fold → pay-to-attacker).
+	// A blank unpaid base is a share credited on the public fleet id. Exporting
+	// -gpuN under their own ids would pay lifetime accrual again (settler
+	// watermark is per wid). The blank row is omitted from the export; the
+	// GPUs stay folded on the original id.
 	if baseAddr == "" && workerStatHasUnpaidAccrual(baseRow) {
-		return true
+		return false
 	}
 	foldedAddr := strings.TrimSpace(folded.PayoutAddress)
 	if folded.AddressConflict {
@@ -3989,6 +4010,12 @@ func (m *workManager) stats(includeDetails bool) map[string]any {
 			st = redactPublicWorkerStat(st)
 		}
 		base := fleetBaseWorkerID(k)
+		// Share-PPS can leave unpaid on the public base id with no address.
+		// Folding that row first either blanks the fleet address or, if members
+		// are exported alone, pays them again under a new settler id.
+		if base == k && strings.TrimSpace(st.PayoutAddress) == "" && workerStatHasUnpaidAccrual(st) && m.fleetMemberPresentLocked(base) {
+			continue
+		}
 		// Fold a -gpuN row into its fleet only when it pays the same address as the fleet
 		// destination. A stranger claiming "<victim>-gpuN" with another key used to mark the
 		// merged row address_conflict and freeze accruals (audit M4 + 2026-11-07 orphan bypass).

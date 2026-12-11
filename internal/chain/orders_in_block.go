@@ -458,6 +458,16 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 	if b.OrderFeeUnits > ^uint64(0)-b.PrepaidUnits || b.PrepaidUnits+b.OrderFeeUnits != b.TotalDebitUnits {
 		return false, "amount_mismatch", nil
 	}
+	// Escrow is refunded as reward × remaining solves. Prepaid must be that product
+	// or a later expiry either hard-fails the block (escrow short) or leaves units
+	// stranded in the order-escrow counter.
+	rewardUnits := HMCToUnits(b.RewardHMC)
+	if b.TargetSolves < 1 || rewardUnits == 0 {
+		return false, "invalid_amount", nil
+	}
+	if uint64(b.TargetSolves) > (^uint64(0))/rewardUnits || rewardUnits*uint64(b.TargetSolves) != b.PrepaidUnits {
+		return false, "amount_mismatch", nil
+	}
 	payer := strings.TrimSpace(b.PayerAddress)
 	var walletAddr string
 	var walletBal uint64

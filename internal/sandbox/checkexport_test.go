@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -193,5 +194,20 @@ func TestInvokeCheckConcurrentSameWasm(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Fatalf("concurrent InvokeCheck: %v", err)
+	}
+}
+
+func TestDeadlineDoesNotLookLikeDeadRuntime(t *testing.T) {
+	if isClosedCompiledErr(errors.New("module closed with context deadline exceeded")) {
+		t.Fatal("a call deadline must not reset the shared runtime")
+	}
+	if isClosedCompiledErr(errors.New("context canceled")) {
+		t.Fatal("a canceled call must not reset the shared runtime")
+	}
+	if !isClosedCompiledErr(errors.New("runtime closed")) {
+		t.Fatal("a closed runtime must still be rebuilt")
+	}
+	if !isClosedCompiledErr(errors.New("module has already been closed")) {
+		t.Fatal("a closed module must still be rebuilt")
 	}
 }

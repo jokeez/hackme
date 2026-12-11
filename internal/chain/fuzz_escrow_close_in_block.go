@@ -139,6 +139,9 @@ func (s *Service) applyFuzzEscrowCloseV1(ctx context.Context, tx *sql.Tx, body F
 			return false, "", err
 		}
 	}
+	if !fuzzEscrowMoveMatches(body.DebitAddress, body.PayerAddress, row.debitAddress, row.payerAddress) {
+		return false, "amount_mismatch", nil
+	}
 	runsLeft := uint64(0)
 	if row.runsPoolUnits > row.runsPaidUnits {
 		runsLeft = row.runsPoolUnits - row.runsPaidUnits
@@ -214,6 +217,9 @@ func (s *Service) applyFuzzEscrowReopenV1(ctx context.Context, tx *sql.Tx, body 
 	if body.DebitUnits < need {
 		return false, "amount_mismatch", nil
 	}
+	if !fuzzEscrowMoveMatches(body.DebitAddress, body.PayerAddress, row.debitAddress, row.payerAddress) {
+		return false, "amount_mismatch", nil
+	}
 	debit := need
 	if err := s.debitEscrowRelock(ctx, tx, body.DebitAddress, body.PayerAddress, debit); err != nil {
 		if errors.Is(err, ErrFuzzInsufficientBalance) {
@@ -228,6 +234,21 @@ func (s *Service) applyFuzzEscrowReopenV1(ctx context.Context, tx *sql.Tx, body 
 		return false, "", err
 	}
 	return true, "", nil
+}
+
+// fuzzEscrowMoveMatches requires the body to name the row's stored debit and
+// payer when those were recorded at open. An empty stored address keeps the
+// body, so a row opened before the columns existed still refunds as it did.
+func fuzzEscrowMoveMatches(bodyDebit, bodyPayer, rowDebit, rowPayer string) bool {
+	rowDebit = strings.TrimSpace(rowDebit)
+	if rowDebit != "" && rowDebit != strings.TrimSpace(bodyDebit) {
+		return false
+	}
+	rowPayer = OrdersPrepaidNormalizeAddr(rowPayer)
+	if rowPayer != "" && rowPayer != OrdersPrepaidNormalizeAddr(bodyPayer) {
+		return false
+	}
+	return true
 }
 
 func (s *Service) creditEscrowRefundTo(ctx context.Context, tx *sql.Tx, debitAddr, payerAddr string, units uint64) error {

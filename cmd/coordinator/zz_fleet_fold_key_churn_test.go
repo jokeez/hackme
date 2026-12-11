@@ -173,3 +173,38 @@ func TestFleetFoldUnpaidConflictStillExportsSeparately(t *testing.T) {
 		t.Fatalf("base row: %#v", w["rig"])
 	}
 }
+
+// Share-PPS credits the public base id even when adopt is refused. That blank
+// unpaid row must not split -gpuN onto a new settler id.
+func TestFleetFoldSharePPSBlankBaseDoesNotSplit(t *testing.T) {
+	t.Setenv("HACKME_COORDINATOR_AUTO_PRUNE_IDLE", "0")
+	const addrA = "0x1111111111111111111111111111111111111111"
+	const units = uint64(1_000_000_000)
+	if !shareMustNotCreditBareFleetBase("rig", "", true) {
+		t.Fatal("blank base share must not be credited while members exist")
+	}
+	if shareMustNotCreditBareFleetBase("rig-gpu0", "", true) {
+		t.Fatal("a gpu id is not the bare base")
+	}
+	wm := &workManager{
+		worker: map[string]workerPayoutStat{
+			"rig-gpu0": {PayoutUnits: units, PayoutAddress: addrA},
+			"rig":      {PayoutUnits: 50_000_000},
+		},
+		abuse:           make(map[string]workerAbuseState),
+		active:          make(map[workKey]leaseRecord),
+		dropReasonCount: map[string]uint64{},
+	}
+	w := wm.stats(true)["workers"].(map[string]workerPayoutStat)
+	if _, ok := w["rig-gpu0"]; ok {
+		t.Fatalf("blank unpaid base split the fleet: %#v", w)
+	}
+	folded := w["rig"]
+	if folded.PayoutUnits != units || folded.PayoutAddress != addrA {
+		t.Fatalf("fold after blank base share: %#v", folded)
+	}
+	d := workersettle.ComputeAccrualDelta(folded.PayoutUnits, units, 0)
+	if d.DeltaUnits != 0 {
+		t.Fatalf("watermark reopen delta=%d", d.DeltaUnits)
+	}
+}

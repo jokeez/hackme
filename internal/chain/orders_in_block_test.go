@@ -398,6 +398,21 @@ func TestApplyOrderCreateV1RejectsBadAmounts(t *testing.T) {
 	if taskN != 0 {
 		t.Fatal("amount-mismatch order must not insert a task row")
 	}
+
+	// Debit matches prepaid+fee, but prepaid is not reward × solves. Expiry would
+	// later refund the reward product and either fail the block or strand the rest.
+	body, err = svc.priceOrderCreateV1(ctx, []byte(`{"id":"ord-reward","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.RewardHMC += 50
+	bodyJSON, _ = json.Marshal(body)
+	dbtx, _ = svc.db.BeginTx(ctx, nil)
+	applied, rej, err = svc.applyEconomyBlockTx(ctx, dbtx, 5, 1_700_000_000, BlockTx{Kind: BlockTxOrderCreate, Body: bodyJSON})
+	_ = dbtx.Rollback()
+	if err != nil || applied || rej != "amount_mismatch" {
+		t.Fatalf("reward mismatch: applied=%v rej=%q err=%v", applied, rej, err)
+	}
 }
 
 // TestApplyOrderCreateV1SoftRejectsUnfundedSUPFee proves an underfunded SUP-fee order is a SOFT

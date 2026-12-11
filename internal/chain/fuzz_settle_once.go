@@ -150,6 +150,10 @@ func (s *Service) payFuzzRunAmountTx(ctx context.Context, tx *sql.Tx, campaignID
 	return s.creditFuzzRunPay(ctx, tx, campaignID, minerAddress, pay)
 }
 
+// errFuzzSettlePayUnits is a committed pay_units larger than the row's per-run
+// slice. Mapped to a soft amount_mismatch so the block still applies.
+var errFuzzSettlePayUnits = errors.New("chain: fuzz settle pay exceeds per-run slice")
+
 // payFuzzRunFixedTx credits the committed pay_units, still capped by the unpaid run pool.
 func (s *Service) payFuzzRunFixedTx(ctx context.Context, tx *sql.Tx, campaignID, minerAddress string, pay uint64) error {
 	if !IsValidAddress(minerAddress) {
@@ -161,6 +165,11 @@ func (s *Service) payFuzzRunFixedTx(ctx context.Context, tx *sql.Tx, campaignID,
 	}
 	if row.status != "open" && row.status != "bounty_paid" {
 		return ErrFuzzEscrowClosed
+	}
+	// Honest stamps are one per-run slice or a floor below it. A body that names
+	// the whole runs pool would credit that and still count a single run.
+	if pay == 0 || row.perRunUnits == 0 || pay > row.perRunUnits {
+		return errFuzzSettlePayUnits
 	}
 	if row.runsPaidUnits+pay > row.runsPoolUnits {
 		if row.runsPoolUnits <= row.runsPaidUnits {

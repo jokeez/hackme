@@ -25,6 +25,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -141,7 +142,7 @@ func (b *bot) run(ctx context.Context) error {
 		}
 		updates, err := b.tgGetUpdates(ctx)
 		if err != nil {
-			log.Printf("getUpdates: %v", err)
+			log.Printf("getUpdates: %v", telegramErrForLog(err))
 			time.Sleep(3 * time.Second)
 			continue
 		}
@@ -780,7 +781,7 @@ func (b *bot) tgGetUpdates(ctx context.Context) ([]tgUpdate, error) {
 	}
 	resp, err := b.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, telegramErrForLog(err)
 	}
 	defer resp.Body.Close()
 	var out struct {
@@ -827,7 +828,7 @@ func (b *bot) tgPostJSON(ctx context.Context, method string, payload map[string]
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := b.http.Do(req)
 	if err != nil {
-		return err
+		return telegramErrForLog(err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
@@ -840,6 +841,16 @@ func (b *bot) tgPostJSON(ctx context.Context, method string, payload map[string]
 		return fmt.Errorf("telegram %s: %s", method, ack.Description)
 	}
 	return nil
+}
+
+// telegramErrForLog drops the request URL. net/http puts it on *url.Error,
+// and the bot token is a path segment of every Telegram API call.
+func telegramErrForLog(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		return ue.Err
+	}
+	return err
 }
 
 func printCLIHelp() {

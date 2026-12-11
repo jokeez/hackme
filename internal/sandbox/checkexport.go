@@ -475,12 +475,19 @@ func isClosedCompiledErr(err error) bool {
 		return false
 	}
 	low := strings.ToLower(err.Error())
+	// A check call that hits its deadline closes that module instance
+	// ("module closed with context deadline exceeded"). That is this call's
+	// error. It must not drop the shared interpreter and the compiled cache
+	// other orders are using.
+	if strings.Contains(low, "context deadline") || strings.Contains(low, "deadline exceeded") ||
+		strings.Contains(low, "context canceled") || strings.Contains(low, "context cancelled") {
+		return false
+	}
 	return strings.Contains(low, "must be compiled before instantiation") ||
 		strings.Contains(low, "module has already been closed") ||
 		strings.Contains(low, "closed module") ||
 		strings.Contains(low, "module closed") ||
-		strings.Contains(low, "runtime closed") ||
-		(strings.Contains(low, "closed") && strings.Contains(low, "context deadline"))
+		strings.Contains(low, "runtime closed")
 }
 
 var errEmptyWasm = errors.New("sandbox: empty wasm")
@@ -766,9 +773,16 @@ func WasmExportsCheckBytes(ctx context.Context, wasm []byte) bool {
 	if !wasmMagicAndVersionOK(wasm) {
 		return false
 	}
-	rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter())
+	// Same bytes ValidateCheckWasm already accepted may still carry a custom
+	// name section. Compiling that in-process, with no page cap, is a hub OOM.
+	// Exports live outside the custom section, so the stripped module is enough.
+	stripped, err := stripWasmCustomSections(wasm)
+	if err != nil {
+		return false
+	}
+	rt := wazero.NewRuntimeWithConfig(ctx, newCheckRuntimeConfig())
 	defer rt.Close(ctx)
-	cm, err := rt.CompileModule(ctx, wasm)
+	cm, err := rt.CompileModule(ctx, stripped)
 	if err != nil {
 		return false
 	}
