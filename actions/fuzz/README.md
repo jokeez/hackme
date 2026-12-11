@@ -258,7 +258,7 @@ the job needs:
 
 | | |
 |---|---|
-| Go | taken from this repository's `go.mod` (currently 1.26.11) and installed by the action's own `setup-go` step — you do not add it |
+| Go | taken from this repository's `go.mod` (currently 1.26.12) and installed by the action's own `setup-go` step — you do not add it |
 | network | `go build` and `setup-go` both need it; an air-gapped runner will not work |
 | `rustup` + `wasm32-unknown-unknown` | added by the action when `language: rust` or when a shipped preset/pack has to be built. Already present on GitHub-hosted Ubuntu images |
 | `clang` | only for `language: c` or `cpp`. Present on hosted Ubuntu images |
