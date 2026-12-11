@@ -4,4 +4,7 @@ package hunt
 
 import "syscall"
 
-const oNoFollow = syscall.O_NOFOLLOW
+const (
+	oNoFollow = syscall.O_NOFOLLOW
+	oNonblock = syscall.O_NONBLOCK
+)

@@ -209,7 +209,9 @@ func TestInprocWarmBuildIsSingleFlightPerTarget(t *testing.T) {
 	}
 	// Nothing to assert about completion (the builds fail without a manifest); what
 	// matters is that an invalid id never enters the map and a repeat never doubles up.
-	if n := hunt.InprocWarmBusyCountForTest(); n > 2 {
+	// Count only this root. Another test may still be warming jsmn in the same
+	// process, and that entry is not one of these two targets.
+	if n := hunt.InprocWarmBusyCountForTest(root); n > 2 {
 		t.Fatalf("warm-up tracked %d entries for two distinct targets", n)
 	}
 	if got := hunt.InprocWarmSlotsForTest(); got != 1 {

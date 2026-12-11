@@ -507,6 +507,7 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 		Bin: binPath, Args: args, Env: env, CorpusDir: corpusDir,
 		QuarantineDir: quarantineDir, ExtraRo: extraRo, Log: stderrFile,
 		Budget: time.Duration(wallSec) * time.Second,
+		Hold:   share.hold,
 	})
 	share.stop()
 	if isoErr != nil {
@@ -554,6 +555,14 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 				sessionLog += fmt.Sprintf("\n[merge] err=%v before=%d after=%d\n", merr, mb, ma)
 			}
 		}
+	}
+	// The minimizer must not execute a known crashing input, so those units
+	// stay aside until it returns. Restoring only in a defer made a wall
+	// whose only input was quarantined look empty, and the worker recorded
+	// that error after the units were already back on disk.
+	restoreQuarantinedCorpus(corpusDir, quarantineDir)
+	if n, nerr := countCorpusFiles(corpusDir); nerr == nil {
+		after = n
 	}
 	statsPath := filepath.Join(sessionDir, "session_stats.json")
 	_ = writeLibFuzzerSessionStats(corpusDir, statsPath, targetID, wallSec, before, after, sessionLog)
@@ -618,6 +627,9 @@ type libFuzzerWall struct {
 	ExtraRo       []string
 	Log           *os.File
 	Budget        time.Duration
+	// Hold records bytes moved out of the live corpus. A pull on this wall
+	// must not write those bytes back while the process is still respawning.
+	Hold func([]byte)
 }
 
 // runLibFuzzerWall runs args for Budget. When the process is a single
@@ -678,7 +690,7 @@ func runLibFuzzerWall(ctx context.Context, w libFuzzerWall) (string, error) {
 		if lifeDur >= remain-1500*time.Millisecond {
 			break
 		}
-		moved := quarantineCrashedCorpusUnits(w.CorpusDir, w.QuarantineDir)
+		moved := quarantineCrashedCorpusUnits(w.CorpusDir, w.QuarantineDir, w.Hold)
 		var stop bool
 		stalls, stop = noteFastLibFuzzerDeath(stalls, lifeExecs, moved, lifeDur)
 		if stop {
@@ -792,7 +804,7 @@ func withMaxTotalTime(args []string, sec int) []string {
 // equal a crash artifact into quarantineDir. libFuzzer does not descend into
 // dot directories, so a later process will not execute them during startup.
 // The caller restores them after the wall. Symlinks are left in place.
-func quarantineCrashedCorpusUnits(corpusDir, quarantineDir string) int {
+func quarantineCrashedCorpusUnits(corpusDir, quarantineDir string, hold func([]byte)) int {
 	if corpusDir == "" || quarantineDir == "" {
 		return 0
 	}
@@ -855,6 +867,9 @@ func quarantineCrashedCorpusUnits(corpusDir, quarantineDir string) int {
 		}
 		if moveRegularFile(corpusDir, src, quarantineDir) == nil {
 			moved++
+			if hold != nil {
+				hold(b)
+			}
 		}
 	}
 	return moved
@@ -906,8 +921,24 @@ func restoreQuarantinedCorpus(corpusDir, quarantineDir string) {
 		if !corpusPathConfined(corpusDir, src) || !corpusPathConfined(corpusDir, dst) {
 			continue
 		}
-		if _, err := os.Lstat(dst); err == nil {
-			continue
+		if st, err := os.Lstat(dst); err == nil {
+			// Same bytes are already live. A different tail keeps its own name
+			// so a later life cannot erase the quarantined input.
+			if st.Mode().IsRegular() {
+				live, lerr := ReadRegularCorpusFileUnder(corpusDir, dst, 1<<20)
+				held, herr := ReadRegularCorpusFileUnder(corpusDir, src, 1<<20)
+				if lerr == nil && herr == nil && bytes.Equal(live, held) {
+					_ = os.Remove(src)
+					continue
+				}
+			}
+			dst = filepath.Join(corpusDir, fmt.Sprintf("%s-%d", name, time.Now().UnixNano()))
+			if !corpusPathConfined(corpusDir, dst) {
+				continue
+			}
+			if _, err := os.Lstat(dst); err == nil {
+				continue
+			}
 		}
 		_ = os.Rename(src, dst)
 	}
@@ -1213,6 +1244,9 @@ func pullLibFuzzerSeeds(ctx context.Context, corpusDir string, every time.Durati
 			seeds, err := pull(ctx)
 			if ctx.Err() != nil || !share.allowWrite() {
 				return
+			}
+			if err == nil && len(seeds) > 0 {
+				seeds = share.withoutHeld(seeds)
 			}
 			if err == nil && len(seeds) > 0 {
 				fresh, dup := corpusPullNovelty(corpusDir, seeds)

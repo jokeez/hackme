@@ -3,9 +3,12 @@
 package hunt
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // fimasw write-side report: host writes into cage-bound dirs followed planted
@@ -155,5 +158,57 @@ func TestCorpusPathConfinedAcceptsSymlinkedRoot(t *testing.T) {
 	}
 	if n, _ := countCorpusFiles(link); n != 1 {
 		t.Fatalf("countCorpusFiles via symlinked root = %d, want 1", n)
+	}
+}
+
+func TestSessionLogFdIsReadable(t *testing.T) {
+	corpus := t.TempDir()
+	f, err := createFileBeneath(corpus, filepath.Join(corpus, "session.stderr"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("stat::number_of_executed_units: 7\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(f)
+	if err != nil || string(b) != "stat::number_of_executed_units: 7\n" {
+		t.Fatalf("session log read %q err=%v", b, err)
+	}
+}
+
+func TestCorpusReadDoesNotBlockOnFifo(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "crash.bin")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := ReadRegularCorpusFileUnder(dir, fifo, 32)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a fifo was accepted as a corpus file")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("corpus read blocked on a fifo")
+	}
+	done = make(chan error, 1)
+	go func() {
+		done <- chtimeNoFollow(fifo, time.Now())
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a fifo timestamp was applied")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("chtime blocked on a fifo")
 	}
 }

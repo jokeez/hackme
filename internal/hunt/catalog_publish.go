@@ -362,6 +362,48 @@ type libFuzzerShare struct {
 	once    sync.Once
 	mu      sync.Mutex
 	stopped bool
+	held    [][]byte
+}
+
+// hold remembers input bytes that this wall moved into quarantine. A later
+// pull must not make those bytes executable again before the wall ends.
+func (s *libFuzzerShare) hold(b []byte) {
+	if s == nil || len(b) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, prev := range s.held {
+		if bytes.Equal(prev, b) {
+			return
+		}
+	}
+	s.held = append(s.held, append([]byte(nil), b...))
+}
+
+func (s *libFuzzerShare) withoutHeld(seeds [][]byte) [][]byte {
+	if s == nil || len(seeds) == 0 {
+		return seeds
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.held) == 0 {
+		return seeds
+	}
+	out := make([][]byte, 0, len(seeds))
+	for _, seed := range seeds {
+		skip := false
+		for _, prev := range s.held {
+			if bytes.Equal(prev, seed) {
+				skip = true
+				break
+			}
+		}
+		if !skip {
+			out = append(out, seed)
+		}
+	}
+	return out
 }
 
 func (s *libFuzzerShare) stop() {

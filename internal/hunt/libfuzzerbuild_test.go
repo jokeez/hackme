@@ -1098,7 +1098,7 @@ func TestQuarantineRestoresMatchingCorpusUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	quar := filepath.Join(corpus, ".hunt-run", "quarantine")
-	if n := quarantineCrashedCorpusUnits(corpus, quar); n != 1 {
+	if n := quarantineCrashedCorpusUnits(corpus, quar, nil); n != 1 {
 		t.Fatalf("moved %d corpus files, want 1", n)
 	}
 	if _, err := os.Lstat(filepath.Join(corpus, "uaf.bin")); !os.IsNotExist(err) {
@@ -1114,6 +1114,52 @@ func TestQuarantineRestoresMatchingCorpusUnit(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(corpus, "uaf.bin"))
 	if err != nil || string(b) != uaf {
 		t.Fatalf("restore got %q err=%v", b, err)
+	}
+}
+
+func TestQuarantineRestoreKeepsADifferentTail(t *testing.T) {
+	corpus := filepath.Join(t.TempDir(), "corpus")
+	quar := filepath.Join(corpus, ".hunt-run", "quarantine")
+	if err := os.MkdirAll(quar, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus, "uaf.bin"), []byte("live-tail"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(quar, "uaf.bin"), []byte("crash-tail"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restoreQuarantinedCorpus(corpus, quar)
+	live, err := os.ReadFile(filepath.Join(corpus, "uaf.bin"))
+	if err != nil || string(live) != "live-tail" {
+		t.Fatalf("live file changed: %q %v", live, err)
+	}
+	found := false
+	ents, err := os.ReadDir(corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		b, rerr := os.ReadFile(filepath.Join(corpus, e.Name()))
+		if rerr == nil && string(b) == "crash-tail" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("quarantined bytes were dropped because the basename was taken")
+	}
+}
+
+func TestPullSkipsQuarantinedBytes(t *testing.T) {
+	s := &libFuzzerShare{}
+	s.hold([]byte("A"))
+	s.hold([]byte("A"))
+	got := s.withoutHeld([][]byte{[]byte("A"), []byte("B"), []byte("A")})
+	if len(got) != 1 || string(got[0]) != "B" {
+		t.Fatalf("pull kept quarantined bytes: %q", got)
 	}
 }
 

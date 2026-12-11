@@ -1222,25 +1222,35 @@ func startInprocWarmBuild(repoRoot, targetID string) {
 
 	go func() {
 		attempt := inprocAttemptSkipped
+		var buildErr error
+		ran := false
 		select {
 		case inprocWarmSlots <- struct{}{}:
+			ran = true
 			attempt = inprocAttemptRan
 			func() {
 				defer func() { <-inprocWarmSlots }()
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 				defer cancel()
-				if _, err := BuildInprocLibFuzzerForTarget(ctx, repoRoot, id); err != nil {
-					log.Printf("hunt libfuzzer: in-process warm build %s failed: %v", id, err)
-					return
-				}
-				log.Printf("hunt libfuzzer: in-process binary ready for %s (next shard skips the fork wrapper)", id)
+				_, buildErr = BuildInprocLibFuzzerForTarget(ctx, repoRoot, id)
 			}()
 		default:
 		}
+		// Drop the busy bit before any log line. "binary ready" used to be
+		// printed while the key was still in the map, so a later count treated
+		// a finished target as another warm-up.
 		inprocWarmMu.Lock()
 		inprocWarmAttempt[key] = attempt
 		delete(inprocWarmBusy, key)
 		inprocWarmMu.Unlock()
+		if !ran {
+			return
+		}
+		if buildErr != nil {
+			log.Printf("hunt libfuzzer: in-process warm build %s failed: %v", id, buildErr)
+			return
+		}
+		log.Printf("hunt libfuzzer: in-process binary ready for %s (next shard skips the fork wrapper)", id)
 	}()
 }
 
@@ -1248,10 +1258,20 @@ func startInprocWarmBuild(repoRoot, targetID string) {
 // manifest, none of which belong in a unit test).
 func StartInprocWarmBuildForTest(repoRoot, targetID string) { startInprocWarmBuild(repoRoot, targetID) }
 
-func InprocWarmBusyCountForTest() int {
+func InprocWarmBusyCountForTest(repoRoot string) int {
+	if repoRoot == "" {
+		repoRoot = RepoRoot()
+	}
+	prefix := repoRoot + "\x00"
 	inprocWarmMu.Lock()
 	defer inprocWarmMu.Unlock()
-	return len(inprocWarmBusy)
+	n := 0
+	for key, busy := range inprocWarmBusy {
+		if busy && strings.HasPrefix(key, prefix) {
+			n++
+		}
+	}
+	return n
 }
 
 func InprocWarmSlotsForTest() int { return cap(inprocWarmSlots) }

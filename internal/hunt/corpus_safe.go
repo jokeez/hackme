@@ -116,7 +116,9 @@ func openCorpusNoFollow(root, path string) (*os.File, error) {
 		return nil, err
 	}
 	defer r.Close()
-	return r.OpenFile(name, os.O_RDONLY|oNoFollow, 0)
+	// O_NONBLOCK so a harness-planted fifo cannot stall the wall before the
+	// regular-file check below the open.
+	return r.OpenFile(name, os.O_RDONLY|oNoFollow|oNonblock, 0)
 }
 
 func lstatCorpus(root, path string) (os.FileInfo, error) {

@@ -31,7 +31,7 @@ func writeNewFileBeneath(_ string, path string, data []byte, perm os.FileMode) e
 
 func createFileBeneath(_ string, path string, perm os.FileMode) (*os.File, error) {
 	_ = os.Remove(path)
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	return os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 }
 
 func removeRegularBeneath(_ string, path string) error {

@@ -30,7 +30,7 @@ import (
 // claim-seed-*.bin for a symlink between a prior Lstat and Chtimes cannot
 // move the mtime of the link target.
 func chtimeNoFollow(path string, stamp time.Time) error {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		if err == unix.ELOOP {
 			return errChtimeSkip
@@ -53,7 +53,7 @@ func chtimeNoFollow(path string, stamp time.Time) error {
 
 // writeFileBeneath replaces path (which must be under root) with data.
 func writeFileBeneath(root, path string, data []byte, perm os.FileMode) error {
-	f, err := openFileBeneath(root, path, perm, true, true)
+	f, err := openFileBeneath(root, path, perm, true, true, false)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func writeFileBeneath(root, path string, data []byte, perm os.FileMode) error {
 
 // writeNewFileBeneath creates path under root only if it does not exist (os.ErrExist otherwise).
 func writeNewFileBeneath(root, path string, data []byte, perm os.FileMode) error {
-	f, err := openFileBeneath(root, path, perm, false, true)
+	f, err := openFileBeneath(root, path, perm, false, true, false)
 	if err != nil {
 		return err
 	}
@@ -79,9 +79,12 @@ func writeNewFileBeneath(root, path string, data []byte, perm os.FileMode) error
 	return cerr
 }
 
-// createFileBeneath replaces path under root with a new empty file opened for writing.
+// createFileBeneath replaces path under root with a new empty file opened
+// read/write. The session log is read back through this same descriptor;
+// a write-only fd returns EBADF from that read, and the path must not be
+// opened again after the harness has run.
 func createFileBeneath(root, path string, perm os.FileMode) (*os.File, error) {
-	return openFileBeneath(root, path, perm, true, true)
+	return openFileBeneath(root, path, perm, true, true, true)
 }
 
 // mkdirAllBeneath creates dir (under root) and its parents without following symlinks.
@@ -133,7 +136,7 @@ func mkdirAllBeneath(root, dir string, perm os.FileMode) error {
 	return unix.Close(last)
 }
 
-func openFileBeneath(root, path string, perm os.FileMode, replace, mkdirs bool) (*os.File, error) {
+func openFileBeneath(root, path string, perm os.FileMode, replace, mkdirs, readable bool) (*os.File, error) {
 	rel, err := relBeneath(root, path)
 	if err != nil {
 		return nil, err
@@ -166,7 +169,11 @@ func openFileBeneath(root, path string, perm os.FileMode, replace, mkdirs bool) 
 			return nil, fmt.Errorf("hunt safewrite: unlink %s: %w", path, err)
 		}
 	}
-	nfd, err := unix.Openat(dirfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, uint32(perm.Perm()))
+	flags := unix.O_WRONLY | unix.O_CREAT | unix.O_EXCL | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	if readable {
+		flags = unix.O_RDWR | unix.O_CREAT | unix.O_EXCL | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	}
+	nfd, err := unix.Openat(dirfd, name, flags, uint32(perm.Perm()))
 	if err != nil {
 		if errors.Is(err, unix.EEXIST) {
 			return nil, os.ErrExist
