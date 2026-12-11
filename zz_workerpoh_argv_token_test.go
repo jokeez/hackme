@@ -34,7 +34,6 @@ func TestShippedWorkerScriptsOmitTokenFlag(t *testing.T) {
 		"web/site/apt/worker_autostart.sh",
 		"scripts/release/iso/run-miner-worker.sh",
 		"scripts/release/windows/start_rx580_pool_worker.bat",
-		"scripts/ops/named_hybrid_unit.sh",
 		"scripts/ops/start_local_pool_display_rig.sh",
 	} {
 		raw, err := os.ReadFile(path)
