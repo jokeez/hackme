@@ -159,7 +159,9 @@ HACKME_DB="${HACKME_DB:-}"
 if [[ -z "$HACKME_DB" && -r /opt/hackme/data/hackme.db ]]; then
   HACKME_DB=/opt/hackme/data/hackme.db
 fi
-LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-6148985163}"
+# The 6148985163-unit gap above was the v1 phantom burn. Reversal at height
+# 618645 took it back out of the burn counter, and live K is 0. Judge that.
+LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-0}"
 LEDGER_K_TOLERANCE_UNITS="${LEDGER_K_TOLERANCE_UNITS:-0}"
 if [[ -n "$HACKME_DB" && ! -r "$HACKME_DB" ]]; then
   fail "HACKME_DB=$HACKME_DB is not readable"

@@ -10,12 +10,10 @@
 #
 # Read-only: it opens the node DB with sqlite3 -readonly and touches nothing else.
 #
-# Baseline: LEDGER_K_EXPECTED_UNITS in the env file below (6148985163 units = 61.48985163 HMC
-# on hackme-mainnet-1 as of 2026-12-02). Almost all of it is explained: the pre-Economics-v2
-# order path booked counter-only burns that debited no balance, so the burn counter
-# over-reports by exactly that sum. 0.56 HMC of it is still unattributed to single events and
-# needs the per-event journal. When that is closed and corrected, update the baseline here in
-# the same change that corrects it.
+# Baseline: LEDGER_K_EXPECTED_UNITS in the env file below. After the phantom
+# burn reversal at height 618645 the live ledger holds K at 0. The old
+# 6148985163-unit baseline was that phantom gap; judging against it now
+# fails every hour on a ledger that is actually closed.
 #
 # K counts both escrow pools. Campaign escrow was missing from the formula until 2026-12-04,
 # which made funding an 18 HMC campaign read as 18 HMC vanishing and failed this check hourly
@@ -32,7 +30,7 @@ ENV_FILE="${LEDGER_WATCH_ENV:-/opt/hackme/.secrets/ledger_invariant.env}"
 REPO="${HACKME_REPO:-/opt/hackme}"
 export HACKME_DB="${HACKME_DB:-$REPO/data/hackme.db}"
 export LEDGER_ONLY=1
-export LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-6148985163}"
+export LEDGER_K_EXPECTED_UNITS="${LEDGER_K_EXPECTED_UNITS:-0}"
 export LEDGER_K_TOLERANCE_UNITS="${LEDGER_K_TOLERANCE_UNITS:-0}"
 
 STATE_DIR="${LEDGER_WATCH_STATE_DIR:-/opt/hackme/data/ledger-watch}"
