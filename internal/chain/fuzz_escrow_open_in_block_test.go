@@ -330,6 +330,19 @@ func TestApplyFuzzSettleV1RejectsPayAbovePerRun(t *testing.T) {
 	if err := dbtx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	// A floor rate above 100% is not a stored pay. It must not drain the runs pool.
+	huge := 50000
+	dbtx, err = db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, rej, err = svc.applyFuzzSettleV1(ctx, dbtx, 1, FuzzSettleBody{
+		EventID: "evt-bps", SettleKind: "run_floor", CampaignID: "cap", MinerAddress: miner, FloorBPS: &huge,
+	})
+	_ = dbtx.Rollback()
+	if err != nil || applied || rej != "amount_mismatch" {
+		t.Fatalf("oversize floor bps: applied=%v rej=%q err=%v", applied, rej, err)
+	}
 }
 
 func TestApplyFuzzEscrowCloseV1RejectsForeignAddress(t *testing.T) {

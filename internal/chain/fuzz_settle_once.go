@@ -136,6 +136,12 @@ func (s *Service) payFuzzRunAmountTx(ctx context.Context, tx *sql.Tx, campaignID
 	if !IsValidAddress(minerAddress) {
 		return errors.New("chain: valid miner_address required")
 	}
+	// 0 means the full per-run slice. Anything outside the basis-point range can
+	// multiply past one slice and, after the pool clamp, pay the whole runs pool
+	// for a single run. Honest stamps stay inside 1..10000.
+	if floorBPS < 0 || floorBPS > 10000 {
+		return errFuzzSettlePayUnits
+	}
 	row, err := s.lockFuzzEscrowTx(ctx, tx, campaignID)
 	if err != nil {
 		return err
