@@ -90,9 +90,10 @@ CPU_LIST=""
 mkdir -p "${ROOT}/logs"
 echo "[hackme-os] worker=${WORKER_ID} profile=${HACKME_RIG_PROFILE:-auto} backend=${backend} bin=$(basename "$BIN") cpus=${CPU_LIST:-all} coord=${COORD_URL}"
 
+# COORD_TOKEN is exported above. workerpoh defaults -token from it; argv would
+# publish the pool token in the process cmdline (CWE-214).
 worker_args=(
   -coord "$COORD_URL"
-  -token "$COORD_TOKEN"
   -worker "$WORKER_ID"
   -batch "$BATCH_SIZE"
   -gpu-chunk "$GPU_CHUNK"

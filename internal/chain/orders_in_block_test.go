@@ -203,6 +203,71 @@ func TestInBlockOrderExpiryRefundsEscrowAboveHeight(t *testing.T) {
 	}
 }
 
+// TestInBlockOrderExpiryRefundsBodyPayer refunds the account the committed body
+// debited. wallet id=1 is local to each node and is not that account when the
+// payer is someone else.
+func TestInBlockOrderExpiryRefundsBodyPayer(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, walletAddr := setupOrderService(t, 100_000_000_000)
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
+	ResetEconomyInBlockActivationHeightForTest()
+	defer ResetEconomyInBlockActivationHeightForTest()
+
+	body, err := svc.priceOrderCreateV1(ctx, []byte(`{"id":"ord-exp-payer","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = "HMC-4444444444444444"
+	setAccountUnits(t, svc.db, other, body.TotalDebitUnits)
+	body.PayerAddress = other
+	const blockTime = int64(1_700_000_000)
+	dbtx, err := svc.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, rej, err := svc.applyOrderCreateV1(ctx, dbtx, 5, blockTime, body)
+	if err != nil || !applied || rej != "" {
+		_ = dbtx.Rollback()
+		t.Fatalf("book: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	if err := dbtx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := svc.db.QueryRowContext(ctx, `SELECT payer_address FROM tasks WHERE id='ord-exp-payer'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != other {
+		t.Fatalf("stored payer %q, want %s", stored, other)
+	}
+	walletBefore := primaryWalletUnits(t, svc.db)
+	walletAcctBefore := accountUnits(t, svc.db, walletAddr)
+	otherAfterBook := accountUnits(t, svc.db, other)
+
+	extx, err := svc.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := svc.expireOpenOrderTasksTx(ctx, extx, blockTime+7200+1)
+	if err != nil || n != 1 {
+		_ = extx.Rollback()
+		t.Fatalf("expire n=%d err=%v", n, err)
+	}
+	if err := extx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := accountUnits(t, svc.db, other); got <= otherAfterBook {
+		t.Fatalf("payer account %d did not receive the refund (was %d)", got, otherAfterBook)
+	}
+	if got := accountUnits(t, svc.db, walletAddr); got != walletAcctBefore {
+		t.Fatalf("local wallet account moved %d -> %d", walletAcctBefore, got)
+	}
+	if got := primaryWalletUnits(t, svc.db); got != walletBefore {
+		t.Fatalf("wallet id=1 moved %d -> %d", walletBefore, got)
+	}
+}
+
 // TestOrderPayerRefNotCommittedButHubLocal proves #181: an in-block order's payer_ref is stripped
 // from the committed body AND the committed manifest (so /api/chain never exposes it), yet the
 // originating node keeps it hub-local (order_payer_ref) and books it into its own tasks row.

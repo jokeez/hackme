@@ -106,12 +106,12 @@ for i in $(seq 1 "$N"); do
   safe="${wid//[^a-zA-Z0-9_-]/_}"
   export HACKME_MINER_NONCE_FILE="$ROOT/logs/miner_submit_nonce.${safe}.seq"
   HACKME_MINER_ED25519_SEED_HEX="$HACKME_MINER_ED25519_SEED_HEX" \
+  COORD_TOKEN="$POOL_TOKEN" \
   HACKME_WORKER_SIGN_SUBMITS=1 \
   HACKME_DESKTOP_GPU_POOL=1 \
   HACKME_GPU_FLEET=0 \
   nohup "$WORKER_BIN" \
     -coord "$COORD_URL" \
-    -token "$POOL_TOKEN" \
     -worker "$wid" \
     -batch "$BATCH_PER" \
     -gpu-chunk "$BATCH_PER" \

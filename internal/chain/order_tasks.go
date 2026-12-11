@@ -331,10 +331,10 @@ func (s *Service) InsertOrderTask(ctx context.Context, manifestJSON []byte) (*In
 	expiresAt := now + ttlSec
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO tasks (id, artifact_hash, reward, status, created_at, manifest_json, kind, target_solves, progress_count, payer_ref, prepaid_hmc, expires_at,
-		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units)
-		 VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
+		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units, payer_address)
+		 VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)`,
 		id, artifact, m.RewardHMC, TaskStatusOpen, now, string(manifestJSON), string(kind), target, payerRef, prepaid, expiresAt,
-		feeRecord.Asset, feeRecord.BurnUnits, feeRecord.PlatformUnits, feeRecord.SUPUnits,
+		feeRecord.Asset, feeRecord.BurnUnits, feeRecord.PlatformUnits, feeRecord.SUPUnits, walletAddr,
 	)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -447,7 +447,7 @@ func (s *Service) expireOpenOrderTasksTx(ctx context.Context, tx *sql.Tx, now in
 		return 0, err
 	}
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, reward, target_solves, progress_count
+		`SELECT id, reward, target_solves, progress_count, COALESCE(payer_address, '')
 		 FROM tasks
 		 WHERE status = ? AND expires_at > 0 AND expires_at <= ?`,
 		TaskStatusOpen, now)
@@ -458,14 +458,15 @@ func (s *Service) expireOpenOrderTasksTx(ctx context.Context, tx *sql.Tx, now in
 
 	type expiredRow struct {
 		id          string
+		payer       string
 		refundUnits uint64
 	}
 	var expired []expiredRow
 	for rows.Next() {
-		var id string
+		var id, payer string
 		var reward float64
 		var target, progress int
-		if err := rows.Scan(&id, &reward, &target, &progress); err != nil {
+		if err := rows.Scan(&id, &reward, &target, &progress, &payer); err != nil {
 			return 0, err
 		}
 		remaining := target - progress
@@ -480,7 +481,7 @@ func (s *Service) expireOpenOrderTasksTx(ctx context.Context, tx *sql.Tx, now in
 				refundUnits = ru * uint64(remaining)
 			}
 		}
-		expired = append(expired, expiredRow{id: id, refundUnits: refundUnits})
+		expired = append(expired, expiredRow{id: id, payer: strings.TrimSpace(payer), refundUnits: refundUnits})
 	}
 	if err := rows.Err(); err != nil {
 		return 0, err
@@ -493,13 +494,17 @@ func (s *Service) expireOpenOrderTasksTx(ctx context.Context, tx *sql.Tx, now in
 			return 0, fmt.Errorf("chain: order escrow depleted during expire (%d < %d)", escrowUnits, ex.refundUnits)
 		}
 		if ex.refundUnits > 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = balance_units + ?, balance_hmc = (balance_units + ?) / ? WHERE id = 1`, ex.refundUnits, ex.refundUnits, float64(UnitsPerHMC)); err != nil {
-				return 0, err
+			// The in-block create debited PayerAddress and stored it on the task.
+			// Refund that account. creditUnits also moves wallet id=1 when that
+			// row's address is the payer, so a hub whose wallet paid still sees
+			// the wallet ledger move. A follower whose wallet id=1 is a different
+			// address does not receive the coins. Rows booked before the column
+			// existed have an empty payer and keep the old wallet-id=1 refund.
+			refundTo := ex.payer
+			if refundTo == "" {
+				refundTo = walletAddr
 			}
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO accounts (address, balance_units, next_nonce, updated_at) VALUES (?, ?, 0, strftime('%s','now'))
-				 ON CONFLICT(address) DO UPDATE SET balance_units=accounts.balance_units + excluded.balance_units, updated_at=excluded.updated_at`,
-				walletAddr, ex.refundUnits); err != nil {
+			if err := s.creditUnits(ctx, tx, refundTo, ex.refundUnits); err != nil {
 				return 0, err
 			}
 			escrowUnits -= ex.refundUnits

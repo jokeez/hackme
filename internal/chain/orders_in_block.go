@@ -574,10 +574,10 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 	expiresAt := blockTime + b.TTLSeconds
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO tasks (id, artifact_hash, reward, status, created_at, manifest_json, kind, target_solves, progress_count, payer_ref, prepaid_hmc, expires_at,
-		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units)
-		 VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
+		  fee_asset, fee_burn_units, fee_platform_units, fee_sup_units, payer_address)
+		 VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)`,
 		b.ID, b.Artifact, b.RewardHMC, TaskStatusOpen, blockTime, b.ManifestJSON, b.Kind, b.TargetSolves, payerRef, b.PrepaidHMC, expiresAt,
-		feeRecord.Asset, feeRecord.BurnUnits, feeRecord.PlatformUnits, feeRecord.SUPUnits,
+		feeRecord.Asset, feeRecord.BurnUnits, feeRecord.PlatformUnits, feeRecord.SUPUnits, payer,
 	); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return false, "duplicate_id", nil

@@ -90,6 +90,10 @@ fi
 
 COORD_URL="${COORD_URL:-http://127.0.0.1:18081}"
 COORD_TOKEN="${COORD_TOKEN:-${COORD_ADMIN_TOKEN:-${ADMIN_TOKEN:-}}}"
+# workerpoh and workerfuzz read COORD_TOKEN from the environment. Passing it as
+# -token puts the coordinator secret on argv, which any local account can read
+# from /proc/<pid>/cmdline (CWE-214).
+export COORD_URL COORD_TOKEN
 WORKER_ID="${WORKER_ID:-worker-$(hostname -s 2>/dev/null || echo local)}"
 RESTART_MAX_BACKOFF_SEC="${RESTART_MAX_BACKOFF_SEC:-20}"
 
@@ -429,7 +433,6 @@ worker_run_loop_slot() {
     # pipe must not SIGPIPE-kill the miner mid-Search (#1 write-stall class).
     "${slot_bin}" \
       -coord "${COORD_URL}" \
-      -token "${COORD_TOKEN}" \
       -worker "${worker_id}" \
       -batch "${slot_batch}" \
       -gpu-chunk "${slot_chunk}" \
@@ -477,7 +480,6 @@ hybrid_fuzz_process_loop() {
     nice -n "${HACKME_WORKER_HYBRID_FUZZ_NICE:-10}" \
       "$fuzz_bin" \
       -coord "${COORD_URL}" \
-      -token "${COORD_TOKEN}" \
       -worker "${worker_id}" \
       -timeout-ms "${timeout_ms}" \
       >>"${run_log}" 2>&1

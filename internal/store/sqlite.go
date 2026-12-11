@@ -315,6 +315,7 @@ func migrateTasksEscrowColumns(db *sql.DB) error {
 		`ALTER TABLE tasks ADD COLUMN cancelled_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE tasks ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE tasks ADD COLUMN refunded_hmc REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE tasks ADD COLUMN payer_address TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			// SQLite: duplicate column when migration already applied

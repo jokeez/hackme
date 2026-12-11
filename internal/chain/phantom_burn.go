@@ -19,6 +19,11 @@ const v1PhantomBurnUnits uint64 = 6148985163
 
 const metaV1PhantomBurnReversed = "econ_v1_phantom_burn_reversed"
 
+// metaV1PhantomBurnBooked marks a database that actually recorded the hub-local
+// v1 counter-only order burn. That booking was InsertOrderTask, not a block, so
+// a genesis import never has it. The reversal subtracts only when this flag is set.
+const metaV1PhantomBurnBooked = "econ_v1_phantom_burn_booked"
+
 // defaultPhantomBurnReversalHeight keeps the reversal off until an operator
 // sets a concrete height both nodes will apply.
 const defaultPhantomBurnReversalHeight uint64 = 1 << 62
@@ -56,11 +61,17 @@ func PhantomBurnReversalActiveForIndex(index uint64) bool {
 	return index >= 1 && index >= PhantomBurnReversalHeight()
 }
 
-// reverseV1PhantomBurnTx subtracts the historical counter-only burn once.
-// Below the height it is a no-op. At and above the height the first apply
-// writes the flag in the same transaction; later blocks see the flag and
-// leave the counter alone. Refuses if the counter is smaller than the
-// phantom, which means this database never carried that booking.
+// reverseV1PhantomBurnTx subtracts the historical counter-only burn once, and
+// only on a database that booked it. Below the height it is a no-op. At and
+// above the height the first apply writes the done flag in the same transaction;
+// later blocks see the flag and leave the counter alone.
+//
+// A genesis import never booked that burn (it was hub-local InsertOrderTask, not
+// a committed tx). Subtracting the constant there either fails the block, when
+// burned is smaller, or takes 61.49 HMC off real burns. Those databases mark the
+// reversal done and do not touch the counter. The done flag is not part of the
+// state root; burned units are, and they already match a database that added the
+// phantom and then subtracted it.
 func (s *Service) reverseV1PhantomBurnTx(ctx context.Context, tx *sql.Tx, blockIndex uint64) error {
 	if !PhantomBurnReversalActiveForIndex(blockIndex) {
 		return nil
@@ -71,6 +82,13 @@ func (s *Service) reverseV1PhantomBurnTx(ctx context.Context, tx *sql.Tx, blockI
 	}
 	if done != 0 {
 		return nil
+	}
+	booked, err := s.metaUint(ctx, tx, metaV1PhantomBurnBooked, 0)
+	if err != nil {
+		return err
+	}
+	if booked == 0 {
+		return s.upsertMetaUint(ctx, tx, metaV1PhantomBurnReversed, 1)
 	}
 	_, burnedUnits, err := s.econTotalsUnits(ctx, tx)
 	if err != nil {

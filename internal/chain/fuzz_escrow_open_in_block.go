@@ -29,13 +29,25 @@ type FuzzEscrowOpenBody struct {
 	CreatedAt        int64  `json:"created_at"`
 }
 
+// errFuzzEscrowOpenAmount is a soft reject: the committed body does not fund the
+// escrow it books. It must not fail the block.
+var errFuzzEscrowOpenAmount = errors.New("chain: fuzz escrow open amount mismatch")
+
+// errFuzzEscrowOpenFeeAsset is a soft reject for a fee asset the opener never prices.
+var errFuzzEscrowOpenFeeAsset = errors.New("chain: fuzz escrow open fee asset")
+
 // applyFuzzEscrowOpenV1 is the block applier. requirePrepaid is false: a witness has no
 // tenant prepaid ledger, and the HMC itself moves on DebitAddress.
 func (s *Service) applyFuzzEscrowOpenV1(ctx context.Context, tx *sql.Tx, body FuzzEscrowOpenBody) (bool, string, error) {
 	already, err := s.applyFuzzEscrowOpenTx(ctx, tx, body, false)
 	if err != nil {
-		if errors.Is(err, ErrFuzzInsufficientBalance) || errors.Is(err, ErrFuzzWalletMissing) {
+		switch {
+		case errors.Is(err, ErrFuzzInsufficientBalance), errors.Is(err, ErrFuzzWalletMissing):
 			return false, "insufficient_balance", nil
+		case errors.Is(err, errFuzzEscrowOpenAmount):
+			return false, "amount_mismatch", nil
+		case errors.Is(err, errFuzzEscrowOpenFeeAsset):
+			return false, "invalid_fee_asset", nil
 		}
 		return false, "", err
 	}
@@ -45,6 +57,52 @@ func (s *Service) applyFuzzEscrowOpenV1(ctx context.Context, tx *sql.Tx, body Fu
 	return true, "", nil
 }
 
+// fuzzEscrowOpenAmountOK reports whether a committed open funds exactly the escrow
+// it inserts. The tx-set root proves the body was committed, not that its numbers
+// add up. A legitimately priced open always passes.
+func fuzzEscrowOpenAmountOK(body FuzzEscrowOpenBody) error {
+	if body.RunsPoolUnits > ^uint64(0)-body.BountyPoolUnits || body.RunsPoolUnits+body.BountyPoolUnits != body.BudgetUnits {
+		return errFuzzEscrowOpenAmount
+	}
+	if body.BudgetRuns < 1 {
+		return errFuzzEscrowOpenAmount
+	}
+	runs := uint64(body.BudgetRuns)
+	if body.PerRunUnits != 0 && runs > ^uint64(0)/body.PerRunUnits {
+		return errFuzzEscrowOpenAmount
+	}
+	if body.PerRunUnits*runs != body.RunsPoolUnits {
+		return errFuzzEscrowOpenAmount
+	}
+	asset := strings.ToUpper(strings.TrimSpace(body.FeeAsset))
+	var hmcFee uint64
+	switch asset {
+	case "":
+		if body.FeeBurnUnits != 0 || body.FeePlatformUnits != 0 || body.FeeSUPUnits != 0 {
+			return errFuzzEscrowOpenAmount
+		}
+	case FeeAssetHMC:
+		if body.FeeSUPUnits != 0 || body.FeeBurnUnits > ^uint64(0)-body.FeePlatformUnits {
+			return errFuzzEscrowOpenAmount
+		}
+		hmcFee = body.FeeBurnUnits + body.FeePlatformUnits
+	case FeeAssetSUP:
+		if body.FeeBurnUnits > ^uint64(0)-body.FeePlatformUnits {
+			return errFuzzEscrowOpenAmount
+		}
+		legs := body.FeeBurnUnits + body.FeePlatformUnits
+		if SUPFeeRateToHMCFee == 0 || legs > ^uint64(0)/SUPFeeRateToHMCFee || legs*SUPFeeRateToHMCFee != body.FeeSUPUnits {
+			return errFuzzEscrowOpenAmount
+		}
+	default:
+		return errFuzzEscrowOpenFeeAsset
+	}
+	if hmcFee > ^uint64(0)-body.BudgetUnits || body.BudgetUnits+hmcFee != body.DebitUnits {
+		return errFuzzEscrowOpenAmount
+	}
+	return nil
+}
+
 // applyFuzzEscrowOpenTx books one open. already=true means the row was committed before
 // this call (the hub's own block replaying its enqueue) and nothing was debited again.
 // requirePrepaid makes a missing tenant prepaid balance a hard failure; the block path
@@ -52,6 +110,12 @@ func (s *Service) applyFuzzEscrowOpenV1(ctx context.Context, tx *sql.Tx, body Fu
 func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body FuzzEscrowOpenBody, requirePrepaid bool) (bool, error) {
 	if body.CampaignID == "" || body.DebitAddress == "" || body.DebitUnits == 0 || body.BudgetUnits == 0 || body.BudgetRuns < 1 {
 		return false, errors.New("chain: fuzz escrow open body is incomplete")
+	}
+	// Same gate on the hub's immediate book and on a witness replay. An open that
+	// is already applied still has to satisfy it, so a bad body cannot hide behind
+	// a pre-existing row.
+	if err := fuzzEscrowOpenAmountOK(body); err != nil {
+		return false, err
 	}
 	var exists int
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM fuzz_campaign_escrow WHERE campaign_id=?`, body.CampaignID).Scan(&exists)

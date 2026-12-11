@@ -207,10 +207,14 @@ func (s *Service) applyFuzzEscrowReopenV1(ctx context.Context, tx *sql.Tx, body 
 	if need == 0 {
 		return false, "nothing_to_relock", nil
 	}
-	debit := body.DebitUnits
-	if debit > need {
-		debit = need
+	// A later settle may have paid some runs after this reopen was queued, so the
+	// body may name more than what is still unpaid. It may not name less: debiting
+	// a token and flipping the row back to open would leave the rest of the pool
+	// payable without funding it. Pay exactly what is still unpaid.
+	if body.DebitUnits < need {
+		return false, "amount_mismatch", nil
 	}
+	debit := need
 	if err := s.debitEscrowRelock(ctx, tx, body.DebitAddress, body.PayerAddress, debit); err != nil {
 		if errors.Is(err, ErrFuzzInsufficientBalance) {
 			return false, "insufficient_balance", nil

@@ -53,7 +53,11 @@ sudo tee "$SNIP/cloudflare-only-443.inc" >/dev/null <<'INC'
 if ($hackme_cf_ok = 0) { return 403; }
 INC
 
-if [[ ! -f /etc/nginx/conf.d/hackme-cloudflare-map.conf ]]; then
+# hackme-client-ip-map.conf already includes the allowlist snippet. A second
+# include makes nginx reject the config (duplicate geo / set_real_ip_from).
+if grep -q 'cloudflare-allowlist-map.conf' /etc/nginx/conf.d/hackme-client-ip-map.conf 2>/dev/null; then
+  echo "[cf-guard] realip include already in hackme-client-ip-map.conf"
+elif [[ ! -f /etc/nginx/conf.d/hackme-cloudflare-map.conf ]]; then
   echo 'include /etc/nginx/snippets/cloudflare-allowlist-map.conf;' | sudo tee /etc/nginx/conf.d/hackme-cloudflare-map.conf >/dev/null
 fi
 
