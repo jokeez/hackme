@@ -174,6 +174,8 @@ func (s *Service) applyFuzzSettleV1(ctx context.Context, tx *sql.Tx, blockIndex 
 		switch {
 		case errors.Is(payErr, errFuzzSettlePayUnits):
 			return false, "amount_mismatch", nil
+		case errors.Is(payErr, errFuzzSettleSeverity):
+			return false, "invalid_severity", nil
 		case errors.Is(payErr, ErrFuzzEscrowDepleted):
 			return false, "depleted", nil
 		case errors.Is(payErr, ErrFuzzEscrowAlreadyPaid):

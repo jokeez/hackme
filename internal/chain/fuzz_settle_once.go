@@ -160,6 +160,11 @@ func (s *Service) payFuzzRunAmountTx(ctx context.Context, tx *sql.Tx, campaignID
 // slice. Mapped to a soft amount_mismatch so the block still applies.
 var errFuzzSettlePayUnits = errors.New("chain: fuzz settle pay exceeds per-run slice")
 
+// errFuzzSettleSeverity is a committed bounty severity the row will not pay
+// (not medium|high|critical, or a Hunt share the pool cannot release). It is a
+// soft invalid_severity so the block still applies.
+var errFuzzSettleSeverity = errors.New("chain: bounty severity must be medium|high|critical")
+
 // payFuzzRunFixedTx credits the committed pay_units, still capped by the unpaid run pool.
 func (s *Service) payFuzzRunFixedTx(ctx context.Context, tx *sql.Tx, campaignID, minerAddress string, pay uint64) error {
 	if !IsValidAddress(minerAddress) {
@@ -241,7 +246,7 @@ func (s *Service) payFuzzBountyTx(ctx context.Context, tx *sql.Tx, campaignID, m
 		return errors.New("chain: valid miner_address required")
 	}
 	if severity != "high" && severity != "critical" && severity != "medium" {
-		return errors.New("chain: bounty severity must be medium|high|critical")
+		return errFuzzSettleSeverity
 	}
 	row, err := s.lockFuzzEscrowTx(ctx, tx, campaignID)
 	if err != nil {
@@ -271,7 +276,10 @@ func (s *Service) payFuzzBountyTx(ctx context.Context, tx *sql.Tx, campaignID, m
 		var ok bool
 		minerUnits, feeUnits, ok = fuzzescrow.HuntBountyPayoutUnits(remaining, severity)
 		if !ok {
-			return fmt.Errorf("chain: hunt bounty not payable for severity %q", severity)
+			// Medium is accepted above but Hunt pays only high (60%) and critical
+			// (100%). A dust slice below the minimum is the same: do not pay, and
+			// do not fail the block.
+			return errFuzzSettleSeverity
 		}
 		paidSlice = minerUnits + feeUnits
 	} else {

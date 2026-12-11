@@ -392,6 +392,11 @@ func wasmValidateChildEnv() []string {
 // validateWasmInProcess validates without a child (lab / child-disabled path)
 // using the same interpreter + instantiate + export probe as the hub/child.
 func validateWasmInProcess(ctx context.Context, wasm []byte) error {
+	// Child-disabled path (tests / lab). Same pre-parser as the child so a
+	// table or vector bomb is not compiled in this process.
+	if err := rejectWasmHostileSections(wasm); err != nil {
+		return err
+	}
 	stripped, err := stripWasmCustomSections(wasm)
 	if err != nil {
 		return err

@@ -632,6 +632,10 @@ func invokeCheckOutcomeHeld(ctx context.Context, wasm []byte, n uint64) (CheckOu
 		if vErr := ValidateCheckWasm(ctx, wasm); vErr != nil {
 			return CheckOutcome{}, vErr
 		}
+		// Validate may have replaced the shared runtime (a peer saw it closed).
+		// Instantiating the new compiled module on the runtime captured above
+		// fails closed for this call and can quarantine a good gate.
+		rt = ensureCheckRuntime()
 		compiled, ok = loadCompiledModule(key)
 		if !ok {
 			return CheckOutcome{}, errors.New("sandbox: compiled module missing after revalidate")
@@ -773,9 +777,16 @@ func WasmExportsCheckBytes(ctx context.Context, wasm []byte) bool {
 	if !wasmMagicAndVersionOK(wasm) {
 		return false
 	}
-	// Same bytes ValidateCheckWasm already accepted may still carry a custom
-	// name section. Compiling that in-process, with no page cap, is a hub OOM.
-	// Exports live outside the custom section, so the stripped module is enough.
+	// This probe compiles in-process (no RLIMIT child). Reject the same
+	// hostile sections ValidateCheckWasm does, and stay inside the size cap,
+	// before any compile. Custom sections are skipped by that filter and
+	// removed below; exports live outside them.
+	if len(wasm) > MaxCheckWasmBytes() {
+		return false
+	}
+	if err := rejectWasmHostileSections(wasm); err != nil {
+		return false
+	}
 	stripped, err := stripWasmCustomSections(wasm)
 	if err != nil {
 		return false

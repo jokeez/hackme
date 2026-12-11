@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestMinimalCheckWasm(t *testing.T) {
@@ -194,6 +196,47 @@ func TestInvokeCheckConcurrentSameWasm(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Fatalf("concurrent InvokeCheck: %v", err)
+	}
+}
+
+func TestWasmExportsCheckBytesDoesNotCompileHostile(t *testing.T) {
+	ctx := context.Background()
+	raw, err := os.ReadFile("testdata/check_bytes.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !WasmExportsCheckBytes(ctx, raw) {
+		t.Fatal("bytes guard must report check_bytes")
+	}
+	// name section after the real module: ABI still visible, custom body not compiled.
+	custom := []byte{0x00, 0x06, 0x04, 'n', 'a', 'm', 'e', 0x00}
+	withCustom := append(append([]byte{}, raw...), custom...)
+	if !WasmExportsCheckBytes(ctx, withCustom) {
+		t.Fatal("custom section must be stripped before ABI detect")
+	}
+	gate, err := hex.DecodeString(MinimalGateWasmHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if WasmExportsCheckBytes(ctx, gate) {
+		t.Fatal("check(i64) must not report check_bytes")
+	}
+	const withHugeTable = "0061736d0100000001060160017e017f030201000406017000c0843d07090105636865636b00000a0601040041010b"
+	huge, err := hex.DecodeString(withHugeTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if WasmExportsCheckBytes(ctx, huge) {
+		t.Fatal("huge table must not be compiled for ABI detect")
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("hostile ABI detect took %s — may have compiled", time.Since(start))
+	}
+	tooBig := make([]byte, MaxCheckWasmBytes()+8)
+	copy(tooBig, raw[:8])
+	if WasmExportsCheckBytes(ctx, tooBig) {
+		t.Fatal("oversize wasm must not compile")
 	}
 }
 

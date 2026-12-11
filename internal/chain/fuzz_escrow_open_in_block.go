@@ -36,6 +36,10 @@ var errFuzzEscrowOpenAmount = errors.New("chain: fuzz escrow open amount mismatc
 // errFuzzEscrowOpenFeeAsset is a soft reject for a fee asset the opener never prices.
 var errFuzzEscrowOpenFeeAsset = errors.New("chain: fuzz escrow open fee asset")
 
+// errFuzzEscrowOpenIncomplete is a soft reject: a committed open missing the
+// fields the applier needs must not fail the block.
+var errFuzzEscrowOpenIncomplete = errors.New("chain: fuzz escrow open body is incomplete")
+
 // applyFuzzEscrowOpenV1 is the block applier. requirePrepaid is false: a witness has no
 // tenant prepaid ledger, and the HMC itself moves on DebitAddress.
 func (s *Service) applyFuzzEscrowOpenV1(ctx context.Context, tx *sql.Tx, body FuzzEscrowOpenBody) (bool, string, error) {
@@ -48,6 +52,10 @@ func (s *Service) applyFuzzEscrowOpenV1(ctx context.Context, tx *sql.Tx, body Fu
 			return false, "amount_mismatch", nil
 		case errors.Is(err, errFuzzEscrowOpenFeeAsset):
 			return false, "invalid_fee_asset", nil
+		case errors.Is(err, errFuzzEscrowOpenIncomplete):
+			return false, "malformed_body", nil
+		case errors.Is(err, ErrSUPFeeInsufficent):
+			return false, "insufficient_sup_fee", nil
 		}
 		return false, "", err
 	}
@@ -65,6 +73,11 @@ func fuzzEscrowOpenAmountOK(body FuzzEscrowOpenBody) error {
 		return errFuzzEscrowOpenAmount
 	}
 	if body.BudgetRuns < 1 {
+		return errFuzzEscrowOpenAmount
+	}
+	// Tenant prepaid is backed by DevFee custody. A payer paired with any other
+	// debit spends that account and later refunds the named payer.
+	if OrdersPrepaidNormalizeAddr(body.PayerAddress) != "" && strings.TrimSpace(body.DebitAddress) != DevFeeAddress {
 		return errFuzzEscrowOpenAmount
 	}
 	runs := uint64(body.BudgetRuns)
@@ -109,7 +122,7 @@ func fuzzEscrowOpenAmountOK(body FuzzEscrowOpenBody) error {
 // skips that hub-local ledger and still debits DebitAddress.
 func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body FuzzEscrowOpenBody, requirePrepaid bool) (bool, error) {
 	if body.CampaignID == "" || body.DebitAddress == "" || body.DebitUnits == 0 || body.BudgetUnits == 0 || body.BudgetRuns < 1 {
-		return false, errors.New("chain: fuzz escrow open body is incomplete")
+		return false, errFuzzEscrowOpenIncomplete
 	}
 	// Same gate on the hub's immediate book and on a witness replay. An open that
 	// is already applied still has to satisfy it, so a bad body cannot hide behind
@@ -124,6 +137,18 @@ func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body Fu
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
+	}
+	// A SUP fee is burned after the HMC debit. Short SUP must reject before any
+	// balance move, or the error fails the whole block (same as order create).
+	if strings.EqualFold(strings.TrimSpace(body.FeeAsset), FeeAssetSUP) && body.FeeSUPUnits > 0 {
+		var supBal uint64
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address=?`, body.DebitAddress).Scan(&supBal)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && supBal < body.FeeSUPUnits) {
+			return false, ErrSUPFeeInsufficent
+		}
+		if err != nil {
+			return false, err
+		}
 	}
 	if body.PayerAddress != "" {
 		res, err := tx.ExecContext(ctx,

@@ -37,11 +37,12 @@ const (
 	maxWasmDataBytes       = 4096
 )
 
-// rejectWasmHostileSections blocks start/import/custom sections, oversized
+// rejectWasmHostileSections blocks start/import sections, oversized
 // tables/memory pages/elements, and inflated LEB vector counts (top-level and
-// nested) before CompileModule. Custom/name sections are rejected entirely —
-// Dig/Hunt check gates never need them, and decodeFunctionNames OOMs on
-// inflated counts.
+// nested) before CompileModule. Custom sections (id 0, including name) are
+// not rejected: their bodies are skipped here and stripWasmCustomSections
+// removes them before any wazero compile. Dig/Hunt never needs them, and
+// decodeFunctionNames OOMs on inflated name counts if they are compiled.
 //
 // This is a fast filter only; ValidateCheckWasm also runs CompileModule in a
 // RLIMIT_AS child so novel nested vectors cannot kill the hub process.

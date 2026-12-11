@@ -2948,7 +2948,7 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 
 	// Share-rate check: expected = scanned / shareMod (lease-scaled safe).
 	if shareDiv >= 2 && sm > 0 && !req.Found {
-		ws := m.worker[req.WorkerID]
+		ws, existed := m.worker[req.WorkerID]
 		// Strict: shares come from the full lease hash pass (GPU/CPU), not a 4M stride.
 		scanned := attemptsPre
 		if !m.shareStrict {
@@ -2956,6 +2956,14 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 		}
 		ws.ShareExpected += expectedSharesForMod(scanned, sm)
 		ws.ShareAccepted += uint64(len(validShares))
+		// Share counters are not payout. A brand-new bare-base row beside -gpuN
+		// is the row a later credit would grow; do not plant one.
+		saveShareRate := func() {
+			if !existed && m.blockBareFleetBaseCreditLocked(req.WorkerID, ws.PayoutAddress) {
+				return
+			}
+			m.worker[req.WorkerID] = ws
+		}
 		if m.shareRateMin > 0 && ws.ShareExpected >= m.shareRateMinExpected {
 			rate := float64(ws.ShareAccepted) / ws.ShareExpected
 			if rate < m.shareRateMin {
@@ -2963,7 +2971,7 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 					m.shareRateLowFlags++
 				}
 				ws.ShareRateLow = true
-				m.worker[req.WorkerID] = ws
+				saveShareRate()
 				if m.shareRateReject {
 					m.shareRateLowRejects++
 					m.rejectedSubmits++
@@ -2973,7 +2981,7 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 				ws.ShareRateLow = false
 			}
 		}
-		m.worker[req.WorkerID] = ws
+		saveShareRate()
 	}
 
 	// Sampled missed-found recheck (Wave B / H1): before consuming the lease,
@@ -3218,11 +3226,12 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 		st.LastPoHSeenUnix = now
 	}
 	st.LastSeenUnix = time.Now().Unix()
-	// A share under the public fleet id, while -gpuN rows exist and this id
-	// still has no payout address, used to create a blank unpaid base. Export
-	// then paid each GPU under a new settler id and the lifetime accrual was
-	// paid again. Drop the credit. The share counters above this point stay.
-	if shareMustNotCreditBareFleetBase(req.WorkerID, st.PayoutAddress, m.fleetMemberPresentLocked(req.WorkerID)) {
+	// A share under the public fleet id, while -gpuN rows exist, must not add
+	// units on that id. An empty address became a blank unpaid base; export then
+	// paid each GPU under a new settler id. A different address does the same
+	// once the base carries unpaid: shouldExportFleetMemberSeparately ejects
+	// the GPUs. Drop the credit. Share counters updated above stay put.
+	if m.blockBareFleetBaseCreditLocked(req.WorkerID, st.PayoutAddress) {
 		payout = 0
 		payoutUnits = 0
 		workHMC = 0
@@ -3240,7 +3249,7 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 	if workHMC > payout {
 		workHMC = payout // never above what was actually credited (submit cap, daily budget)
 	}
-	if !shareMustNotCreditBareFleetBase(req.WorkerID, st.PayoutAddress, m.fleetMemberPresentLocked(req.WorkerID)) {
+	if !m.blockBareFleetBaseCreditLocked(req.WorkerID, st.PayoutAddress) {
 		if sup := m.computeSUPAccrual(req.WorkerID, workHMC, hybridOK, now); sup > 0 {
 			st.PayoutSUP += sup
 			m.totalPayoutSUP += sup
@@ -3414,11 +3423,41 @@ func (m *workManager) recordFoundDedupLocked(foundNonce uint64, resultHashKey st
 	}
 }
 
-// shareMustNotCreditBareFleetBase is the submit-time twin of the export skip:
-// no payout address, this id is the fleet base, and a -gpuN row already exists.
+// shareMustNotCreditBareFleetBase is the empty-address half of the submit-time
+// twin of the export skip: this id is the fleet base, a -gpuN row exists, and
+// the payout address is blank.
 func shareMustNotCreditBareFleetBase(workerID, payoutAddr string, fleetMembers bool) bool {
 	workerID = strings.TrimSpace(workerID)
 	return fleetMembers && strings.TrimSpace(payoutAddr) == "" && workerID != "" && fleetBaseWorkerID(workerID) == workerID
+}
+
+// blockBareFleetBaseCreditLocked reports whether this submit must not add
+// PayoutUnits, PayoutHMC, or PayoutSUP on workerID. Caller holds m.mu.
+// Blank address and a mismatched address are the same split: unpaid on the
+// public id makes export emit -gpuN under a new settler id (SettledUnits=0).
+func (m *workManager) blockBareFleetBaseCreditLocked(workerID, payoutAddr string) bool {
+	if m == nil {
+		return false
+	}
+	workerID = strings.TrimSpace(workerID)
+	members := m.fleetMemberPresentLocked(workerID)
+	if shareMustNotCreditBareFleetBase(workerID, payoutAddr, members) {
+		return true
+	}
+	payoutAddr = strings.TrimSpace(payoutAddr)
+	if !members || payoutAddr == "" || workerID == "" || fleetBaseWorkerID(workerID) != workerID {
+		return false
+	}
+	for id, st := range m.worker {
+		if id == workerID || fleetBaseWorkerID(id) != workerID {
+			continue
+		}
+		member := strings.TrimSpace(st.PayoutAddress)
+		if member != "" && !strings.EqualFold(member, payoutAddr) {
+			return true
+		}
+	}
+	return false
 }
 
 func fleetBaseWorkerID(id string) string {

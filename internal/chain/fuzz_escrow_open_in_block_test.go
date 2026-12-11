@@ -398,3 +398,76 @@ func TestApplyFuzzEscrowCloseV1RejectsForeignAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestApplyFuzzEscrowOpenV1SoftRejectsBadBodies(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "open-bad.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	svc := New(db)
+	payer := "HMC-1111111111111111"
+	attacker := "HMC-2222222222222222"
+	if _, _, err := svc.InitGenesis(ctx, payer); err != nil {
+		t.Fatal(err)
+	}
+	preFundEscrow(t, ctx, db, payer, 50)
+	var balBefore uint64
+	if err := db.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address=?`, payer).Scan(&balBefore); err != nil {
+		t.Fatal(err)
+	}
+
+	apply := func(body FuzzEscrowOpenBody) (bool, string, error) {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dbtx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dbtx.Rollback()
+		return svc.applyEconomyBlockTx(ctx, dbtx, 5, 1_700_000_000, BlockTx{Kind: BlockTxFuzzEscrowOpen, Body: raw})
+	}
+
+	applied, rej, err := apply(FuzzEscrowOpenBody{})
+	if err != nil {
+		t.Fatalf("incomplete open must be a soft reject, got %v", err)
+	}
+	if applied || rej != "malformed_body" {
+		t.Fatalf("incomplete: applied=%v rej=%q, want false/malformed_body", applied, rej)
+	}
+
+	applied, rej, err = apply(FuzzEscrowOpenBody{
+		CampaignID: "redirect", PayerAddress: attacker, DebitAddress: payer,
+		DebitUnits: 1, BudgetUnits: 1, RunsPoolUnits: 1, BudgetRuns: 1, PerRunUnits: 1,
+	})
+	if err != nil {
+		t.Fatalf("foreign debit must be a soft reject, got %v", err)
+	}
+	if applied || rej != "amount_mismatch" {
+		t.Fatalf("foreign debit: applied=%v rej=%q, want false/amount_mismatch", applied, rej)
+	}
+
+	applied, rej, err = apply(FuzzEscrowOpenBody{
+		CampaignID: "sup-short", DebitAddress: payer,
+		DebitUnits: 1, BudgetUnits: 1, RunsPoolUnits: 1, BudgetRuns: 1, PerRunUnits: 1,
+		FeeAsset: "SUP", FeeBurnUnits: 1, FeePlatformUnits: 1, FeeSUPUnits: 2,
+	})
+	if err != nil {
+		t.Fatalf("unfunded SUP fee must be a soft reject, got %v", err)
+	}
+	if applied || rej != "insufficient_sup_fee" {
+		t.Fatalf("unfunded SUP: applied=%v rej=%q, want false/insufficient_sup_fee", applied, rej)
+	}
+
+	var balAfter uint64
+	if err := db.QueryRowContext(ctx, `SELECT balance_units FROM accounts WHERE address=?`, payer).Scan(&balAfter); err != nil {
+		t.Fatal(err)
+	}
+	if balAfter != balBefore {
+		t.Fatalf("rejected opens moved the payer balance %d -> %d", balBefore, balAfter)
+	}
+}
