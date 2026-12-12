@@ -470,6 +470,20 @@ func readCatalogSeedBody(r io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
+// catalogPublishHTTPError keeps the coordinator's reason. A bare status code
+// hid "requires active lease", so the publish loop retried a dead lease every tick.
+func catalogPublishHTTPError(status int, body []byte) error {
+	var wrap struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(body, &wrap)
+	reason := strings.TrimSpace(wrap.Reason)
+	if reason == "" {
+		return fmt.Errorf("catalog_publish HTTP %d", status)
+	}
+	return fmt.Errorf("catalog_publish HTTP %d: %s", status, reason)
+}
+
 // postCatalogLeaseSeeds shares units grown since the previous tick. The body
 // stays inside the claim wire cap. Crashes and boot starters are not sent.
 func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimResp, seeds [][]byte) error {
@@ -527,7 +541,7 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("catalog_publish HTTP %d", res.StatusCode)
+		return catalogPublishHTTPError(res.StatusCode, raw)
 	}
 	var wrap struct {
 		OK        bool `json:"ok"`

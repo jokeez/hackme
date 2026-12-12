@@ -246,6 +246,37 @@ func TestPublishLoopRetriesUntilAccepted(t *testing.T) {
 	t.Fatalf("publish did not stick after retry, calls=%d", calls.Load())
 }
 
+func TestPublishLoopStopsWhenLeaseIsGone(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "grown.bin"), []byte("grown-mid-wall"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cur := newPublishCursor()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var calls atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		publishLibFuzzerSeeds(ctx, dir, 10*time.Millisecond, cur, func(context.Context, [][]byte) error {
+			calls.Add(1)
+			return errors.New("catalog_publish HTTP 403: poolfuzz: research corpus_delta requires active lease")
+		})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("publish loop kept running after the lease was gone")
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls=%d, want one attempt", calls.Load())
+	}
+	// A transient refusal still retries. The first test covers acceptance.
+	if leaseLostPublish(errors.New("try again")) {
+		t.Fatal("a plain refusal is not a lost lease")
+	}
+}
+
 func TestLibFuzzerShareStopsBeforeReturn(t *testing.T) {
 	dir := t.TempDir()
 	entered := make(chan struct{})

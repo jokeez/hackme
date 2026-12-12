@@ -281,3 +281,14 @@ func TestCollectEngineDeltaRefusesSymlinkHostSecret(t *testing.T) {
 		t.Fatalf("symlink must be skipped; got %#v", seeds)
 	}
 }
+
+func TestCatalogPublishHTTPErrorKeepsLeaseReason(t *testing.T) {
+	err := catalogPublishHTTPError(403, []byte(`{"ok":false,"reason":"poolfuzz: research corpus_delta requires active lease"}`))
+	if err == nil || !strings.Contains(err.Error(), "requires active lease") {
+		t.Fatalf("reason dropped: %v", err)
+	}
+	bare := catalogPublishHTTPError(403, []byte(`not-json`))
+	if bare == nil || bare.Error() != "catalog_publish HTTP 403" {
+		t.Fatalf("bare status: %v", bare)
+	}
+}

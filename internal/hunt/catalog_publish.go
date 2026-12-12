@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -307,9 +308,21 @@ func rankPublishCandidates(candidates []publishHit, maxItems int) []publishHit {
 	return ordered
 }
 
+// leaseLostPublish is a coordinator refusal that will not succeed on the next
+// tick of this wall: the work-item lease is no longer this worker's.
+func leaseLostPublish(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := strings.ToLower(err.Error())
+	return strings.Contains(e, "active lease") ||
+		strings.Contains(e, "lease_not_held") ||
+		strings.Contains(e, "not leased")
+}
+
 // publishLibFuzzerSeeds posts units this wall grew. A failed post leaves them
-// unseen so the next tick tries again. Files that were already in the corpus
-// when the wall started are not part of the first post.
+// unseen so the next tick tries again. A lost lease stops the loop. Files that
+// were already in the corpus when the wall started are not part of the first post.
 func publishLibFuzzerSeeds(ctx context.Context, corpusDir string, every time.Duration, known *publishCursor, publish func(context.Context, [][]byte) error) {
 	if publish == nil || every <= 0 || known == nil {
 		return
@@ -339,6 +352,12 @@ func publishLibFuzzerSeeds(ctx context.Context, corpusDir string, every time.Dur
 			}
 			if err := publish(ctx, units); err != nil {
 				if ctx.Err() != nil {
+					return
+				}
+				// The lease is already gone. Retrying every tick only hammers
+				// the coordinator; the units stay unshared until the next claim.
+				if leaseLostPublish(err) {
+					log.Printf("hunt corpus tick: stop sharing, lease gone: %v", err)
 					return
 				}
 				continue
