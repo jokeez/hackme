@@ -25,6 +25,19 @@ func TestSettlementUnpaidHMCSessionAnchor(t *testing.T) {
 	}
 }
 
+func TestPublicSettlementRowJoinable(t *testing.T) {
+	known := map[string]workerSettlementStateEntry{"worker-euclid": {SettledHMC: 1}}
+	if publicSettlementRowJoinable("", "worker-euclid", known) != true {
+		t.Fatal("raw ids stay joinable")
+	}
+	if publicSettlementRowJoinable("pseudonym_v1", "worker-euclid", known) != true {
+		t.Fatal("a pseudonym stats key that is actually in the ledger stays joinable")
+	}
+	if publicSettlementRowJoinable("pseudonym_v1", "a1b2c3d4e5f60718", known) {
+		t.Fatal("an unmatched public pseudonym must not be summed as unpaid")
+	}
+}
+
 func TestSettlementUnpaidSUPSessionAnchor(t *testing.T) {
 	// Rebase path only.
 	ent := workerSettlementStateEntry{SettledSUP: 100, SessionAnchorSUP: 90}

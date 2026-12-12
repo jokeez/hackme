@@ -652,10 +652,16 @@ func (a *app) handleWorkerSettlement(w http.ResponseWriter, r *http.Request) {
 	_ = desktopWorkerAccrued // retained for coordinator_raw_payout_hmc below
 	var totalAccrued, totalSettled, totalUnpaid float64
 	var totalAccruedSUP, totalSettledSUP, totalUnpaidSUP float64
+	workersKeys := asString(ws["workers_keys"])
+	joinedWorkers := 0
 	for workerID, v := range workers {
 		if coordOmittedBreakdown && workerID == "worker-active" {
 			continue
 		}
+		if !publicSettlementRowJoinable(workersKeys, workerID, state.Workers) {
+			continue
+		}
+		joinedWorkers++
 		row := mapFromAny(v)
 		ent := state.Workers[workerID]
 		accrued := parseAnyFloat(row["payout_hmc"])
@@ -717,6 +723,9 @@ func (a *app) handleWorkerSettlement(w http.ResponseWriter, r *http.Request) {
 	workerBreakdown := map[string]any{}
 	for workerID, v := range workers {
 		if coordOmittedBreakdown && workerID == "worker-active" {
+			continue
+		}
+		if !publicSettlementRowJoinable(workersKeys, workerID, state.Workers) {
 			continue
 		}
 		row := mapFromAny(v)
@@ -826,7 +835,32 @@ func (a *app) handleWorkerSettlement(w http.ResponseWriter, r *http.Request) {
 	} else {
 		out["workers_breakdown_omitted"] = true
 	}
+	// Public stats re-key every worker. None of those keys exist in the ledger,
+	// so the sum above is lifetime accrual reported as unpaid (thousands of HMC
+	// while the settler is holding about one). Say the figure is unknown.
+	if workersKeys == "pseudonym_v1" && joinedWorkers == 0 {
+		out["total_accrued_hmc"] = nil
+		out["total_settled_hmc"] = nil
+		out["total_unpaid_hmc"] = nil
+		out["fleet_unpaid_hmc"] = nil
+		out["total_accrued_sup"] = nil
+		out["total_unpaid_sup"] = nil
+		out["fleet_threshold_ready"] = false
+		out["coordinator_workers_breakdown_omitted"] = true
+		out["fleet_unpaid_note"] = "public worker ids are pseudonyms and are not joined to the settlement ledger"
+	}
 	writeJSON(w, out)
+}
+
+// publicSettlementRowJoinable is false for a public pseudonym that is not a
+// settlement-ledger id. Counting its payout_hmc as unpaid reports already-paid
+// history as still owed.
+func publicSettlementRowJoinable(workersKeys, workerID string, known map[string]workerSettlementStateEntry) bool {
+	if workersKeys != "pseudonym_v1" {
+		return true
+	}
+	_, ok := known[workerID]
+	return ok
 }
 
 // handleSettlementCanonicalJSON serves the hub settlement watermark file for desktop

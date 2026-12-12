@@ -119,6 +119,35 @@ func poolHasTransfer(ctx context.Context, client *http.Client, base, from, to st
 	return false, nil
 }
 
+// classifyStrandedSlot reads one nonce. stop is false when the slot has no
+// included transfer yet (caller keeps scanning). A same-address different
+// amount is keep: clearing it would pay that worker again.
+func classifyStrandedSlot(txs []byNonceTx, to string, amount, n uint64) (strandedResult, bool) {
+	taken := false
+	for _, t := range txs {
+		if t.To == to && t.AmountUnits == amount {
+			switch t.Status {
+			case "included":
+				return strandedResult{Outcome: strandedPaid, TxHash: t.TxHash, Nonce: n}, true
+			case "rejected":
+				continue
+			default: // still in the mempool: wait for it
+				return strandedResult{Reason: fmt.Sprintf("matching tx %s at nonce %d is %s", t.TxHash, n, t.Status), Nonce: n}, true
+			}
+		}
+		if t.Status == "included" {
+			if t.To == to {
+				return strandedResult{Reason: fmt.Sprintf("included transfer %s at nonce %d pays the same address a different amount", t.TxHash, n), Nonce: n}, true
+			}
+			taken = true
+		}
+	}
+	if !taken {
+		return strandedResult{Reason: fmt.Sprintf("nonce %d has no included transfer", n), Nonce: n}, true
+	}
+	return strandedResult{}, false
+}
+
 func resolveStrandedPending(ctx context.Context, client *http.Client, base, payer, to string, pend pendingSettle) strandedResult {
 	amount := pend.DeltaUnits
 	if amount == 0 {
@@ -139,6 +168,17 @@ func resolveStrandedPending(ctx context.Context, client *http.Client, base, paye
 		return strandedResult{Reason: fmt.Sprintf("payer next_nonce %d is behind intent nonce %d", next, start)}
 	}
 	if next > start && next-start > strandedMaxScan {
+		// The gap is too wide to scan. The nonce this intent signed is one lookup:
+		// an included or still-pending match there is this payout. A slot taken by
+		// someone else is not proof it was never paid later in the gap, so that
+		// stays with the operator instead of clearing.
+		txs, err := fetchTxsByNonce(ctx, client, base, payer, start)
+		if err != nil {
+			return strandedResult{Reason: fmt.Sprintf("nonce %d lookup: %v", start, err)}
+		}
+		if res, stop := classifyStrandedSlot(txs, to, amount, start); stop && res.Outcome != strandedUnsent {
+			return res
+		}
 		return strandedResult{Reason: fmt.Sprintf("nonce range %d..%d too wide", start, next)}
 	}
 	for n := start; n < next; n++ {
@@ -146,29 +186,9 @@ func resolveStrandedPending(ctx context.Context, client *http.Client, base, paye
 		if err != nil {
 			return strandedResult{Reason: fmt.Sprintf("nonce %d lookup: %v", n, err)}
 		}
-		taken := false
-		for _, t := range txs {
-			if t.To == to && t.AmountUnits == amount {
-				switch t.Status {
-				case "included":
-					return strandedResult{Outcome: strandedPaid, TxHash: t.TxHash, Nonce: n}
-				case "rejected":
-					continue
-				default: // still in the mempool: wait for it
-					return strandedResult{Reason: fmt.Sprintf("matching tx %s at nonce %d is %s", t.TxHash, n, t.Status), Nonce: n}
-				}
-			}
-			if t.Status == "included" {
-				if t.To == to {
-					// Same recipient, different amount: may be this worker's earlier intent for an
-					// older delta. Treating the slot as "someone else's" would re-pay — keep.
-					return strandedResult{Reason: fmt.Sprintf("included transfer %s at nonce %d pays the same address a different amount", t.TxHash, n), Nonce: n}
-				}
-				taken = true
-			}
-		}
-		if !taken {
-			return strandedResult{Reason: fmt.Sprintf("nonce %d has no included transfer", n), Nonce: n}
+		res, stop := classifyStrandedSlot(txs, to, amount, n)
+		if stop {
+			return res
 		}
 	}
 	inPool, err := poolHasTransfer(ctx, client, base, payer, to, amount)

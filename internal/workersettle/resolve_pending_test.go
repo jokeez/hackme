@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -115,6 +116,22 @@ func TestResolveStranded_KeepWhenMatchingStillPendingOrRangeTooWide(t *testing.T
 	srv2 := f2.server(t)
 	if res := resolveStrandedPending(context.Background(), srv2.Client(), srv2.URL, rpPayer, rpTo, rpPend(100, 777)); res.Outcome != strandedKeep {
 		t.Fatalf("wide range: %+v", res)
+	}
+	// The recorded nonce can still be this payout after the account has moved
+	// far past it. Attach that hash. Do not scan, and do not clear.
+	f3 := &fakeChain{next: 100 + strandedMaxScan + 50, slots: map[uint64][]byNonceTx{
+		100: {{TxHash: "landed", Status: "included", To: rpTo, AmountUnits: 777}},
+	}}
+	srv3 := f3.server(t)
+	if res := resolveStrandedPending(context.Background(), srv3.Client(), srv3.URL, rpPayer, rpTo, rpPend(100, 777)); res.Outcome != strandedPaid || res.TxHash != "landed" || res.Nonce != 100 {
+		t.Fatalf("wide range exact nonce: %+v", res)
+	}
+	f4 := &fakeChain{next: 100 + strandedMaxScan + 50, slots: map[uint64][]byNonceTx{
+		100: {{TxHash: "other", Status: "included", To: rpOther, AmountUnits: 1}},
+	}}
+	srv4 := f4.server(t)
+	if res := resolveStrandedPending(context.Background(), srv4.Client(), srv4.URL, rpPayer, rpTo, rpPend(100, 777)); res.Outcome != strandedKeep || !strings.Contains(res.Reason, "too wide") {
+		t.Fatalf("wide range taken by someone else must stay: %+v", res)
 	}
 	// legacy intent without a recorded nonce is never auto-resolved
 	if res := resolveStrandedPending(context.Background(), srv.Client(), srv.URL, rpPayer, rpTo, rpPend(0, 777)); res.Outcome != strandedKeep {
