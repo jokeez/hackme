@@ -224,11 +224,12 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if token == "" && allowInsecure {
-			// loopback-only dev
-		} else if token == "" || !coordPublishRouteOK(r, token) {
+		// Miners send the worker token in X-Hackme-Admin-Token, the same header
+		// claim uses. Admin-only auth made every heartbeat a 401 after the edge
+		// allowlist, so the rig never joined the peer list.
+		if !coordinatorWorkPOSTAuthed(r, token, workerToken, allowInsecure) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="hackme-coordinator"`)
-			http.Error(w, "admin authentication required", http.StatusUnauthorized)
+			http.Error(w, "coordinator authentication required", http.StatusUnauthorized)
 			return
 		}
 		var body lanpool.PushWorkBody
