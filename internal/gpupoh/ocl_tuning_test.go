@@ -29,6 +29,8 @@ func TestOCLPolarisLaunchMatchesTheMeasuredChipOnly(t *testing.T) {
 }
 
 func TestOCLTuningForKeepsNVIDIAAndObeysEnv(t *testing.T) {
+	t.Setenv("HACKME_OPENCL_NPT", "")
+	t.Setenv("HACKME_OPENCL_LOCAL", "")
 	polaris := oclTuningFor("AMD", "AMD Radeon RX 580 (polaris10)")
 	if polaris.noncesPerThread != oclPolarisBlake3NoncesPerThread || polaris.localSize != oclPolarisLocalSize {
 		t.Fatalf("polaris %+v", polaris)

@@ -19,7 +19,8 @@ import (
 // Dig/Hunt/prepaid status require an Ed25519 proof that Owner-Ref is this node's wallet.
 
 const (
-	ordersPoolOwnerProofTTLSec = 300
+	ordersPoolOwnerProofTTLSec     = 300
+	ordersPoolOwnerProofMaxSkewSec = 60
 	// v2 proof: the signed message binds the exact method+path and a per-request nonce,
 	// so one captured proof cannot be presented on a different owner-gated endpoint, and
 	// cannot be replayed even on its own endpoint (the nonce is single-use for the TTL).
@@ -110,7 +111,7 @@ func ordersProofTimeWindowOK(ts int64) error {
 		return fmt.Errorf("owner proof required (pubkey, sig, ts)")
 	}
 	now := time.Now().Unix()
-	if ts > now+60 || now-ts > ordersPoolOwnerProofTTLSec {
+	if ts > now+ordersPoolOwnerProofMaxSkewSec || now-ts > ordersPoolOwnerProofTTLSec {
 		return fmt.Errorf("owner proof expired or skewed")
 	}
 	return nil
@@ -203,12 +204,18 @@ func ordersPoolOwnerNonceFromRequest(r *http.Request) string {
 // replay carries the same nonce and is rejected; distinct requests carry distinct
 // nonces, so legitimate traffic (even in the same second) is never collapsed.
 func (a *app) consumeOrdersPoolProofNonce(nonce string) bool {
+	return a.consumeOrdersPoolProofNonceAt(nonce, time.Now().Unix())
+}
+
+func (a *app) consumeOrdersPoolProofNonceAt(nonce string, now int64) bool {
 	nonce = strings.ToLower(strings.TrimSpace(nonce))
 	if nonce == "" || len(nonce) > ordersPoolOwnerNonceMaxHex {
 		return false
 	}
-	now := time.Now().Unix()
-	exp := now + ordersPoolOwnerProofTTLSec
+	// A proof first accepted with its timestamp 60s ahead remains valid for
+	// TTL+skew seconds, including the final second (age == TTL). Retain its
+	// nonce through that whole window, in memory and across restarts.
+	exp := now + ordersPoolOwnerProofTTLSec + ordersPoolOwnerProofMaxSkewSec + 1
 	a.ordersProofNonceMu.Lock()
 	defer a.ordersProofNonceMu.Unlock()
 	if a.ordersProofNonceSeen == nil {
@@ -234,10 +241,7 @@ func (a *app) consumeOrdersPoolProofNonce(nonce string) bool {
 func (a *app) persistOrdersPoolProofNonce(nonce string, now, exp int64) bool {
 	ordersProofNonceSchemaMu.Lock()
 	if ordersProofNonceSchemaDB != a.db {
-		if _, err := a.db.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce (
-			nonce TEXT PRIMARY KEY,
-			expires_at INTEGER NOT NULL
-		)`); err != nil {
+		if err := ensureOrdersPoolProofNonceSchema(a.db); err != nil {
 			ordersProofNonceSchemaMu.Unlock()
 			return false
 		}
@@ -253,6 +257,42 @@ func (a *app) persistOrdersPoolProofNonce(nonce string, now, exp int64) bool {
 	}
 	n, err := res.RowsAffected()
 	return err == nil && n == 1
+}
+
+// ensureOrdersPoolProofNonceSchema extends retained legacy nonces once, before
+// cleanup can delete them. The marker and extension commit atomically. Rows
+// already purged by an older binary cannot be reconstructed here.
+func ensureOrdersPoolProofNonceSchema(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce (
+		nonce TEXT PRIMARY KEY,
+		expires_at INTEGER NOT NULL
+	)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce_migrations (
+		version INTEGER PRIMARY KEY
+	)`); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`INSERT OR IGNORE INTO orders_owner_proof_nonce_migrations (version) VALUES (1)`)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		if _, err := tx.Exec(`UPDATE orders_owner_proof_nonce SET expires_at = expires_at + ?`, ordersPoolOwnerProofMaxSkewSec+1); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // verifyWalletOwnerProof verifies that the wallet `owner` itself signed the proof on r.

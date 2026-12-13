@@ -389,53 +389,22 @@ func (a *app) handleOrdersPoolDelegate(w http.ResponseWriter, r *http.Request) {
 		note = string([]rune(note)[:delegateMaxNoteRunes])
 	}
 
-	// pubkey_hex is a global primary key. Refuse a key already registered to a different
-	// owner: without this, a second owner holding a valid proof for their own wallet could
-	// re-register another tenant's delegate key and the ON CONFLICT below would reassign
-	// owner_addr to them, which disables the first owner's delegate (its binding check then
-	// fails). A delegate key belongs to exactly one owner for its lifetime.
-	var existingOwner string
-	switch err := a.db.QueryRowContext(r.Context(),
-		`SELECT owner_addr FROM orders_pool_delegates WHERE pubkey_hex = ?`, pub).Scan(&existingOwner); {
-	case err == nil:
-		if chain.OrdersPrepaidNormalizeAddr(existingOwner) != owner {
-			writeAPIError(w, http.StatusConflict, "delegate_key_taken",
-				"that delegate key is already registered to another owner; generate a fresh key", nil)
-			return
-		}
-	case errors.Is(err, sql.ErrNoRows):
-		// New key, fall through to register.
-	default:
-		writeAPIError(w, http.StatusInternalServerError, "delegate_lookup_failed", "delegate lookup failed", nil)
-		return
-	}
-
-	var active int
-	if err := a.db.QueryRowContext(r.Context(),
-		`SELECT COUNT(*) FROM orders_pool_delegates WHERE owner_addr = ? AND revoked_at = 0 AND pubkey_hex <> ?`,
-		owner, pub).Scan(&active); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "delegate_count_failed", "delegate count failed", nil)
-		return
-	}
-	if active >= delegateMaxPerOwner {
-		writeAPIError(w, http.StatusConflict, "too_many_delegates",
-			fmt.Sprintf("this owner already has %d active delegates (max %d); revoke one first",
-				active, delegateMaxPerOwner), nil)
-		return
-	}
-
-	// Re-registering the same key updates its cap and note and un-revokes it, so a
-	// customer rotating a cap does not have to pick a new key.
-	if _, err := a.db.ExecContext(r.Context(), `
-		INSERT INTO orders_pool_delegates (pubkey_hex, owner_addr, note, max_hmc_per_day, created_at, revoked_at, last_used_at)
-		VALUES (?, ?, ?, ?, ?, 0, 0)
-		ON CONFLICT(pubkey_hex) DO UPDATE SET
-		  owner_addr = excluded.owner_addr,
-		  note = excluded.note,
-		  max_hmc_per_day = excluded.max_hmc_per_day,
-		  revoked_at = 0`,
-		pub, owner, note, req.MaxHMCPerDay, now); err != nil {
+	// Ownership and the owner-count limit are enforced by the same SQL write.
+	// Read-then-upsert checks let concurrent first registrations steal a key
+	// or exceed the limit, even when the earlier lookup saw no conflicting row.
+	reject, err := registerPoolDelegate(r.Context(), a.db, pub, owner, note, req.MaxHMCPerDay, now)
+	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "delegate_register_failed", "register failed", nil)
+		return
+	}
+	switch reject {
+	case "delegate_key_taken":
+		writeAPIError(w, http.StatusConflict, reject,
+			"that delegate key is already registered to another owner; generate a fresh key", nil)
+		return
+	case "too_many_delegates":
+		writeAPIError(w, http.StatusConflict, reject,
+			fmt.Sprintf("this owner already has the maximum %d active delegates; revoke one first", delegateMaxPerOwner), nil)
 		return
 	}
 	writeJSON(w, map[string]any{
