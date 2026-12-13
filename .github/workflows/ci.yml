@@ -162,6 +162,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ocl-icd-opencl-dev
       - name: OpenCL tuning tests (CPU only)
         run: go test -tags opencl ./internal/gpupoh -run '^TestOCL' -count=1
+      - name: Calibration labels (mock benchmark, no GPU)
+        run: python3 -I scripts/tests/test_opencl_calibration_labels.py
       - name: Build OpenCL miner and benchmark
         run: go build -tags opencl ./cmd/workerpoh ./cmd/blake3bench
 

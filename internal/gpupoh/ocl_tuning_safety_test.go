@@ -2,7 +2,19 @@
 
 package gpupoh
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestOCLLabelReportsEffectiveLaunch(t *testing.T) {
+	t.Setenv("HACKME_OPENCL_NPT", "24")
+	t.Setenv("HACKME_OPENCL_LOCAL", "0")
+	acc := &oclAccel{devID: 3, tuning: oclTuningFor("AMD", "Radeon RX 580")}
+	if label := acc.Label(); !strings.Contains(label, "launch_npt=24 launch_local=64") {
+		t.Fatalf("label must report the safety-adjusted shape: %q", label)
+	}
+}
 
 func TestOCLPolarisOverridesKeepSafePair(t *testing.T) {
 	for _, tc := range []struct {

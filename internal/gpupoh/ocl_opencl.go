@@ -194,8 +194,10 @@ type oclAccel struct {
 func (a *oclAccel) DeviceIndex() int   { return a.devID }
 func (a *oclAccel) DeviceName() string { return a.devName }
 func (a *oclAccel) Backend() string    { return "opencl" }
-func (a *oclAccel) Label() string      { return fmt.Sprintf("GPU #%d [OpenCL]", a.devID) }
-func (a *oclAccel) Close() error       { return a.close() }
+func (a *oclAccel) Label() string {
+	return fmt.Sprintf("GPU #%d [OpenCL] launch_npt=%d launch_local=%d", a.devID, a.tuning.noncesPerThread, a.tuning.localSize)
+}
+func (a *oclAccel) Close() error { return a.close() }
 
 func (a *oclAccel) close() error {
 	if a.memShares != nil {

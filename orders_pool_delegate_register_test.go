@@ -86,8 +86,34 @@ func TestDelegateRegistrationOwnerIsAtomic(t *testing.T) {
 	if stored != winner {
 		t.Fatalf("stored owner %q, winner %q", stored, winner)
 	}
-	// Updating the cap/unrevoking remains supported at the active-key limit.
-	if code, err := registerPoolDelegate(context.Background(), a.db, pub, winner, "updated", 2, 2); err != nil || code != "" {
+	ctx := context.Background()
+	// Fill the remaining slots: an existing active key must remain updatable
+	// at the limit, but a fresh key or a revoked key must not become active.
+	for i := 0; i < delegateMaxPerOwner-1; i++ {
+		if code, err := registerPoolDelegate(ctx, a.db, fmt.Sprintf("%064x", i+1), winner, "", 1, 1); err != nil || code != "" {
+			t.Fatalf("prefill winner: %q %v", code, err)
+		}
+	}
+	if code, err := registerPoolDelegate(ctx, a.db, pub, winner, "updated", 2, 2); err != nil || code != "" {
 		t.Fatalf("winner update: %q %v", code, err)
+	}
+	fresh := fmt.Sprintf("%064x", delegateMaxPerOwner+100)
+	if code, err := registerPoolDelegate(ctx, a.db, fresh, winner, "", 1, 2); err != nil || code != "too_many_delegates" {
+		t.Fatalf("fresh key at limit: %q %v", code, err)
+	}
+	if _, err := a.db.Exec(`UPDATE orders_pool_delegates SET revoked_at=3 WHERE pubkey_hex=?`, pub); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := registerPoolDelegate(ctx, a.db, fresh, winner, "", 1, 3); err != nil || code != "" {
+		t.Fatalf("replacement after revoke: %q %v", code, err)
+	}
+	if code, err := registerPoolDelegate(ctx, a.db, pub, winner, "", 1, 4); err != nil || code != "too_many_delegates" {
+		t.Fatalf("unrevoke at limit: %q %v", code, err)
+	}
+	if _, err := a.db.Exec(`UPDATE orders_pool_delegates SET revoked_at=5 WHERE pubkey_hex=?`, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := registerPoolDelegate(ctx, a.db, pub, winner, "restored", 2, 6); err != nil || code != "" {
+		t.Fatalf("unrevoke with free slot: %q %v", code, err)
 	}
 }

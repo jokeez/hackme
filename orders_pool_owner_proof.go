@@ -241,10 +241,7 @@ func (a *app) consumeOrdersPoolProofNonceAt(nonce string, now int64) bool {
 func (a *app) persistOrdersPoolProofNonce(nonce string, now, exp int64) bool {
 	ordersProofNonceSchemaMu.Lock()
 	if ordersProofNonceSchemaDB != a.db {
-		if _, err := a.db.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce (
-			nonce TEXT PRIMARY KEY,
-			expires_at INTEGER NOT NULL
-		)`); err != nil {
+		if err := ensureOrdersPoolProofNonceSchema(a.db); err != nil {
 			ordersProofNonceSchemaMu.Unlock()
 			return false
 		}
@@ -260,6 +257,42 @@ func (a *app) persistOrdersPoolProofNonce(nonce string, now, exp int64) bool {
 	}
 	n, err := res.RowsAffected()
 	return err == nil && n == 1
+}
+
+// ensureOrdersPoolProofNonceSchema extends retained legacy nonces once, before
+// cleanup can delete them. The marker and extension commit atomically. Rows
+// already purged by an older binary cannot be reconstructed here.
+func ensureOrdersPoolProofNonceSchema(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce (
+		nonce TEXT PRIMARY KEY,
+		expires_at INTEGER NOT NULL
+	)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS orders_owner_proof_nonce_migrations (
+		version INTEGER PRIMARY KEY
+	)`); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`INSERT OR IGNORE INTO orders_owner_proof_nonce_migrations (version) VALUES (1)`)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		if _, err := tx.Exec(`UPDATE orders_owner_proof_nonce SET expires_at = expires_at + ?`, ordersPoolOwnerProofMaxSkewSec+1); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // verifyWalletOwnerProof verifies that the wallet `owner` itself signed the proof on r.

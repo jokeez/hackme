@@ -123,6 +123,54 @@ func TestOwnerProofV2NonceCoversSkewAndInclusiveExpiry(t *testing.T) {
 	}
 }
 
+func TestOwnerProofV2LegacyNonceMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-nonce.db")
+	db, err := sql.Open("sqlite", store.SQLiteDSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const firstUse int64 = 1_800_000_000
+	const nonce = "0123456789abcdef0123456789abcdef"
+	if _, err := db.Exec(`CREATE TABLE orders_owner_proof_nonce (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO orders_owner_proof_nonce VALUES (?, ?)`, nonce, firstUse+300); err != nil {
+		t.Fatal(err)
+	}
+	// Upgrade after the old expiry, but while the signed proof is still valid.
+	if (&app{db: db}).consumeOrdersPoolProofNonceAt(nonce, firstUse+301) {
+		t.Fatal("upgrade discarded a still-valid legacy nonce")
+	}
+	for i := 0; i < 2; i++ {
+		if err := ensureOrdersPoolProofNonceSchema(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var expiry int64
+	if err := db.QueryRow(`SELECT expires_at FROM orders_owner_proof_nonce WHERE nonce=?`, nonce).Scan(&expiry); err != nil {
+		t.Fatal(err)
+	}
+	if expiry != firstUse+361 {
+		t.Fatalf("migration must extend exactly once: expiry=%d", expiry)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = sql.Open("sqlite", store.SQLiteDSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &app{db: db}
+	if a.consumeOrdersPoolProofNonceAt(nonce, firstUse+360) {
+		t.Fatal("reopened legacy nonce accepted at inclusive proof boundary")
+	}
+	if !a.consumeOrdersPoolProofNonceAt(nonce, firstUse+361) {
+		t.Fatal("legacy nonce not collected after its full validity window")
+	}
+}
+
 func TestOwnerProofV2NonceIsSingleUse(t *testing.T) {
 	a, _ := v2ProofApp(t)
 	const nonce = "0123456789abcdef0123456789abcdef"

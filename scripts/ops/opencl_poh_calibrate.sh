@@ -38,6 +38,11 @@ run() { # run <label> <env assignments...>
   local label="$1"; shift
   local out
   out="$(env "$@" "$BIN" -backend "$BACKEND" -batch "$BATCH" -mod "$MOD" -samples "$SAMPLES" 2>&1 || true)"
+  report "$label" "$out"
+}
+
+report() { # shared by short-prefix and mining-prefix measurements
+  local label="$1" out="$2"
   local med spread note=""
   med="$(grep -oE 'MEDIAN_GHS=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
   spread="$(grep -oE 'spread=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
@@ -50,6 +55,13 @@ run() { # run <label> <env assignments...>
   fi
   if grep -q "must not define BLAKE3_NONCES_PER_THREAD" <<<"$out"; then
     note="  IGNORED - use HACKME_OPENCL_NPT, not -D in build opts"
+  fi
+  # Labels above describe the requested environment. The accelerator label
+  # reports the selected device's effective shape, including safety overrides.
+  local effective
+  effective="$(grep -oE 'launch_npt=[0-9]+ launch_local=[0-9]+' <<<"$out" | sort -u | tr '\n' ' ' || true)"
+  if [[ -n "$effective" ]]; then
+    note="  effective: ${effective% }$note"
   fi
   printf '%-44s %8s GH/s  ±%s%%%s\n' "$label" "${med:-FAILED}" "${spread:-?}" "$note"
 }
@@ -91,11 +103,9 @@ PREV=0000000000000000000000000000000000000000000000000000000000000000
 MINER=HMC-73bdd7dd362e93d1
 mine() { # mine <label> <env assignments...>
   local label="$1"; shift
-  local out med spread
+  local out
   out="$(env "$@" "$BIN" -backend "$BACKEND" -batch "$BATCH" -mod "$MOD" -samples "$SAMPLES" -prev "$PREV" -miner "$MINER" 2>&1 || true)"
-  med="$(grep -oE 'MEDIAN_GHS=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
-  spread="$(grep -oE 'spread=[0-9.]+' <<<"$out" | cut -d= -f2 || true)"
-  printf '%-44s %8s GH/s  ±%s%%\n' "$label" "${med:-FAILED}" "${spread:-?}"
+  report "$label" "$out"
 }
 mine "old launch npt=2 local=0" HACKME_OPENCL_NPT=2 HACKME_OPENCL_LOCAL=0
 mine "polaris launch npt=32 local=64" HACKME_OPENCL_NPT=32 HACKME_OPENCL_LOCAL=64
