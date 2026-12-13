@@ -1,0 +1,45 @@
+# Escrow reservation migration — increment 1
+
+Status: **inert foundation, not a fix of production escrow admission**.
+
+## Purpose
+
+Current `OpenFuzzEscrow` still prebooks canonical state before its open appears in a committed block. This increment does not change that legacy path. It introduces private local-reservation primitives, with no HTTP, coordinator, block-applier or production call sites. Do not activate or deploy these primitives as a completed migration.
+
+`reserveFuzzEscrowIntent` validates a fixed-unit open body and writes immutable local intent/reservation rows in one SQLite write transaction. It reserves:
+
+- the canonical HMC account's availability;
+- SUP separately when paying fees in SUP;
+- both the tenant's local prepaid claim and canonical DevFee custody for tenant orders.
+
+Local reservation availability is not a consensus rule. It must never affect witness block validity. Reservations do not change accounts, fees, wallet mirrors, prepaid balances, supply counters, or canonical escrow rows. No legacy economy body is enqueued.
+
+A SQLite write lock is acquired before availability reads, including across independent DB handles/services. Reservation amounts are range-checked for SQLite signed integers and subtracted individually instead of relying on an overflowing SQL SUM. Identical body retries return the same hash; changed bodies for an existing campaign conflict; cancellation preserves the intent tombstone and releases availability without a refund.
+
+The private cancel primitive is only safe for these **unqueued** intents. It must not become a public cancel path before selection/inclusion locking is implemented.
+
+## Tests in this increment
+
+`go test -race ./internal/chain -run '^TestEscrowReservation' -count=5`
+
+- Producer-only reservation with two separate databases: identical roots before and after each omitted-open committed-set application, including distinct primary-wallet mirrors.
+- Cancel and duplicate cancel without canonical effects; cancelled intent cannot resurrect.
+- Durable intent/reservation survives actual DB close/reopen; immutable retry and conflicting body.
+- Eight independent DB connections compete for a single available budget; exactly one admission.
+- Two tenant claims cannot reserve the same DevFee custody; custody alone does not substitute for a prepaid claim.
+- SUP fee reservation and missing primary-wallet mirror.
+
+This is a component harness, not a networked producer/import/PoH test. Empty committed sets model omission; real byte-budget selection, inclusion, paid-event/escrow digests, conflicting signed transfers, crashes during inclusion and coordinator dispatch are **not yet covered**. Passing it does not close issue #2.
+
+## Required next increments
+
+1. Explicit forward-versioned open and canonical immutable operation receipt. Preserve historical v1 replay and existing activation heights. Select any future gate only after rehearsal.
+2. Per-operation all-or-nothing application: deterministic business rejects must leave no partial prepaid/account/fee writes. Witness must not depend on local prepaid or wallet mirrors.
+3. Same-transaction queueing/reservation and selection-aware cancel. Inclusion wins or cancel wins; never release a reservation solely because a pool row was deleted after selection.
+4. Durable local prepaid projection/reservation reconciliation from canonical receipts; replay and crash recovery must not debit or refund twice.
+5. `pending` HTTP/client status and durable dispatch outbox. Only an accepted included open can yield a spendable escrow fingerprint or worker campaign.
+6. Per-height adversarial replay matrix including actual byte cap, conflicting transfers, duplicate operation/changed body, open+settle+close, fee boundaries, differing env/clock and crash points.
+7. Legacy prebooked-row inventory and drain at a matching checkpoint. Never reconcile by blanket refunds, repeated phantom reversal or silent changes to old block semantics.
+8. Upgrade/restore rehearsal; deploy the same rules on hub and witness before agreeing a future activation. After a new-version block exists, unsupported binary downgrade is not a safe rollback.
+
+Keep stronger body-bound owner proofs and exchange reserve-policy unification as separate reviewed changes. No mainnet activation or access policy is changed here.
