@@ -80,6 +80,49 @@ func TestOwnerProofV2NonceStoreIsPerDatabase(t *testing.T) {
 	}
 }
 
+func TestOwnerProofV2NonceCoversSkewAndInclusiveExpiry(t *testing.T) {
+	const nonce = "0123456789abcdef0123456789abcdef"
+	const firstUse int64 = 1_800_000_000
+	for _, durable := range []bool{false, true} {
+		t.Run(strconv.FormatBool(durable), func(t *testing.T) {
+			a := &app{}
+			var path string
+			if durable {
+				path = filepath.Join(t.TempDir(), "nonce.db")
+				db, err := sql.Open("sqlite", store.SQLiteDSN(path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.db = db
+				t.Cleanup(func() { _ = db.Close() })
+			}
+			if !a.consumeOrdersPoolProofNonceAt(nonce, firstUse) {
+				t.Fatal("first use must succeed")
+			}
+			if durable {
+				// A genuine restart: close the handle and reopen the SQLite file.
+				if err := a.db.Close(); err != nil {
+					t.Fatal(err)
+				}
+				db, err := sql.Open("sqlite", store.SQLiteDSN(path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = db.Close() })
+				a = &app{db: db}
+			}
+			for _, elapsed := range []int64{300, 301, 359, 360} {
+				if a.consumeOrdersPoolProofNonceAt(nonce, firstUse+elapsed) {
+					t.Fatalf("nonce replayed after %ds while a future-skewed proof is still valid", elapsed)
+				}
+			}
+			if !a.consumeOrdersPoolProofNonceAt(nonce, firstUse+361) {
+				t.Fatal("expired nonce should be collectible after all proof windows end")
+			}
+		})
+	}
+}
+
 func TestOwnerProofV2NonceIsSingleUse(t *testing.T) {
 	a, _ := v2ProofApp(t)
 	const nonce = "0123456789abcdef0123456789abcdef"

@@ -149,6 +149,22 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
 
+  opencl-build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: go.sum
+      - name: Install OpenCL headers and loader (no GPU required)
+        run: sudo apt-get update && sudo apt-get install -y ocl-icd-opencl-dev
+      - name: OpenCL tuning tests (CPU only)
+        run: go test -tags opencl ./internal/gpupoh -run '^TestOCL' -count=1
+      - name: Build OpenCL miner and benchmark
+        run: go build -tags opencl ./cmd/workerpoh ./cmd/blake3bench
+
   fuzzupstream-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

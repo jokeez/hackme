@@ -162,6 +162,13 @@ func oclTuningFor(vendor, deviceName string) oclTuningCfg {
 			cfg.localSize = n
 		}
 	}
+	// The high-unroll Polaris launch was measured only with an explicit local
+	// size. In particular, driver-picked local size at NPT=24 reset an RX 580.
+	// Preserve the measured pair even if LOCAL=0 is explicitly requested; the
+	// old NPT=2 / LOCAL=0 baseline remains available for calibration.
+	if oclPolarisLaunch(vendor, deviceName) && cfg.noncesPerThread > oclBlake3NoncesPerThreadDefault && cfg.localSize == 0 {
+		cfg.localSize = oclPolarisLocalSize
+	}
 	return cfg
 }
 

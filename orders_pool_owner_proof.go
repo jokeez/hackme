@@ -19,7 +19,8 @@ import (
 // Dig/Hunt/prepaid status require an Ed25519 proof that Owner-Ref is this node's wallet.
 
 const (
-	ordersPoolOwnerProofTTLSec = 300
+	ordersPoolOwnerProofTTLSec     = 300
+	ordersPoolOwnerProofMaxSkewSec = 60
 	// v2 proof: the signed message binds the exact method+path and a per-request nonce,
 	// so one captured proof cannot be presented on a different owner-gated endpoint, and
 	// cannot be replayed even on its own endpoint (the nonce is single-use for the TTL).
@@ -110,7 +111,7 @@ func ordersProofTimeWindowOK(ts int64) error {
 		return fmt.Errorf("owner proof required (pubkey, sig, ts)")
 	}
 	now := time.Now().Unix()
-	if ts > now+60 || now-ts > ordersPoolOwnerProofTTLSec {
+	if ts > now+ordersPoolOwnerProofMaxSkewSec || now-ts > ordersPoolOwnerProofTTLSec {
 		return fmt.Errorf("owner proof expired or skewed")
 	}
 	return nil
@@ -203,12 +204,18 @@ func ordersPoolOwnerNonceFromRequest(r *http.Request) string {
 // replay carries the same nonce and is rejected; distinct requests carry distinct
 // nonces, so legitimate traffic (even in the same second) is never collapsed.
 func (a *app) consumeOrdersPoolProofNonce(nonce string) bool {
+	return a.consumeOrdersPoolProofNonceAt(nonce, time.Now().Unix())
+}
+
+func (a *app) consumeOrdersPoolProofNonceAt(nonce string, now int64) bool {
 	nonce = strings.ToLower(strings.TrimSpace(nonce))
 	if nonce == "" || len(nonce) > ordersPoolOwnerNonceMaxHex {
 		return false
 	}
-	now := time.Now().Unix()
-	exp := now + ordersPoolOwnerProofTTLSec
+	// A proof first accepted with its timestamp 60s ahead remains valid for
+	// TTL+skew seconds, including the final second (age == TTL). Retain its
+	// nonce through that whole window, in memory and across restarts.
+	exp := now + ordersPoolOwnerProofTTLSec + ordersPoolOwnerProofMaxSkewSec + 1
 	a.ordersProofNonceMu.Lock()
 	defer a.ordersProofNonceMu.Unlock()
 	if a.ordersProofNonceSeen == nil {
