@@ -34,7 +34,7 @@ Fingerprint: `fa2ede554f10c21256b1e3c5c4579aad6fb8a410ed54a2c253ae64478492598e`.
 - Optional payer: normalized prepaid key, `HMC-` plus 16 lowercase hexadecimal digits. It is a committed eventual owner/refund identity, not prepaid authorization. Pairing a payer with the chain's designated custody address is a later chain validation responsibility, not a caller-selected parameter of this package.
 - Splits: `20_80`, `40_60`, `50_50`. This package checks the tag and pool sums, not fee pricing or allocation policy.
 - Fee asset is explicit `HMC` or `SUP`, including zero-fee operations; empty/lowercase asset is invalid.
-- All numeric terms are at most `2^63-1`. Budget and number of runs are positive.
+- All numeric terms are at most `2^63-1`. Budget, number of runs, runs pool and per-run units are positive.
 - Runs pool + bounty pool = budget; per-run units × number of runs = runs pool. Overflow is rejected.
 - HMC fee: debit = budget + burn fee + platform fee; SUP fee units = 0.
 - SUP fee: debit = budget; SUP fee units = burn fee + platform fee (fixed proposed conversion 1:1).
