@@ -32,7 +32,7 @@ HackMe is a mining network where rigs run fuzzing jobs ordered by developers —
 **[Research](https://hackme.tech/research.html)** ·
 **[Docs](docs/INDEX.md)**
 
-Development storage note: schema v19 adds local-only escrow intent/reservation tables; v20 adds an inert canonical receipt table to the main chain store for an unregistered forward-protocol kernel. Neither changes live escrow admission or activates new consensus rules; see the [migration status and recovery limits](docs/design/escrow-reservation-migration.md).
+Development storage note: schema v19 adds local-only escrow intent/reservation tables; v20 adds an inert canonical receipt table to the main chain store; v21 adds inert owner-bound pending admission metadata to the main chain store. None of these changes live escrow admission or activates new consensus rules; see the [migration status and recovery limits](docs/design/escrow-reservation-migration.md).
 
 </div>
 
