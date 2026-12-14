@@ -17,7 +17,7 @@ import (
 )
 
 func reservationTestBody(id, addr string) FuzzEscrowOpenBody {
-	return FuzzEscrowOpenBody{CampaignID: id, DebitAddress: addr, DebitWallet: true, DebitUnits: 10 * UnitsPerHMC, BudgetUnits: 10 * UnitsPerHMC, RunsPoolUnits: 2 * UnitsPerHMC, BountyPoolUnits: 8 * UnitsPerHMC, BudgetRuns: 100, PerRunUnits: 2 * UnitsPerHMC / 100, EscrowSplit: "20_80", CreatedAt: 1700000000}
+	return FuzzEscrowOpenBody{CampaignID: id, DebitAddress: addr, DebitWallet: true, DebitUnits: 10 * UnitsPerHMC, BudgetUnits: 10 * UnitsPerHMC, RunsPoolUnits: 2 * UnitsPerHMC, BountyPoolUnits: 8 * UnitsPerHMC, BudgetRuns: 100, PerRunUnits: 2 * UnitsPerHMC / 100, EscrowSplit: "20_80", FeeAsset: FeeAssetHMC, CreatedAt: 1700000000}
 }
 
 func reservationRoot(t *testing.T, s *Service) string {
@@ -158,7 +158,7 @@ func TestEscrowReservationImmutableRetryAndRestart(t *testing.T) {
 		t.Fatalf("retry after restart: %s %v", again, err)
 	}
 	changed := body
-	changed.FeeAsset = FeeAssetHMC
+	changed.EscrowSplit = "40_60"
 	if _, err := svc.reserveFuzzEscrowIntent(ctx, changed); !errors.Is(err, errEscrowIntentConflict) {
 		t.Fatalf("changed payload accepted: %v", err)
 	}

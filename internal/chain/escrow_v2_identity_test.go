@@ -94,7 +94,7 @@ func TestEscrowV2PortableRunCount(t *testing.T) {
 	svc, db := openChainDB(t, "portable-runs.db", addr)
 	const runs = uint64(math.MaxInt32) + 1
 	setAccountUnits(t, db, addr, runs)
-	b := escrowOpenV2Body{OperationID: "portable", Open: escrowV2Open{CampaignID: "portable", DebitAddress: addr, DebitUnits: runs, BudgetUnits: runs, RunsPoolUnits: runs, BudgetRuns: runs, PerRunUnits: 1, EscrowSplit: "20_80"}}
+	b := escrowOpenV2Body{OperationID: "portable", Open: escrowV2Open{CampaignID: "portable", DebitAddress: addr, DebitUnits: runs, BudgetUnits: runs, RunsPoolUnits: runs, BudgetRuns: runs, PerRunUnits: 1, EscrowSplit: "20_80", FeeAsset: FeeAssetHMC}}
 	raw, err := json.Marshal(b)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestEscrowV2PortableRunCount(t *testing.T) {
 	}
 	decoded.OperationID = "too-large"
 	decoded.Open.BudgetRuns = math.MaxUint64
-	if got := runEscrowV2Kernel(t, svc, 6, decoded); got.Outcome != "amount_out_of_range" {
+	if got := runEscrowV2Kernel(t, svc, 6, decoded); got.Outcome != "invalid_terms" {
 		t.Fatalf("oversize run count: %+v", got)
 	}
 }

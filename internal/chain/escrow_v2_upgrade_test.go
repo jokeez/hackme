@@ -9,11 +9,14 @@ import (
 
 func TestEscrowReservationLegacyIdentityUpgrade(t *testing.T) {
 	const addr = "HMC-1111111111111111"
-	for _, mode := range []string{"valid", "changed", "corrupt-hash", "corrupt-body", "terminal"} {
+	for _, mode := range []string{"valid", "legacy-empty-fee", "changed", "corrupt-hash", "corrupt-body", "terminal"} {
 		t.Run(mode, func(t *testing.T) {
 			svc, db := openChainDB(t, "identity-upgrade.db", addr)
 			setAccountUnits(t, db, addr, 10*UnitsPerHMC)
 			body := reservationTestBody("upgrade", addr)
+			if mode == "legacy-empty-fee" {
+				body.FeeAsset = ""
+			}
 			raw, err := json.Marshal(body)
 			if err != nil {
 				t.Fatal(err)
@@ -36,12 +39,12 @@ func TestEscrowReservationLegacyIdentityUpgrade(t *testing.T) {
 			}
 			before := escrowV2CanonicalSnapshot(t, svc)
 			if mode == "changed" {
-				body.FeeAsset = FeeAssetHMC
+				body.EscrowSplit = "40_60"
 			}
 			body.CreatedAt++
 			body.DebitWallet = !body.DebitWallet
 			hash, err := svc.reserveFuzzEscrowIntent(context.Background(), body)
-			if mode == "valid" {
+			if mode == "valid" || mode == "legacy-empty-fee" {
 				if err != nil || hash == oldHash {
 					t.Fatalf("upgrade failed: %s %v", hash, err)
 				}
@@ -65,7 +68,7 @@ func TestEscrowReservationLegacyIdentityUpgrade(t *testing.T) {
 			if err := db.QueryRow(`SELECT body_hash FROM local_fuzz_escrow_intents WHERE campaign_id=?`, body.CampaignID).Scan(&storedHash); err != nil {
 				t.Fatal(err)
 			}
-			if mode != "valid" && storedHash != oldHash {
+			if mode != "valid" && mode != "legacy-empty-fee" && storedHash != oldHash {
 				t.Fatal("failed upgrade mutated identity")
 			}
 			if escrowV2CanonicalSnapshot(t, svc) != before {

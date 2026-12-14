@@ -2,7 +2,7 @@
 
 Status: **proposed, inert serialization contract; not an accepted HTTP API or activated block kind**.
 
-Implementation: `api/escrowv2`. The private booking prototype introduced in the reservation foundation still accepts a legacy-shaped nested body. It is **not** bound to this schema yet. Its `created_at`/`debit_wallet` fields must not be copied into the public body. Connecting these two components, replacing the prototype fingerprint and preserving deterministic business-rejection receipts requires a subsequent tested increment before any production registration.
+Implementation: `api/escrowv2`. The inert chain kernel now uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. This binding does not register a block dispatcher or expose an HTTP endpoint.
 
 ## Wire identity
 
@@ -45,4 +45,26 @@ Neither `ValidateTerms` nor `Fingerprint` checks canonical funding, signatures, 
 
 Existing v1 clients and endpoints do not change. No client emits this format yet. Future clients need an explicit pending/status workflow and body-bound authorization; a successful local serialization is never a spendable escrow response. Supporting this package is not capability negotiation and does not enable any enforcement toggle.
 
-The existing block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks that boundary. No new production import of this package is introduced in stage 1. No deployment, activation height, HMS rule, historical correction or header hash change is part of this contract.
+The existing block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks that boundary. Stage 1 introduced no production imports; the follow-up binding imports it only in the inert chain components. No deployment, activation height, HMS rule, historical correction or header hash change is part of this contract.
+
+## Binding increment (still inert)
+
+The private canonical kernel now aliases the public body and uses its canonical
+encoder. Local reservation shares public term validation and adds the designated
+custody pairing check. Public structural/terms failures receive `invalid_terms`;
+invalid custody receives `invalid_custody`. No historical v1 rejection code changes.
+The earlier private prototype's fine-grained rejection labels are not a published
+or activated consensus contract. No old canonical receipt is rewritten.
+
+Legacy empty-asset/zero-fee pending intents are grandfathered locally only after
+validating every other public term and matching a persisted pending identity.
+A verified old full-body hash may be rewritten to the same terms-only local hash;
+resource rows remain unchanged. New empty-asset requests are rejected. These rows
+are not silently relabelled `HMC` or submitted as public v2 bodies: explicit
+reconciliation before queueing is required. Invalid old terms fail closed and
+retain their reservation for operator reconciliation/cancellation.
+
+Binding tests assert public canonical bytes produce the public fingerprint in
+HMC and SUP accepted receipts, reject private-only identifiers/fee spellings,
+and keep the production dispatcher at `unknown_kind`. This is not pending HTTP
+admission, ownership persistence, selection/cancel, projection or dispatch.
