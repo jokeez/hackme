@@ -44,6 +44,7 @@ func TestEscrowPendingDeliveryMigrationUpgradeAndConstraints(t *testing.T) {
 		`INSERT INTO local_fuzz_escrow_pending_delivery VALUES('op','queued','key')`,
 		`INSERT INTO local_fuzz_escrow_pending_delivery VALUES('op','included','')`,
 		`INSERT INTO local_fuzz_escrow_pending_delivery VALUES('op','selected','` + strings.Repeat("k", 129) + `')`,
+		`INSERT INTO local_fuzz_escrow_pending_delivery VALUES('op','selected','` + strings.Repeat("é", 65) + `')`,
 	} {
 		if _, err := db.Exec(q); err == nil {
 			t.Fatalf("constraint accepted: %.80s", q)
@@ -52,7 +53,10 @@ func TestEscrowPendingDeliveryMigrationUpgradeAndConstraints(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO local_fuzz_escrow_pending_delivery VALUES('op','queued','')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`UPDATE local_fuzz_escrow_pending_delivery SET state='selected',selection_key='block-1' WHERE operation_id='op'`); err != nil {
+	if _, err := db.Exec(`UPDATE local_fuzz_escrow_pending_delivery SET state='selected',selection_key=? WHERE operation_id='op'`, "\x00abc"); err != nil {
+		t.Fatalf("a key with a NUL byte is still 4 bytes: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE local_fuzz_escrow_pending_delivery SET selection_key='block-1' WHERE operation_id='op'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO local_fuzz_escrow_pending_delivery VALUES('op','queued','')`); err == nil {

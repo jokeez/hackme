@@ -9,7 +9,7 @@ func migrateEscrowPendingDelivery(db *sql.DB) error {
  operation_id TEXT PRIMARY KEY REFERENCES local_fuzz_escrow_pending_owners(operation_id),
  state TEXT NOT NULL CHECK(state IN ('queued','selected')),
  selection_key TEXT NOT NULL DEFAULT '',
- CHECK((state='queued' AND selection_key='') OR (state='selected' AND length(selection_key) BETWEEN 1 AND 128))
+ CHECK((state='queued' AND selection_key='') OR (state='selected' AND length(CAST(selection_key AS BLOB)) BETWEEN 1 AND 128))
  )`)
 	return err
 }
