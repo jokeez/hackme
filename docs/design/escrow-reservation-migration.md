@@ -34,8 +34,9 @@ The migration is idempotent over an earlier foundation database: pending reserva
 - Eight independent DB connections compete for a single available budget; exactly one admission.
 - Two tenant claims cannot reserve the same DevFee custody; custody alone does not substitute for a prepaid claim.
 - SUP fee reservation and missing primary-wallet mirror.
+- Actual `truncateCommittedSetToBudget` omission: three individually bounded, padded valid legacy-open envelopes exceed the real byte cap; two included opens debit equally on two databases while the reserved third remains unbooked. Cancel releases only the local reservation; roots and balances match at each subsequent component-block height.
 
-This is a component harness, not a networked producer/import/PoH test. Empty committed sets model omission; real byte-budget selection, inclusion, paid-event/escrow digests, conflicting signed transfers, crashes during inclusion and coordinator dispatch are **not yet covered**. Passing it does not close issue #2.
+This is a component harness, not a networked producer/import/PoH test. Both empty-set omission and the real byte-budget helper are covered; the padded-envelope fixture does not exercise queue selection or a production pending-open implementation. Canonical new-version inclusion receipts, paid-event/escrow digests, conflicting signed transfers, crashes during inclusion and coordinator dispatch are **not yet covered**. Passing it does not close issue #2.
 
 ## Required next increments
 

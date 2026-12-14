@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -33,11 +34,16 @@ func reservationRoot(t *testing.T, s *Service) string {
 
 func applyReservationEmptyBlock(t *testing.T, svc *Service, height uint64) {
 	t.Helper()
-	encoded, err := encodeCommittedSet(nil)
+	applyReservationBlock(t, svc, height, nil)
+}
+
+func applyReservationBlock(t *testing.T, svc *Service, height uint64, entries []BlockTx) {
+	t.Helper()
+	encoded, err := encodeCommittedSet(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := committedSetRoot(nil)
+	root, err := committedSetRoot(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,5 +320,75 @@ func TestEscrowReservationMissingLockFailsClosed(t *testing.T) {
 	}
 	if reservationRoot(t, svc) != before {
 		t.Fatal("failed admission changed canonical state")
+	}
+}
+
+// This exercises the actual byte-budget helper and committed-set applier, not
+// network production or the future queue/cancel handshake. Padded campaign IDs
+// make valid existing envelopes large without changing consensus constants.
+func TestEscrowReservationByteBudgetOmissionAndCancel(t *testing.T) {
+	activateEconomyForTest(t)
+	ctx := context.Background()
+	const addr = "HMC-1111111111111111"
+	hub, hdb := openChainDB(t, "budget-hub.db", addr)
+	witness, wdb := openChainDB(t, "budget-witness.db", addr)
+	preFundEscrow(t, ctx, hdb, addr, 50)
+	preFundEscrow(t, ctx, wdb, addr, 50)
+	if _, err := wdb.Exec(`UPDATE wallet SET address='HMC-3333333333333333', balance_units=0, balance_hmc=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	pending := reservationTestBody("pending-"+strings.Repeat("p", 900<<10), addr)
+	if _, err := hub.reserveFuzzEscrowIntent(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	entries := []BlockTx{
+		{Kind: BlockTxFuzzEscrowOpen, Body: mustRaw(t, reservationTestBody("a-"+strings.Repeat("a", 900<<10), addr))},
+		{Kind: BlockTxFuzzEscrowOpen, Body: mustRaw(t, reservationTestBody("b-"+strings.Repeat("b", 900<<10), addr))},
+		{Kind: BlockTxFuzzEscrowOpen, Body: mustRaw(t, pending)},
+	}
+	for _, entry := range entries {
+		size, err := encodedBlockTxSize(entry)
+		if err != nil || size > maxEncodedBlockTxBytes {
+			t.Fatalf("fixture violates envelope bound: %d %v", size, err)
+		}
+	}
+	selected, err := truncateCommittedSetToBudget(entries)
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("expected real byte-cap omission: selected=%d err=%v", len(selected), err)
+	}
+	raw, err := encodeCommittedSet(selected)
+	if err != nil || len(raw) > maxCommittedSetBytes {
+		t.Fatalf("selected set exceeds budget: %d %v", len(raw), err)
+	}
+	assertMatch := func(height uint64) {
+		t.Helper()
+		if reservationRoot(t, hub) != reservationRoot(t, witness) {
+			t.Fatalf("root mismatch at height %d", height)
+		}
+		if got := accountUnits(t, hdb, addr); got != 30*UnitsPerHMC {
+			t.Fatalf("omitted open was debited: %d", got)
+		}
+		for _, db := range []*sql.DB{hdb, wdb} {
+			var n int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?`, pending.CampaignID).Scan(&n); err != nil || n != 0 {
+				t.Fatalf("omitted open created escrow: %d %v", n, err)
+			}
+		}
+	}
+	applyReservationBlock(t, hub, 5, selected)
+	applyReservationBlock(t, witness, 5, selected)
+	assertMatch(5)
+	if err := hub.cancelFuzzEscrowIntent(ctx, pending.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	assertMatch(5)
+	for height := uint64(6); height <= 7; height++ {
+		applyReservationEmptyBlock(t, hub, height)
+		applyReservationEmptyBlock(t, witness, height)
+		assertMatch(height)
+	}
+	var n int
+	if err := hdb.QueryRow(`SELECT COUNT(*) FROM local_fuzz_escrow_reservations`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("cancel retained reservation: %d %v", n, err)
 	}
 }
