@@ -46,7 +46,7 @@ This is a component harness, not a networked producer/import/PoH test. Both empt
 
 ## Canonical booking kernel (increment 2, still inert)
 
-`applyFuzzEscrowOpenV2Kernel` is an unregistered, private transaction kernel for a proposed `fuzz_escrow_open_v2` body. No HTTP, producer selection, committed-set dispatcher, projection or coordinator calls it. Its legacy-shaped prototype body is not a published client API. The separate [stage-1 public serialization contract](escrow-v2-body-contract.md) now specifies strict canonical decoding and fingerprints without local-only fields; it is deliberately not bound to this prototype yet. A tested binding increment must reconcile these bodies and rejection identities before any registration.
+`applyFuzzEscrowOpenV2Kernel` is an unregistered, private transaction kernel for a proposed `fuzz_escrow_open_v2` body. No HTTP, producer selection, committed-set dispatcher, projection or coordinator calls it. The reviewed binding increment now aliases the [public serialization contract](escrow-v2-body-contract.md) and uses its canonical encoder and fingerprint. Historical v1 bodies and replay remain unchanged.
 
 Schema v20 adds `fuzz_escrow_open_receipts` to the main chain store only, with one accepted operation per campaign enforced by a unique partial index. It changes no existing rows. Main/fuzz stores report the same current schema version, but the fuzz-only store has no canonical receipt table. A boundary test verifies that main-store open still installs the receipt schema after a fuzz-only open at that same version; the version is not used to skip the main migrations.
 
@@ -82,10 +82,11 @@ The legacy v1 body and applier are unchanged.
 
 Reservation and kernel share `escrowV2TermsCode`, including exact fee spelling,
 supported split labels, identifier bounds, positive payable run pool, arithmetic
-and signed-storage bounds. This private gate is not yet the public API binding:
-it still permits a fee-free empty asset inherited from the prototype, and does
-not define exact percentage allocation. Public decoding, authorization, price
-construction and a reviewed public-body binding remain prerequisites to wiring.
+and signed-storage bounds. The binding increment delegates public terms to
+`escrowv2.Body.ValidateTerms` and adds the chain custody check. Empty fee assets
+are rejected for new admissions; only verified persisted legacy pending rows
+retain a local compatibility path. Exact percentage allocation, authorization
+and price construction remain separate prerequisites to wiring.
 Local intent hashes retain their separate domain; they are not receipt hashes.
 
 Invalid UTF-8 is rejected before canonical receipt hashing, rather than silently
@@ -112,3 +113,40 @@ economic terms equal the requested terms. The row rewrite uses the same SQLite
 write lock/transaction and preserves all resource reservations. Corrupt bodies,
 corrupt hashes, changed economic terms and terminal rows are not upgraded. This
 compatibility path does not rewrite canonical receipts or historical blocks.
+
+## Durable pending ownership (stage 2 storage increment, still inert)
+
+Schema v21 installs `local_fuzz_escrow_pending_owners` in the main chain store
+only. It records authenticated owner, operation/campaign IDs, public canonical
+body/fingerprint and `unqueued`/`cancelled` state. Its single CREATE statement is
+atomic. Upgrade from v20 and reopen preserve existing intent/reservation rows;
+fuzz-only open deliberately does not install ownership, and a subsequent main
+open at the same schema version still does.
+
+`admitEscrowPendingV2` requires the authenticated debit owner, or authenticated
+prepaid payer paired with designated custody. It writes owner, local intent and
+all resource reservations atomically under the existing SQLite write lock before
+any campaign exists. A matching retry returns local identity/status only, never
+proof of continued funding, inclusion or permission to dispatch. Operation/body
+changes and existing legacy intents conflict; legacy rows require explicit
+reconciliation, not automatic adoption. Ownerless reserve/cancel helpers reject
+owner-bound campaigns under that same lock.
+
+`cancelUnqueuedEscrowPendingV2` requires the stored owner and atomically writes
+both cancellation tombstones and releases local resources without refunding any
+balance. Any operation receipt, accepted campaign receipt tombstone, or existing
+canonical escrow blocks this primitive; receipt projection must resolve those
+cases later. A rejected receipt is not permission for this helper to release
+resources. Selected/in-flight operations are not implemented and must never be
+passed here through a future integration.
+
+Tests cover owner rejection, immutable retries, no canonical/pool effects,
+owner-insert failure rollback, late reservation-delete failure rollback, legacy
+helper fencing, same-operation inclusion and different-operation accepted
+campaign tombstones after escrow removal. These are component tests, not the
+required producer/import crash/recovery harness.
+
+No HTTP endpoint, campaign creation, queue selection, prepaid projection or
+worker dispatch calls these primitives. Stage 2 as an end-to-end pending API is
+**not complete**. The dispatcher still rejects `fuzz_escrow_open_v2` as unknown;
+no activation height, v1 replay, HMS, header hash or historical correction changes.

@@ -65,6 +65,9 @@ func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOp
 	if err := lockEscrowIntentStore(ctx, tx); err != nil {
 		return "", err
 	}
+	if err := rejectOwnerBoundEscrowIntent(ctx, tx, body.CampaignID); err != nil {
+		return "", err
+	}
 	var oldHash, state, oldJSON string
 	err = tx.QueryRowContext(ctx, `SELECT body_hash, state, body_json FROM local_fuzz_escrow_intents WHERE campaign_id=?`, body.CampaignID).Scan(&oldHash, &state, &oldJSON)
 	if err == nil {
@@ -193,6 +196,9 @@ func (s *Service) cancelFuzzEscrowIntent(ctx context.Context, campaignID string)
 	if err := lockEscrowIntentStore(ctx, tx); err != nil {
 		return err
 	}
+	if err := rejectOwnerBoundEscrowIntent(ctx, tx, campaignID); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE local_fuzz_escrow_intents SET state='cancelled' WHERE campaign_id=?`, campaignID)
 	if err != nil {
 		return err
@@ -208,4 +214,23 @@ func (s *Service) cancelFuzzEscrowIntent(ctx context.Context, campaignID string)
 		return err
 	}
 	return tx.Commit()
+}
+
+// Called under the intent write lock. Ownerless helpers may never adopt or
+// cancel owner-bound operations. Fuzz-only stores intentionally lack this table.
+func rejectOwnerBoundEscrowIntent(ctx context.Context, tx *sql.Tx, campaignID string) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='local_fuzz_escrow_pending_owners'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_fuzz_escrow_pending_owners WHERE campaign_id=?`, campaignID).Scan(&n); err != nil {
+		return err
+	}
+	if n != 0 {
+		return errEscrowIntentConflict
+	}
+	return nil
 }
