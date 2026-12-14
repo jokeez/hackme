@@ -150,3 +150,39 @@ No HTTP endpoint, campaign creation, queue selection, prepaid projection or
 worker dispatch calls these primitives. Stage 2 as an end-to-end pending API is
 **not complete**. The dispatcher still rejects `fuzz_escrow_open_v2` as unknown;
 no activation height, v1 replay, HMS, header hash or historical correction changes.
+
+## Selection/cancel handshake (stage 2 storage increment, still inert)
+
+Schema v22 adds `local_fuzz_escrow_pending_delivery` in the main chain store
+only, beside — not inside — `economy_pool`, so the live selector never sees an
+unregistered kind. One row per operation, state `queued` or `selected`; a
+selected row carries a 1–128 byte selection key and a queued row carries none.
+No row means `unqueued`. There is no timeout, lease or expiry column.
+
+Every lifecycle step takes the same SQLite write lock as admission:
+
+- `queueEscrowPendingV2` requires the stored owner and refuses cancelled or
+  canonically resolved operations. Queueing an already queued or selected
+  operation returns its current state and never downgrades it.
+- `selectEscrowPendingV2` re-decodes the stored canonical body, checks its
+  fingerprint, operation and campaign, and **commits** `selected` before
+  returning bytes. A failed write returns no bytes. The same key returns the same
+  bytes again; a different key is refused. An included operation is never
+  offered again.
+- `cancelQueuedEscrowPendingV2` removes the queue row, writes both tombstones and
+  releases reservations in one transaction, with no refund. Selected operations
+  are refused with `errEscrowPendingSelected`, also after a restart, and keep
+  their reservations: once selection can win, only the canonical outcome may
+  resolve them. `cancelUnqueuedEscrowPendingV2` keeps refusing queued operations.
+
+Tests cover owner checks, idempotent queue/select, the persisted selection key
+across a fresh service on the same store, refused cancel after selection,
+refusal of included operations, rollback of a failed select and a failed queued
+cancel, and that cancellation leaves no queue row behind for the producer. Both
+schema tests check the v21 upgrade, the row constraints and the fuzz-only
+boundary.
+
+Still not implemented: a producer that calls `selectEscrowPendingV2`, release
+of a selected operation on a committed rejection or omission, restart
+reconciliation against canonical receipts, and any HTTP or dispatch caller.
+These rows never reach a block.
