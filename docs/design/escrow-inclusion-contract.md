@@ -1,6 +1,6 @@
 # Forward escrow inclusion contract — implementation boundary
 
-Status: **design contract, not implemented or activated**. Companion to [reservation increment](escrow-reservation-migration.md).
+Status: **forward-protocol design, not wired or activated**. An inert, unregistered booking/receipt kernel now exercises part of this contract; the complete admission/inclusion/projection/dispatch protocol is not implemented. See the [increment status and limitations](escrow-reservation-migration.md).
 
 ## Do not reuse historical v1 semantics
 
@@ -42,6 +42,14 @@ Before selection, cancellation can atomically remove the queued intent and relea
 Only an accepted receipt for the exact operation/body may create a dispatch outbox entry. Persist projection and outbox insertion together. Dispatch retries use a stable campaign/operation key accepted idempotently by the coordinator; a crash after external delivery but before local acknowledgement must not start duplicate work. Pending HTTP responses must not expose a spendable escrow fingerprint.
 
 Restore tests must distinguish local snapshot restoration from chain recovery. After restoring an older snapshot, resync canonical blocks/receipts, reconcile pending selection and projection cursors, and only then enable dispatch. Never blindly requeue every pending row or refund every missing pool entry. After a new-version block exists, a binary that cannot replay it is not a supported rollback.
+
+## Existing integration boundaries to migrate together
+
+- `orders_pool_api.go:openFuzzEscrowForOwnerRetry` and `security_audit.go:openFuzzEscrowRetrySplit` currently return a spendable escrow row, not a pending operation. Replacing their callee alone cannot preserve that contract safely.
+- `hunt_handlers.go` creates campaign metadata, opens escrow and immediately stamps the escrow budget claim. Pending admission needs a separate response/state and must not call `stampEscrowBudgetClaim` before accepted inclusion.
+- `orders_pool_api.go:handleOrdersPoolCancel` authorizes against an existing campaign row. Durable pending requests therefore need an ownership record that exists before work is dispatched; do not lose authorization by deleting the metadata early.
+- `fuzz_campaigns.go:rollbackNewCampaignEscrow` and the failed-rollback retry loop intentionally undo legacy prebooked opens. They must remain version-aware: a pending reservation is released, not refunded through the legacy undo path.
+- Main chain and campaign/coordinator storage are separate transaction domains. The canonical receipt must be authoritative; local projection/outbox recovery must bridge them without pretending one SQL transaction commits all stores atomically.
 
 ## Acceptance gates before production wiring
 

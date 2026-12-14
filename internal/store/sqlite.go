@@ -14,7 +14,7 @@ import (
 
 // CurrentSchemaVersion is the value written to PRAGMA user_version after migrate() completes.
 // Bump when adding a new migration step (and document in README / MASTER_PLAN).
-const CurrentSchemaVersion = 19
+const CurrentSchemaVersion = 20
 
 // sqliteDSN builds a shared coordinator/node DSN tuned for pool claim/submit under load.
 // Defaults: cache_size ≈ 64MiB, mmap_size 64MiB (was 128/256 — RSS looked huge under cgroup accounting).
@@ -289,6 +289,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := migrateLocalFuzzEscrowReservations(db); err != nil {
+		return err
+	}
+	if err := migrateFuzzEscrowOpenReceipts(db); err != nil {
 		return err
 	}
 	return bumpUserVersion(db)

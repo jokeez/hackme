@@ -1,4 +1,4 @@
-# Escrow reservation migration — increment 1
+# Escrow reservation migration — inert increments 1–2
 
 Status: **inert foundation, not a fix of production escrow admission**.
 
@@ -42,7 +42,21 @@ The migration is idempotent over an earlier foundation database: pending reserva
 - SUP fee reservation and missing primary-wallet mirror.
 - Actual `truncateCommittedSetToBudget` omission: three individually bounded, padded valid legacy-open envelopes exceed the real byte cap; two included opens debit equally on two databases while the reserved third remains unbooked. Cancel releases only the local reservation; roots and balances match at each subsequent component-block height.
 
-This is a component harness, not a networked producer/import/PoH test. Both empty-set omission and the real byte-budget helper are covered; the padded-envelope fixture does not exercise queue selection or a production pending-open implementation. Canonical new-version inclusion receipts, paid-event/escrow digests, crashes during inclusion and coordinator dispatch are **not yet covered**. Passing it does not close issue #2.
+This is a component harness, not a networked producer/import/PoH test. Both empty-set omission and the real byte-budget helper are covered; the padded-envelope fixture does not exercise queue selection or a production pending-open implementation. Canonical new-version inclusion through the real dispatcher, full paid-event digests, crashes during inclusion and coordinator dispatch are **not yet covered**. The separate kernel tests below cover receipts and full escrow rows at the transaction-component level only. Passing it does not close issue #2.
+
+## Canonical booking kernel (increment 2, still inert)
+
+`applyFuzzEscrowOpenV2Kernel` is an unregistered, private transaction kernel for a proposed `fuzz_escrow_open_v2` body. No HTTP, producer selection, committed-set dispatcher, projection or coordinator calls it. The proposed body and fingerprint contract are not a published client API; raw-envelope decoding/unknown-field rules must be specified before registration.
+
+Schema v20 adds `fuzz_escrow_open_receipts` to the main chain store only, with one accepted operation per campaign enforced by a unique partial index. It changes no existing rows. Main/fuzz stores report the same current schema version, but the fuzz-only store has no canonical receipt table. A boundary test verifies that main-store open still installs the receipt schema after a fuzz-only open at that same version; the version is not used to skip the main migrations.
+
+The kernel uses canonical accounts and block context, never local prepaid, wallet mirrors, reservation state or the wall clock. It books HMC escrow and HMC/SUP fee effects inside an operation savepoint. A deterministic business rejection rolls back attempted effects before inserting its receipt; storage errors roll back the operation and must abort the enclosing block. The receipt commits only with the enclosing block transaction. The first operation ID/body result is immutable: identical retries return the first outcome/height, changed bodies conflict, and accepted campaign identities remain tombstoned even if an old undo deletes the escrow row.
+
+Tests compare account roots plus full sorted escrow, receipt and SUP-history rows across two independently initialized stores with deliberately different local prepaid and wallet balances. Coverage includes accepted/rejected retries, changed bodies, campaign conflicts, late platform overflow, counter/amount bounds, insufficient SUP, injected escrow/receipt insert failures and rollback of the outer transaction. A SQLite scalar-function fault cancels the request during receipt insertion: savepoint cleanup uses a non-cancelled context and leaves no partial canonical writes even if an erroneous caller commits after the hard error. This defensive test does not relax the caller's obligation to abort the block on every storage/cleanup error. Receipt schema upgrade from v19 and reopen preserve the outcome; migration DDL/index failure rolls back atomically.
+
+For the full repository suite, build the security WASM fixtures first (see `scripts/build_security_task_pack.sh`). In a checkout with `rustc` available but `tasks/artifacts/security/rust_script_push_bounds_guard.wasm` absent, two existing `cmd/fuzzingclient` wizard tests fail rather than skip; this is not an escrow test failure.
+
+This kernel intentionally leaves wallet/prepaid projection unchanged. Connecting it without completing projection, selection-aware cancellation and dispatch gating is unsafe. It has not been exercised through real block production/import, and no activation gate has been installed.
 
 ## Required next increments
 
