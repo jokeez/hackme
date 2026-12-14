@@ -108,17 +108,16 @@ func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOp
 // lockEscrowIntentStore acquires SQLite's write lock BEFORE reading availability.
 // A process-local mutex cannot serialize separate services or DB handles.
 func lockEscrowIntentStore(ctx context.Context, tx *sql.Tx) error {
-	for _, stmt := range []string{
-		`CREATE TABLE IF NOT EXISTS local_fuzz_escrow_intent_lock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL)`,
-		`INSERT OR IGNORE INTO local_fuzz_escrow_intent_lock VALUES(1,0)`,
-		`UPDATE local_fuzz_escrow_intent_lock SET value=0 WHERE id=1`,
-		`CREATE TABLE IF NOT EXISTS local_fuzz_escrow_intents (campaign_id TEXT PRIMARY KEY, body_hash TEXT NOT NULL UNIQUE, body_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','cancelled')))`,
-		`CREATE TABLE IF NOT EXISTS local_fuzz_escrow_reservations (campaign_id TEXT NOT NULL REFERENCES local_fuzz_escrow_intents(campaign_id), resource_kind TEXT NOT NULL CHECK(resource_kind IN ('hmc','sup','prepaid')), address TEXT NOT NULL, units INTEGER NOT NULL CHECK(units>0), PRIMARY KEY(campaign_id,resource_kind,address))`,
-		`CREATE INDEX IF NOT EXISTS local_fuzz_escrow_reservation_resource ON local_fuzz_escrow_reservations(resource_kind,address)`,
-	} {
-		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
+	res, err := tx.ExecContext(ctx, `UPDATE local_fuzz_escrow_intent_lock SET value=0 WHERE id=1`)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("chain: escrow reservation lock row missing")
 	}
 	return nil
 }

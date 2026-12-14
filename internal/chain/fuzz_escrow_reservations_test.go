@@ -292,3 +292,27 @@ func TestEscrowReservationSerializesIndependentConnections(t *testing.T) {
 		t.Fatalf("reservation debited canonical balance: %d", got)
 	}
 }
+
+func TestEscrowReservationMissingLockFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	const addr = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "missing-lock.db", addr)
+	preFundEscrow(t, ctx, db, addr, 10)
+	before := reservationRoot(t, svc)
+	if _, err := db.Exec(`DELETE FROM local_fuzz_escrow_intent_lock`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.reserveFuzzEscrowIntent(ctx, reservationTestBody("missing-lock", addr)); err == nil {
+		t.Fatal("admission accepted without serialization lock")
+	}
+	if err := svc.cancelFuzzEscrowIntent(ctx, "missing-lock"); err == nil {
+		t.Fatal("cancel accepted without serialization lock")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM local_fuzz_escrow_intents`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("failed admission wrote intent: %d %v", n, err)
+	}
+	if reservationRoot(t, svc) != before {
+		t.Fatal("failed admission changed canonical state")
+	}
+}

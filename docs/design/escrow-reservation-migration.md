@@ -18,6 +18,12 @@ A SQLite write lock is acquired before availability reads, including across inde
 
 The private cancel primitive is only safe for these **unqueued** intents. It must not become a public cancel path before selection/inclusion locking is implemented.
 
+## Storage migration and recovery
+
+Schema version 19 installs all three local tables and the resource index at database open, for both main and fuzz stores. The local DDL and singleton lock initialization commit atomically. Admission/cancel no longer create or repair schema: a missing lock row fails closed. No HTTP, coordinator or block path calls these primitives, and this schema bump does not activate a new consensus rule.
+
+The migration is idempotent over an earlier foundation database: pending reservations and cancelled tombstones are preserved. Tests model an upgrade from version 18, close/reopen both store types, verify pending units/tombstones and unrelated metadata, and force a late DDL failure to verify rollback of the local migration. This is a storage-component rehearsal, not the full binary/chain backup-and-restore acceptance test.
+
 ## Tests in this increment
 
 `go test -race ./internal/chain -run '^TestEscrowReservation' -count=5`
