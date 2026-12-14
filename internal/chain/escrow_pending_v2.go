@@ -17,7 +17,7 @@ type escrowPendingStatus struct {
 	OperationID string
 	CampaignID  string
 	BodyHash    string
-	State       string // unqueued or cancelled; never a spendable escrow
+	State       string // unqueued, queued, selected or cancelled; never a spendable escrow
 }
 
 func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner string, b escrowv2.Body) (escrowPendingStatus, error) {
@@ -60,7 +60,10 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 		if oldHash != out.BodyHash || oldCampaign != b.Open.CampaignID || oldBody != string(raw) {
 			return out, errEscrowIntentConflict
 		}
-		out.State = state
+		out.State, err = escrowPendingDeliveryState(ctx, tx, b.OperationID, state)
+		if err != nil {
+			return out, err
+		}
 		return out, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -117,9 +120,13 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 	return out, tx.Commit()
 }
 
-// This primitive cancels only unqueued operations. Queue/selection support must
-// extend the same transaction protocol before anything may offer these to a block.
+// cancelUnqueuedEscrowPendingV2 refuses queued operations; cancelQueuedEscrowPendingV2
+// also takes those. Neither may release a selected body.
 func (s *Service) cancelUnqueuedEscrowPendingV2(ctx context.Context, authenticatedOwner, operationID string) error {
+	return s.cancelEscrowPendingV2(ctx, authenticatedOwner, operationID, false)
+}
+
+func (s *Service) cancelEscrowPendingV2(ctx context.Context, authenticatedOwner, operationID string, allowQueued bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -141,23 +148,36 @@ func (s *Service) cancelUnqueuedEscrowPendingV2(ctx context.Context, authenticat
 	if state != "unqueued" {
 		return errEscrowIntentTerminal
 	}
-	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE operation_id=? OR (campaign_id=? AND outcome='accepted'))+(SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?)`, operationID, campaign, campaign).Scan(&n); err != nil {
+	delivery, err := escrowPendingDeliveryState(ctx, tx, operationID, state)
+	if err != nil {
 		return err
 	}
-	if n != 0 {
+	switch delivery {
+	case "unqueued":
+	case "queued":
+		if !allowQueued {
+			return errEscrowIntentTerminal
+		}
+	case "selected":
+		return errEscrowPendingSelected
+	default:
 		return errEscrowIntentTerminal
 	}
-	for _, q := range []string{
-		`UPDATE local_fuzz_escrow_pending_owners SET state='cancelled' WHERE operation_id=?`,
-		`UPDATE local_fuzz_escrow_intents SET state='cancelled' WHERE campaign_id=?`,
-		`DELETE FROM local_fuzz_escrow_reservations WHERE campaign_id=?`,
+	terminal, err := escrowPendingHasCanonicalResult(ctx, tx, operationID, campaign)
+	if err != nil {
+		return err
+	}
+	if terminal {
+		return errEscrowIntentTerminal
+	}
+	// A queued row left behind would still be offered to the producer.
+	for _, step := range []struct{ q, key string }{
+		{`DELETE FROM local_fuzz_escrow_pending_delivery WHERE operation_id=?`, operationID},
+		{`UPDATE local_fuzz_escrow_pending_owners SET state='cancelled' WHERE operation_id=?`, operationID},
+		{`UPDATE local_fuzz_escrow_intents SET state='cancelled' WHERE campaign_id=?`, campaign},
+		{`DELETE FROM local_fuzz_escrow_reservations WHERE campaign_id=?`, campaign},
 	} {
-		key := campaign
-		if q == `UPDATE local_fuzz_escrow_pending_owners SET state='cancelled' WHERE operation_id=?` {
-			key = operationID
-		}
-		if _, err := tx.ExecContext(ctx, q, key); err != nil {
+		if _, err := tx.ExecContext(ctx, step.q, step.key); err != nil {
 			return err
 		}
 	}
