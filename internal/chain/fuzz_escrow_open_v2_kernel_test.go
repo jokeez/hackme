@@ -327,10 +327,10 @@ func TestEscrowV2KernelValidationMatrix(t *testing.T) {
 		change        func(*escrowOpenV2Body, *Service, *sql.DB)
 	}{
 		{"malformed-id", "malformed_operation_id", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) { b.OperationID = " " }},
-		{"fee-case", "invalid_fee_asset", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) { b.Open.FeeAsset = "hmc" }},
-		{"split", "invalid_split", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) { b.Open.EscrowSplit = "unknown" }},
-		{"amount", "amount_mismatch", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) { b.Open.DebitUnits++ }},
-		{"signed-range", "amount_out_of_range", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) {
+		{"fee-case", "invalid_terms", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) { b.Open.FeeAsset = "hmc" }},
+		{"split", "invalid_terms", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) { b.Open.EscrowSplit = "unknown" }},
+		{"amount", "invalid_terms", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) { b.Open.DebitUnits++ }},
+		{"signed-range", "invalid_terms", func(b *escrowOpenV2Body, _ *Service, _ *sql.DB) {
 			b.Open.BudgetUnits = uint64(math.MaxInt64) + 1
 			b.Open.DebitUnits = b.Open.BudgetUnits
 			b.Open.RunsPoolUnits = 0

@@ -128,7 +128,7 @@ func address(s string, shortOnly bool) bool {
 // ValidateTerms checks the proposed state-independent admission contract. It
 // does not check balances, signatures, tenant claims, fees/pricing policy or
 // operation/campaign uniqueness. Those remain separate admission/apply gates.
-// The current private prototype kernel is NOT yet bound to this public schema.
+// The inert chain kernel uses this schema; no live endpoint or dispatcher accepts it.
 func (b Body) ValidateTerms() error {
 	o := b.Open
 	bad := func() error { return errors.New("escrowv2: invalid terms") }

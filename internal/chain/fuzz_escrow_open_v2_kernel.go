@@ -7,20 +7,17 @@ package chain
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
+	"hackme/api/escrowv2"
 	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
-const escrowOpenV2Kind = "fuzz_escrow_open_v2"
+const escrowOpenV2Kind = escrowv2.Kind
 
-type escrowOpenV2Body struct {
-	OperationID string       `json:"operation_id"`
-	Open        escrowV2Open `json:"open"`
-}
+type escrowOpenV2Body = escrowv2.Body
 
 type escrowOpenV2Result struct {
 	Outcome    string
@@ -44,7 +41,7 @@ func (s *Service) applyFuzzEscrowOpenV2Kernel(ctx context.Context, tx *sql.Tx, h
 	if !utf8.ValidString(body.OperationID) || !utf8.ValidString(body.Open.CampaignID) || !utf8.ValidString(body.Open.PayerAddress) || !utf8.ValidString(body.Open.DebitAddress) || !utf8.ValidString(body.Open.EscrowSplit) || !utf8.ValidString(body.Open.FeeAsset) {
 		return out, errors.New("chain: invalid UTF-8 in escrow v2 body")
 	}
-	raw, err := json.Marshal(body)
+	raw, err := body.CanonicalJSON()
 	if err != nil {
 		return out, err
 	}
@@ -117,6 +114,9 @@ func escrowV2Counter(ctx context.Context, tx *sql.Tx, key string) (uint64, error
 // or writes of orders_prepaid, wallet, local reservations or local wall clock.
 func (s *Service) bookFuzzEscrowOpenV2(ctx context.Context, tx *sql.Tx, height uint64, blockTime int64, b escrowOpenV2Body) (string, error) {
 	o := b.Open
+	if b.ValidateTerms() != nil {
+		return "invalid_terms", nil
+	}
 	if code := escrowV2TermsCode(o); code != "" {
 		return code, nil
 	}

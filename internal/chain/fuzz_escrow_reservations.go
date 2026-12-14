@@ -29,7 +29,12 @@ type escrowReservationResource struct {
 // Authentication and price construction belong to the eventual admission layer.
 func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOpenBody) (string, error) {
 	terms := escrowV2TermsFromLegacy(body)
-	if code := escrowV2TermsCode(terms); code != "" {
+	legacyZeroFee := body.FeeAsset == "" && body.FeeBurnUnits == 0 && body.FeePlatformUnits == 0 && body.FeeSUPUnits == 0
+	validationTerms := terms
+	if legacyZeroFee {
+		validationTerms.FeeAsset = FeeAssetHMC
+	}
+	if code := escrowV2TermsCode(validationTerms); code != "" {
 		return "", fmt.Errorf("chain: invalid escrow intent: %s", code)
 	}
 	resources := []escrowReservationResource{{"hmc", body.DebitAddress, body.DebitUnits}}
@@ -77,7 +82,7 @@ func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOp
 			legacyTerms := escrowV2TermsFromLegacy(legacy)
 			if marshalErr != nil || string(legacyRaw) != oldJSON ||
 				(BlockTx{Kind: "local_fuzz_escrow_intent_v1", Body: legacyRaw}).HashHex() != oldHash ||
-				legacyTerms != terms || escrowV2TermsCode(legacyTerms) != "" {
+				legacyTerms != terms {
 				return "", errEscrowIntentConflict
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE local_fuzz_escrow_intents SET body_hash=?,body_json=? WHERE campaign_id=?`, hash, string(raw), body.CampaignID); err != nil {
@@ -88,6 +93,9 @@ func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOp
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
+	}
+	if legacyZeroFee {
+		return "", fmt.Errorf("chain: invalid escrow intent: fee asset required")
 	}
 	var exists int
 	err = tx.QueryRowContext(ctx, `SELECT 1 FROM fuzz_campaign_escrow WHERE campaign_id=?`, body.CampaignID).Scan(&exists)
