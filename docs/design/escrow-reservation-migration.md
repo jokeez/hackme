@@ -104,3 +104,11 @@ Local validation: targeted escrow race tests, full chain/store/block package
 suites, package vet and diff whitespace checks pass. The earlier full-repository
 build-isolation limitation remains: `bwrap` network namespace setup is denied on
 this host. No production path, activation height or deployment is changed.
+
+An audit follow-up also covers pending rows from the immediately previous local
+prototype. On retry, a mismatched identity is upgraded only when the stored JSON
+is exactly the old typed encoding, its old domain hash verifies, and its validated
+economic terms equal the requested terms. The row rewrite uses the same SQLite
+write lock/transaction and preserves all resource reservations. Corrupt bodies,
+corrupt hashes, changed economic terms and terminal rows are not upgraded. This
+compatibility path does not rewrite canonical receipts or historical blocks.

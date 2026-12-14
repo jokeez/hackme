@@ -60,14 +60,29 @@ func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOp
 	if err := lockEscrowIntentStore(ctx, tx); err != nil {
 		return "", err
 	}
-	var oldHash, state string
-	err = tx.QueryRowContext(ctx, `SELECT body_hash, state FROM local_fuzz_escrow_intents WHERE campaign_id=?`, body.CampaignID).Scan(&oldHash, &state)
+	var oldHash, state, oldJSON string
+	err = tx.QueryRowContext(ctx, `SELECT body_hash, state, body_json FROM local_fuzz_escrow_intents WHERE campaign_id=?`, body.CampaignID).Scan(&oldHash, &state, &oldJSON)
 	if err == nil {
-		if oldHash != hash {
-			return "", errEscrowIntentConflict
-		}
 		if state != "pending" {
 			return "", errEscrowIntentTerminal
+		}
+		if oldHash != hash {
+			// Upgrade only a verified old typed body with identical economic terms.
+			// Keep every resource reservation intact under the same write lock.
+			var legacy FuzzEscrowOpenBody
+			if json.Unmarshal([]byte(oldJSON), &legacy) != nil {
+				return "", errEscrowIntentConflict
+			}
+			legacyRaw, marshalErr := json.Marshal(legacy)
+			legacyTerms := escrowV2TermsFromLegacy(legacy)
+			if marshalErr != nil || string(legacyRaw) != oldJSON ||
+				(BlockTx{Kind: "local_fuzz_escrow_intent_v1", Body: legacyRaw}).HashHex() != oldHash ||
+				legacyTerms != terms || escrowV2TermsCode(legacyTerms) != "" {
+				return "", errEscrowIntentConflict
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE local_fuzz_escrow_intents SET body_hash=?,body_json=? WHERE campaign_id=?`, hash, string(raw), body.CampaignID); err != nil {
+				return "", err
+			}
 		}
 		return hash, tx.Commit()
 	}
