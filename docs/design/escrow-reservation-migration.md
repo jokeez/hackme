@@ -18,6 +18,8 @@ A SQLite write lock is acquired before availability reads, including across inde
 
 The private cancel primitive is only safe for these **unqueued** intents. It must not become a public cancel path before selection/inclusion locking is implemented.
 
+An identical local retry acknowledges identity only: a competing committed spend can consume the funds after reservation. It is not inclusion, continued funding, or permission to dispatch. The next implementation must follow the [forward inclusion contract](escrow-inclusion-contract.md), not simply reuse the historical v1 applier.
+
 ## Storage migration and recovery
 
 Schema version 19 installs all three local tables and the resource index at database open, for both main and fuzz stores. The local DDL and singleton lock initialization commit atomically. Admission/cancel no longer create or repair schema: a missing lock row fails closed. No HTTP, coordinator or block path calls these primitives, and this schema bump does not activate a new consensus rule.
@@ -32,11 +34,15 @@ The migration is idempotent over an earlier foundation database: pending reserva
 - Cancel and duplicate cancel without canonical effects; cancelled intent cannot resurrect.
 - Durable intent/reservation survives actual DB close/reopen; immutable retry and conflicting body.
 - Eight independent DB connections compete for a single available budget; exactly one admission.
+- Competing committed legacy open consumes reserved funds identically on producer/witness; cancellation cannot recreate them and further admission fails.
+- Real Ed25519-signed HMC transfer consumes reserved funds on both stores despite producer-only reservation and different wallet mirrors. Sender/recipient balances, nonce, included history and roots agree. Replay cannot spend the nonce again; cancelling the reservation creates no refund.
+- Injected failure on the second resource insert rolls back both the intent and earlier resource; retry after removing the fault succeeds.
+- SQLite `VACUUM INTO` snapshot of a live WAL store restores to an isolated database with matching account root, immutable pending identity, cancellation tombstone and enforced reservation availability; later source changes do not leak into the restore.
 - Two tenant claims cannot reserve the same DevFee custody; custody alone does not substitute for a prepaid claim.
 - SUP fee reservation and missing primary-wallet mirror.
 - Actual `truncateCommittedSetToBudget` omission: three individually bounded, padded valid legacy-open envelopes exceed the real byte cap; two included opens debit equally on two databases while the reserved third remains unbooked. Cancel releases only the local reservation; roots and balances match at each subsequent component-block height.
 
-This is a component harness, not a networked producer/import/PoH test. Both empty-set omission and the real byte-budget helper are covered; the padded-envelope fixture does not exercise queue selection or a production pending-open implementation. Canonical new-version inclusion receipts, paid-event/escrow digests, conflicting signed transfers, crashes during inclusion and coordinator dispatch are **not yet covered**. Passing it does not close issue #2.
+This is a component harness, not a networked producer/import/PoH test. Both empty-set omission and the real byte-budget helper are covered; the padded-envelope fixture does not exercise queue selection or a production pending-open implementation. Canonical new-version inclusion receipts, paid-event/escrow digests, crashes during inclusion and coordinator dispatch are **not yet covered**. Passing it does not close issue #2.
 
 ## Required next increments
 

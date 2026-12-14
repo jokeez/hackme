@@ -2,7 +2,9 @@ package chain
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -390,5 +392,247 @@ func TestEscrowReservationByteBudgetOmissionAndCancel(t *testing.T) {
 	var n int
 	if err := hdb.QueryRow(`SELECT COUNT(*) FROM local_fuzz_escrow_reservations`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("cancel retained reservation: %d %v", n, err)
+	}
+}
+
+// A local reservation is not a consensus lock. A committed competing open must
+// apply identically on a node with that reservation and on a node without it.
+func TestEscrowReservationCompetingCommittedSpend(t *testing.T) {
+	activateEconomyForTest(t)
+	ctx := context.Background()
+	const addr = "HMC-1111111111111111"
+	hub, hdb := openChainDB(t, "competing-hub.db", addr)
+	witness, wdb := openChainDB(t, "competing-witness.db", addr)
+	preFundEscrow(t, ctx, hdb, addr, 10)
+	preFundEscrow(t, ctx, wdb, addr, 10)
+	pending := reservationTestBody("pending", addr)
+	identity, err := hub.reserveFuzzEscrowIntent(ctx, pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	competing := reservationTestBody("competing", addr)
+	entries := []BlockTx{{Kind: BlockTxFuzzEscrowOpen, Body: mustRaw(t, competing)}}
+	applyReservationBlock(t, hub, 5, entries)
+	applyReservationBlock(t, witness, 5, entries)
+	assertMatch := func() {
+		t.Helper()
+		if reservationRoot(t, hub) != reservationRoot(t, witness) {
+			t.Fatal("local reservation affected committed competing spend")
+		}
+		for _, db := range []*sql.DB{hdb, wdb} {
+			if got := accountUnits(t, db, addr); got != 0 {
+				t.Fatalf("competing spend or cancel balance: %d", got)
+			}
+			var count int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id='competing' AND status='open'`).Scan(&count); err != nil || count != 1 {
+				t.Fatalf("competing escrow missing: %d %v", count, err)
+			}
+			if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id='pending'`).Scan(&count); err != nil || count != 0 {
+				t.Fatalf("pending reservation became canonical: %d %v", count, err)
+			}
+		}
+	}
+	assertMatch()
+	// An immutable retry acknowledges identity only, NOT inclusion, continued
+	// funding, permission to dispatch, or a guarantee of eventual acceptance.
+	if got, err := hub.reserveFuzzEscrowIntent(ctx, pending); err != nil || got != identity {
+		t.Fatalf("identity retry: %s %v", got, err)
+	}
+	if _, err := hub.reserveFuzzEscrowIntent(ctx, reservationTestBody("new", addr)); !errors.Is(err, ErrFuzzInsufficientBalance) {
+		t.Fatalf("over-reserved account admitted new work: %v", err)
+	}
+	if err := hub.cancelFuzzEscrowIntent(ctx, pending.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	assertMatch()
+	if _, err := hub.reserveFuzzEscrowIntent(ctx, reservationTestBody("after-cancel", addr)); !errors.Is(err, ErrFuzzInsufficientBalance) {
+		t.Fatalf("cancel manufactured spendable balance: %v", err)
+	}
+	applyReservationEmptyBlock(t, hub, 6)
+	applyReservationEmptyBlock(t, witness, 6)
+	assertMatch()
+}
+
+func TestEscrowReservationPartialInsertRollsBack(t *testing.T) {
+	ctx := context.Background()
+	const owner = "HMC-aaaaaaaaaaaaaaaa"
+	svc, db := openChainDB(t, "insert-failure.db", owner)
+	setAccountUnits(t, db, DevFeeAddress, 10*UnitsPerHMC)
+	if _, err := db.Exec(`INSERT INTO orders_prepaid(address,balance_units,updated_at) VALUES(?,?,1)`, owner, 10*UnitsPerHMC); err != nil {
+		t.Fatal(err)
+	}
+	// Force failure on the second resource after the intent and first resource
+	// were inserted. Atomic admission must retain neither partial row.
+	if _, err := db.Exec(`CREATE TRIGGER fail_prepaid_reservation BEFORE INSERT ON local_fuzz_escrow_reservations WHEN NEW.resource_kind='prepaid' BEGIN SELECT RAISE(ABORT,'test injected prepaid insert failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	body := reservationTestBody("atomic", DevFeeAddress)
+	body.PayerAddress, body.DebitWallet = owner, false
+	before := reservationRoot(t, svc)
+	if _, err := svc.reserveFuzzEscrowIntent(ctx, body); err == nil {
+		t.Fatal("injected insert failure accepted")
+	}
+	for _, table := range []string{"local_fuzz_escrow_intents", "local_fuzz_escrow_reservations"} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("partial %s survived: %d %v", table, count, err)
+		}
+	}
+	if reservationRoot(t, svc) != before {
+		t.Fatal("failed admission changed canonical root")
+	}
+	if _, err := db.Exec(`DROP TRIGGER fail_prepaid_reservation`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.reserveFuzzEscrowIntent(ctx, body); err != nil {
+		t.Fatalf("failed admission poisoned retry: %v", err)
+	}
+}
+
+// Back up a live WAL database through SQLite, not by copying only the .db file.
+// Restore into a separate store and prove the snapshot retains local admission
+// state without resurrecting a cancellation or inventing a canonical debit.
+func TestEscrowReservationSnapshotRestore(t *testing.T) {
+	ctx := context.Background()
+	const addr = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "snapshot-source.db", addr)
+	preFundEscrow(t, ctx, db, addr, 20)
+	pending := reservationTestBody("pending-snapshot", addr)
+	cancelled := reservationTestBody("cancelled-snapshot", addr)
+	identity, err := svc.reserveFuzzEscrowIntent(ctx, pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.reserveFuzzEscrowIntent(ctx, cancelled); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.cancelFuzzEscrowIntent(ctx, cancelled.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	before := reservationRoot(t, svc)
+	snapshot := filepath.Join(t.TempDir(), "snapshot.db")
+	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	// Advance the source after the snapshot. Restore must reflect the snapshot,
+	// not a later cancellation or any accidental use of the source connection.
+	if err := svc.cancelFuzzEscrowIntent(ctx, pending.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	restoredDB, err := store.Open(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restoredDB.Close()
+	restored := New(restoredDB)
+	var integrity string
+	if err := restoredDB.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
+		t.Fatalf("restored integrity: %q %v", integrity, err)
+	}
+	if reservationRoot(t, restored) != before {
+		t.Fatal("restored canonical root differs from backup")
+	}
+	if got, err := restored.reserveFuzzEscrowIntent(ctx, pending); err != nil || got != identity {
+		t.Fatalf("pending identity lost in restore: %s %v", got, err)
+	}
+	if _, err := restored.reserveFuzzEscrowIntent(ctx, cancelled); !errors.Is(err, errEscrowIntentTerminal) {
+		t.Fatalf("cancelled intent resurrected after restore: %v", err)
+	}
+	// Snapshot has 20 units and one active 10-unit reservation: one more fits,
+	// but a second does not. This tests the restored reservation, not just JSON.
+	if _, err := restored.reserveFuzzEscrowIntent(ctx, reservationTestBody("fits", addr)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restored.reserveFuzzEscrowIntent(ctx, reservationTestBody("does-not-fit", addr)); !errors.Is(err, ErrFuzzInsufficientBalance) {
+		t.Fatalf("restored reservation availability wrong: %v", err)
+	}
+	if reservationRoot(t, restored) != before {
+		t.Fatal("restore/retry altered canonical state")
+	}
+	var sourceState string
+	if err := db.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_intents WHERE campaign_id=?`, pending.CampaignID).Scan(&sourceState); err != nil || sourceState != "cancelled" {
+		t.Fatalf("restore changed source: %s %v", sourceState, err)
+	}
+}
+
+func TestEscrowReservationCompetingSignedTransfer(t *testing.T) {
+	activateEconomyForTest(t)
+	ctx := context.Background()
+	// Public, deterministic test fixtures only; never used for real accounts.
+	senderKey := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	receiverSeed := make([]byte, ed25519.SeedSize)
+	receiverSeed[0] = 1
+	receiverKey := ed25519.NewKeyFromSeed(receiverSeed)
+	pub := hex.EncodeToString(senderKey.Public().(ed25519.PublicKey))
+	sender, err := addressFromPubKeyHex(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := addressFromPubKeyHex(hex.EncodeToString(receiverKey.Public().(ed25519.PublicKey)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub, hdb := openChainDB(t, "signed-hub.db", sender)
+	witness, wdb := openChainDB(t, "signed-witness.db", sender)
+	preFundEscrow(t, ctx, hdb, sender, 10)
+	preFundEscrow(t, ctx, wdb, sender, 10)
+	if _, err := wdb.Exec(`UPDATE wallet SET address='HMC-3333333333333333',balance_units=0,balance_hmc=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	pending := reservationTestBody("pending-signed-conflict", sender)
+	if _, err := hub.reserveFuzzEscrowIntent(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	const height = uint64(5)
+	const timestamp = int64(1_700_000_000) + int64(height)
+	amount := uint64(10*UnitsPerHMC) - DefaultTransferMinFee
+	transfer := signTransfer(t, TransferTx{
+		TxType: "transfer_v1", From: sender, To: receiver, AmountUnits: amount,
+		FeeUnits: DefaultTransferMinFee, Nonce: 0, TimestampUnix: timestamp, PubKeyEd25519: pub,
+	}, senderKey)
+	transferHash, err := transfer.HashHex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := []BlockTx{{Kind: BlockTxTransfer, Body: mustRaw(t, transfer)}}
+	applyReservationBlock(t, hub, height, entries)
+	applyReservationBlock(t, witness, height, entries)
+	assertMatch := func() {
+		t.Helper()
+		if reservationRoot(t, hub) != reservationRoot(t, witness) {
+			t.Fatal("signed transfer diverged because of local reservation")
+		}
+		for _, db := range []*sql.DB{hdb, wdb} {
+			if got := accountUnits(t, db, sender); got != 0 {
+				t.Fatalf("sender balance=%d", got)
+			}
+			if got := accountUnits(t, db, receiver); got != amount {
+				t.Fatalf("receiver balance=%d want=%d", got, amount)
+			}
+			var status string
+			var nonce uint64
+			if err := db.QueryRow(`SELECT status FROM tx_history WHERE tx_hash=?`, transferHash).Scan(&status); err != nil || status != "included" {
+				t.Fatalf("transfer not included: %s %v", status, err)
+			}
+			if err := db.QueryRow(`SELECT next_nonce FROM accounts WHERE address=?`, sender).Scan(&nonce); err != nil || nonce != 1 {
+				t.Fatalf("nonce=%d err=%v", nonce, err)
+			}
+			var count int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?`, pending.CampaignID).Scan(&count); err != nil || count != 0 {
+				t.Fatalf("reservation became escrow: %d %v", count, err)
+			}
+		}
+	}
+	assertMatch()
+	if err := hub.cancelFuzzEscrowIntent(ctx, pending.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	assertMatch()
+	// An already-included signed transfer cannot spend the nonce again.
+	applyReservationBlock(t, hub, 6, entries)
+	applyReservationBlock(t, witness, 6, entries)
+	assertMatch()
+	if _, err := hub.reserveFuzzEscrowIntent(ctx, reservationTestBody("after-signed-spend", sender)); !errors.Is(err, ErrFuzzInsufficientBalance) {
+		t.Fatalf("cancel recreated transferred funds: %v", err)
 	}
 }
