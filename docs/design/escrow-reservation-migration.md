@@ -46,7 +46,7 @@ This is a component harness, not a networked producer/import/PoH test. Both empt
 
 ## Canonical booking kernel (increment 2, still inert)
 
-`applyFuzzEscrowOpenV2Kernel` is an unregistered, private transaction kernel for a proposed `fuzz_escrow_open_v2` body. No HTTP, producer selection, committed-set dispatcher, projection or coordinator calls it. The proposed body and fingerprint contract are not a published client API; raw-envelope decoding/unknown-field rules must be specified before registration.
+`applyFuzzEscrowOpenV2Kernel` is an unregistered, private transaction kernel for a proposed `fuzz_escrow_open_v2` body. No HTTP, producer selection, committed-set dispatcher, projection or coordinator calls it. Its legacy-shaped prototype body is not a published client API. The separate [stage-1 public serialization contract](escrow-v2-body-contract.md) now specifies strict canonical decoding and fingerprints without local-only fields; it is deliberately not bound to this prototype yet. A tested binding increment must reconcile these bodies and rejection identities before any registration.
 
 Schema v20 adds `fuzz_escrow_open_receipts` to the main chain store only, with one accepted operation per campaign enforced by a unique partial index. It changes no existing rows. Main/fuzz stores report the same current schema version, but the fuzz-only store has no canonical receipt table. A boundary test verifies that main-store open still installs the receipt schema after a fuzz-only open at that same version; the version is not used to skip the main migrations.
 
