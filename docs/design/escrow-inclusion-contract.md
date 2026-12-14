@@ -1,0 +1,62 @@
+# Forward escrow inclusion contract — implementation boundary
+
+Status: **forward-protocol design, not wired or activated**. An inert, unregistered booking/receipt kernel now exercises part of this contract; the complete admission/inclusion/projection/dispatch protocol is not implemented. See the [increment status and limitations](escrow-reservation-migration.md).
+
+## Do not reuse historical v1 semantics
+
+A new forward-versioned open must have a separate kind and a coordinated future activation. The existing `fuzz_escrow_open_v1` remains replayed as before. Do not add the new kind to live dispatch until all acceptance gates are met. Do not change existing activation heights, HMS handling, the historical phantom correction, or the header hash/state-root scheme.
+
+The existing `applyFuzzEscrowOpenTx` cannot simply become the new applier:
+
+- It conditionally updates local `orders_prepaid` before checking canonical HMC availability. A business rejection can otherwise leave an earlier local write in the enclosing transaction.
+- It can reject on a stale matching wallet mirror even though the canonical account is funded. The new protocol must not use mirrors or local prepaid as block-validity inputs.
+- A pre-existing campaign ID returns idempotent success without an immutable operation/body receipt. Existence of an escrow row alone does not prove inclusion of the requested operation.
+- Campaign escrow and operation receipts are not part of the current account state-root digest. Matching roots alone are insufficient acceptance evidence: the replay harness must compare these tables explicitly as well.
+
+These are constraints for the new applier, not permission to reinterpret historical blocks.
+
+## Identity and terminal outcomes
+
+Use an explicit protocol version, stable operation ID and campaign ID. Commit all fixed-unit terms and the debit/refund owner in the typed body. Reuse of an operation ID with different terms is a conflict, never an amendment. The same campaign cannot be opened under two different successful operations. The canonical body fingerprint must include the version/kind and exact protocol-defined fields, not local timestamps, local reservation state or an operator environment variable.
+
+Store a durable canonical receipt on every node in the same block transaction as the operation's outcome. Required information: operation ID, campaign ID, body fingerprint, first terminal outcome (`accepted` or a deterministic rejection code), block height and transaction identity. Avoid assuming the final producer block hash is available inside the producer's application transaction; resolve block identity by the existing block index/commit relationship. Receipt identity and amount effects must be immutable on duplicate replay.
+
+An identical retry of a **local reservation** currently acknowledges only request identity. It does not mean accepted, included, still funded or allowed to dispatch. A competing canonical spend can invalidate available funding after admission. A terminal rejected operation cannot be retried into success merely because funds arrive later; retry with a new operation/campaign according to an explicit client contract.
+
+## Atomic apply
+
+The committed applier depends only on canonical state, the body and committed block context. It checks all amount/fee relationships and canonical funding. Local prepaid projections and wallet mirrors do not authorize/reject it.
+
+Use an operation savepoint or equivalent atomic subtransaction: a deterministic business rejection must roll back **all** account, escrow, fee, counter and mirror effects before recording its rejection receipt. Storage failures abort the block transaction, not convert to business rejection. Accept and receipt commit together. Duplicate acceptance must not debit again; duplicate rejection must remain rejected. A campaign-ID conflict must never overwrite an earlier receipt or escrow.
+
+The local projection consumes canonical receipts idempotently using a durable cursor/operation marker. Its own changes and marker commit together. Receipt absence is not proof of cancellation. Do not charge prepaid twice after replay/restore, and do not let two customer claims spend the same custody.
+
+## Selection/cancel handshake
+
+Local durable states must distinguish unqueued reservation, queued, selected/in-flight and canonical terminal outcome. Queueing and reservation changes share one write transaction. The producer's selected batch must participate in the same serialization protocol as cancellation; removing a pool row is not proof that a previously selected body cannot commit.
+
+Before selection, cancellation can atomically remove the queued intent and release availability with no canonical refund. Once selection can win, cancellation must await a terminal inclusion decision, or enqueue a canonical close after accepted inclusion. Reservations cannot be released based on a timeout, missing mempool row or process restart alone.
+
+## Dispatch and recovery
+
+Only an accepted receipt for the exact operation/body may create a dispatch outbox entry. Persist projection and outbox insertion together. Dispatch retries use a stable campaign/operation key accepted idempotently by the coordinator; a crash after external delivery but before local acknowledgement must not start duplicate work. Pending HTTP responses must not expose a spendable escrow fingerprint.
+
+Restore tests must distinguish local snapshot restoration from chain recovery. After restoring an older snapshot, resync canonical blocks/receipts, reconcile pending selection and projection cursors, and only then enable dispatch. Never blindly requeue every pending row or refund every missing pool entry. After a new-version block exists, a binary that cannot replay it is not a supported rollback.
+
+## Existing integration boundaries to migrate together
+
+- `orders_pool_api.go:openFuzzEscrowForOwnerRetry` and `security_audit.go:openFuzzEscrowRetrySplit` currently return a spendable escrow row, not a pending operation. Replacing their callee alone cannot preserve that contract safely.
+- `hunt_handlers.go` creates campaign metadata, opens escrow and immediately stamps the escrow budget claim. Pending admission needs a separate response/state and must not call `stampEscrowBudgetClaim` before accepted inclusion.
+- `orders_pool_api.go:handleOrdersPoolCancel` authorizes against an existing campaign row. Durable pending requests therefore need an ownership record that exists before work is dispatched; do not lose authorization by deleting the metadata early.
+- `fuzz_campaigns.go:rollbackNewCampaignEscrow` and the failed-rollback retry loop intentionally undo legacy prebooked opens. They must remain version-aware: a pending reservation is released, not refunded through the legacy undo path.
+- Main chain and campaign/coordinator storage are separate transaction domains. The canonical receipt must be authoritative; local projection/outbox recovery must bridge them without pretending one SQL transaction commits all stores atomically.
+
+## Acceptance gates before production wiring
+
+- Two independently initialized stores, different wallet mirrors/prepaid projections, identical committed outcomes.
+- Compare account roots **and** sorted canonical escrow/receipt/paid-event contents after every height.
+- Actual byte-budget omission, real conflicting signed transfer, insufficient HMC/SUP, overflow boundaries, same-block open/settle/close.
+- Duplicate accepted/rejected operation, altered body, campaign conflict, cancellation before/during selection.
+- Fault injection after each write, before/after block commit, before/after projection commit, before/after external dispatch acknowledgement.
+- Live SQLite snapshot + restore/resync; witness catch-up; legacy prebooked inventory/drain at an agreed checkpoint.
+- Same supported rules on hub and witness before agreeing a future activation. No enforcement toggle or production migration is authorized merely by passing component tests.
