@@ -172,3 +172,25 @@ If `HACKME_P2P_TOKEN` is specified, `/api/p2p/*` requires the header `X-Hackme-P
 - **400** — invalid transfer transaction; field `code` contains the reason (`invalid_signature`, `invalid_nonce`, `insufficient_balance`, etc.).
 - **400** — invalid transfer transaction; field `code` contains the reason (`invalid_signature`, `invalid_nonce`, `insufficient_balance`, `pending_nonce_conflict`, etc.).
 - **429** — local rate-limit (`/api/tx/send`, `/api/sup/tx/send`, `/api/tasks`, `/api/p2p/tx`, `/api/push_work`) or anti-abuse limit coordinator was triggered.
+
+## Forward escrow open v2 body (defined, not an API)
+
+`api/escrowv2` defines the proposed canonical body for the future
+`fuzz_escrow_open_v2` block kind. It is a wire/schema contract only. No HTTP
+endpoint accepts it, no client currently emits it, and constructing or
+fingerprinting it does not create a campaign, reserve funds, create a receipt,
+or prove inclusion.
+
+The body contains `operation_id` and fixed-unit `open` terms. The kind supplies
+the protocol version. It deliberately has no `created_at` or `debit_wallet`:
+block time is committed context and wallet mirrors are not consensus inputs.
+`CanonicalJSON` emits every field in fixed declaration order, including zero and
+empty values. `DecodeCanonical` accepts only that exact byte representation and
+rejects unknown/duplicate fields, trailing values, whitespace, alternate
+escapes/numbers, and legacy-only fields. `Fingerprint` is SHA-256 of
+`fuzz_escrow_open_v2`, a unit separator, and the canonical body; it is an
+identity fingerprint, not an authorization signature or inclusion receipt.
+
+This schema does not yet define admission, balances, HTTP response states,
+selection/cancellation, projection, dispatch, or activation. Those are later
+increments and must not be inferred from this package.
