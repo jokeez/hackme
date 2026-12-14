@@ -158,7 +158,7 @@ func TestEscrowReservationImmutableRetryAndRestart(t *testing.T) {
 		t.Fatalf("retry after restart: %s %v", again, err)
 	}
 	changed := body
-	changed.CreatedAt++
+	changed.FeeAsset = FeeAssetHMC
 	if _, err := svc.reserveFuzzEscrowIntent(ctx, changed); !errors.Is(err, errEscrowIntentConflict) {
 		t.Fatalf("changed payload accepted: %v", err)
 	}
@@ -326,8 +326,9 @@ func TestEscrowReservationMissingLockFailsClosed(t *testing.T) {
 }
 
 // This exercises the actual byte-budget helper and committed-set applier, not
-// network production or the future queue/cancel handshake. Padded campaign IDs
-// make valid existing envelopes large without changing consensus constants.
+// network production or the future queue/cancel handshake. Padding an ignored
+// legacy envelope member exercises the byte cap without an oversized campaign ID.
+// This is not a v2 canonical decoder or producer test.
 func TestEscrowReservationByteBudgetOmissionAndCancel(t *testing.T) {
 	activateEconomyForTest(t)
 	ctx := context.Background()
@@ -339,14 +340,19 @@ func TestEscrowReservationByteBudgetOmissionAndCancel(t *testing.T) {
 	if _, err := wdb.Exec(`UPDATE wallet SET address='HMC-3333333333333333', balance_units=0, balance_hmc=0 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
-	pending := reservationTestBody("pending-"+strings.Repeat("p", 900<<10), addr)
+	pending := reservationTestBody("pending", addr)
 	if _, err := hub.reserveFuzzEscrowIntent(ctx, pending); err != nil {
 		t.Fatal(err)
 	}
+	padded := func(body FuzzEscrowOpenBody) BlockTx {
+		raw := mustRaw(t, body)
+		raw = append(raw[:len(raw)-1], []byte(`,"fixture_padding":"`+strings.Repeat("p", 900<<10)+`"}`)...)
+		return BlockTx{Kind: BlockTxFuzzEscrowOpen, Body: raw}
+	}
 	entries := []BlockTx{
-		{Kind: BlockTxFuzzEscrowOpen, Body: mustRaw(t, reservationTestBody("a-"+strings.Repeat("a", 900<<10), addr))},
-		{Kind: BlockTxFuzzEscrowOpen, Body: mustRaw(t, reservationTestBody("b-"+strings.Repeat("b", 900<<10), addr))},
-		{Kind: BlockTxFuzzEscrowOpen, Body: mustRaw(t, pending)},
+		padded(reservationTestBody("a", addr)),
+		padded(reservationTestBody("b", addr)),
+		padded(pending),
 	}
 	for _, entry := range entries {
 		size, err := encodedBlockTxSize(entry)

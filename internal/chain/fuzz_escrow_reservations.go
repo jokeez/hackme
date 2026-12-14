@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 )
 
 var (
@@ -29,11 +28,9 @@ type escrowReservationResource struct {
 // kind: that would expose an incomplete migration to normal block production.
 // Authentication and price construction belong to the eventual admission layer.
 func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOpenBody) (string, error) {
-	if strings.TrimSpace(body.CampaignID) == "" || body.CampaignID != strings.TrimSpace(body.CampaignID) || body.DebitAddress == "" || body.DebitUnits == 0 || body.BudgetUnits == 0 {
-		return "", errFuzzEscrowOpenIncomplete
-	}
-	if err := fuzzEscrowOpenAmountOK(body); err != nil {
-		return "", err
+	terms := escrowV2TermsFromLegacy(body)
+	if code := escrowV2TermsCode(terms); code != "" {
+		return "", fmt.Errorf("chain: invalid escrow intent: %s", code)
 	}
 	resources := []escrowReservationResource{{"hmc", body.DebitAddress, body.DebitUnits}}
 	if body.FeeSUPUnits > 0 {
@@ -50,7 +47,7 @@ func (s *Service) reserveFuzzEscrowIntent(ctx context.Context, body FuzzEscrowOp
 			return "", errFuzzEscrowOpenAmount
 		}
 	}
-	raw, err := json.Marshal(body)
+	raw, err := json.Marshal(terms)
 	if err != nil {
 		return "", err
 	}

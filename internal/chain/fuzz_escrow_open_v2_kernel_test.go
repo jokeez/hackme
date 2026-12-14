@@ -90,8 +90,8 @@ func TestEscrowV2KernelCanonicalOnlyAndImmutableReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	body := escrowOpenV2Body{OperationID: "op-1", Open: reservationTestBody("v2-campaign", DevFeeAddress)}
-	body.Open.PayerAddress, body.Open.DebitWallet = owner, false
+	body := escrowOpenV2Body{OperationID: "op-1", Open: escrowV2TermsFromLegacy(reservationTestBody("v2-campaign", DevFeeAddress))}
+	body.Open.PayerAddress = owner
 	body.Open.FeeAsset = FeeAssetHMC
 	body.Open.FeeBurnUnits, body.Open.FeePlatformUnits = UnitsPerHMC, UnitsPerHMC
 	body.Open.DebitUnits += 2 * UnitsPerHMC
@@ -122,7 +122,7 @@ func TestEscrowV2KernelCanonicalOnlyAndImmutableReceipt(t *testing.T) {
 			t.Fatalf("replay=%+v", replay)
 		}
 		changed := body
-		changed.Open.CreatedAt++
+		changed.Open.DebitUnits++
 		if result := runEscrowV2Kernel(t, svc, 7, changed); result.Outcome != "operation_conflict" {
 			t.Fatalf("changed body=%+v", result)
 		}
@@ -152,7 +152,7 @@ func TestEscrowV2KernelRejectionIsTerminal(t *testing.T) {
 	const addr = "HMC-1111111111111111"
 	svc, db := openChainDB(t, "v2-reject.db", addr)
 	setAccountUnits(t, db, addr, 0)
-	body := escrowOpenV2Body{OperationID: "underfunded", Open: reservationTestBody("underfunded", addr)}
+	body := escrowOpenV2Body{OperationID: "underfunded", Open: escrowV2TermsFromLegacy(reservationTestBody("underfunded", addr))}
 	if result := runEscrowV2Kernel(t, svc, 5, body); result.Outcome != "insufficient_balance" {
 		t.Fatalf("reject=%+v", result)
 	}
@@ -171,7 +171,7 @@ func TestEscrowV2KernelLateRejectRollsBackDebit(t *testing.T) {
 	svc, db := openChainDB(t, "v2-overflow.db", addr)
 	setAccountUnits(t, db, addr, 20*UnitsPerHMC)
 	setAccountUnits(t, db, DevFeeAddress, math.MaxInt64)
-	body := escrowOpenV2Body{OperationID: "overflow", Open: reservationTestBody("overflow", addr)}
+	body := escrowOpenV2Body{OperationID: "overflow", Open: escrowV2TermsFromLegacy(reservationTestBody("overflow", addr))}
 	body.Open.FeeAsset = FeeAssetHMC
 	body.Open.FeePlatformUnits = 1
 	body.Open.DebitUnits++
@@ -193,7 +193,7 @@ func TestEscrowV2KernelStorageFailureAndOuterRollback(t *testing.T) {
 			const addr = "HMC-1111111111111111"
 			svc, db := openChainDB(t, "v2-fault.db", addr)
 			setAccountUnits(t, db, addr, 20*UnitsPerHMC)
-			body := escrowOpenV2Body{OperationID: "fault", Open: reservationTestBody("fault", addr)}
+			body := escrowOpenV2Body{OperationID: "fault", Open: escrowV2TermsFromLegacy(reservationTestBody("fault", addr))}
 			body.Open.FeeAsset = FeeAssetHMC
 			body.Open.FeeBurnUnits, body.Open.FeePlatformUnits = 1, 1
 			body.Open.DebitUnits += 2
@@ -264,7 +264,7 @@ func TestEscrowV2KernelCancelledReceiptRollsBack(t *testing.T) {
 	}
 	defer tx.Rollback()
 	_, err = svc.applyFuzzEscrowOpenV2Kernel(ctx, tx, 5, 1700000005, escrowOpenV2Body{
-		OperationID: "cancelled-receipt", Open: reservationTestBody("cancelled-receipt", addr),
+		OperationID: "cancelled-receipt", Open: escrowV2TermsFromLegacy(reservationTestBody("cancelled-receipt", addr)),
 	})
 	if err == nil || !errors.Is(ctx.Err(), context.Canceled) {
 		t.Fatalf("expected cancelled receipt storage error, got %v (context %v)", err, ctx.Err())
@@ -283,7 +283,7 @@ func TestEscrowV2KernelSUPDeterminism(t *testing.T) {
 	const addr = "HMC-1111111111111111"
 	hub, hdb := openChainDB(t, "sup-v2-hub.db", addr)
 	witness, wdb := openChainDB(t, "sup-v2-witness.db", addr)
-	body := escrowOpenV2Body{OperationID: "sup-fee", Open: reservationTestBody("sup-fee", addr)}
+	body := escrowOpenV2Body{OperationID: "sup-fee", Open: escrowV2TermsFromLegacy(reservationTestBody("sup-fee", addr))}
 	body.Open.FeeAsset = FeeAssetSUP
 	body.Open.FeeBurnUnits = 1
 	body.Open.FeeSUPUnits = SUPFeeRateToHMCFee
@@ -354,7 +354,7 @@ func TestEscrowV2KernelValidationMatrix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, db := openChainDB(t, "validation.db", addr)
 			setAccountUnits(t, db, addr, 20*UnitsPerHMC)
-			body := escrowOpenV2Body{OperationID: "validation", Open: reservationTestBody("validation", addr)}
+			body := escrowOpenV2Body{OperationID: "validation", Open: escrowV2TermsFromLegacy(reservationTestBody("validation", addr))}
 			tc.change(&body, svc, db)
 			before := reservationRoot(t, svc)
 			result := runEscrowV2Kernel(t, svc, 5, body)

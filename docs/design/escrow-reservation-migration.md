@@ -70,3 +70,37 @@ This kernel intentionally leaves wallet/prepaid projection unchanged. Connecting
 8. Upgrade/restore rehearsal; deploy the same rules on hub and witness before agreeing a future activation. After a new-version block exists, unsupported binary downgrade is not a safe rollback.
 
 Keep stronger body-bound owner proofs and exchange reserve-policy unification as separate reviewed changes. No mainnet activation or access policy is changed here.
+
+## Pre-merge audit hardening (2026-12-14)
+
+The private kernel now has its own fixed-width terms structure: `budget_runs`
+is `uint64` with an explicit signed SQLite range gate. It no longer embeds the
+historical v1 body. Local reservation converts its legacy-shaped input to these
+terms; `created_at` and `debit_wallet` are neither stored in the immutable intent
+body nor hashed. Changing only those local fields is a retry, not a conflict.
+The legacy v1 body and applier are unchanged.
+
+Reservation and kernel share `escrowV2TermsCode`, including exact fee spelling,
+supported split labels, identifier bounds, positive payable run pool, arithmetic
+and signed-storage bounds. This private gate is not yet the public API binding:
+it still permits a fee-free empty asset inherited from the prototype, and does
+not define exact percentage allocation. Public decoding, authorization, price
+construction and a reviewed public-body binding remain prerequisites to wiring.
+Local intent hashes retain their separate domain; they are not receipt hashes.
+
+Invalid UTF-8 is rejected before canonical receipt hashing, rather than silently
+normalized by JSON encoding. A dedicated v2 counter reader treats malformed,
+empty, negative or overflowing burn metadata and query failures as hard errors;
+only a missing counter defaults to zero. The fail-open legacy `metaUint` helper
+is deliberately unchanged to preserve historical replay.
+
+Regressions cover local-metadata retries, reservation/kernel rejection agreement,
+UTF-8 in each string, a run count above the 32-bit signed range, signed overflow,
+and corrupt HMC/SUP counters with no partial canonical effects. The byte-budget
+component fixture now pads an ignored legacy JSON member, not the campaign ID;
+it is still not a strict-v2 decoder or real network producer/import test.
+
+Local validation: targeted escrow race tests, full chain/store/block package
+suites, package vet and diff whitespace checks pass. The earlier full-repository
+build-isolation limitation remains: `bwrap` network namespace setup is denied on
+this host. No production path, activation height or deployment is changed.

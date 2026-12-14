@@ -10,14 +10,16 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const escrowOpenV2Kind = "fuzz_escrow_open_v2"
 
 type escrowOpenV2Body struct {
-	OperationID string             `json:"operation_id"`
-	Open        FuzzEscrowOpenBody `json:"open"`
+	OperationID string       `json:"operation_id"`
+	Open        escrowV2Open `json:"open"`
 }
 
 type escrowOpenV2Result struct {
@@ -38,6 +40,9 @@ func (s *Service) applyFuzzEscrowOpenV2Kernel(ctx context.Context, tx *sql.Tx, h
 	if body.OperationID == "" || len(body.OperationID) > 128 || strings.TrimSpace(body.OperationID) != body.OperationID {
 		out.Outcome = "malformed_operation_id"
 		return out, nil // No stable operation identity exists to receipt.
+	}
+	if !utf8.ValidString(body.OperationID) || !utf8.ValidString(body.Open.CampaignID) || !utf8.ValidString(body.Open.PayerAddress) || !utf8.ValidString(body.Open.DebitAddress) || !utf8.ValidString(body.Open.EscrowSplit) || !utf8.ValidString(body.Open.FeeAsset) {
+		return out, errors.New("chain: invalid UTF-8 in escrow v2 body")
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -93,26 +98,27 @@ func (s *Service) applyFuzzEscrowOpenV2Kernel(ctx context.Context, tx *sql.Tx, h
 	return out, err
 }
 
+// escrowV2Counter fails closed on query and parse failures. Only an absent
+// counter has the supported genesis value zero. Do not change legacy metaUint:
+// historical replay retains its original semantics.
+func escrowV2Counter(ctx context.Context, tx *sql.Tx, key string) (uint64, error) {
+	var value string
+	err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key=?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(value, 10, 64)
+}
+
 // Only canonical accounts, escrow and counters authorize this booking. No reads
 // or writes of orders_prepaid, wallet, local reservations or local wall clock.
 func (s *Service) bookFuzzEscrowOpenV2(ctx context.Context, tx *sql.Tx, height uint64, blockTime int64, b escrowOpenV2Body) (string, error) {
 	o := b.Open
-	if o.CampaignID == "" || len(o.CampaignID) > 256 || strings.TrimSpace(o.CampaignID) != o.CampaignID || o.DebitAddress == "" || len(o.DebitAddress) > 128 || strings.TrimSpace(o.DebitAddress) != o.DebitAddress || o.DebitUnits == 0 || o.BudgetUnits == 0 || o.BudgetRuns < 1 || len(o.PayerAddress) > 128 || (o.PayerAddress != "" && o.PayerAddress != OrdersPrepaidNormalizeAddr(o.PayerAddress)) {
-		return "malformed_body", nil
-	}
-	if o.FeeAsset != "" && o.FeeAsset != FeeAssetHMC && o.FeeAsset != FeeAssetSUP {
-		return "invalid_fee_asset", nil
-	}
-	if o.EscrowSplit != "20_80" && o.EscrowSplit != "40_60" && o.EscrowSplit != "50_50" {
-		return "invalid_split", nil
-	}
-	if err := fuzzEscrowOpenAmountOK(o); err != nil {
-		return "amount_mismatch", nil
-	}
-	for _, n := range []uint64{o.DebitUnits, o.BudgetUnits, o.RunsPoolUnits, o.BountyPoolUnits, o.PerRunUnits, o.FeeBurnUnits, o.FeePlatformUnits, o.FeeSUPUnits} {
-		if n > math.MaxInt64 {
-			return "amount_out_of_range", nil
-		}
+	if code := escrowV2TermsCode(o); code != "" {
+		return code, nil
 	}
 	var exists int
 	e := tx.QueryRowContext(ctx, `SELECT 1 FROM fuzz_campaign_escrow WHERE campaign_id=?`, o.CampaignID).Scan(&exists)
@@ -145,7 +151,7 @@ func (s *Service) bookFuzzEscrowOpenV2(ctx context.Context, tx *sql.Tx, height u
 	var burn uint64
 	if o.FeeAsset == FeeAssetHMC {
 		var e error
-		burn, e = s.metaUint(ctx, tx, metaTotalBurnedUnits, 0)
+		burn, e = escrowV2Counter(ctx, tx, metaTotalBurnedUnits)
 		if e != nil {
 			return "", e
 		}
@@ -155,7 +161,7 @@ func (s *Service) bookFuzzEscrowOpenV2(ctx context.Context, tx *sql.Tx, height u
 	}
 	if o.FeeAsset == FeeAssetSUP {
 		var e error
-		burn, e = s.metaUint(ctx, tx, metaSUPTotalBurnedUnits, 0)
+		burn, e = escrowV2Counter(ctx, tx, metaSUPTotalBurnedUnits)
 		if e != nil {
 			return "", e
 		}
