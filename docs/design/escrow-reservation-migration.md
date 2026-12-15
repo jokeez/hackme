@@ -186,3 +186,52 @@ Still not implemented: a producer that calls `selectEscrowPendingV2`, release
 of a selected operation on a committed rejection or omission, restart
 reconciliation against canonical receipts, and any HTTP or dispatch caller.
 These rows never reach a block.
+
+## Receipt reconciliation (stage 4 component increment, still inert)
+
+The previous section describes the boundary at #253. The next component adds
+`reconcileEscrowPendingV2`, with no startup, HTTP, producer or dispatcher callers.
+Schema v23 installs a main-store-only local reconciliation journal; v22 delivery
+and v21 owner tables are unchanged. The per-operation journal is an idempotency
+cursor, not a canonical receipt or a global height cursor. Main open installs it
+even after a fuzz-only open at the same schema version.
+
+Reconciliation takes the admission/selection SQLite write lock, decodes the
+stored canonical body, verifies owner, operation/campaign and fingerprint, then
+requires a matching committed canonical receipt. Unknown rejection outcomes and
+mismatched identities fail closed. Absence of a receipt never proves omission,
+resets selection or releases resources. There is no wall-clock timeout.
+
+For a known rejection, the journal write, delivery-row deletion, intent terminal
+marker and resource deletion commit atomically. Neither canonical balances nor
+local prepaid are credited/debited. An accepted receipt for another operation
+on that campaign, or an existing canonical escrow, blocks automatic rejection
+release for explicit reconciliation.
+
+For acceptance, the journal exposes `accepted_pending_projection` and retains
+all reservations and the selected delivery row. It does NOT create a campaign,
+consume prepaid or authorize dispatch. The accepted reservation must only be
+released in the later atomic prepaid/campaign projection transaction. This is
+not a completed stage-4 projection implementation or a completed pending API.
+
+Tests cover missing-receipt retention, accepted/rejected matching receipts,
+idempotency via a fresh Service, late journal-insert failure rollback, changed
+receipt hash/campaign and unknown outcomes, schema v22 upgrade, actual DB reopen
+journal/resource persistence, and main/fuzz-only boundaries. Full producer/import,
+backup/restore, committed omission reconciliation and dispatch ACK crash rehearsals
+remain activation gates. V1 replay, HMS, header hashing and historical correction
+heights are unchanged; v2 remains an unregistered kind.
+
+Audit hardening: reconciliation verifies the local terms hash/JSON, pending
+intent and the exact resource kind/address/unit set before first consumption.
+Missing, mutated or extra resources fail closed without journalling. Rejected
+release verifies its postconditions (cancelled intent, no delivery/resources)
+before inserting the journal, including protection against silently ignored
+writes. Accepted retries verify retained resources; rejected retries verify the
+terminal release invariants instead of blindly trusting the journal.
+
+Review follow-up: terminal journal status is only exposed while its canonical
+receipt still matches operation, campaign, body hash, outcome and height. An
+orphan journal fails closed, including when reporting an admission retry. The
+journal INSERT must affect exactly one row before commit; a trigger that silently
+ignores it rolls back the entire release rather than losing the idempotency marker.
