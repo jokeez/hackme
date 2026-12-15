@@ -124,8 +124,16 @@ func (s *Service) reconcileEscrowPendingV2(ctx context.Context, operationID stri
 			return "", err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_reconciliation(operation_id,body_hash,outcome,block_index,state) VALUES(?,?,?,?,?)`, operationID, hash, outcome, height, state); err != nil {
+	result, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_reconciliation(operation_id,body_hash,outcome,block_index,state) VALUES(?,?,?,?,?)`, operationID, hash, outcome, height, state)
+	if err != nil {
 		return "", err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if inserted != 1 {
+		return "", errEscrowIntentConflict
 	}
 	return state, tx.Commit()
 }

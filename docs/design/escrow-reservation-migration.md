@@ -229,3 +229,9 @@ release verifies its postconditions (cancelled intent, no delivery/resources)
 before inserting the journal, including protection against silently ignored
 writes. Accepted retries verify retained resources; rejected retries verify the
 terminal release invariants instead of blindly trusting the journal.
+
+Review follow-up: terminal journal status is only exposed while its canonical
+receipt still matches operation, campaign, body hash, outcome and height. An
+orphan journal fails closed, including when reporting an admission retry. The
+journal INSERT must affect exactly one row before commit; a trigger that silently
+ignores it rolls back the entire release rather than losing the idempotency marker.

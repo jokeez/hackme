@@ -332,3 +332,78 @@ func TestEscrowReconcileSilentReleaseFailureRollsBack(t *testing.T) {
 		t.Fatalf("intent %s %v", state, err)
 	}
 }
+
+func TestEscrowReconcileMissingReceiptWithJournalFailsClosed(t *testing.T) {
+	for _, accepted := range []bool{false, true} {
+		name := "rejected"
+		if accepted {
+			name = "accepted"
+		}
+		t.Run(name, func(t *testing.T) {
+			const owner = "HMC-1111111111111111"
+			svc, db := openChainDB(t, "orphan-journal.db", owner)
+			setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+			ctx := context.Background()
+			b := admitDeliveryTestBody(t, svc, owner, "orphan-op", "orphan-campaign")
+			if !accepted {
+				setAccountUnits(t, db, owner, 0)
+			}
+			got := runEscrowV2Kernel(t, svc, 5, b)
+			if accepted && got.Outcome != "accepted" {
+				t.Fatal(got)
+			}
+			if !accepted && got.Outcome != "insufficient_balance" {
+				t.Fatal(got)
+			}
+			if _, err := svc.reconcileEscrowPendingV2(ctx, b.OperationID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`DELETE FROM fuzz_escrow_open_receipts WHERE operation_id=?`, b.OperationID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.reconcileEscrowPendingV2(ctx, b.OperationID); err == nil {
+				t.Fatal("trusted orphan journal")
+			}
+			if _, err := svc.admitEscrowPendingV2(ctx, owner, b); err == nil {
+				t.Fatal("admission trusted orphan journal")
+			}
+		})
+	}
+}
+
+func TestEscrowReconcileIgnoredJournalInsertRollsBack(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "ignored-journal.db", owner)
+	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	b := admitDeliveryTestBody(t, svc, owner, "ignored-op", "ignored-campaign")
+	if _, err := svc.queueEscrowPendingV2(ctx, owner, b.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	setAccountUnits(t, db, owner, 0)
+	if got := runEscrowV2Kernel(t, svc, 5, b); got.Outcome != "insufficient_balance" {
+		t.Fatal(got)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER ignore_journal BEFORE INSERT ON local_fuzz_escrow_reconciliation BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.reconcileEscrowPendingV2(ctx, b.OperationID); err == nil {
+		t.Fatal("ignored INSERT committed release")
+	}
+	if n := reservationCount(t, db, b.Open.CampaignID); n != 1 {
+		t.Fatal("reservation lost")
+	}
+	if state, _, ok := deliveryRow(t, db, b.OperationID); !ok || state != "queued" {
+		t.Fatal("delivery lost")
+	}
+	var state string
+	if err := db.QueryRow(`SELECT state FROM local_fuzz_escrow_intents WHERE campaign_id=?`, b.Open.CampaignID).Scan(&state); err != nil || state != "pending" {
+		t.Fatalf("intent %s %v", state, err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER ignore_journal`); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := svc.reconcileEscrowPendingV2(ctx, b.OperationID); err != nil || state != "rejected" {
+		t.Fatalf("retry %s %v", state, err)
+	}
+}
