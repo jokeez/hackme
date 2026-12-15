@@ -18,7 +18,14 @@ func escrowPendingDeliveryState(ctx context.Context, tx *sql.Tx, operationID, ad
 		return admissionState, nil
 	}
 	var state string
-	err := tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_pending_delivery WHERE operation_id=?`, operationID).Scan(&state)
+	err := tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_reconciliation WHERE operation_id=?`, operationID).Scan(&state)
+	if err == nil {
+		return state, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_pending_delivery WHERE operation_id=?`, operationID).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "unqueued", nil
 	}
