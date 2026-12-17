@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hackme/internal/fuzzescrow"
@@ -109,6 +110,109 @@ func TestOrdersFundOwnerFromMemo(t *testing.T) {
 	}
 	if OrdersFundOwnerFromMemo("other") != "" {
 		t.Fatal("expected empty")
+	}
+}
+
+func TestOrdersPrepaidNormalizeAddrCollapsesLongToShort(t *testing.T) {
+	short := "HMC-aabbccddeeff0011"
+	long := short + strings.Repeat("ab", 24)
+	if got := OrdersPrepaidNormalizeAddr(long); got != short {
+		t.Fatalf("long -> %q want %q", got, short)
+	}
+	if got := OrdersPrepaidNormalizeAddr(" " + short + " "); got != short {
+		t.Fatalf("short trim -> %q", got)
+	}
+	if OrdersPrepaidNormalizeAddr("") != "" {
+		t.Fatal("empty must stay empty")
+	}
+}
+
+func TestOrdersFundOwnerFromMemoAcceptsLong(t *testing.T) {
+	short := "HMC-aabbccddeeff0011"
+	long := short + strings.Repeat("cd", 24)
+	if got := OrdersFundOwnerFromMemo(OrdersFundMemo(long)); got != short {
+		t.Fatalf("memo long -> %q want %q", got, short)
+	}
+	if got := OrdersFundOwnerFromMemo(OrdersFundMemo(short)); got != short {
+		t.Fatalf("memo short -> %q", got)
+	}
+}
+
+func TestCreditOrdersFundForOwnerLongSharesShortLedger(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "prepaid-long.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := New(db)
+	ctx := context.Background()
+	if _, _, err := svc.InitGenesis(ctx, "HMC-prepaidlongnode01"); err != nil {
+		t.Fatal(err)
+	}
+	short := "HMC-1122334455667788"
+	long := short + strings.Repeat("ef", 24)
+	units := HMCToUnits(20)
+	tx := "cc00112233445566778899aabbccddee"
+	if _, err := svc.CreditOrdersFundForOwner(ctx, long, tx, units); err != nil {
+		t.Fatal(err)
+	}
+	balLong, err := svc.GetOrdersPrepaidHMC(ctx, long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	balShort, err := svc.GetOrdersPrepaidHMC(ctx, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balLong < 19.9 || balShort < 19.9 || balLong != balShort {
+		t.Fatalf("shared ledger long=%.4f short=%.4f", balLong, balShort)
+	}
+	replay, err := svc.CreditOrdersFundForOwner(ctx, short, tx, units)
+	if err != nil || !replay.IdempotentReplay {
+		t.Fatalf("short replay of long credit: %+v %v", replay, err)
+	}
+}
+
+func TestOpenCancelEscrowForOwnerViaLongAddress(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "escrow-long.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := New(db)
+	ctx := context.Background()
+	if _, _, err := svc.InitGenesis(ctx, "HMC-escrowlongnode001"); err != nil {
+		t.Fatal(err)
+	}
+	short := "HMC-99aabbccddeeff00"
+	long := short + strings.Repeat("11", 24)
+	units := HMCToUnits(20)
+	if _, err := svc.CreditOrdersFundForOwner(ctx, long, "dd00112233445566778899aabbccddee", units); err != nil {
+		t.Fatal(err)
+	}
+	escrow, err := svc.OpenFuzzEscrowForOwner(ctx, "camp-long-1", long, 20, 64, fuzzescrow.EscrowSplit2080, FeeAssetHMC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if escrow.PayerAddress != short {
+		t.Fatalf("payer stored %q want short %q", escrow.PayerAddress, short)
+	}
+	if bal, _ := svc.GetOrdersPrepaidHMC(ctx, long); bal > 0.01 {
+		t.Fatalf("prepaid should be spent, got %.4f", bal)
+	}
+	canceled, err := svc.CancelFuzzEscrow(ctx, "camp-long-1")
+	if err != nil || canceled.Status != "closed" {
+		t.Fatalf("cancel: %+v %v", canceled, err)
+	}
+	refunded, err := svc.GetOrdersPrepaidHMC(ctx, short)
+	if err != nil || refunded < 15.0 {
+		t.Fatalf("refund via short ledger: %.4f %v", refunded, err)
+	}
+	viaLong, err := svc.GetOrdersPrepaidHMC(ctx, long)
+	if err != nil || viaLong != refunded {
+		t.Fatalf("long read after refund: %.4f vs %.4f %v", viaLong, refunded, err)
 	}
 }
 

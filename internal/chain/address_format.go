@@ -84,9 +84,14 @@ func pubKeyOwnsAddress(pubHex, addr string) bool {
 }
 
 // PubKeyOwnsAddress is the exported form of pubKeyOwnsAddress (Orders pool owner proof).
+// A long address must match the full pubkey hash; prepaid's long→short collapse must
+// not make a prefix-only long string look owned.
 func PubKeyOwnsAddress(pubHex, addr string) bool {
-	return pubKeyOwnsAddress(pubHex, OrdersPrepaidNormalizeAddr(addr)) ||
-		pubKeyOwnsAddress(pubHex, strings.TrimSpace(addr))
+	addr = strings.TrimSpace(addr)
+	if IsLongAddress(addr) {
+		return pubKeyOwnsAddress(pubHex, addr)
+	}
+	return pubKeyOwnsAddress(pubHex, OrdersPrepaidNormalizeAddr(addr))
 }
 
 // checkAddressRulesForIndex applies the height-dependent address rules to a spend in block idx.

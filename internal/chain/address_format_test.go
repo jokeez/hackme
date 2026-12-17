@@ -82,8 +82,16 @@ func TestLongAddressDerivation(t *testing.T) {
 	if strings.HasSuffix(want, "0") {
 		flip = "1"
 	}
-	if pubKeyOwnsAddress(s.PublicKeyHex(), want[:len(want)-1]+flip) || pubKeyOwnsAddress(s.PublicKeyHex(), strings.ToUpper(want)) {
+	near := want[:len(want)-1] + flip
+	if pubKeyOwnsAddress(s.PublicKeyHex(), near) || pubKeyOwnsAddress(s.PublicKeyHex(), strings.ToUpper(want)) {
 		t.Fatal("near-miss address accepted")
+	}
+	// Exported helper must not accept a prefix-only long via prepaid normalize.
+	if PubKeyOwnsAddress(s.PublicKeyHex(), near) {
+		t.Fatal("PubKeyOwnsAddress accepted long address that only shares the 16-hex prefix")
+	}
+	if !PubKeyOwnsAddress(s.PublicKeyHex(), want) || !PubKeyOwnsAddress(s.PublicKeyHex(), s.Address()) {
+		t.Fatal("PubKeyOwnsAddress must accept the key's real long and legacy forms")
 	}
 	if _, err := LongAddressFromPubKeyHex("zz"); err == nil {
 		t.Fatal("bad pubkey accepted")

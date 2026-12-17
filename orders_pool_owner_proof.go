@@ -129,6 +129,7 @@ func ordersProofNonceWellFormed(nonce string) error {
 }
 
 func verifyOrdersPoolOwnerProof(owner, pubHex, sigHex string, ts int64) error {
+	rawOwner := strings.TrimSpace(owner)
 	owner = chain.OrdersPrepaidNormalizeAddr(owner)
 	pubHex = strings.TrimSpace(pubHex)
 	sigHex = strings.TrimSpace(strings.ToLower(sigHex))
@@ -137,6 +138,10 @@ func verifyOrdersPoolOwnerProof(owner, pubHex, sigHex string, ts int64) error {
 	}
 	if err := ordersProofTimeWindowOK(ts); err != nil {
 		return err
+	}
+	// Long Owner-Ref must bind the full hash before prepaid normalize collapses it.
+	if chain.IsLongAddress(rawOwner) && !chain.PubKeyOwnsAddress(pubHex, rawOwner) {
+		return fmt.Errorf("owner proof pubkey does not match X-Hackme-Orders-Owner-Ref")
 	}
 	if !chain.PubKeyOwnsAddress(pubHex, owner) {
 		return fmt.Errorf("owner proof pubkey does not match X-Hackme-Orders-Owner-Ref")
@@ -156,6 +161,7 @@ func verifyOrdersPoolOwnerProof(owner, pubHex, sigHex string, ts int64) error {
 }
 
 func verifyOrdersPoolOwnerProofV2(owner, method, path, pubHex, sigHex, nonce string, ts int64) error {
+	rawOwner := strings.TrimSpace(owner)
 	owner = chain.OrdersPrepaidNormalizeAddr(owner)
 	pubHex = strings.TrimSpace(pubHex)
 	sigHex = strings.TrimSpace(strings.ToLower(sigHex))
@@ -167,6 +173,9 @@ func verifyOrdersPoolOwnerProofV2(owner, method, path, pubHex, sigHex, nonce str
 	}
 	if err := ordersProofNonceWellFormed(nonce); err != nil {
 		return err
+	}
+	if chain.IsLongAddress(rawOwner) && !chain.PubKeyOwnsAddress(pubHex, rawOwner) {
+		return fmt.Errorf("owner proof pubkey does not match X-Hackme-Orders-Owner-Ref")
 	}
 	if !chain.PubKeyOwnsAddress(pubHex, owner) {
 		return fmt.Errorf("owner proof pubkey does not match X-Hackme-Orders-Owner-Ref")
@@ -302,6 +311,12 @@ func ensureOrdersPoolProofNonceSchema(db *sql.DB) error {
 // decided this is the signer it will act on.
 func (a *app) verifyWalletOwnerProof(r *http.Request, owner string) (nonce string, err error) {
 	pub, sig, ts := ordersPoolOwnerProofFromRequest(r)
+	// ordersPoolOwnerRef collapses long→short before this helper runs; re-check the
+	// raw header so a prefix-only long Owner-Ref cannot pass via prepaid normalize.
+	rawRef := strings.TrimSpace(r.Header.Get("X-Hackme-Orders-Owner-Ref"))
+	if chain.IsLongAddress(rawRef) && !chain.PubKeyOwnsAddress(pub, rawRef) {
+		return "", fmt.Errorf("owner proof pubkey does not match X-Hackme-Orders-Owner-Ref")
+	}
 	nonce = ordersPoolOwnerNonceFromRequest(r)
 	if nonce != "" {
 		if err := verifyOrdersPoolOwnerProofV2(owner, r.Method, r.URL.Path, pub, sig, nonce, ts); err != nil {

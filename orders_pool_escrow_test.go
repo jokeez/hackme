@@ -50,8 +50,12 @@ func (f *poolEscrowFixture) putTransfer(hash, status, from, to string, amountHMC
 
 func (f *poolEscrowFixture) post(campaign, txHash string, signer *nodecrypto.Signer, mutate func(map[string]any)) *httptest.ResponseRecorder {
 	f.t.Helper()
+	return f.postOwner(campaign, txHash, f.owner.Address(), signer, mutate)
+}
+
+func (f *poolEscrowFixture) postOwner(campaign, txHash, owner string, signer *nodecrypto.Signer, mutate func(map[string]any)) *httptest.ResponseRecorder {
+	f.t.Helper()
 	ts := time.Now().Unix()
-	owner := f.owner.Address()
 	sig := signer.SignHex(ordersPoolEscrowSigningBytes(campaign, txHash, owner, ts, f.order))
 	body := map[string]any{
 		"campaign_id":          campaign,
