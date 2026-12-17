@@ -78,7 +78,10 @@
 		header {
 			Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 			X-Content-Type-Options nosniff
-			Content-Security-Policy "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://hackme.tech; connect-src 'self' https://hackme.tech; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'self' https://hackme.tech http://127.0.0.1:8080 http://localhost:8080"
+			# script-src has no unsafe-inline (SPA is bundled). style-src keeps unsafe-inline for CSS-in-JS.
+			# frame-ancestors includes local miner dashboard ports on purpose (hub iframe embed).
+			# connect-src is same-origin desk + hub HTTPS only — no wss:// needed (desk uses fetch/SSE via /desk-api).
+			Content-Security-Policy "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://hackme.tech; connect-src 'self' https://hackme.tech; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'self' https://hackme.tech http://127.0.0.1:8080 http://localhost:8080; upgrade-insecure-requests"
 			Referrer-Policy strict-origin-when-cross-origin
 			Permissions-Policy "geolocation=(), microphone=(), camera=()"
 			Cross-Origin-Opener-Policy same-origin

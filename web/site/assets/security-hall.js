@@ -96,7 +96,7 @@
     const src = /^\.\/assets\/hof\/[A-Za-z0-9._-]+\.(png|jpe?g|webp)$/.test(custom) ? custom : "";
     if (!src) return "";
     const cls = sizeClass ? `hof-avatar ${sizeClass}` : "hof-avatar";
-    return `<img class="${cls}" src="${esc(src)}" alt="" width="44" height="44" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()" />`;
+    return `<img class="${cls}" src="${esc(src)}" alt="" width="44" height="44" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-hof-avatar="1" />`;
   }
 
   function fixLinkHtml(f) {
@@ -201,6 +201,7 @@
     MONTH_LIST.querySelectorAll("[data-researcher-id]").forEach((el) => {
       el.addEventListener("click", () => openLedger(el.getAttribute("data-researcher-id")));
     });
+    bindHofDomGuards(MONTH_LIST);
   }
 
   function renderLedgerTable(researchers, period) {
@@ -213,7 +214,7 @@
         const month = periodPaid(r, period);
         const n = (r.findings || []).length;
         const gh = bits.github
-          ? `<a class="hof-table-gh" href="${esc(`https://github.com/${encodeURIComponent(bits.github)}`)}" target="_blank" rel="noreferrer" onclick="event.stopPropagation()">@${esc(bits.github)}</a>`
+          ? `<a class="hof-table-gh" href="${esc(`https://github.com/${encodeURIComponent(bits.github)}`)}" target="_blank" rel="noreferrer" data-hof-stop="1">@${esc(bits.github)}</a>`
           : bits.handleHtml;
         const avatar = avatarHtml(r, "hof-avatar--sm");
         return `<tr class="hof-ledger-row" tabindex="0" data-researcher-id="${id}">
@@ -244,6 +245,18 @@
           activate();
         }
       });
+    });
+    bindHofDomGuards(LEDGER_BODY);
+  }
+
+  /** Wire avatar failure + link click isolation without HTML event attributes (CSP). */
+  function bindHofDomGuards(root) {
+    if (!root) return;
+    root.querySelectorAll("img[data-hof-avatar]").forEach((img) => {
+      img.addEventListener("error", () => img.remove());
+    });
+    root.querySelectorAll("[data-hof-stop]").forEach((a) => {
+      a.addEventListener("click", (e) => e.stopPropagation());
     });
   }
 
@@ -336,6 +349,7 @@
       showLedgerList();
       CLOSE_BTN?.focus({ preventScroll: true });
     });
+    bindHofDomGuards(DETAIL);
     setHofView("detail");
     DETAIL.scrollTop = 0;
     const scroll = DETAIL.querySelector(".hof-detail-scroll");
