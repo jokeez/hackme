@@ -10906,7 +10906,11 @@
 					);
 				}
 				if (j.related_note) rows.push({ k: 'Note', v: String(j.related_note) });
-				else rows.push({ k: 'Note', v: 'no pool workers mapped to this wallet right now' });
+				else if (/^HMC-[0-9a-f]{64}$/i.test(queryRaw)) {
+					rows.push({ k: 'Note', v: 'No pool workers under this exact long address. Pool identity is the legacy 16-hex form of the same key — try that short address if you registered with it. Long and short are separate on-chain balances.' });
+				} else {
+					rows.push({ k: 'Note', v: 'no pool workers mapped to this wallet right now' });
+				}
 				renderMinerLookupCard(rows, {
 					headHtml: '<div class="miner-card-head"><span class="miner-card-amt">' + escapeHtml(hmc) + '</span><span class="text-matrix text-[10px] tracking-wider">HMC</span></div>',
 					explorerAddr: queryRaw,
