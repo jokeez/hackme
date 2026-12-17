@@ -17,7 +17,7 @@ type escrowPendingStatus struct {
 	OperationID string
 	CampaignID  string
 	BodyHash    string
-	State       string // unqueued, queued, selected, cancelled, accepted_pending_projection, projected or rejected; never a spendable escrow
+	State       string // unqueued, queued, selected, cancelled, accepted_pending_projection, projected, dispatch_pending, dispatched or rejected; never a spendable escrow
 }
 
 func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner string, b escrowv2.Body, work escrowPendingWorkV2) (escrowPendingStatus, error) {

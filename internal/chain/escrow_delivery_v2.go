@@ -17,6 +17,26 @@ func escrowPendingDeliveryState(ctx context.Context, tx *sql.Tx, operationID, ad
 	if admissionState != "unqueued" {
 		return admissionState, nil
 	}
+	var dispatchStatus string
+	err := tx.QueryRowContext(ctx, `SELECT d.status FROM local_fuzz_escrow_dispatch_outbox d
+ JOIN local_fuzz_escrow_projections p ON p.operation_id=d.operation_id AND p.campaign_id=d.campaign_id AND p.body_hash=d.body_hash AND p.config_hash=d.config_hash
+ JOIN local_fuzz_escrow_reconciliation j ON j.operation_id=p.operation_id AND j.body_hash=p.body_hash AND j.block_index=p.block_index AND j.state='accepted_pending_projection'
+ JOIN fuzz_escrow_open_receipts r ON r.operation_id=p.operation_id AND r.body_hash=p.body_hash AND r.outcome='accepted' AND r.block_index=p.block_index
+ JOIN local_fuzz_escrow_pending_configs c ON c.operation_id=p.operation_id AND c.config_hash=p.config_hash AND c.campaign_id=p.campaign_id
+ WHERE d.operation_id=?`, operationID).Scan(&dispatchStatus)
+	if err == nil {
+		switch dispatchStatus {
+		case "acked":
+			return "dispatched", nil
+		case "pending":
+			return "dispatch_pending", nil
+		default:
+			return "", errEscrowIntentConflict
+		}
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
 	var projected int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_fuzz_escrow_projections p JOIN local_fuzz_escrow_reconciliation j ON j.operation_id=p.operation_id AND j.body_hash=p.body_hash AND j.block_index=p.block_index AND j.state='accepted_pending_projection' JOIN fuzz_escrow_open_receipts r ON r.operation_id=p.operation_id AND r.body_hash=p.body_hash AND r.outcome='accepted' AND r.block_index=p.block_index JOIN local_fuzz_escrow_pending_configs c ON c.operation_id=p.operation_id AND c.config_hash=p.config_hash AND c.campaign_id=p.campaign_id WHERE p.operation_id=?`, operationID).Scan(&projected); err != nil {
 		return "", err
@@ -28,7 +48,7 @@ func escrowPendingDeliveryState(ctx context.Context, tx *sql.Tx, operationID, ad
 		return "", errEscrowIntentConflict
 	}
 	var state string
-	err := tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_reconciliation WHERE operation_id=?`, operationID).Scan(&state)
+	err = tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_reconciliation WHERE operation_id=?`, operationID).Scan(&state)
 	if err == nil {
 		var matching int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_fuzz_escrow_reconciliation j JOIN fuzz_escrow_open_receipts r ON r.operation_id=j.operation_id AND r.body_hash=j.body_hash AND r.outcome=j.outcome AND r.block_index=j.block_index JOIN local_fuzz_escrow_pending_owners o ON o.operation_id=j.operation_id AND o.body_hash=r.body_hash AND o.campaign_id=r.campaign_id WHERE j.operation_id=?`, operationID).Scan(&matching); err != nil {
