@@ -67,12 +67,15 @@ func TestExchangeLogin_SignsOnlyTheExchangeChallenge(t *testing.T) {
 		t.Fatalf("redirect %q", out.Redirect)
 	}
 	p := strings.Split(strings.TrimPrefix(out.Redirect, prefix), ".")
-	if len(p) != 4 || p[1] != signer.Address() || p[2] != signer.PublicKeyHex() {
+	if len(p) != 4 || p[2] != signer.PublicKeyHex() {
 		t.Fatalf("fragment %v", p)
+	}
+	if p[1] != signer.Address() && p[1] != signer.LongAddress() {
+		t.Fatalf("fragment address %q not this wallet", p[1])
 	}
 	pub, _ := hex.DecodeString(p[2])
 	sig, _ := hex.DecodeString(p[3])
-	if !ed25519.Verify(pub, []byte(goodMsg(p[0], signer.Address())), sig) {
+	if !ed25519.Verify(pub, []byte(goodMsg(p[0], p[1])), sig) {
 		t.Fatal("signature does not verify for the exchange message")
 	}
 	if got := w.Header().Get("X-Frame-Options"); got != "DENY" {
@@ -98,6 +101,13 @@ func TestExchangeLogin_Refusals(t *testing.T) {
 		{"not desktop mode", goodMsg, sameOrigin, nil, "0", http.StatusNotFound},
 		{"foreign message", func(id, addr string) string { return "transfer 1000 HMC to HMC-ffffffffffffffff" }, sameOrigin, nil, "1", http.StatusBadGateway},
 		{"other address", func(id, addr string) string { return goodMsg(id, "HMC-ffffffffffffffff") }, sameOrigin, nil, "1", http.StatusBadGateway},
+		{"prefix-only long", func(id, addr string) string {
+			// Same 16-hex prefix as the request address, forged tail — must not sign.
+			if len(addr) >= 20 {
+				return goodMsg(id, addr[:20]+strings.Repeat("0", 48))
+			}
+			return goodMsg(id, addr+strings.Repeat("0", 48))
+		}, sameOrigin, nil, "1", http.StatusBadGateway},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -125,8 +135,8 @@ func TestExchangeLogin_PageIsLocalAndUnframeable(t *testing.T) {
 	r.RemoteAddr, r.Host = "127.0.0.1:50000", "127.0.0.1:18080"
 	w := httptest.NewRecorder()
 	a.handleExchangeLoginPage(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), signer.Address()) {
-		t.Fatalf("page %d", w.Code)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), signer.LongAddress()) || !strings.Contains(w.Body.String(), signer.Address()) {
+		t.Fatalf("page %d missing long/legacy address", w.Code)
 	}
 	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatal("page must not be frameable")
