@@ -10670,14 +10670,14 @@
 			}
 			return { ok: true, kind: 'wallet' };
 		}
-		/** Same-key address forms for lookup (long → also legacy prefix). */
+		/** Lookup forms for the exact query only — never alias long→short without a pubkey bind
+		 * (forged HMC-<victim16><junk> must not show the victim's pool card). */
 		function hmcAddressLookupForms(raw) {
 			const a = String(raw || '').trim().toLowerCase();
 			if (!a.startsWith('hmc-')) return [];
 			const norm = 'HMC-' + a.slice(4);
-			const out = [norm];
-			if (/^HMC-[0-9a-f]{64}$/.test(norm)) out.push('HMC-' + norm.slice(4, 20));
-			return out;
+			if (/^HMC-[0-9a-f]{16}$/.test(norm) || /^HMC-[0-9a-f]{64}$/.test(norm)) return [norm];
+			return [];
 		}
 		function hmcAddressMatchesQuery(addr, queryRaw) {
 			const forms = hmcAddressLookupForms(queryRaw);
@@ -10878,9 +10878,6 @@
 							{ k: 'Attempts', v: fmtUInt(st.accepted_attempts || 0) }
 						);
 					});
-					if (form !== queryRaw && /^HMC-[0-9a-f]{64}$/i.test(queryRaw)) {
-						rows.push({ k: 'Note', v: 'Pool maps the legacy short form of this long address (same key; separate chain balances).' });
-					}
 					renderMinerLookupCard(rows, { explorerAddr: form });
 					poolMatched = true;
 					break;
@@ -10909,7 +10906,11 @@
 					);
 				}
 				if (j.related_note) rows.push({ k: 'Note', v: String(j.related_note) });
-				else rows.push({ k: 'Note', v: 'no pool workers mapped to this wallet right now' });
+				else if (/^HMC-[0-9a-f]{64}$/i.test(queryRaw)) {
+					rows.push({ k: 'Note', v: 'No pool workers under this exact long address. Pool identity is the legacy 16-hex form of the same key — try that short address if you registered with it. Long and short are separate on-chain balances.' });
+				} else {
+					rows.push({ k: 'Note', v: 'no pool workers mapped to this wallet right now' });
+				}
 				renderMinerLookupCard(rows, {
 					headHtml: '<div class="miner-card-head"><span class="miner-card-amt">' + escapeHtml(hmc) + '</span><span class="text-matrix text-[10px] tracking-wider">HMC</span></div>',
 					explorerAddr: queryRaw,
