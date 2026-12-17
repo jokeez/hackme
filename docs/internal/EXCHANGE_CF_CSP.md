@@ -16,9 +16,20 @@ Required HTTP response headers (browsers ignore `frame-ancestors` in `<meta>`):
   `frame-ancestors 'self' https://hackme.tech http://127.0.0.1:8080 http://localhost:8080`
   and **tight** `connect-src 'self' https://hackme.tech` only
   (desk API is same-origin `/desk-api`; BTC mark is `/mark-proxy/btc` — **no**
-  `exchange-api.hackme.tech` / `api.binance.com` / Cloudflare Insights in CSP)
+  `exchange-api.hackme.tech` / `api.binance.com` / Cloudflare Insights in CSP;
+  no `wss://` — desk traffic is fetch/SSE on `/desk-api`, covered by `'self'`)
+- `script-src 'self' blob:` — **no** `'unsafe-inline'` on the paper SPA
 - `Cross-Origin-Resource-Policy: cross-origin`
 - **No** `X-Frame-Options: SAMEORIGIN` (use `-X-Frame-Options` in Caddy)
+
+### Residual risk: localhost in `frame-ancestors`
+
+`http://127.0.0.1:8080` / `http://localhost:8080` are intentional so the local
+miner dashboard can iframe the paper SPA. Remote sites cannot frame the exchange.
+A process already listening on those loopback ports (or XSS on the local
+dashboard) could embed the SPA — that is a local-attacker model, not remote
+clickjacking. Mixed content for HTTPS child + HTTP parent on loopback is
+generally allowed by browsers.
 
 ## Status (2026-10-06)
 
