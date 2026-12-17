@@ -21,9 +21,13 @@ Progress:
 - **Wallet / desk:** HackMe #261 exchange-login bridge prefers long challenge +
   accepts 16|64 in the signed message. Demo #20 Connect auth uses long; #21
   withdraw self-check uses `accountIdentityHmc` (not `slice(0,20)`).
-- **Still open before gate close:** run the read-only audit against live/staging
-  exchange DBs; confirm no long-form account rows or prefix splits; any findings
-  get focused fix PRs (no auto-merge of balances).
+- **Compatibility audit:** lab SQLite (`data/exchange.db`) clean — 29 unique
+  legacy-16 accounts, no long-form rows, no prefix splits. Script accepts
+  Postgres via `-pg` (exchange-api #27). Staging/live audit still required when
+  that DB is reachable (`go run ./scripts/audit_hmc_address_compat.go -pg "$EXCHANGE_DATABASE_URL"`).
+- **Still open before gate close:** staging/live read-only audit must be OK;
+  any findings get focused fix PRs (no auto-merge of balances). Escrow v2 kind
+  activation remains blocked until this gate closes.
 
 ## Why this is not “already done”
 
