@@ -3,6 +3,10 @@
 Status: **required before claiming escrow/orders v2 migration complete**. Not
 implemented as a single patch with escrow-kind registration. Separate PRs only.
 
+Progress: **orders half closed** (prepaid normalize, fund confirm, owner proof
+v1/v2, pool-escrow claim identity, full-hash `PubKeyOwnsAddress`). Exchange +
+compatibility rollout still open.
+
 ## Why this is not “already done”
 
 - The chain accepts both `HMC-`+16 hex (legacy) and `HMC-`+64 hex (long). They are
