@@ -52,7 +52,7 @@ func TestEscrowReconcileReceiptLifecycle(t *testing.T) {
 					t.Fatalf("resources %d", n)
 				}
 			}
-			retry, err := svc.admitEscrowPendingV2(ctx, owner, b)
+			retry, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID))
 			if err != nil || retry.State != wantState {
 				t.Fatalf("status %+v %v", retry, err)
 			}
@@ -198,7 +198,7 @@ func TestEscrowReconcileTenantSUPResources(t *testing.T) {
 			legacy.FeeSUPUnits = SUPFeeRateToHMCFee
 			b := escrowv2.Body{OperationID: "tenant-sup-op", Open: escrowV2TermsFromLegacy(legacy)}
 			ctx := context.Background()
-			if _, err := svc.admitEscrowPendingV2(ctx, owner, b); err != nil {
+			if _, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID)); err != nil {
 				t.Fatal(err)
 			}
 			if n := reservationCount(t, db, b.Open.CampaignID); n != 3 {
@@ -364,7 +364,7 @@ func TestEscrowReconcileMissingReceiptWithJournalFailsClosed(t *testing.T) {
 			if _, err := svc.reconcileEscrowPendingV2(ctx, b.OperationID); err == nil {
 				t.Fatal("trusted orphan journal")
 			}
-			if _, err := svc.admitEscrowPendingV2(ctx, owner, b); err == nil {
+			if _, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID)); err == nil {
 				t.Fatal("admission trusted orphan journal")
 			}
 		})

@@ -203,7 +203,7 @@ func verifyEscrowRejectedRelease(ctx context.Context, tx *sql.Tx, operationID, c
 		return errEscrowIntentConflict
 	}
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM local_fuzz_escrow_reservations WHERE campaign_id=?)+(SELECT COUNT(*) FROM local_fuzz_escrow_pending_delivery WHERE operation_id=?)`, campaign, operationID).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM local_fuzz_escrow_reservations WHERE campaign_id=?)+(SELECT COUNT(*) FROM local_fuzz_escrow_pending_delivery WHERE operation_id=?)+(SELECT COUNT(*) FROM local_fuzz_escrow_projections WHERE operation_id=?)`, campaign, operationID, operationID).Scan(&n); err != nil {
 		return err
 	}
 	if n != 0 {

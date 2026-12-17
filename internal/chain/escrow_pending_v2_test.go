@@ -15,23 +15,23 @@ func TestEscrowPendingOwnershipBeforeCampaign(t *testing.T) {
 	ctx := context.Background()
 	b := escrowv2.Body{OperationID: "pending-op", Open: escrowV2TermsFromLegacy(reservationTestBody("pending-campaign", owner))}
 	before := escrowV2CanonicalSnapshot(t, svc)
-	if _, err := svc.admitEscrowPendingV2(ctx, "HMC-2222222222222222", b); !errors.Is(err, errEscrowPendingOwner) {
+	if _, err := svc.admitEscrowPendingV2(ctx, "HMC-2222222222222222", b, testEscrowPendingWork(b.Open.CampaignID)); !errors.Is(err, errEscrowPendingOwner) {
 		t.Fatalf("foreign admission: %v", err)
 	}
-	first, err := svc.admitEscrowPendingV2(ctx, owner, b)
+	first, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.State != "unqueued" || first.BodyHash == "" {
 		t.Fatalf("status: %+v", first)
 	}
-	retry, err := svc.admitEscrowPendingV2(ctx, owner, b)
+	retry, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID))
 	if err != nil || retry != first {
 		t.Fatalf("retry: %+v %v", retry, err)
 	}
 	changed := b
 	changed.Open.EscrowSplit = "40_60"
-	if _, err := svc.admitEscrowPendingV2(ctx, owner, changed); !errors.Is(err, errEscrowIntentConflict) {
+	if _, err := svc.admitEscrowPendingV2(ctx, owner, changed, testEscrowPendingWork(b.Open.CampaignID)); !errors.Is(err, errEscrowIntentConflict) {
 		t.Fatalf("changed retry: %v", err)
 	}
 	if err := svc.cancelUnqueuedEscrowPendingV2(ctx, "HMC-2222222222222222", b.OperationID); !errors.Is(err, errEscrowPendingOwner) {
@@ -50,7 +50,7 @@ func TestEscrowPendingOwnershipBeforeCampaign(t *testing.T) {
 	if err := svc.cancelUnqueuedEscrowPendingV2(ctx, owner, b.OperationID); err != nil {
 		t.Fatal(err)
 	}
-	retry, err = svc.admitEscrowPendingV2(ctx, owner, b)
+	retry, err = svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID))
 	if err != nil || retry.State != "cancelled" {
 		t.Fatalf("cancelled retry: %+v %v", retry, err)
 	}
@@ -70,7 +70,7 @@ func TestEscrowPendingAtomicOwnerInsert(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := escrowv2.Body{OperationID: "atomic-op", Open: escrowV2TermsFromLegacy(reservationTestBody("atomic", owner))}
-	if _, err := svc.admitEscrowPendingV2(context.Background(), owner, b); err == nil {
+	if _, err := svc.admitEscrowPendingV2(context.Background(), owner, b, testEscrowPendingWork(b.Open.CampaignID)); err == nil {
 		t.Fatal("injected failure hidden")
 	}
 	for _, table := range []string{"local_fuzz_escrow_intents", "local_fuzz_escrow_pending_owners", "local_fuzz_escrow_reservations"} {
@@ -86,7 +86,7 @@ func TestEscrowPendingCancelCannotReleaseIncluded(t *testing.T) {
 	svc, db := openChainDB(t, "pending-included.db", owner)
 	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
 	b := escrowv2.Body{OperationID: "included-op", Open: escrowV2TermsFromLegacy(reservationTestBody("included", owner))}
-	if _, err := svc.admitEscrowPendingV2(context.Background(), owner, b); err != nil {
+	if _, err := svc.admitEscrowPendingV2(context.Background(), owner, b, testEscrowPendingWork(b.Open.CampaignID)); err != nil {
 		t.Fatal(err)
 	}
 	if got := runEscrowV2Kernel(t, svc, 5, b); got.Outcome != "accepted" {
@@ -107,7 +107,7 @@ func TestEscrowPendingCancelFailureRollsBack(t *testing.T) {
 	setAccountUnits(t, db, owner, 10*UnitsPerHMC)
 	ctx := context.Background()
 	b := escrowv2.Body{OperationID: "cancel-atomic", Open: escrowV2TermsFromLegacy(reservationTestBody("cancel-atomic", owner))}
-	if _, err := svc.admitEscrowPendingV2(ctx, owner, b); err != nil {
+	if _, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`CREATE TRIGGER fail_release BEFORE DELETE ON local_fuzz_escrow_reservations BEGIN SELECT RAISE(ABORT,'injected release failure'); END`); err != nil {
@@ -140,7 +140,7 @@ func TestEscrowPendingCancelRespectsCampaignReceiptTombstone(t *testing.T) {
 	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
 	ctx := context.Background()
 	b := escrowv2.Body{OperationID: "pending-a", Open: escrowV2TermsFromLegacy(reservationTestBody("same-campaign", owner))}
-	if _, err := svc.admitEscrowPendingV2(ctx, owner, b); err != nil {
+	if _, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID)); err != nil {
 		t.Fatal(err)
 	}
 	accepted := b
@@ -172,7 +172,7 @@ func TestEscrowPendingFencesOwnerlessHelpers(t *testing.T) {
 	ctx := context.Background()
 	legacy := reservationTestBody("owner-bound", owner)
 	b := escrowv2.Body{OperationID: "owner-bound-op", Open: escrowV2TermsFromLegacy(legacy)}
-	first, err := svc.admitEscrowPendingV2(ctx, owner, b)
+	first, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestEscrowPendingFencesOwnerlessHelpers(t *testing.T) {
 	if err := svc.cancelFuzzEscrowIntent(ctx, legacy.CampaignID); !errors.Is(err, errEscrowIntentConflict) {
 		t.Fatalf("ownerless cancel: %v", err)
 	}
-	retry, err := svc.admitEscrowPendingV2(ctx, owner, b)
+	retry, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID))
 	if err != nil || retry != first {
 		t.Fatalf("retry changed: %+v %v", retry, err)
 	}
@@ -194,7 +194,7 @@ func TestEscrowPendingFencesOwnerlessHelpers(t *testing.T) {
 	if _, err := svc.reserveFuzzEscrowIntent(ctx, old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.admitEscrowPendingV2(ctx, owner, escrowv2.Body{OperationID: "adopt-old", Open: escrowV2TermsFromLegacy(old)}); !errors.Is(err, errEscrowIntentConflict) {
+	if _, err := svc.admitEscrowPendingV2(ctx, owner, escrowv2.Body{OperationID: "adopt-old", Open: escrowV2TermsFromLegacy(old)}, testEscrowPendingWork(b.Open.CampaignID)); !errors.Is(err, errEscrowIntentConflict) {
 		t.Fatalf("silent legacy adoption: %v", err)
 	}
 	if err := svc.cancelFuzzEscrowIntent(ctx, old.CampaignID); err != nil {

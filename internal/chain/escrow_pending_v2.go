@@ -17,16 +17,20 @@ type escrowPendingStatus struct {
 	OperationID string
 	CampaignID  string
 	BodyHash    string
-	State       string // unqueued, queued, selected or cancelled; never a spendable escrow
+	State       string // unqueued, queued, selected, cancelled, accepted_pending_projection, projected or rejected; never a spendable escrow
 }
 
-func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner string, b escrowv2.Body) (escrowPendingStatus, error) {
+func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner string, b escrowv2.Body, work escrowPendingWorkV2) (escrowPendingStatus, error) {
 	out := escrowPendingStatus{OperationID: b.OperationID, CampaignID: b.Open.CampaignID, State: "unqueued"}
 	if err := b.ValidateTerms(); err != nil {
 		return out, err
 	}
 	if code := escrowV2TermsCode(b.Open); code != "" {
 		return out, errors.New("chain: " + code)
+	}
+	configRaw, configHash, err := work.seal()
+	if err != nil {
+		return out, err
 	}
 	owner := b.Open.DebitAddress
 	if b.Open.PayerAddress != "" {
@@ -60,6 +64,13 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 		if oldHash != out.BodyHash || oldCampaign != b.Open.CampaignID || oldBody != string(raw) {
 			return out, errEscrowIntentConflict
 		}
+		var storedHash, storedJSON, storedOwner, storedCampaign string
+		if err := tx.QueryRowContext(ctx, `SELECT config_hash,config_json,owner_address,campaign_id FROM local_fuzz_escrow_pending_configs WHERE operation_id=?`, b.OperationID).Scan(&storedHash, &storedJSON, &storedOwner, &storedCampaign); err != nil {
+			return out, err
+		}
+		if storedHash != configHash || storedJSON != string(configRaw) || storedOwner != authenticatedOwner || storedCampaign != b.Open.CampaignID {
+			return out, errEscrowIntentConflict
+		}
 		out.State, err = escrowPendingDeliveryState(ctx, tx, b.OperationID, state)
 		if err != nil {
 			return out, err
@@ -70,7 +81,7 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 		return out, err
 	}
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?)+(SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE operation_id=? OR (campaign_id=? AND outcome='accepted'))`, b.Open.CampaignID, b.OperationID, b.Open.CampaignID).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?)+(SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE operation_id=? OR (campaign_id=? AND outcome='accepted'))+(SELECT COUNT(*) FROM local_fuzz_escrow_pending_configs WHERE campaign_id=?)+(SELECT COUNT(*) FROM local_fuzz_escrow_projections WHERE campaign_id=?)`, b.Open.CampaignID, b.OperationID, b.Open.CampaignID, b.Open.CampaignID, b.Open.CampaignID).Scan(&n); err != nil {
 		return out, err
 	}
 	if n != 0 {
@@ -110,6 +121,9 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 		return out, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_pending_owners(operation_id,campaign_id,owner_address,body_hash,body_json,state) VALUES(?,?,?,?,?,'unqueued')`, b.OperationID, b.Open.CampaignID, authenticatedOwner, out.BodyHash, string(raw)); err != nil {
+		return out, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_pending_configs(operation_id,campaign_id,owner_address,config_hash,config_json) VALUES(?,?,?,?,?)`, b.OperationID, b.Open.CampaignID, authenticatedOwner, configHash, string(configRaw)); err != nil {
 		return out, err
 	}
 	for _, r := range resources {
@@ -171,6 +185,8 @@ func (s *Service) cancelEscrowPendingV2(ctx context.Context, authenticatedOwner,
 		return errEscrowIntentTerminal
 	}
 	// A queued row left behind would still be offered to the producer.
+	// Keep the sealed config as an identity tombstone; only reservations and the
+	// delivery row are released. A later admit must still present the same bytes.
 	for _, step := range []struct{ q, key string }{
 		{`DELETE FROM local_fuzz_escrow_pending_delivery WHERE operation_id=?`, operationID},
 		{`UPDATE local_fuzz_escrow_pending_owners SET state='cancelled' WHERE operation_id=?`, operationID},
