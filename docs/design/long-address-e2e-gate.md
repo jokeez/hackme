@@ -8,12 +8,22 @@ Progress:
 - **Orders:** closed in hackme #260 (prepaid, owner proof v1/v2, pool-escrow
   claim identity, full-hash bind). Pool coordinator→campaign E2E is still out of
   that PR’s scope.
-- **Exchange API:** same-account matrix in hackme-exchange-api #23
-  (`AccountIdentity`, EnsureAccount collapse, login→credit→place/cancel→withdraw).
-- **Wallet / desk:** HackMe exchange-login bridge prefers long challenge + accepts
-  16|64 in the signed message; demo lab/desk Connect uses long for auth while
-  keeping legacy as the account key. Gate not closed until CI merges + read-only
-  compatibility audit of live accounts.
+- **Exchange API:**
+  - Same-account matrix in #23 (login→credit→place/cancel→withdraw; forged long
+    login refused via full-hash bind).
+  - Read-only account-split audit script in #24
+    (`scripts/audit_hmc_address_compat.go`).
+  - P0 fail-closed in #25: admin credit/debit/hold/transfer and `EnsureAccount`
+    refuse raw long forms (no `AccountIdentity` forge onto a victim); fee sweep
+    accepts long HMC destinations via `NormalizeDestination`.
+  - Auth challenge embeds the requested long form in-message (#26) while session
+    account stays legacy-16.
+- **Wallet / desk:** HackMe #261 exchange-login bridge prefers long challenge +
+  accepts 16|64 in the signed message. Demo #20 Connect auth uses long; #21
+  withdraw self-check uses `accountIdentityHmc` (not `slice(0,20)`).
+- **Still open before gate close:** run the read-only audit against live/staging
+  exchange DBs; confirm no long-form account rows or prefix splits; any findings
+  get focused fix PRs (no auto-merge of balances).
 
 ## Why this is not “already done”
 
