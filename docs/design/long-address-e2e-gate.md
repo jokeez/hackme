@@ -3,9 +3,17 @@
 Status: **required before claiming escrow/orders v2 migration complete**. Not
 implemented as a single patch with escrow-kind registration. Separate PRs only.
 
-Progress: **orders half closed** (prepaid normalize, fund confirm, owner proof
-v1/v2, pool-escrow claim identity, full-hash `PubKeyOwnsAddress`). Exchange +
-compatibility rollout still open.
+Progress:
+
+- **Orders:** closed in hackme #260 (prepaid, owner proof v1/v2, pool-escrow
+  claim identity, full-hash bind). Pool coordinator→campaign E2E is still out of
+  that PR’s scope.
+- **Exchange API:** same-account matrix in hackme-exchange-api #23
+  (`AccountIdentity`, EnsureAccount collapse, login→credit→place/cancel→withdraw).
+- **Wallet / desk:** HackMe exchange-login bridge prefers long challenge + accepts
+  16|64 in the signed message; demo lab/desk Connect uses long for auth while
+  keeping legacy as the account key. Gate not closed until CI merges + read-only
+  compatibility audit of live accounts.
 
 ## Why this is not “already done”
 

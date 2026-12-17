@@ -77,17 +77,17 @@ func (s *exchangeSync) httpClient() *http.Client {
 
 // login signs a challenge with the wallet key and opens a read-only session.
 func (s *exchangeSync) login(ctx context.Context, a *app) error {
-	addr := a.signer.Address()
-	ch, err := fetchExchangeChallengeWith(ctx, s.httpClient(), addr)
+	legacy, long := a.signer.Address(), a.signer.LongAddress()
+	ch, err := fetchExchangeChallengeWith(ctx, s.httpClient(), long)
 	if err != nil {
 		return err
 	}
 	m := exchangeLoginMsgRE.FindStringSubmatch(ch.Message)
-	if m == nil || m[1] != strings.ToLower(ch.ChallengeID) || m[2] != addr {
+	if m == nil || m[1] != strings.ToLower(ch.ChallengeID) || !exchangeLoginOwnsAddr(legacy, long, m[2]) {
 		return errors.New("unexpected login message from exchange — not signed")
 	}
 	body, _ := json.Marshal(map[string]string{
-		"challenge_id": m[1], "address": addr, "pubkey_ed25519": a.signer.PublicKeyHex(),
+		"challenge_id": m[1], "address": m[2], "pubkey_ed25519": a.signer.PublicKeyHex(),
 		"sig_ed25519": a.signer.SignHex([]byte(ch.Message)), "via": "hackme_wallet", "scope": "read",
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeLoginAPIBase+"/auth/verify", bytes.NewReader(body))

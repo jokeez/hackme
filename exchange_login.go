@@ -34,7 +34,13 @@ var (
 	exchangeLoginReturnURL = "https://exchange.hackme.tech/"
 )
 
-var exchangeLoginMsgRE = regexp.MustCompile(`^hackme-exchange-auth\|v1\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\|(HMC-[0-9a-f]{16})\|[0-9a-f]{32}$`)
+// Challenge message may carry legacy-16 or long-64; both must be this wallet's address.
+var exchangeLoginMsgRE = regexp.MustCompile(`^hackme-exchange-auth\|v1\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\|(HMC-[0-9a-f]{16}|HMC-[0-9a-f]{64})\|[0-9a-f]{32}$`)
+
+func exchangeLoginOwnsAddr(legacy, long, addr string) bool {
+	addr = strings.TrimSpace(addr)
+	return addr != "" && (addr == legacy || addr == long)
+}
 
 func exchangeLoginGate(w http.ResponseWriter, r *http.Request) bool {
 	if !envBool("HACKME_DESKTOP_MODE", false) || !requestFromLoopback(r) || !requestHostIsLoopbackLiteral(r) {
@@ -60,9 +66,10 @@ func (a *app) handleExchangeLoginPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "wallet not ready", http.StatusServiceUnavailable)
 		return
 	}
-	addr := html.EscapeString(a.signer.Address())
+	long := html.EscapeString(a.signer.LongAddress())
+	short := html.EscapeString(a.signer.Address())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, exchangeLoginPageHTML, addr, addr)
+	_, _ = fmt.Fprintf(w, exchangeLoginPageHTML, long, short, long)
 }
 
 type exchangeChallenge struct {
@@ -92,21 +99,25 @@ func (a *app) handleExchangeLoginApprove(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "too many login approvals", nil)
 		return
 	}
-	addr := a.signer.Address()
+	legacy, long := a.signer.Address(), a.signer.LongAddress()
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	ch, err := fetchExchangeChallenge(ctx, addr)
+	// Prefer long for the challenge request; exchange account identity stays legacy-16.
+	ch, err := fetchExchangeChallenge(ctx, long)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "exchange_unreachable", "could not reach the exchange — check your connection and try again", nil)
 		return
 	}
 	m := exchangeLoginMsgRE.FindStringSubmatch(ch.Message)
-	if m == nil || m[1] != strings.ToLower(ch.ChallengeID) || m[2] != addr || !strings.EqualFold(ch.Address, addr) {
+	if m == nil || m[1] != strings.ToLower(ch.ChallengeID) ||
+		!exchangeLoginOwnsAddr(legacy, long, m[2]) ||
+		!exchangeLoginOwnsAddr(legacy, long, ch.Address) {
 		writeAPIError(w, http.StatusBadGateway, "unexpected_challenge", "the exchange returned an unexpected login message — not signed", nil)
 		return
 	}
 	sig := a.signer.SignHex([]byte(ch.Message))
-	frag := strings.Join([]string{"v1", m[1], addr, a.signer.PublicKeyHex(), sig}, ".")
+	// Fragment carries the message address form (usually legacy) so verify matches the challenge.
+	frag := strings.Join([]string{"v1", m[1], m[2], a.signer.PublicKeyHex(), sig}, ".")
 	writeJSON(w, map[string]any{"ok": true, "redirect": exchangeLoginReturnURL + "#hm-login=" + frag})
 }
 
@@ -149,6 +160,7 @@ button{flex:1;padding:11px;border-radius:9px;border:0;font-weight:600;cursor:poi
 <h1>Log in to exchange.hackme.tech?</h1>
 <p>The exchange will open as your HackMe wallet:</p>
 <p class="addr">%s</p>
+<p class="warn" style="opacity:.85">Legacy form (same key): %s</p>
 <p class="warn">Only approve if you just pressed "Sign in with HackMe" on exchange.hackme.tech. This logs you in; it cannot move coins, and exchange withdrawals still need your 2FA code.</p>
 <div class="row"><button id="no" type="button">Cancel</button><button id="ok" type="button">Log in</button></div>
 <p id="msg" role="status"></p></div>
