@@ -235,3 +235,41 @@ receipt still matches operation, campaign, body hash, outcome and height. An
 orphan journal fails closed, including when reporting an admission retry. The
 journal INSERT must affect exactly one row before commit; a trigger that silently
 ignores it rolls back the entire release rather than losing the idempotency marker.
+
+## Accepted prepaid/campaign projection (stage 4 completion, still inert)
+
+Schema v24 adds two main-store-only tables:
+
+- `local_fuzz_escrow_pending_configs` — sealed work payload (`campaign_type`,
+  title, target, task id, compact config object) bound atomically with pending
+  admission. The economic `escrowv2` body still has no harness/routing fields; the
+  hub must not reconstruct them from a later catalog.
+- `local_fuzz_escrow_projections` — durable marker for one accepted operation
+  (`body_hash`, `config_hash`, inclusion height, `prepaid_debited`).
+
+`admitEscrowPendingV2` now requires the sealed work bytes. A retry must present
+the same body and the same config hash/JSON. Cancellation and rejected
+reconciliation keep the sealed config as an identity tombstone while releasing
+reservations; a later admit of the same operation still has to present those
+bytes.
+
+`projectEscrowAcceptedV2` is the atomic local projection. It requires journal
+state `accepted_pending_projection`, a matching accepted receipt, retained
+reservations, the sealed config, and an existing canonical
+`fuzz_campaign_escrow` row from the open kernel. In one transaction it:
+
+1. debits `orders_prepaid` by `DebitUnits` when a prepaid reservation exists
+   (exactly once; short claims fail closed and change nothing);
+2. inserts `fuzz_campaigns` with status `awaiting_launch` and the sealed
+   config_json — runners and pool sync only select `planned`/`running`, so this
+   is not launchable via the old create/register paths;
+3. inserts the projection marker;
+4. deletes the delivery row and all reservations.
+
+It never moves canonical HMC/SUP. Idempotent retries verify the launch-locked
+campaign, marker and released resources. Delivery/admit status reports
+`projected` only while the marker still joins the journal, receipt and sealed
+config.
+
+Still not implemented: dispatch outbox, producer/HTTP callers, unlocking
+`awaiting_launch` into runnable work, or any activation of the v2 kind.

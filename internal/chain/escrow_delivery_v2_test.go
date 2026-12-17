@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -10,10 +11,19 @@ import (
 	"hackme/api/escrowv2"
 )
 
+func testEscrowPendingWork(title string) escrowPendingWorkV2 {
+	return escrowPendingWorkV2{
+		CampaignType: "property",
+		Title:        title,
+		TargetRef:    "target/unit",
+		Config:       json.RawMessage(`{"auto_runner":"0","harness":"unit"}`),
+	}
+}
+
 func admitDeliveryTestBody(t *testing.T, svc *Service, owner, op, campaign string) escrowv2.Body {
 	t.Helper()
 	b := escrowv2.Body{OperationID: op, Open: escrowV2TermsFromLegacy(reservationTestBody(campaign, owner))}
-	if _, err := svc.admitEscrowPendingV2(context.Background(), owner, b); err != nil {
+	if _, err := svc.admitEscrowPendingV2(context.Background(), owner, b, testEscrowPendingWork(campaign)); err != nil {
 		t.Fatal(err)
 	}
 	return b
@@ -67,7 +77,7 @@ func TestEscrowDeliveryQueueThenCancelReleasesOnlyReservation(t *testing.T) {
 	if again, err := svc.queueEscrowPendingV2(ctx, owner, b.OperationID); err != nil || again != st {
 		t.Fatalf("queue retry: %+v %v", again, err)
 	}
-	if retry, err := svc.admitEscrowPendingV2(ctx, owner, b); err != nil || retry.State != "queued" {
+	if retry, err := svc.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID)); err != nil || retry.State != "queued" {
 		t.Fatalf("admit retry must report queued: %+v %v", retry, err)
 	}
 	if economyPoolCount(t, db) != 0 {
@@ -163,7 +173,7 @@ func TestEscrowDeliverySelectionIsDurableAndBlocksCancel(t *testing.T) {
 	if st, err := restarted.queueEscrowPendingV2(ctx, owner, b.OperationID); err != nil || st.State != "selected" {
 		t.Fatalf("queue on selected must not downgrade: %+v %v", st, err)
 	}
-	if retry, err := restarted.admitEscrowPendingV2(ctx, owner, b); err != nil || retry.State != "selected" {
+	if retry, err := restarted.admitEscrowPendingV2(ctx, owner, b, testEscrowPendingWork(b.Open.CampaignID)); err != nil || retry.State != "selected" {
 		t.Fatalf("admit retry must report selected: %+v %v", retry, err)
 	}
 }

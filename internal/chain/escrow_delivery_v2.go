@@ -17,6 +17,16 @@ func escrowPendingDeliveryState(ctx context.Context, tx *sql.Tx, operationID, ad
 	if admissionState != "unqueued" {
 		return admissionState, nil
 	}
+	var projected int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_fuzz_escrow_projections p JOIN local_fuzz_escrow_reconciliation j ON j.operation_id=p.operation_id AND j.body_hash=p.body_hash AND j.block_index=p.block_index AND j.state='accepted_pending_projection' JOIN fuzz_escrow_open_receipts r ON r.operation_id=p.operation_id AND r.body_hash=p.body_hash AND r.outcome='accepted' AND r.block_index=p.block_index JOIN local_fuzz_escrow_pending_configs c ON c.operation_id=p.operation_id AND c.config_hash=p.config_hash AND c.campaign_id=p.campaign_id WHERE p.operation_id=?`, operationID).Scan(&projected); err != nil {
+		return "", err
+	}
+	if projected == 1 {
+		return "projected", nil
+	}
+	if projected != 0 {
+		return "", errEscrowIntentConflict
+	}
 	var state string
 	err := tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_reconciliation WHERE operation_id=?`, operationID).Scan(&state)
 	if err == nil {
