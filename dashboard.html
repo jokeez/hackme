@@ -10670,14 +10670,14 @@
 			}
 			return { ok: true, kind: 'wallet' };
 		}
-		/** Same-key address forms for lookup (long → also legacy prefix). */
+		/** Lookup forms for the exact query only — never alias long→short without a pubkey bind
+		 * (forged HMC-<victim16><junk> must not show the victim's pool card). */
 		function hmcAddressLookupForms(raw) {
 			const a = String(raw || '').trim().toLowerCase();
 			if (!a.startsWith('hmc-')) return [];
 			const norm = 'HMC-' + a.slice(4);
-			const out = [norm];
-			if (/^HMC-[0-9a-f]{64}$/.test(norm)) out.push('HMC-' + norm.slice(4, 20));
-			return out;
+			if (/^HMC-[0-9a-f]{16}$/.test(norm) || /^HMC-[0-9a-f]{64}$/.test(norm)) return [norm];
+			return [];
 		}
 		function hmcAddressMatchesQuery(addr, queryRaw) {
 			const forms = hmcAddressLookupForms(queryRaw);
@@ -10878,9 +10878,6 @@
 							{ k: 'Attempts', v: fmtUInt(st.accepted_attempts || 0) }
 						);
 					});
-					if (form !== queryRaw && /^HMC-[0-9a-f]{64}$/i.test(queryRaw)) {
-						rows.push({ k: 'Note', v: 'Pool maps the legacy short form of this long address (same key; separate chain balances).' });
-					}
 					renderMinerLookupCard(rows, { explorerAddr: form });
 					poolMatched = true;
 					break;
