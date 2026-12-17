@@ -47,9 +47,28 @@ func escrowPendingDeliveryState(ctx context.Context, tx *sql.Tx, operationID, ad
 	if projected != 0 {
 		return "", errEscrowIntentConflict
 	}
-	var state string
-	err = tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_reconciliation WHERE operation_id=?`, operationID).Scan(&state)
+	var state, outcome string
+	err = tx.QueryRowContext(ctx, `SELECT state,outcome FROM local_fuzz_escrow_reconciliation WHERE operation_id=?`, operationID).Scan(&state, &outcome)
 	if err == nil {
+		if state == "omitted" && outcome == "omitted" {
+			// Explicit omission has no receipt by construction; require the
+			// terminal release invariants instead of a receipt join.
+			var campaign string
+			if err := tx.QueryRowContext(ctx, `SELECT campaign_id FROM local_fuzz_escrow_pending_owners WHERE operation_id=?`, operationID).Scan(&campaign); err != nil {
+				return "", err
+			}
+			if err := verifyEscrowRejectedRelease(ctx, tx, operationID, campaign); err != nil {
+				return "", err
+			}
+			var receipts int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE operation_id=?`, operationID).Scan(&receipts); err != nil || receipts != 0 {
+				if err != nil {
+					return "", err
+				}
+				return "", errEscrowIntentConflict
+			}
+			return "omitted", nil
+		}
 		var matching int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_fuzz_escrow_reconciliation j JOIN fuzz_escrow_open_receipts r ON r.operation_id=j.operation_id AND r.body_hash=j.body_hash AND r.outcome=j.outcome AND r.block_index=j.block_index JOIN local_fuzz_escrow_pending_owners o ON o.operation_id=j.operation_id AND o.body_hash=r.body_hash AND o.campaign_id=r.campaign_id WHERE j.operation_id=?`, operationID).Scan(&matching); err != nil {
 			return "", err

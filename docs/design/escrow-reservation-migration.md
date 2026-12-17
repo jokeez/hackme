@@ -290,8 +290,8 @@ operation with a stable `dispatch_key` (hash of operation/campaign/body), status
 - Delivery/admit status reports `dispatch_pending` or `dispatched` while the
   outbox row still joins the projection, receipt and sealed config.
 
-Still not implemented: real coordinator send/dedup, producer/HTTP, recovery
-rehearsal, or kind activation.
+Still not implemented: real coordinator send/dedup, producer/HTTP, or kind
+activation.
 
 ## Replay harness (stage 6 component matrix, still inert)
 
@@ -314,12 +314,38 @@ Explicitly **out of this stage**: AppendPoHBlock/ImportPoHBlock with v2, byte-ca
 omission of a *registered* v2 body, same-block open+settle+close v2 (settle/close
 kinds do not exist), producer calling `selectEscrowPendingV2`, or activation.
 
+## Recovery rehearsal (stage 7 component, still inert)
+
+Schema **v26** widens `local_fuzz_escrow_reconciliation` to accept
+`state='omitted' AND outcome='omitted'` (explicit producer/import certification
+only). Upgrade rewrites older CHECK constraints and preserves existing journal
+rows.
+
+`recoverEscrowLocalV2` scans unqueued owners in operation-id order and advances
+each cursor that a matching canonical receipt can move: reconcile → project →
+enqueue. It never ACKs dispatch, never requeues, never refunds, and never
+treats a missing receipt as omission. Safe after `VACUUM INTO` restore when
+canonical receipts are already present (or have been resynced).
+
+`releaseEscrowSelectedOmissionV2(operationID, selectionKey, committedHeight)` is
+the sole release path for a selected body without a receipt. Wrong key, height
+≤0, an existing receipt, or a non-selected delivery fail closed. Idempotent on
+the same height/hash.
+
+Coverage: snapshot restore + recover to `dispatch_pending`, selected-without-
+receipt retention (no blind refund/requeue), omission release + status
+reporting without a receipt join, refusal to omit a receipted body. Kind stays
+unregistered; unsupported binary downgrade after a future new-version block is
+still not a safe rollback.
+
+Still not implemented: real coordinator send/dedup, producer/HTTP callers,
+AppendPoHBlock/ImportPoHBlock with v2, or kind activation.
+
 ## Activation gates outside the escrow kind itself
 
 Before claiming the escrow/orders v2 migration “complete” or activating the new
 kind in production:
 
-- Finish stages 6–7 here (replay harness, recovery rehearsal) after dispatch.
 - Close the separate **[long-address end-to-end gate](long-address-e2e-gate.md)**
   (orders + exchange + compatibility + full-hash tests). Do not mix that work
   into the escrow-kind registration patch.
