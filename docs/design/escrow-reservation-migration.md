@@ -290,8 +290,29 @@ operation with a stable `dispatch_key` (hash of operation/campaign/body), status
 - Delivery/admit status reports `dispatch_pending` or `dispatched` while the
   outbox row still joins the projection, receipt and sealed config.
 
-Still not implemented: real coordinator send/dedup, producer/HTTP, replay
-harness, recovery rehearsal, or kind activation.
+Still not implemented: real coordinator send/dedup, producer/HTTP, recovery
+rehearsal, or kind activation.
+
+## Replay harness (stage 6 component matrix, still inert)
+
+`escrow_v2_replay_harness_test.go` stitches hub/witness stores with divergent
+local prepaid/wallet mirrors and compares **account roots plus** sorted
+`fuzz_campaign_escrow` / `fuzz_escrow_open_receipts` / `sup_tx_history` via
+`escrowV2CanonicalSnapshot`. Coverage:
+
+- dual-store private-kernel include + immutable receipt replay;
+- signed competing transfer draining custody, then open → `insufficient_balance`,
+  rejected reconciliation releasing only local reservations;
+- selected body omitted from component heights (empty block, no kernel) keeps
+  selection and reservations; no receipt;
+- live dispatcher still hard-fails `unknown_kind` if a v2 body is placed in a
+  committed set (regression lock);
+- projection insert fault and dispatch ACK fault roll back without canonical
+  drift; ACK token replay is idempotent.
+
+Explicitly **out of this stage**: AppendPoHBlock/ImportPoHBlock with v2, byte-cap
+omission of a *registered* v2 body, same-block open+settle+close v2 (settle/close
+kinds do not exist), producer calling `selectEscrowPendingV2`, or activation.
 
 ## Activation gates outside the escrow kind itself
 
