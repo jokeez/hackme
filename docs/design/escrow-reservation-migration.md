@@ -273,3 +273,35 @@ config.
 
 Still not implemented: dispatch outbox, producer/HTTP callers, unlocking
 `awaiting_launch` into runnable work, or any activation of the v2 kind.
+
+## Dispatch outbox (stage 5 storage increment, still inert)
+
+Schema v25 adds `local_fuzz_escrow_dispatch_outbox`: one row per projected
+operation with a stable `dispatch_key` (hash of operation/campaign/body), status
+`pending` or `acked`, and an ACK token (1–128 bytes) once acknowledged.
+
+- `enqueueEscrowDispatchV2` requires a successful projection. It inserts a
+  `pending` row and leaves the campaign at `awaiting_launch`. Retries are
+  idempotent. No coordinator HTTP is called.
+- `ackEscrowDispatchV2` records a durable external ACK. The same token may be
+  replayed after a crash; a different token fails closed. Only on ACK does the
+  campaign flip `awaiting_launch` → `planned` (still not selected by runners from
+  this package; sealed `auto_runner` remains `"0"` in tests).
+- Delivery/admit status reports `dispatch_pending` or `dispatched` while the
+  outbox row still joins the projection, receipt and sealed config.
+
+Still not implemented: real coordinator send/dedup, producer/HTTP, replay
+harness, recovery rehearsal, or kind activation.
+
+## Activation gates outside the escrow kind itself
+
+Before claiming the escrow/orders v2 migration “complete” or activating the new
+kind in production:
+
+- Finish stages 6–7 here (replay harness, recovery rehearsal) after dispatch.
+- Close the separate **[long-address end-to-end gate](long-address-e2e-gate.md)**
+  (orders + exchange + compatibility + full-hash tests). Do not mix that work
+  into the escrow-kind registration patch.
+- Only then: register the kind, update hub/witness together, inventory/drain
+  legacy prebooked rows, wire HTTP/clients, then choose activation. Do not flip a
+  “v2-only” flag early.
