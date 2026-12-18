@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"hackme/internal/chain"
@@ -250,6 +251,13 @@ func TestDigCreateV2PendingIncludesAndLaunchesLocally(t *testing.T) {
 	if pendingEscrow["pending"] != true || pendingEscrow["spendable"] != false || pendingEscrow["escrow"] != nil {
 		t.Fatalf("pending escrow GET %#v", pendingEscrow)
 	}
+	var pendingCfg string
+	if err := db.QueryRow(`SELECT config_json FROM local_fuzz_escrow_pending_configs WHERE campaign_id='pending-dig-e2e'`).Scan(&pendingCfg); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(pendingCfg, "escrow_v2_report_token_hash") {
+		t.Fatalf("pending work dropped the hub report token hash: %s", pendingCfg)
+	}
 
 	appendAppPoH(t, a)
 	var status string
@@ -264,12 +272,58 @@ func TestDigCreateV2PendingIncludesAndLaunchesLocally(t *testing.T) {
 		t.Fatalf("included escrow rows %d %v", escrowRows, err)
 	}
 
+	escrowReq = httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/pending-dig-e2e/escrow", nil)
+	escrowReq.Header.Set("X-Hackme-Report-Token", token)
+	escrowRec = httptest.NewRecorder()
+	a.handleFuzzCampaigns(escrowRec, escrowReq)
+	if escrowRec.Code != http.StatusOK {
+		t.Fatalf("included escrow GET status %d body %s", escrowRec.Code, escrowRec.Body.String())
+	}
+	if err := json.Unmarshal(escrowRec.Body.Bytes(), &pendingEscrow); err != nil {
+		t.Fatal(err)
+	}
+	if pendingEscrow["escrow"] == nil {
+		t.Fatalf("included escrow GET must expose the open row for the coordinator probe: %#v", pendingEscrow)
+	}
+	campReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/pending-dig-e2e", nil)
+	campReq.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
+	campRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(campRec, campReq)
+	if campRec.Code != http.StatusOK {
+		t.Fatalf("included campaign GET status %d body %s", campRec.Code, campRec.Body.String())
+	}
+	var campResp map[string]any
+	if err := json.Unmarshal(campRec.Body.Bytes(), &campResp); err != nil {
+		t.Fatal(err)
+	}
+	if campResp["pending"] != true || campResp["spendable"] != false || campResp["escrow"] != nil {
+		t.Fatalf("included campaign GET %#v", campResp)
+	}
+
 	a.dispatchEscrowV2Once(context.Background())
 	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-dig-e2e'`).Scan(&status); err != nil {
 		t.Fatal(err)
 	}
 	if status != "running" {
 		t.Fatalf("after local dispatch status %q, want running", status)
+	}
+	var cfgJSON string
+	if err := db.QueryRow(`SELECT config_json FROM fuzz_campaigns WHERE id='pending-dig-e2e'`).Scan(&cfgJSON); err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(cfgJSON), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if asFloat64(cfg["budget_hmc_price"]) != 10 {
+		t.Fatalf("stamped price %#v", cfg["budget_hmc_price"])
+	}
+	escrow, err := a.chain.GetFuzzEscrow(context.Background(), "pending-dig-e2e")
+	if err != nil || escrow == nil {
+		t.Fatalf("escrow after launch %v", err)
+	}
+	if asFloat64(cfg["budget_hmc"]) != escrow.BudgetHMC {
+		t.Fatalf("stamped budget_hmc %#v want escrow %.8f", cfg["budget_hmc"], escrow.BudgetHMC)
 	}
 	owner, op, state, err := a.chain.EscrowPendingByCampaignV2(context.Background(), "pending-dig-e2e")
 	if err != nil {

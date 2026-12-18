@@ -323,30 +323,33 @@ func (a *app) preparePoolRegisterRequest(ctx context.Context, c fuzzAutoCampaign
 	}, nil
 }
 
-func (a *app) persistOrdersOwnerSecret(ctx context.Context, campaignID, secret string) {
+func (a *app) persistOrdersOwnerSecret(ctx context.Context, campaignID, secret string) error {
 	campaignID = strings.TrimSpace(campaignID)
 	secret = strings.TrimSpace(secret)
 	if a == nil || campaignID == "" || secret == "" {
-		return
+		return nil
 	}
 	// Prefer 0600 file outside config_json (PUB-08); keep DB wipe of any prior plaintext.
-	_ = poolsync.PersistOrdersOwnerSecret(campaignID, secret)
+	if err := poolsync.PersistOrdersOwnerSecret(campaignID, secret); err != nil {
+		return err
+	}
 	if a.db == nil {
-		return
+		return nil
 	}
 	var raw string
 	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&raw); err != nil {
-		return
+		return err
 	}
 	cfg := parseMapJSON(raw)
 	if cfg == nil {
-		return
+		return nil
 	}
 	if _, had := cfg["orders_owner_secret"]; !had {
-		return
+		return nil
 	}
 	delete(cfg, "orders_owner_secret")
-	_, _ = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(cfg), campaignID)
+	_, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(cfg), campaignID)
+	return err
 }
 
 func (a *app) poolSyncMarkOK(id string) {

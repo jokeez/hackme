@@ -157,6 +157,9 @@ func (s *Service) cancelEscrowPendingV2(ctx context.Context, authenticatedOwner,
 		return errEscrowPendingOwner
 	}
 	if state == "cancelled" {
+		if err := s.deleteEscrowSUPHoldTx(ctx, tx, campaign); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	if state != "unqueued" {
@@ -196,6 +199,9 @@ func (s *Service) cancelEscrowPendingV2(ctx context.Context, authenticatedOwner,
 		if _, err := tx.ExecContext(ctx, step.q, step.key); err != nil {
 			return err
 		}
+	}
+	if err := s.deleteEscrowSUPHoldTx(ctx, tx, campaign); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

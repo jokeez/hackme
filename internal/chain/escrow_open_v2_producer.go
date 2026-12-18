@@ -134,6 +134,12 @@ func (s *Service) afterEscrowOpenV2Commit(ctx context.Context, b *block.Block) e
 	if _, err := s.recoverEscrowLocalV2(ctx); err != nil {
 		log.Printf("escrow v2 local recovery after block %d: %v", b.Index, err)
 	}
+	if err := s.cancelTerminalEscrowV2Campaigns(ctx); err != nil {
+		log.Printf("escrow v2 terminal campaign cancel after block %d: %v", b.Index, err)
+	}
+	if err := s.MirrorWalletRowFromAccounts(ctx); err != nil {
+		log.Printf("escrow v2 wallet mirror after block %d: %v", b.Index, err)
+	}
 	// The block is already committed. Local cursor repair retries on the next
 	// block, import, dispatch tick or startup; it must not rewind chain progress.
 	return nil
@@ -161,8 +167,47 @@ func (s *Service) RecoverEscrowOpenV2(ctx context.Context) error {
 	if err := s.reconcileEscrowCommittedSelectionsV2(ctx, nextIdx); err != nil {
 		return err
 	}
-	_, err = s.recoverEscrowLocalV2(ctx)
-	return err
+	_, recoverErr := s.recoverEscrowLocalV2(ctx)
+	if err := s.cancelTerminalEscrowV2Campaigns(ctx); err != nil {
+		if recoverErr != nil {
+			return recoverErr
+		}
+		return err
+	}
+	return recoverErr
+}
+
+// cancelTerminalEscrowV2Campaigns marks Dig/Hunt rows cancelled after a v2 open
+// is rejected or omitted. Prepaid reservations are already released; leaving
+// pending_escrow would hold the drain plan and look like live work.
+func (s *Service) cancelTerminalEscrowV2Campaigns(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT o.campaign_id FROM local_fuzz_escrow_reconciliation j JOIN local_fuzz_escrow_pending_owners o ON o.operation_id=j.operation_id WHERE j.state IN ('rejected','omitted')`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var campaigns []string
+	for rows.Next() {
+		var campaign string
+		if err := rows.Scan(&campaign); err != nil {
+			return err
+		}
+		campaigns = append(campaigns, campaign)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	now := timeNowUnix()
+	for _, campaign := range campaigns {
+		if _, err := s.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status IN (?, ?)`,
+			now, campaign, escrowCampaignPendingEscrow, escrowCampaignAwaitingLaunch); err != nil {
+			return err
+		}
+		if err := s.ReleaseEscrowSUPDiscount(ctx, campaign); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reconcileEscrowCommittedSelectionsV2 resolves producer selection keys whose

@@ -23,16 +23,20 @@ func (s *Service) recoverEscrowLocalV2(ctx context.Context) (map[string]string, 
 		return nil, err
 	}
 	out := make(map[string]string, len(ops))
+	var first error
 	for _, op := range ops {
 		state, err := s.advanceEscrowLocalV2(ctx, op)
 		if err != nil {
-			return out, err
+			if first == nil {
+				first = err
+			}
+			continue
 		}
 		if state != "" {
 			out[op] = state
 		}
 	}
-	return out, nil
+	return out, first
 }
 
 func (s *Service) listEscrowRecoverCandidatesV2(ctx context.Context) ([]string, error) {
@@ -198,6 +202,9 @@ func (s *Service) releaseEscrowSelectedOmissionV2(ctx context.Context, operation
 		if _, err := tx.ExecContext(ctx, step.query, step.key); err != nil {
 			return "", err
 		}
+	}
+	if err := s.deleteEscrowSUPHoldTx(ctx, tx, campaign); err != nil {
+		return "", err
 	}
 	if err := verifyEscrowRejectedRelease(ctx, tx, operationID, campaign); err != nil {
 		return "", err

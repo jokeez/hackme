@@ -420,9 +420,16 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(out)
 		return
 	}
+	var created map[string]any
+	_ = json.Unmarshal(out, &created)
+	if created == nil {
+		created = map[string]any{}
+	}
 	escrowUnits := uint64(0)
 	if row, err := a.chain.GetFuzzEscrow(ctx, req.CampaignID); err == nil && row != nil {
 		escrowUnits = chain.HMCToUnits(row.BudgetHMC)
+	} else if pending, _ := created["pending"].(bool); pending && priceUnits > 0 {
+		escrowUnits = priceUnits
 	}
 	// Anything paid above the price is returned right away.
 	if tx.AmountUnits > priceUnits {
@@ -431,12 +438,6 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 	_, _ = a.db.ExecContext(ctx, `UPDATE orders_pool_escrow SET escrow_units=? WHERE campaign_id=?`, escrowUnits, req.CampaignID)
 	log.Printf("orders pool escrow: %s funded by %s (%s HMC, tx %s)", logsafe.ID(req.CampaignID), logsafe.ID(req.Owner),
 		strconv.FormatFloat(chain.UnitsToHMC(tx.AmountUnits), 'f', 8, 64), logsafe.ID(req.FundingTx[:16]))
-
-	var created map[string]any
-	_ = json.Unmarshal(out, &created)
-	if created == nil {
-		created = map[string]any{}
-	}
 	created["ok"] = true
 	created["owner_ref"] = req.Owner
 	created["orders_owner_secret"] = secret
@@ -511,6 +512,30 @@ func (a *app) ordersPoolRefundOnClose(ctx context.Context, campaignID string) {
 		log.Printf("orders pool escrow: refund %s HMC queued for %s (campaign closed)",
 			strconv.FormatFloat(chain.UnitsToHMC(units), 'f', 8, 64), logsafe.ID(campaignID))
 	}
+}
+
+// ordersPoolRefundRejectedV2 returns customer funding when a v2 open never booked
+// escrow and the campaign is already cancelled.
+func (a *app) ordersPoolRefundRejectedV2(ctx context.Context, campaignID string) {
+	if a.db == nil || a.chain == nil {
+		return
+	}
+	var status string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&status); err != nil {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(status), "cancelled") {
+		return
+	}
+	if row, err := a.chain.GetFuzzEscrow(ctx, campaignID); err == nil && row != nil {
+		return
+	}
+	var funded uint64
+	if err := a.db.QueryRowContext(ctx, `SELECT funded_units FROM orders_pool_escrow WHERE campaign_id=? AND closed_queued=0`, campaignID).Scan(&funded); err != nil || funded == 0 {
+		return
+	}
+	a.queueOrdersPoolRefund(ctx, campaignID, funded, "v2 open rejected")
+	_, _ = a.db.ExecContext(ctx, `UPDATE orders_pool_escrow SET closed_queued=1 WHERE campaign_id=? AND closed_queued=0`, campaignID)
 }
 
 // recoverOrphanPoolFundingRow queues a full refund when funding was recorded but no
@@ -608,6 +633,7 @@ func (a *app) ordersPoolRefundTick(ctx context.Context) {
 		rows.Close()
 		for _, id := range ids {
 			a.ordersPoolRefundOnClose(ctx, id)
+			a.ordersPoolRefundRejectedV2(ctx, id)
 		}
 	}
 	a.sweepUnclaimedPoolFunding(ctx)

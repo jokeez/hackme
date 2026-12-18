@@ -2,7 +2,10 @@ package chain
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -129,6 +132,9 @@ func TestEscrowOpenV2AppendRejectsThenReleases(t *testing.T) {
 	if _, err := svc.queueEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,created_at) VALUES(?,?,?,?,1)`, body.Open.CampaignID, "fuzz", "pending_escrow", "reject"); err != nil {
+		t.Fatal(err)
+	}
 	setAccountUnits(t, db, owner, 0)
 	blk := appendTestPoH(t, svc)
 	if !committedSetHasKind(t, blk, escrowv2.Kind) {
@@ -151,6 +157,10 @@ func TestEscrowOpenV2AppendRejectsThenReleases(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?`, body.Open.CampaignID).Scan(&escrowRows); err != nil || escrowRows != 0 {
 		t.Fatalf("reject booked escrow %d %v", escrowRows, err)
+	}
+	var campStatus string
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id=?`, body.Open.CampaignID).Scan(&campStatus); err != nil || campStatus != "cancelled" {
+		t.Fatalf("reject campaign status %q %v", campStatus, err)
 	}
 }
 
@@ -396,4 +406,80 @@ func openEscrowV2HubWitness(t *testing.T, genesisAddr string) (*Service, *sql.DB
 	}
 	t.Cleanup(func() { witnessDB.Close() })
 	return hub, hubDB, New(witnessDB), witnessDB
+}
+
+func TestEscrowOpenV2ReservationBlocksLocalTransferSubmit(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "v2-reserve-xfer.db", owner)
+	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	body := admitDeliveryTestBody(t, svc, owner, "reserve-xfer-op", "reserve-xfer-camp")
+	if blocked, err := svc.escrowReservationBlocksSpend(ctx, "hmc", owner, 20*UnitsPerHMC, 20*UnitsPerHMC); err != nil || !blocked {
+		t.Fatalf("reservation should block a full-balance spend: blocked=%v err=%v", blocked, err)
+	}
+	if err := svc.cancelUnqueuedEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if blocked, err := svc.escrowReservationBlocksSpend(ctx, "hmc", owner, 20*UnitsPerHMC, 20*UnitsPerHMC); err != nil || blocked {
+		t.Fatalf("released reservation still blocks spend: blocked=%v err=%v", blocked, err)
+	}
+}
+
+func TestEscrowOpenV2ProducerSkipsReservedTransferWithoutHidingApplyPool(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := addressFromPubKeyHex(hex.EncodeToString(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, db := openChainDB(t, "v2-reserve-producer.db", owner)
+	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	admitDeliveryTestBody(t, svc, owner, "reserve-producer-op", "reserve-producer-camp")
+	tx := signTransfer(t, TransferTx{
+		TxType: "transfer_v1", From: owner, To: "HMC-2222222222222222",
+		AmountUnits: 10 * UnitsPerHMC, FeeUnits: DefaultTransferMinFee, Nonce: 0,
+		TimestampUnix: 1_700_000_000, PubKeyEd25519: hex.EncodeToString(pub),
+	}, priv)
+	hash, err := tx.HashHex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(tx)
+	if _, err := db.Exec(`INSERT INTO tx_pool (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, received_at, status, reject_code)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'pending', '')`, hash, string(raw), tx.From, tx.To, tx.Nonce, tx.FeeUnits, tx.AmountUnits); err != nil {
+		t.Fatal(err)
+	}
+	applyPool, err := svc.loadPendingTransfers(ctx, DefaultTransferMaxBatch)
+	if err != nil || len(applyPool) != 1 {
+		t.Fatalf("apply pool hid reserved transfer: n=%d err=%v", len(applyPool), err)
+	}
+	producerPool, err := svc.loadPendingTransfersForProducer(ctx, DefaultTransferMaxBatch)
+	if err != nil || len(producerPool) != 0 {
+		t.Fatalf("producer packed reserved transfer: n=%d err=%v", len(producerPool), err)
+	}
+}
+
+func TestEscrowSUPDiscountHoldBlocksSpendUntilRelease(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "v2-sup-hold.db", owner)
+	if _, err := db.Exec(`INSERT INTO accounts (address, balance_units, balance_sup_units, next_nonce, updated_at) VALUES (?, 0, 5000, 0, 1)
+		ON CONFLICT(address) DO UPDATE SET balance_sup_units=5000`, owner); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := svc.ReserveEscrowSUPDiscount(ctx, "sup-hold-camp", owner, 4000); err != nil {
+		t.Fatal(err)
+	}
+	if blocked, err := svc.escrowReservationBlocksSpend(ctx, "sup", owner, 5000, 2000); err != nil || !blocked {
+		t.Fatalf("discount hold should block SUP spend: blocked=%v err=%v", blocked, err)
+	}
+	if err := svc.ReleaseEscrowSUPDiscount(ctx, "sup-hold-camp"); err != nil {
+		t.Fatal(err)
+	}
+	if blocked, err := svc.escrowReservationBlocksSpend(ctx, "sup", owner, 5000, 2000); err != nil || blocked {
+		t.Fatalf("released discount still blocks SUP: blocked=%v err=%v", blocked, err)
+	}
 }

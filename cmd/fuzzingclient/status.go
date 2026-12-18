@@ -111,7 +111,9 @@ func printStatusHuman(v OrderStatusView, hasToken bool) {
 	} else {
 		fmt.Fprintln(os.Stderr, "  PoH solves: n/a (pass --order for PoH %)")
 	}
-	if v.Escrow != nil {
+	if v.Escrow == nil && (v.CampaignStatus == "pending_escrow" || v.CampaignStatus == "awaiting_launch") {
+		fmt.Fprintln(os.Stderr, "  Escrow:     pending inclusion, not spendable")
+	} else if v.Escrow != nil {
 		fmt.Fprintf(os.Stderr, "  Escrow:     spent %.4f HMC (runs %.4f + bounty %.4f + crash_bonus %.4f) · locked_bounty %.4f · status=%s\n",
 			v.Escrow.SpentHMC, v.Escrow.RunsPaidHMC, v.Escrow.BountyPaidHMC, v.Escrow.CrashBonusPaidHMC, v.Escrow.LockedBountyHMC, v.Escrow.Status)
 		if v.Escrow.RefundPath != "" {
@@ -176,7 +178,16 @@ func buildOrderStatusView(base, campaignID, orderID string, pulseRaw, escrowRaw,
 	v.EtaSecEst = eta
 
 	if len(escrowRaw) > 0 {
-		if esc, err := parseEscrowSpend(escrowRaw); err == nil {
+		var pendingRoot map[string]any
+		if err := json.Unmarshal(escrowRaw, &pendingRoot); err == nil {
+			if pending, _ := pendingRoot["pending"].(bool); pending {
+				if strings.TrimSpace(v.CampaignStatus) == "" {
+					v.CampaignStatus = "pending_escrow"
+				}
+			} else if esc, err := parseEscrowSpend(escrowRaw); err == nil {
+				v.Escrow = esc
+			}
+		} else if esc, err := parseEscrowSpend(escrowRaw); err == nil {
 			v.Escrow = esc
 		}
 	}

@@ -81,13 +81,10 @@ func serviceBurnIdemTxHash(sig []byte) string {
 	return "burn-sig-" + hex.EncodeToString(sum[:16])
 }
 
-// SubmitServiceBurnV1 admits an owner-signed service burn and enqueues it for block inclusion. The
-// signature is verified at submit against the next block's chain id; the applier re-verifies.
-func (s *Service) SubmitServiceBurnV1(ctx context.Context, b ServiceBurnBody) (string, error) {
-	// The signed in-block service burn only makes sense at/above the economy activation height: that
-	// is the only place the economy pool is drained into blocks. Below it, an enqueued entry would sit
-	// pending forever, so refuse and point callers at the synchronous out-of-band burn instead (which
-	// in turn refuses at/above the height — the two paths are mutually exclusive by design).
+// VerifyServiceBurnV1 checks an owner-signed service burn without enqueueing it.
+// Escrow v2 admission uses this so a bad discount signature fails before funds
+// are reserved, while the burn itself waits until the open is included.
+func (s *Service) VerifyServiceBurnV1(ctx context.Context, b ServiceBurnBody) (string, error) {
 	if !s.serviceBurnGatedAboveHeight(ctx) {
 		return "economy_in_block_inactive", errors.New("chain: signed in-block service burn requires the economy activation height; use the synchronous burn below it")
 	}
@@ -111,6 +108,16 @@ func (s *Service) SubmitServiceBurnV1(ctx context.Context, b ServiceBurnBody) (s
 	if !ed25519.Verify(ed25519.PublicKey(pub), msg, sig) {
 		return "invalid_signature", errors.New("signature verify failed")
 	}
+	return "", nil
+}
+
+// SubmitServiceBurnV1 admits an owner-signed service burn and enqueues it for block inclusion. The
+// signature is verified at submit against the next block's chain id; the applier re-verifies.
+func (s *Service) SubmitServiceBurnV1(ctx context.Context, b ServiceBurnBody) (string, error) {
+	if code, err := s.VerifyServiceBurnV1(ctx, b); err != nil || code != "" {
+		return code, err
+	}
+	from := strings.TrimSpace(b.From)
 	b.Asset = normalizeServiceBurnAsset(b.Asset)
 	b.From = from
 	bodyJSON, err := json.Marshal(b)
@@ -122,6 +129,33 @@ func (s *Service) SubmitServiceBurnV1(ctx context.Context, b ServiceBurnBody) (s
 		return "internal_error", err
 	} else if n > maxEncodedBlockTxBytes {
 		return "entry_too_large", ErrCommittedEntryTooLarge
+	}
+	if sig, err := hex.DecodeString(strings.TrimSpace(b.SigEd25519)); err == nil {
+		idem := serviceBurnIdemTxHash(sig)
+		history := "sup_tx_history"
+		if b.Asset == ServiceBurnAssetHMS {
+			history = "hms_tx_history"
+		}
+		var seen string
+		switch err := s.db.QueryRowContext(ctx, `SELECT tx_hash FROM `+history+` WHERE tx_hash=?`, idem).Scan(&seen); {
+		case err == nil:
+			return "", nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return "internal_error", err
+		}
+	}
+	if b.Asset == ServiceBurnAssetSUP {
+		var bal uint64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address=?`, from).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "internal_error", err
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "sup", from, bal, b.AmountUnits)
+		if err != nil {
+			return "internal_error", err
+		}
+		if blocked {
+			return "insufficient_balance", errors.New("insufficient SUP balance")
+		}
 	}
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)

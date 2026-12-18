@@ -130,6 +130,12 @@ func TestServiceBurnOwnerRidesInBlock(t *testing.T) {
 	if pending != 0 {
 		t.Fatalf("economy_pool still pending = %d", pending)
 	}
+	if err := svc.ReserveEscrowSUPDiscount(ctx, "burn-replay-camp", addr, 7000); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := svc.SubmitServiceBurnV1(ctx, body); err != nil || code != "" {
+		t.Fatalf("applied burn retry: code=%q err=%v", code, err)
+	}
 }
 
 // TestServiceBurnApplier exercises applyServiceBurnV1 directly for both assets and the reject paths:

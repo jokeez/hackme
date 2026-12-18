@@ -1030,14 +1030,17 @@ func (s *Service) ReclaimExpiredLeases(ctx context.Context, now int64) (int64, e
 // Orders-publish campaigns without prepaid_attested never enqueue (Tick/sweep included).
 func (s *Service) EnsureWorkItems(ctx context.Context, campaignID string, now int64) error {
 	var budgetRuns int
-	var cfgJSON string
+	var status, cfgJSON string
 	if err := s.DB.QueryRowContext(ctx,
-		`SELECT budget_runs, config_json FROM fuzz_campaigns WHERE id=? AND status IN ('planned','running')`,
-		campaignID).Scan(&budgetRuns, &cfgJSON); err != nil {
+		`SELECT status, budget_runs, config_json FROM fuzz_campaigns WHERE id=? AND status IN ('planned','running')`,
+		campaignID).Scan(&status, &budgetRuns, &cfgJSON); err != nil {
 		return err
 	}
 	cfg := parseConfigJSON(cfgJSON)
 	if configTruthyAny(cfg, "orders_publish") && !configTruthyAny(cfg, "prepaid_attested") {
+		return nil
+	}
+	if escrowV2PlannedHold(status, cfg) {
 		return nil
 	}
 	queueDepth := 128
@@ -1464,10 +1467,11 @@ func (s *Service) claimOnePendingInCampaign(ctx context.Context, workerID, campa
 func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, campaignID string, now int64, opts ClaimOptions) (ClaimedWork, bool, error) {
 	var out ClaimedWork
 	var title, ownerRef, cfgJSON string
+	var status string
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT title, COALESCE(owner_ref,''), config_json
+		SELECT title, COALESCE(owner_ref,''), status, config_json
 		  FROM fuzz_campaigns
-		 WHERE id=? AND status IN ('planned','running')`, campaignID).Scan(&title, &ownerRef, &cfgJSON)
+		 WHERE id=? AND status IN ('planned','running')`, campaignID).Scan(&title, &ownerRef, &status, &cfgJSON)
 	if err == sql.ErrNoRows {
 		return out, false, nil
 	}
@@ -1476,6 +1480,9 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 	}
 	cfg := parseConfigJSON(cfgJSON)
 	if !poolDistributed(cfg) || IsInternalGateCampaign(campaignID, title, ownerRef, cfg) {
+		return out, false, nil
+	}
+	if escrowV2PlannedHold(status, cfg) {
 		return out, false, nil
 	}
 	if opts.SkipHunt && IsHuntCampaign(cfg) {
@@ -1567,7 +1574,7 @@ func (s *Service) runnablePoolCampaignIDsByTier(ctx context.Context, now int64) 
 
 	_ = now
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT c.id, c.title, COALESCE(c.owner_ref,''), c.config_json
+		SELECT c.id, c.title, COALESCE(c.owner_ref,''), c.status, c.config_json
 		  FROM fuzz_campaigns c
 		 WHERE c.status IN ('planned','running')
 		   AND lower(c.id) NOT LIKE '%probe%'
@@ -1581,16 +1588,19 @@ func (s *Service) runnablePoolCampaignIDsByTier(ctx context.Context, now int64) 
 	}
 	defer rows.Close()
 	type row struct {
-		id, title, owner, cfg string
+		id, title, owner, status, cfg string
 	}
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.title, &r.owner, &r.cfg); err != nil {
+		if err := rows.Scan(&r.id, &r.title, &r.owner, &r.status, &r.cfg); err != nil {
 			return nil, nil, err
 		}
 		cfg := parseConfigJSON(r.cfg)
 		if !poolDistributed(cfg) || IsInternalGateCampaign(r.id, r.title, r.owner, cfg) {
+			continue
+		}
+		if escrowV2PlannedHold(r.status, cfg) {
 			continue
 		}
 		all = append(all, r)

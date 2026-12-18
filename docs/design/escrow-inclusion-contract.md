@@ -1,6 +1,6 @@
 # Forward escrow inclusion contract — implementation boundary
 
-Status: **gated wiring present, production activation not chosen**. The booking/receipt kernel, pending admission, producer selection, committed apply, local recovery and a default-off HTTP/dispatch surface exist behind `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`. Below that height the live dispatcher still returns `unknown_kind`. Dispatch retries are bound to one coordinator key, and admission stays closed until dispatch is enabled. See the [increment status and limitations](escrow-reservation-migration.md).
+Status: **gated wiring present**. Production hub and witness run the same binary with `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=650000`; below that height the live dispatcher still returns `unknown_kind`. HTTP and dispatch stay default-off in code and are operator env flags. Dispatch retries are bound to one coordinator key, admission stays closed until dispatch is enabled, and pool register after inclusion claims the customer SKU price. See the [increment status and limitations](escrow-reservation-migration.md).
 
 ## Do not reuse historical v1 semantics
 
@@ -48,7 +48,7 @@ Restore tests must distinguish local snapshot restoration from chain recovery. A
 - Dig/Hunt/security-audit creates switch only when the next block requires v2. The gated path keeps the campaign row as `pending_escrow`, returns `pending` with `escrow: null`, and does not stamp a spendable budget or register coordinator work. Legacy `OpenFuzzEscrow` then refuses.
 - Projection adopts that pending campaign after an accepted receipt and stores the admitted inner work config. HTTP admit that never created a campaign still inserts `awaiting_launch`.
 - Cancel of a `pending_escrow` campaign releases the queued reservation. It does not push a coordinator cancel or run the legacy refund path.
-- Escrow GET on `pending_escrow` / `awaiting_launch` returns `pending` with `escrow: null`. Hunt local run stays closed until launch.
+- Escrow GET returns `pending` with `escrow: null` only while no canonical row exists. After inclusion the coordinator probe must see the open escrow row. Campaign GET stays `pending` / `spendable:false` until dispatch ACK. Hunt local run stays closed until launch.
 - `fuzz_campaigns.go:rollbackNewCampaignEscrow` and the failed-rollback retry loop remain version-aware: a pending reservation is released, not refunded through the legacy undo path.
 - Main chain and campaign/coordinator storage are separate transaction domains. The canonical receipt must be authoritative; local projection/outbox recovery must bridge them without pretending one SQL transaction commits all stores atomically.
 

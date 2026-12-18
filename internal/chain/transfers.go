@@ -293,6 +293,19 @@ func (s *Service) SubmitTransferTx(ctx context.Context, tx TransferTx) (string, 
 	if code == "" {
 		code, msg = s.checkSpendRulesNextQ(ctx, s.db, tx.From, tx.To, tx.PubKeyEd25519)
 	}
+	if code == "" {
+		var bal uint64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", "internal_error", err
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "hmc", tx.From, bal, tx.AmountUnits+tx.FeeUnits)
+		if err != nil {
+			return "", "internal_error", err
+		}
+		if blocked {
+			return "", "insufficient_balance", errors.New("insufficient balance")
+		}
+	}
 	if code != "" {
 		return "", code, errors.New(msg)
 	}
@@ -828,6 +841,47 @@ func (s *Service) loadPendingTransfers(ctx context.Context, limit int) ([]pendin
 		return out[i].receivedAt < out[j].receivedAt
 	})
 	return out, nil
+}
+
+// loadPendingTransfersForProducer drops local-reservation spends before packing a
+// committed set. Apply paths keep using the unfiltered pool so every node reaches
+// the same include/reject result from canonical balances.
+func (s *Service) loadPendingTransfersForProducer(ctx context.Context, limit int) ([]pendingTransfer, error) {
+	if limit <= 0 {
+		limit = DefaultTransferMaxBatch
+	}
+	scan := limit * 16
+	if scan < 1024 {
+		scan = 1024
+	}
+	pool, err := s.loadPendingTransfers(ctx, scan)
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]pendingTransfer, 0, len(pool))
+	blockedFrom := map[string]uint64{}
+	for _, item := range pool {
+		if minBlocked, ok := blockedFrom[item.tx.From]; ok && item.tx.Nonce >= minBlocked {
+			continue
+		}
+		var bal uint64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, item.tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "hmc", item.tx.From, bal, item.tx.AmountUnits+item.tx.FeeUnits)
+		if err != nil {
+			return nil, err
+		}
+		if blocked {
+			blockedFrom[item.tx.From] = item.tx.Nonce
+			continue
+		}
+		filtered = append(filtered, item)
+		if len(filtered) >= limit {
+			break
+		}
+	}
+	return filtered, nil
 }
 
 // hmcApplyBypassValidate is a test seam. Production leaves it false so

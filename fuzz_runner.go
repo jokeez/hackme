@@ -97,6 +97,11 @@ func (a *app) fuzzAutoRunnerTick(ctx context.Context) error {
 			return err
 		}
 		cfg := parseMapJSON(c.ConfigJSON)
+		if a.escrowV2OpenRequired(ctx) && c.BudgetRuns > 0 {
+			if esc, err := a.chain.GetFuzzEscrow(ctx, c.ID); err != nil || esc == nil || !strings.EqualFold(strings.TrimSpace(esc.Status), "open") {
+				continue
+			}
+		}
 		if v, ok := cfg["auto_runner"]; ok && !truthy(cfg["pool_fallback_local"]) {
 			if strings.EqualFold(strings.TrimSpace(toString(v)), "0") || strings.EqualFold(strings.TrimSpace(toString(v)), "false") {
 				continue

@@ -6,9 +6,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"hackme/api/escrowv2"
 	"hackme/internal/chain"
+	"hackme/internal/fuzzescrow"
 )
 
 func escrowOpenV2HTTPEnabled() bool {
@@ -87,7 +89,7 @@ func (a *app) handleFuzzEscrowV2Admit(w http.ResponseWriter, r *http.Request) {
 			"pending admission requires the v2 dispatch worker", nil)
 		return
 	}
-	owner, ok := a.requireEscrowV2Owner(w, r)
+	presented, ok := a.requireEscrowV2Owner(w, r)
 	if !ok {
 		return
 	}
@@ -112,7 +114,7 @@ func (a *app) handleFuzzEscrowV2Admit(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "trailing pending admission json", nil)
 		return
 	}
-	config, err := canonicalEscrowV2WorkConfig(req.Work.Config)
+	config, err := canonicalEscrowV2HTTPWorkConfig(req.Work.Config)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_config", "pending work config must be a JSON object", nil)
 		return
@@ -122,7 +124,16 @@ func (a *app) handleFuzzEscrowV2Admit(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_body", "pending escrow body is not canonical", nil)
 		return
 	}
-	if !a.requireEscrowV2OwnerProof(w, r, owner, bodyHash) {
+	if !a.requireEscrowV2OwnerProof(w, r, presented, bodyHash) {
+		return
+	}
+	owner := escrowV2HTTPOwner(presented, req.Body.Open.PayerAddress != "")
+	if err := a.chain.CheckEscrowOpenV2FeePolicy(r.Context(), req.Body); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "escrow_v2_fee_policy", err.Error(), nil)
+		return
+	}
+	if err := escrowV2HTTPProductFloor(req.Work.CampaignType, config, req.Body); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "budget_too_low", err.Error(), nil)
 		return
 	}
 	if _, err := a.chain.AdmitEscrowPendingV2(r.Context(), owner, req.Body, chain.EscrowPendingWorkV2{
@@ -137,6 +148,7 @@ func (a *app) handleFuzzEscrowV2Admit(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := a.chain.QueueEscrowPendingV2(r.Context(), owner, req.Body.OperationID)
 	if err != nil {
+		_ = a.chain.CancelEscrowPendingV2(r.Context(), owner, req.Body.OperationID)
 		writeEscrowV2PendingError(w, err)
 		return
 	}
@@ -150,11 +162,16 @@ func (a *app) handleFuzzEscrowV2PendingOp(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	owner, ok := a.requireEscrowV2Owner(w, r)
+	presented, ok := a.requireEscrowV2Owner(w, r)
 	if !ok {
 		return
 	}
-	if !a.requireEscrowV2OwnerProof(w, r, owner, "") {
+	if !a.requireEscrowV2OwnerProof(w, r, presented, "") {
+		return
+	}
+	owner, err := a.escrowV2PendingOwner(r, presented, op)
+	if err != nil {
+		writeEscrowV2PendingError(w, err)
 		return
 	}
 	switch {
@@ -174,6 +191,9 @@ func (a *app) handleFuzzEscrowV2PendingOp(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			writeEscrowV2PendingError(w, err)
 			return
+		}
+		if a.db != nil && st.CampaignID != "" {
+			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`, timeNowUnixApp(), st.CampaignID, escrowV2CampaignPending)
 		}
 		writeEscrowV2PendingStatus(w, st)
 	default:
@@ -234,6 +254,14 @@ func writeEscrowV2PendingStatus(w http.ResponseWriter, st chain.EscrowPendingSta
 }
 
 func canonicalEscrowV2WorkConfig(raw json.RawMessage) ([]byte, error) {
+	return canonicalEscrowV2Config(raw, false)
+}
+
+func canonicalEscrowV2HTTPWorkConfig(raw json.RawMessage) ([]byte, error) {
+	return canonicalEscrowV2Config(raw, true)
+}
+
+func canonicalEscrowV2Config(raw json.RawMessage, stripHubKeys bool) ([]byte, error) {
 	if len(raw) == 0 {
 		return nil, errors.New("empty config")
 	}
@@ -241,7 +269,82 @@ func canonicalEscrowV2WorkConfig(raw json.RawMessage) ([]byte, error) {
 	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
 		return nil, errors.New("config object")
 	}
+	for _, key := range []string{"escrow_v2_dispatch_key", "escrow_v2_operation_id", "escrow_v2_body_hash", "orders_owner_secret"} {
+		delete(obj, key)
+	}
+	if stripHubKeys {
+		for _, key := range []string{"escrow_v2_poh_manifest", "escrow_v2_sup_burn", "escrow_v2_report_token_hash"} {
+			delete(obj, key)
+		}
+	}
 	return json.Marshal(obj)
+}
+
+func escrowV2HTTPOwner(presented string, prepaid bool) string {
+	presented = strings.TrimSpace(presented)
+	if !prepaid {
+		return presented
+	}
+	if owner := chain.OrdersPrepaidNormalizeAddr(presented); owner != "" {
+		return owner
+	}
+	return presented
+}
+
+func (a *app) escrowV2PendingOwner(r *http.Request, presented, op string) (string, error) {
+	if _, err := a.chain.EscrowPendingStatusV2(r.Context(), presented, op); err == nil {
+		return presented, nil
+	} else if !errors.Is(err, chain.ErrEscrowPendingOwner) {
+		return "", err
+	}
+	if normalized := chain.OrdersPrepaidNormalizeAddr(presented); normalized != "" && normalized != presented {
+		if _, err := a.chain.EscrowPendingStatusV2(r.Context(), normalized, op); err == nil {
+			return normalized, nil
+		}
+	}
+	return "", chain.ErrEscrowPendingOwner
+}
+
+func timeNowUnixApp() int64 {
+	now := time.Now().Unix()
+	if now <= 0 {
+		return 1
+	}
+	return now
+}
+
+func escrowV2HTTPProductFloor(campaignType string, config []byte, body escrowv2.Body) error {
+	price := chain.UnitsToHMC(body.Open.DebitUnits)
+	if body.Open.FeeAsset != chain.FeeAssetHMC && body.Open.FeeAsset != "HMC" {
+		price = chain.UnitsToHMC(body.Open.BudgetUnits)
+	}
+	switch strings.ToLower(strings.TrimSpace(campaignType)) {
+	case "hunt":
+		pkg := ""
+		var cfg map[string]any
+		if json.Unmarshal(config, &cfg) == nil {
+			if v, ok := cfg["hunt_package"].(string); ok {
+				pkg = v
+			} else if v, ok := cfg["package"].(string); ok {
+				pkg = v
+			}
+		}
+		if min := fuzzescrow.MinBudgetHMCForHuntPackage(pkg); price+1e-12 < min {
+			return errors.New("hunt package requires a higher customer budget")
+		}
+	case "dig", "property":
+		pkg := ""
+		var cfg map[string]any
+		if json.Unmarshal(config, &cfg) == nil {
+			if v, ok := cfg["dig_package"].(string); ok {
+				pkg = v
+			}
+		}
+		if min := fuzzescrow.MinBudgetHMCForDigPackage(pkg); price+1e-12 < min {
+			return errors.New("dig package requires a higher customer budget")
+		}
+	}
+	return nil
 }
 
 func writeEscrowV2PendingError(w http.ResponseWriter, err error) {

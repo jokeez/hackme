@@ -353,11 +353,6 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	// automatic treasury top-up is not a block transaction. Cash charged equals
 	// the escrow. The SUP burn is the discount.
 	useSUP := req.UseSUPDiscount != nil && *req.UseSUPDiscount
-	if useSUP && a.escrowV2OpenRequired(r.Context()) {
-		writeAPIError(w, http.StatusServiceUnavailable, "escrow_v2_sup_discount_deferred",
-			"SUP audit discount stays closed until the v2 open is included and a post-inclusion burn path exists", nil)
-		return
-	}
 	var supDiscountUsed float64
 	escrowBudgetHMC := budgetHMC
 	cashBudgetHMC := budgetHMC
@@ -514,6 +509,29 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	if deferredPoHManifest != nil {
 		cfgMap["escrow_v2_poh_manifest"] = deferredPoHManifest
 	}
+	if useSUP && a.escrowV2OpenRequired(r.Context()) {
+		if a.chain.EconomyInBlockActive(r.Context()) {
+			burn := chain.ServiceBurnBody{
+				Asset:         chain.ServiceBurnAssetSUP,
+				From:          payerWallet,
+				AmountUnits:   supDiscountUnits,
+				Memo:          "security_audit:" + campaignID,
+				PubKeyEd25519: strings.TrimSpace(req.SUPBurnPubKey),
+				SigEd25519:    strings.TrimSpace(req.SUPBurnSig),
+			}
+			if code, err := a.chain.VerifyServiceBurnV1(r.Context(), burn); err != nil || code != "" {
+				msg := "sup burn signature required"
+				if err != nil {
+					msg = err.Error()
+				}
+				writeAPIError(w, http.StatusBadRequest, "sup_burn_signature_required", msg, map[string]any{
+					"code": code, "amount_units": supDiscountUnits, "memo": burn.Memo,
+				})
+				return
+			}
+			cfgMap["escrow_v2_sup_burn"] = burn
+		}
+	}
 	if strings.HasPrefix(strings.ToLower(payerRef), "gate:") ||
 		strings.EqualFold(title, "pool-sync-gate") ||
 		strings.Contains(strings.ToLower(title), "pool sync") && strings.Contains(strings.ToLower(title), "gate") {
@@ -627,8 +645,8 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 		`INSERT INTO fuzz_campaigns
 		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		campaignID, "property", "running", title, "", ownerRef, orderID, "", budgetRuns, budgetSeconds,
-		cfg, "{}", reportTokenHashHex, now, now, now, 0)
+		campaignID, "property", securityAuditInitialStatus(a.escrowV2OpenRequired(r.Context())), title, "", ownerRef, orderID, "", budgetRuns, budgetSeconds,
+		cfg, "{}", reportTokenHashHex, now, now, securityAuditStartedAt(a.escrowV2OpenRequired(r.Context()), now), 0)
 	if err != nil {
 		switch sqliteErrKind(err) {
 		case "unique":
@@ -644,7 +662,11 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	// Chain-funded path: /api/orders/pool-escrow — money already on hub wallet.
 	useTenantPrepaid := hubOwner != "" && !req.poolOrderChainFunded
 	if useTenantPrepaid {
-		if fundErr := a.ensureOrdersPrepaidForBudget(r.Context(), hubOwner, escrowBudgetHMC); fundErr != nil {
+		spendNeed := escrowBudgetHMC
+		if deferredPoHManifest != nil {
+			spendNeed += rewardHMC
+		}
+		if fundErr := a.ensureOrdersPrepaidForBudget(r.Context(), hubOwner, spendNeed); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
@@ -660,7 +682,11 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 			return
 		}
 	} else {
-		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), escrowBudgetHMC); fundErr != nil {
+		spendNeed := escrowBudgetHMC
+		if deferredPoHManifest != nil {
+			spendNeed += rewardHMC
+		}
+		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), spendNeed); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
@@ -694,7 +720,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	}
 
 	supBurnStatus := ""
-	if supDiscountUsed > 0 {
+	if _, deferred := cfgMap["escrow_v2_sup_burn"]; deferred && a.escrowV2OpenRequired(r.Context()) {
+		supBurnStatus = "pending_inclusion"
+	} else if supDiscountUsed > 0 {
 		memo := "security_audit:" + campaignID
 		if a.chain.EconomyInBlockActive(r.Context()) {
 			code, burnErr := a.chain.SubmitServiceBurnV1(r.Context(), chain.ServiceBurnBody{
@@ -893,6 +921,20 @@ func readSecurityAuditWasmPath(repoRoot, rel string) ([]byte, error) {
 		return nil, fmt.Errorf("wasm_path too large (%d bytes)", len(raw))
 	}
 	return raw, nil
+}
+
+func securityAuditInitialStatus(v2 bool) string {
+	if v2 {
+		return "planned"
+	}
+	return "running"
+}
+
+func securityAuditStartedAt(v2 bool, now int64) int64 {
+	if v2 {
+		return 0
+	}
+	return now
 }
 
 func openFuzzEscrowRetrySplit(ctx context.Context, ch *chain.Service, campaignID string, budgetHMC float64, budgetRuns int, escrowSplit string) (*chain.FuzzEscrowRow, error) {
