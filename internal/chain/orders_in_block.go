@@ -427,6 +427,11 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 			return false, "malformed_body", nil
 		}
 		return s.applyFuzzEscrowReopenV1(ctx, tx, body)
+	case escrowOpenV2Kind:
+		if !EscrowOpenV2ActiveForIndex(blockIndex) {
+			return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
+		}
+		return s.applyFuzzEscrowOpenV2Committed(ctx, tx, blockIndex, blockTime, bt)
 	default:
 		return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
 	}

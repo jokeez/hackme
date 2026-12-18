@@ -73,9 +73,9 @@ func TestEscrowProjectAcceptedWalletLocksCampaign(t *testing.T) {
 	if status != escrowCampaignAwaitingLaunch {
 		t.Fatalf("status=%q", status)
 	}
-	var work escrowPendingWorkV2
-	if err := json.Unmarshal([]byte(cfg), &work); err != nil || work.Title == "" {
-		t.Fatalf("sealed config lost: %v %q", err, cfg)
+	var inner map[string]any
+	if err := json.Unmarshal([]byte(cfg), &inner); err != nil || inner["harness"] != "unit" {
+		t.Fatalf("campaign config lost: %v %q", err, cfg)
 	}
 	if escrowV2CanonicalSnapshot(t, svc) != before {
 		t.Fatal("projection changed canonical state")

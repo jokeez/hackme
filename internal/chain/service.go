@@ -916,10 +916,18 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		tier = append(tier, supTier...)
 		// At/above the economy activation height, append the economy tier (order_create, …) drained
 		// from the economy pool, ordered by tx_hash. Below it the economy tier is empty.
+		var v2 []BlockTx
 		if EconomyInBlockActiveForIndex(nextIdx) {
 			econ, err := s.economyTier(ctx)
 			if err != nil {
 				return nil, err
+			}
+			v2, err = s.escrowOpenV2ProducerTier(ctx, nextIdx, tier, econ)
+			if err != nil {
+				return nil, err
+			}
+			if len(v2) > 0 {
+				econ = orderBlockTxs(append(econ, v2...))
 			}
 			tier = append(tier, econ...)
 		}
@@ -929,6 +937,11 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		tier, err = truncateCommittedSetToBudget(tier)
 		if err != nil {
 			return nil, err
+		}
+		for _, bt := range v2 {
+			if !committedSetContains(tier, bt) {
+				return nil, fmt.Errorf("chain: selected escrow v2 dropped by block budget")
+			}
 		}
 		set, err := encodeCommittedSet(tier)
 		if err != nil {
@@ -1156,6 +1169,9 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
+	}
+	if err := s.afterEscrowOpenV2Commit(ctx, b); err != nil {
+		return b, err
 	}
 	return b, nil
 }

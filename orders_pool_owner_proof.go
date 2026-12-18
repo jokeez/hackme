@@ -71,6 +71,64 @@ func ordersPoolOwnerProofMessageV2(owner, method, path, nonce string, ts int64) 
 		owner, method, path, nonce, ts))
 }
 
+func escrowV2OwnerProofMessage(owner, method, path, nonce, bodyHash string, ts int64) []byte {
+	owner = strings.TrimSpace(owner)
+	method = strings.ToUpper(strings.TrimSpace(method))
+	path = strings.TrimSpace(path)
+	nonce = strings.ToLower(strings.TrimSpace(nonce))
+	bodyHash = strings.ToLower(strings.TrimSpace(bodyHash))
+	return []byte(fmt.Sprintf("hackme-escrow-v2-owner-v1\n%s\n%s\n%s\n%s\n%d\n%s",
+		owner, method, path, nonce, ts, bodyHash))
+}
+
+func verifyEscrowV2OwnerProof(owner, method, path, bodyHash, pubHex, sigHex, nonce string, ts int64) error {
+	owner = strings.TrimSpace(owner)
+	pubHex = strings.TrimSpace(pubHex)
+	sigHex = strings.TrimSpace(strings.ToLower(sigHex))
+	if owner == "" || pubHex == "" || sigHex == "" {
+		return fmt.Errorf("owner proof required (pubkey, sig, ts)")
+	}
+	if err := ordersProofTimeWindowOK(ts); err != nil {
+		return err
+	}
+	if err := ordersProofNonceWellFormed(nonce); err != nil {
+		return err
+	}
+	if !chain.PubKeyOwnsAddress(pubHex, owner) {
+		return fmt.Errorf("owner proof pubkey does not match X-Hackme-Orders-Owner-Ref")
+	}
+	pub, err := hex.DecodeString(pubHex)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("owner proof invalid pubkey")
+	}
+	sig, err := hex.DecodeString(sigHex)
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return fmt.Errorf("owner proof invalid signature")
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pub), escrowV2OwnerProofMessage(owner, method, path, nonce, bodyHash, ts), sig) {
+		return fmt.Errorf("owner proof bad signature")
+	}
+	return nil
+}
+
+func (a *app) signEscrowV2OwnerProof(owner, method, path, bodyHash string) (pubHex, sigHex, nonce string, ts int64, err error) {
+	if a == nil || a.signer == nil {
+		return "", "", "", 0, fmt.Errorf("node signer unavailable")
+	}
+	nonce, err = newOrdersOwnerProofNonce()
+	if err != nil {
+		return "", "", "", 0, err
+	}
+	ts = time.Now().Unix()
+	msg := escrowV2OwnerProofMessage(owner, method, path, nonce, bodyHash, ts)
+	pubHex = strings.TrimSpace(a.signer.PublicKeyHex())
+	sigHex = strings.TrimSpace(a.signer.SignHex(msg))
+	if pubHex == "" || sigHex == "" {
+		return "", "", "", 0, fmt.Errorf("owner proof sign failed")
+	}
+	return pubHex, sigHex, nonce, ts, nil
+}
+
 func (a *app) signOrdersPoolOwnerProof(owner string) (pubHex, sigHex string, ts int64, err error) {
 	if a == nil || a.signer == nil {
 		return "", "", 0, fmt.Errorf("node signer unavailable")

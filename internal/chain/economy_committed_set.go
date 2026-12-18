@@ -196,7 +196,7 @@ func (s *Service) loadPendingEconomyTxs(ctx context.Context, limit int) ([]Block
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT kind, body_json FROM economy_pool WHERE status='pending'
 		 ORDER BY CASE
-		   WHEN kind IN ('fuzz_escrow_open_v1','order_create_v1','hms_market_pay_v1','fuzz_escrow_reopen_v1') THEN 0
+		   WHEN kind IN ('fuzz_escrow_open_v1','fuzz_escrow_open_v2','order_create_v1','hms_market_pay_v1','fuzz_escrow_reopen_v1') THEN 0
 		   WHEN kind = 'fuzz_escrow_close_v1' THEN 2
 		   WHEN kind = 'fuzz_settle_v1' AND lower(COALESCE(json_extract(body_json,'$.settle_kind'),'')) IN ('finalize','close') THEN 2
 		   ELSE 1

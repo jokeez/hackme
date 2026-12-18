@@ -300,7 +300,10 @@ func (s *Service) ImportPoHBlock(ctx context.Context, b *block.Block) error {
 	if err := s.stampStateRootShadow(ctx, tx, b, false); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.afterEscrowOpenV2Commit(ctx, b)
 }
 
 func pohFieldsFromPayload(payload []byte) (nonce, eval, mod uint64, err error) {

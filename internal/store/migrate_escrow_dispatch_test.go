@@ -36,15 +36,16 @@ func TestEscrowDispatchOutboxMigration(t *testing.T) {
 		t.Fatalf("version=%d err=%v", v, err)
 	}
 	for _, q := range []string{
-		`INSERT INTO local_fuzz_escrow_dispatch_outbox VALUES('op','campaign','key','body','cfg','pending','',0,0)`,
-		`INSERT INTO local_fuzz_escrow_dispatch_outbox VALUES('op','campaign','key','body','cfg','acked','tok',1,0)`,
-		`INSERT INTO local_fuzz_escrow_dispatch_outbox VALUES('op','campaign','key','body','cfg','acked','` + strings.Repeat("x", 129) + `',1,5)`,
+		`INSERT INTO local_fuzz_escrow_dispatch_outbox(operation_id,campaign_id,dispatch_key,body_hash,config_hash,status,ack_token,created_at,acked_at) VALUES('op','campaign','key','body','cfg','pending','',0,0)`,
+		`INSERT INTO local_fuzz_escrow_dispatch_outbox(operation_id,campaign_id,dispatch_key,body_hash,config_hash,status,ack_token,created_at,acked_at) VALUES('op','campaign','key','body','cfg','acked','tok',1,0)`,
+		`INSERT INTO local_fuzz_escrow_dispatch_outbox(operation_id,campaign_id,dispatch_key,body_hash,config_hash,status,ack_token,created_at,acked_at) VALUES('op','campaign','key','body','cfg','acked','` + strings.Repeat("x", 129) + `',1,5)`,
+		`INSERT INTO local_fuzz_escrow_dispatch_outbox(operation_id,campaign_id,dispatch_key,body_hash,config_hash,status,ack_token,created_at,acked_at,launched_at) VALUES('op','campaign','key','body','cfg','pending','',5,0,9)`,
 	} {
 		if _, err := db.Exec(q); err == nil {
 			t.Fatalf("constraint accepted: %.90s", q)
 		}
 	}
-	if _, err := db.Exec(`INSERT INTO local_fuzz_escrow_dispatch_outbox VALUES('op','campaign','key','body','cfg','pending','',5,0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO local_fuzz_escrow_dispatch_outbox(operation_id,campaign_id,dispatch_key,body_hash,config_hash,status,ack_token,created_at,acked_at) VALUES('op','campaign','key','body','cfg','pending','',5,0)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE local_fuzz_escrow_dispatch_outbox SET status='acked',ack_token='tok',acked_at=9 WHERE operation_id='op'`); err != nil {

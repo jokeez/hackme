@@ -1,0 +1,262 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"hackme/api/escrowv2"
+	"hackme/internal/chain"
+)
+
+func escrowOpenV2HTTPEnabled() bool {
+	return envBool("HACKME_ESCROW_OPEN_V2_HTTP", false)
+}
+
+func (a *app) handleFuzzEscrowV2(w http.ResponseWriter, r *http.Request) {
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/fuzz/escrow/v2"), "/")
+	drainRead := r.Method == http.MethodGet && (path == "legacy-inventory" || path == "legacy-drain-plan")
+	if !drainRead && !escrowOpenV2HTTPEnabled() {
+		http.NotFound(w, r)
+		return
+	}
+	if a == nil || a.chain == nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "escrow_v2_unavailable", "chain unavailable", nil)
+		return
+	}
+	switch {
+	case path == "legacy-inventory" && r.Method == http.MethodGet:
+		// Drain rehearsal stays available while v2 client HTTP is off.
+		a.handleFuzzEscrowV2LegacyInventory(w, r)
+	case path == "legacy-drain-plan" && r.Method == http.MethodGet:
+		a.handleFuzzEscrowV2LegacyDrainPlan(w, r)
+	case path == "pending" && r.Method == http.MethodPost:
+		a.handleFuzzEscrowV2Admit(w, r)
+	case strings.HasPrefix(path, "pending/"):
+		a.handleFuzzEscrowV2PendingOp(w, r, strings.TrimPrefix(path, "pending/"))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (a *app) requireEscrowV2Owner(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if !ordersPoolPublishTokenOK(extractOrdersPoolSecret(r)) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="hackme-orders-pool"`)
+		writeAPIError(w, http.StatusUnauthorized, "auth_required", "orders publish token required", nil)
+		return "", false
+	}
+	owner := strings.TrimSpace(r.Header.Get("X-Hackme-Orders-Owner-Ref"))
+	if owner == "" || !chain.IsValidAddress(owner) {
+		writeAPIError(w, http.StatusBadRequest, "owner_ref_required",
+			"X-Hackme-Orders-Owner-Ref must be the exact HMC debit or prepaid owner", nil)
+		return "", false
+	}
+	return owner, true
+}
+
+func (a *app) requireEscrowV2OwnerProof(w http.ResponseWriter, r *http.Request, owner, bodyHash string) bool {
+	nonce := ordersPoolOwnerNonceFromRequest(r)
+	pub, sig, ts := ordersPoolOwnerProofFromRequest(r)
+	if err := verifyEscrowV2OwnerProof(owner, r.Method, r.URL.Path, bodyHash, pub, sig, nonce, ts); err != nil {
+		writeAPIError(w, http.StatusUnauthorized, "owner_proof_required", err.Error(), nil)
+		return false
+	}
+	if !a.consumeOrdersPoolProofNonce(nonce) {
+		writeAPIError(w, http.StatusUnauthorized, "owner_proof_replayed", "owner proof already used", nil)
+		return false
+	}
+	return true
+}
+
+func (a *app) handleFuzzEscrowV2Admit(w http.ResponseWriter, r *http.Request) {
+	tip, _, err := a.chain.Tip(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "escrow_v2_unavailable", "chain tip unavailable", nil)
+		return
+	}
+	next := tip + 1
+	if !chain.EscrowOpenV2ActiveForIndex(next) || !chain.EconomyInBlockActiveForIndex(next) {
+		writeAPIError(w, http.StatusServiceUnavailable, "escrow_v2_inactive",
+			"fuzz_escrow_open_v2 is not active for the next block", nil)
+		return
+	}
+	if !escrowOpenV2DispatchEnabled() {
+		writeAPIError(w, http.StatusServiceUnavailable, "escrow_v2_dispatch_required",
+			"pending admission requires the v2 dispatch worker", nil)
+		return
+	}
+	owner, ok := a.requireEscrowV2Owner(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	var req struct {
+		Body escrowv2.Body `json:"body"`
+		Work struct {
+			CampaignType string          `json:"campaign_type"`
+			Title        string          `json:"title"`
+			TargetRef    string          `json:"target_ref"`
+			TaskID       string          `json:"task_id"`
+			Config       json.RawMessage `json:"config"`
+		} `json:"work"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid pending admission json", nil)
+		return
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		writeAPIError(w, http.StatusBadRequest, "invalid_json", "trailing pending admission json", nil)
+		return
+	}
+	config, err := canonicalEscrowV2WorkConfig(req.Work.Config)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_config", "pending work config must be a JSON object", nil)
+		return
+	}
+	bodyHash, err := req.Body.Fingerprint()
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_body", "pending escrow body is not canonical", nil)
+		return
+	}
+	if !a.requireEscrowV2OwnerProof(w, r, owner, bodyHash) {
+		return
+	}
+	if _, err := a.chain.AdmitEscrowPendingV2(r.Context(), owner, req.Body, chain.EscrowPendingWorkV2{
+		CampaignType: req.Work.CampaignType,
+		Title:        req.Work.Title,
+		TargetRef:    req.Work.TargetRef,
+		TaskID:       req.Work.TaskID,
+		Config:       config,
+	}); err != nil {
+		writeEscrowV2PendingError(w, err)
+		return
+	}
+	st, err := a.chain.QueueEscrowPendingV2(r.Context(), owner, req.Body.OperationID)
+	if err != nil {
+		writeEscrowV2PendingError(w, err)
+		return
+	}
+	writeEscrowV2PendingStatus(w, st)
+}
+
+func (a *app) handleFuzzEscrowV2PendingOp(w http.ResponseWriter, r *http.Request, rest string) {
+	op, action, _ := strings.Cut(rest, "/")
+	op = strings.TrimSpace(op)
+	if op == "" {
+		http.NotFound(w, r)
+		return
+	}
+	owner, ok := a.requireEscrowV2Owner(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireEscrowV2OwnerProof(w, r, owner, "") {
+		return
+	}
+	switch {
+	case action == "" && r.Method == http.MethodGet:
+		st, err := a.chain.EscrowPendingStatusV2(r.Context(), owner, op)
+		if err != nil {
+			writeEscrowV2PendingError(w, err)
+			return
+		}
+		writeEscrowV2PendingStatus(w, st)
+	case action == "cancel" && r.Method == http.MethodPost:
+		if err := a.chain.CancelEscrowPendingV2(r.Context(), owner, op); err != nil {
+			writeEscrowV2PendingError(w, err)
+			return
+		}
+		st, err := a.chain.EscrowPendingStatusV2(r.Context(), owner, op)
+		if err != nil {
+			writeEscrowV2PendingError(w, err)
+			return
+		}
+		writeEscrowV2PendingStatus(w, st)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (a *app) handleFuzzEscrowV2LegacyInventory(w http.ResponseWriter, r *http.Request) {
+	if !requireAdminAuthStrict(w, r) {
+		return
+	}
+	rows, err := a.chain.InventoryLegacyFuzzEscrow(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "inventory_failed", "legacy escrow inventory failed", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":      true,
+		"drain":   "read_only",
+		"note":    "legacy rows stay until they close; this inventory never refunds or reverses",
+		"count":   len(rows),
+		"escrows": rows,
+	})
+}
+
+func (a *app) handleFuzzEscrowV2LegacyDrainPlan(w http.ResponseWriter, r *http.Request) {
+	if !requireAdminAuthStrict(w, r) {
+		return
+	}
+	rows, err := a.chain.PlanLegacyFuzzEscrowDrain(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "drain_plan_failed", "legacy escrow drain plan failed", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":      true,
+		"drain":   "read_only",
+		"note":    "close_unpaid_remainder is only for completed or cancelled rows after settle drain; running campaigns stay hold_until_idle; this plan never closes, refunds, or reverses",
+		"count":   len(rows),
+		"escrows": rows,
+	})
+}
+
+func writeEscrowV2PendingStatus(w http.ResponseWriter, st chain.EscrowPendingStatusV2) {
+	spendable := st.State == "dispatched"
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":           true,
+		"pending":      !spendable && st.State != "rejected" && st.State != "omitted" && st.State != "cancelled",
+		"spendable":    spendable,
+		"operation_id": st.OperationID,
+		"campaign_id":  st.CampaignID,
+		"body_hash":    st.BodyHash,
+		"state":        st.State,
+	})
+}
+
+func canonicalEscrowV2WorkConfig(raw json.RawMessage) ([]byte, error) {
+	if len(raw) == 0 {
+		return nil, errors.New("empty config")
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, errors.New("config object")
+	}
+	return json.Marshal(obj)
+}
+
+func writeEscrowV2PendingError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, chain.ErrEscrowPendingOwner):
+		writeAPIError(w, http.StatusForbidden, "owner_mismatch", "pending owner mismatch", nil)
+	case errors.Is(err, chain.ErrEscrowPendingSelected):
+		writeAPIError(w, http.StatusConflict, "selected", "selected operation cannot be cancelled", nil)
+	case errors.Is(err, chain.ErrEscrowIntentTerminal):
+		writeAPIError(w, http.StatusConflict, "terminal", "pending operation is terminal", nil)
+	case errors.Is(err, chain.ErrEscrowIntentConflict):
+		writeAPIError(w, http.StatusConflict, "conflict", "pending operation conflict", nil)
+	case errors.Is(err, chain.ErrFuzzInsufficientBalance):
+		writeAPIError(w, http.StatusPaymentRequired, "insufficient_balance", "insufficient reserved availability", nil)
+	default:
+		writeAPIError(w, http.StatusBadRequest, "pending_rejected", "pending escrow request rejected", nil)
+	}
+}

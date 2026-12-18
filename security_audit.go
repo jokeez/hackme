@@ -353,6 +353,11 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	// automatic treasury top-up is not a block transaction. Cash charged equals
 	// the escrow. The SUP burn is the discount.
 	useSUP := req.UseSUPDiscount != nil && *req.UseSUPDiscount
+	if useSUP && a.escrowV2OpenRequired(r.Context()) {
+		writeAPIError(w, http.StatusServiceUnavailable, "escrow_v2_sup_discount_deferred",
+			"SUP audit discount stays closed until the v2 open is included and a post-inclusion burn path exists", nil)
+		return
+	}
 	var supDiscountUsed float64
 	escrowBudgetHMC := budgetHMC
 	cashBudgetHMC := budgetHMC
@@ -403,7 +408,25 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	// Pool fleets probe ORDERS_URL (command chain), not a remote customer SQLite —
 	// so pool_distributed + create_poh_order attach via coordinator when sync is configured.
 	attachPoolPoH := createPoH && poolDist && poolSyncCoordinatorConfigured()
-	if createPoH && !attachPoolPoH {
+	var deferredPoHManifest map[string]any
+	if createPoH && !attachPoolPoH && a.escrowV2OpenRequired(r.Context()) {
+		deferredPoHManifest = map[string]any{
+			"id":               orderID,
+			"kind":             "synthetic_poh_v1",
+			"reward_hmc":       rewardHMC,
+			"difficulty_score": difficulty,
+			"target_solves":    targetSolves,
+			"payer_ref":        payerRef,
+			"wasm_check_hex":   wasmHex,
+		}
+		resp["order"] = map[string]any{
+			"id":               orderID,
+			"status":           "pending_inclusion",
+			"reward_hmc":       rewardHMC,
+			"target_solves":    targetSolves,
+			"difficulty_score": difficulty,
+		}
+	} else if createPoH && !attachPoolPoH {
 		manifest := map[string]any{
 			"id":               orderID,
 			"kind":             "synthetic_poh_v1",
@@ -487,6 +510,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 		cfgMap["poh_target_solves"] = targetSolves
 		cfgMap["poh_difficulty_score"] = difficulty
 		cfgMap["poh_payer_ref"] = payerRef
+	}
+	if deferredPoHManifest != nil {
+		cfgMap["escrow_v2_poh_manifest"] = deferredPoHManifest
 	}
 	if strings.HasPrefix(strings.ToLower(payerRef), "gate:") ||
 		strings.EqualFold(title, "pool-sync-gate") ||
@@ -623,6 +649,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
 		}
+		if a.finishEscrowV2ClientOpen(w, r, campaignID, hubOwner, escrowBudgetHMC, budgetRuns, escrowSplit, chain.FeeAssetHMC, "property", title, "", orderID, reportToken, reportTokenHashHex, cfgMap) {
+			return
+		}
 		var openErr error
 		escrow, openErr = openFuzzEscrowForOwnerRetry(r.Context(), a.chain, campaignID, hubOwner, escrowBudgetHMC, budgetRuns, escrowSplit)
 		if openErr != nil {
@@ -634,6 +663,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), escrowBudgetHMC); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
+			return
+		}
+		if a.finishEscrowV2ClientOpen(w, r, campaignID, "", escrowBudgetHMC, budgetRuns, escrowSplit, chain.FeeAssetHMC, "property", title, "", orderID, reportToken, reportTokenHashHex, cfgMap) {
 			return
 		}
 		var openErr error

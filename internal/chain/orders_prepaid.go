@@ -59,6 +59,27 @@ func (s *Service) GetOrdersPrepaidHMC(ctx context.Context, ownerAddr string) (fl
 	return UnitsToHMC(u), nil
 }
 
+// GetOrdersPrepaidAvailableHMC is prepaid balance minus live v2 reservations.
+func (s *Service) GetOrdersPrepaidAvailableHMC(ctx context.Context, ownerAddr string) (float64, error) {
+	units, err := s.GetOrdersPrepaidUnits(ctx, ownerAddr)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	reserved, err := s.reservedOrdersPrepaidUnitsTx(ctx, tx, ownerAddr)
+	if err != nil {
+		return 0, err
+	}
+	if reserved >= units {
+		return 0, nil
+	}
+	return UnitsToHMC(units - reserved), nil
+}
+
 func (s *Service) creditOrdersPrepaidTx(ctx context.Context, tx *sql.Tx, ownerAddr string, units uint64) error {
 	ownerAddr = OrdersPrepaidNormalizeAddr(ownerAddr)
 	if ownerAddr == "" || units == 0 {
@@ -75,6 +96,49 @@ func (s *Service) creditOrdersPrepaidTx(ctx context.Context, tx *sql.Tx, ownerAd
 		   updated_at = excluded.updated_at`,
 		ownerAddr, units, now)
 	return err
+}
+
+// reservedOrdersPrepaidUnitsTx is the local v2 prepaid hold for one owner.
+// Missing reservation tables mean nothing is held. Witness block apply must
+// not call this: local reservations are not a consensus input.
+func (s *Service) reservedOrdersPrepaidUnitsTx(ctx context.Context, tx *sql.Tx, ownerAddr string) (uint64, error) {
+	ownerAddr = OrdersPrepaidNormalizeAddr(ownerAddr)
+	if ownerAddr == "" {
+		return 0, nil
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='local_fuzz_escrow_reservations'`).Scan(&n); err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	var reserved uint64
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(units),0) FROM local_fuzz_escrow_reservations WHERE resource_kind='prepaid' AND address=?`, ownerAddr).Scan(&reserved)
+	return reserved, err
+}
+
+// debitOrdersPrepaidAvailableTx spends only prepaid that is not held by a live
+// v2 reservation. Projection uses debitOrdersPrepaidTx so it can consume the
+// hold that admission already reserved.
+func (s *Service) debitOrdersPrepaidAvailableTx(ctx context.Context, tx *sql.Tx, ownerAddr string, units uint64) error {
+	if units == 0 {
+		return nil
+	}
+	ownerAddr = OrdersPrepaidNormalizeAddr(ownerAddr)
+	var balance uint64
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM orders_prepaid WHERE address=?`, ownerAddr).Scan(&balance)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	reserved, err := s.reservedOrdersPrepaidUnitsTx(ctx, tx, ownerAddr)
+	if err != nil {
+		return err
+	}
+	if reserved > balance || balance-reserved < units {
+		return ErrFuzzInsufficientBalance
+	}
+	return s.debitOrdersPrepaidTx(ctx, tx, ownerAddr, units)
 }
 
 func (s *Service) debitOrdersPrepaidTx(ctx context.Context, tx *sql.Tx, ownerAddr string, units uint64) error {
