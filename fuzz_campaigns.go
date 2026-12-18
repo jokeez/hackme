@@ -830,6 +830,13 @@ func (a *app) handleFuzzCampaignCreate(w http.ResponseWriter, r *http.Request) {
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
 		}
+		// Seal the Dig package before the v2 pending return. Pool register rejects a
+		// publish-token campaign that has no dig_package, hunt_package, or guard_pack.
+		cfgMap["escrow_split"] = escrowSplit
+		cfgMap["dig_package"] = digPkg
+		cfgMap["product_mode"] = fuzzingcli.DigProductMode(digPkg)
+		cfg = marshalMapJSON(cfgMap)
+		_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, id)
 		if a.finishEscrowV2ClientOpen(w, r, id, "", req.BudgetHMC, req.BudgetRuns, escrowSplit, req.FeeAsset, ctype, strings.TrimSpace(req.Title), strings.TrimSpace(req.TargetRef), strings.TrimSpace(req.TaskID), reportToken, reportTokenHashHex, cfgMap) {
 			return
 		}

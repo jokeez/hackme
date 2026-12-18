@@ -196,7 +196,9 @@ new paid Dig/Hunt/security-audit creates refuse the legacy prebook, keep a
 `pending_escrow` campaign, queue a v2 open, and return `pending` /
 `spendable:false` with `escrow: null`. Campaign GET stays pending until dispatch
 launch. Pool work is not registered while the create is pending, and a pool
-Hunt harness is not uploaded to the coordinator until that launch. Escrow GET
+Hunt harness is not uploaded to the coordinator until that launch. A pool Dig
+create seals `dig_package` into the pending work, and dispatch fills a missing
+package on an older included row before coordinator register. Escrow GET
 still exposes the live open row after inclusion so settlement can proceed.
 
 Operator HTTP, default-off in code and enabled on the live hub:

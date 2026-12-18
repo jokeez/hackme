@@ -415,7 +415,10 @@ kind in production:
   reservation releases the hold and does not use the legacy refund path.
   Local campaigns launch without a coordinator; pool campaigns still register
   after inclusion. A pool Hunt create keeps the local harness and does not
-  upload it to the coordinator until that post-inclusion dispatch. Pool register claims the customer SKU price and stamps
+  upload it to the coordinator until that post-inclusion dispatch. A pool Dig
+  create seals `dig_package` before the pending return, and dispatch fills a
+  missing package on an older included row before coordinator register. Pool
+  register claims the customer SKU price and stamps
   `budget_hmc_price`, then persists the coordinator owner secret from the first
   planned register. A rejected or omitted open cancels the `pending_escrow`
   campaign after reservations are released. SUP audit discount verifies the
