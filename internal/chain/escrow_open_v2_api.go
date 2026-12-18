@@ -113,6 +113,32 @@ func (s *Service) AckEscrowDispatchV2(ctx context.Context, operationID, ackToken
 	return s.ackEscrowDispatchV2(ctx, operationID, ackToken)
 }
 
+// EscrowOpenDebitPriceHMC returns the customer debit recorded in the v2 open body.
+// The canonical escrow row stores the post-fee miner budget, which is not the
+// pool claim. Missing rows return 0.
+func (s *Service) EscrowOpenDebitPriceHMC(ctx context.Context, campaignID string) (float64, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if s == nil || s.db == nil || campaignID == "" {
+		return 0, nil
+	}
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT body_json FROM local_fuzz_escrow_pending_owners WHERE campaign_id=?`, campaignID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	body, err := escrowv2.DecodeCanonical([]byte(raw))
+	if err != nil {
+		return 0, err
+	}
+	if body.Open.DebitUnits == 0 {
+		return 0, nil
+	}
+	return float64(body.Open.DebitUnits) / float64(UnitsPerHMC), nil
+}
+
 // ListEscrowDispatchPendingV2 returns operations waiting for coordinator send.
 func (s *Service) ListEscrowDispatchPendingV2(ctx context.Context) ([]EscrowDispatchPendingV2, error) {
 	ready, err := s.escrowLocalTablesReady(ctx)

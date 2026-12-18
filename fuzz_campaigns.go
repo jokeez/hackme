@@ -1429,6 +1429,31 @@ func hubPoolCampaign(cfg map[string]any) bool {
 	return false
 }
 
+// escrowV2UnregisteredSettleMissing is true when dispatch never acknowledged a
+// coordinator register and the settle outbox reports that campaign missing.
+func (a *app) escrowV2UnregisteredSettleMissing(ctx context.Context, campaignID string, pullErr error) bool {
+	if a == nil || a.db == nil || pullErr == nil {
+		return false
+	}
+	if !strings.Contains(strings.ToLower(pullErr.Error()), "http 404") {
+		return false
+	}
+	var status string
+	var ackedAt int64
+	err := a.db.QueryRowContext(ctx, `SELECT status, COALESCE(acked_at,0) FROM local_fuzz_escrow_dispatch_outbox WHERE campaign_id=?`, campaignID).Scan(&status, &ackedAt)
+	if err != nil {
+		return false
+	}
+	return escrowV2UnregisteredSettleMissingState(status, ackedAt, pullErr)
+}
+
+func escrowV2UnregisteredSettleMissingState(status string, ackedAt int64, pullErr error) bool {
+	if pullErr == nil || !strings.Contains(strings.ToLower(pullErr.Error()), "http 404") {
+		return false
+	}
+	return status == "pending" && ackedAt == 0
+}
+
 // settleAuthEmptyAllowsClose is true when the publish-token pull was rejected
 // and the admin count proves this campaign has no pending settle rows.
 func settleAuthEmptyAllowsClose(pullErr error, adminPending int64, adminErr error) bool {
@@ -1478,6 +1503,11 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 				log.Printf("fuzz escrow: refuse %s %s: settle pull unauthorized and outbox not proven empty: %s",
 					logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
 				return false
+			}
+			// A v2 pool open that never registered has no coordinator campaign.
+			// The outbox answers 404, and refusing that close leaves the debit locked.
+			if a.escrowV2UnregisteredSettleMissing(ctx, campaignID, err) {
+				return true
 			}
 			log.Printf("fuzz escrow: refuse %s %s: settle pull failed: %s",
 				logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(err))
