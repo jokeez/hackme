@@ -1,6 +1,21 @@
 {
   "items": [
     {
+      "id": "2026-05-19-mining-calculator-dashboard",
+      "date": "2026-05-19",
+      "title": "Advanced mining calculator in node dashboard",
+      "summary": "The embedded dashboard (Mining tab) now includes a live mining calculator: hashrate → HMC/hour, PoH ETA, found-bonus estimates, electricity ROI, break-even, and pool vs chain-empty comparison. Params sync from /api/work/stats and /api/metrics (reward/M, target_mod, pool GH/s). Presets: your worker, pool average, GPU/CPU rigs.",
+      "impact": "Miners can model payout and power costs before joining the pool or scaling rigs — no spreadsheet required.",
+      "action": "Open your node dashboard → Mining tab → Mining calculator. Public pool: https://hackme.tech/pool/ — downloads: https://hackme.tech/downloads.html",
+      "tags": [
+        "mining",
+        "pool",
+        "dashboard",
+        "economics"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-05-19-security-rewards-hmc",
       "date": "2026-05-19",
       "title": "Security rewards program — small HMC bug bounty",
@@ -236,21 +251,6 @@
         "mining",
         "wallet",
         "release"
-      ],
-      "status": "deployed"
-    },
-    {
-      "id": "2026-05-05-v3-worker-settlement-bridge",
-      "date": "2026-05-05",
-      "title": "V3 Worker Settlement Bridge Added",
-      "summary": "A new settlement operator script converts coordinator off-chain worker accrual into on-chain transfer payouts with nonce-safe submission and self-pay protection.",
-      "impact": "Operators can now automate payout settlement from worker accrual counters to real wallet balances, reducing confusion between accrued and settled rewards.",
-      "action": "Use scripts/ops/settle_worker_payouts.sh with payout mapping (or hybrid signed payout_address) and a minimum settlement threshold.",
-      "tags": [
-        "release",
-        "ops",
-        "mining",
-        "wallet"
       ],
       "status": "deployed"
     }

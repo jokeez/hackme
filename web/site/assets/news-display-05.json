@@ -1,6 +1,21 @@
 {
   "items": [
     {
+      "id": "2026-05-27-hackme-support-sup-prelaunch",
+      "date": "2026-05-27",
+      "title": "HackMe Support (SUP) — scarce ecosystem coin announced",
+      "summary": "Second HackMe asset for listing & trading: no faucet, quality-gated accrual while mining HMC on the official pool. Public spec, Coins page, Wallet hub roadmap.",
+      "impact": "Clear story for exchanges & miners: SUP is hard to earn, utility-first (audit discounts, pool priority, governance signal).",
+      "action": "Coins: https://hackme.tech/coins.html · Spec: docs/SUPPORT_COIN_UTILITY.md",
+      "tags": [
+        "ecosystem",
+        "marketing",
+        "mining",
+        "listing"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-05-26-l1-crypto-stack-v3-official",
       "date": "2026-05-26",
       "title": "L1 Crypto Stack v3 — official Bitcoin Core fuzz corpus + upstream pins",
@@ -248,21 +263,6 @@
         "security",
         "economics",
         "release"
-      ],
-      "status": "published"
-    },
-    {
-      "id": "2026-05-19-mining-calculator-dashboard",
-      "date": "2026-05-19",
-      "title": "Advanced mining calculator in node dashboard",
-      "summary": "The embedded dashboard (Mining tab) now includes a live mining calculator: hashrate → HMC/hour, PoH ETA, found-bonus estimates, electricity ROI, break-even, and pool vs chain-empty comparison. Params sync from /api/work/stats and /api/metrics (reward/M, target_mod, pool GH/s). Presets: your worker, pool average, GPU/CPU rigs.",
-      "impact": "Miners can model payout and power costs before joining the pool or scaling rigs — no spreadsheet required.",
-      "action": "Open your node dashboard → Mining tab → Mining calculator. Public pool: https://hackme.tech/pool/ — downloads: https://hackme.tech/downloads.html",
-      "tags": [
-        "mining",
-        "pool",
-        "dashboard",
-        "economics"
       ],
       "status": "published"
     }
