@@ -1067,9 +1067,10 @@ func (a *app) writeEscrowV2PendingCampaign(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return false
 	}
+	pending := state != "rejected" && state != "omitted" && state != "cancelled" && state != "dispatched"
 	writeJSON(w, map[string]any{
 		"ok":           true,
-		"pending":      true,
+		"pending":      pending,
 		"spendable":    false,
 		"campaign_id":  campaignID,
 		"operation_id": op,

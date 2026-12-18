@@ -266,10 +266,19 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 			}
 			log.Printf("orders pool dig: idempotency replay for %s -> %s",
 				logsafe.ID(owner), logsafe.ID(existing))
-			writeJSON(w, map[string]any{
+			resp := map[string]any{
 				"ok": true, "campaign_id": existing, "customer_report_token": token,
 				"replayed": true,
-			})
+			}
+			if c, cerr := a.getFuzzCampaign(r.Context(), existing); cerr == nil {
+				st := strings.ToLower(strings.TrimSpace(c.Status))
+				if st == escrowV2CampaignPending || st == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), existing) {
+					resp["pending"] = true
+					resp["spendable"] = false
+					resp["escrow"] = nil
+				}
+			}
+			writeJSON(w, resp)
 			return
 		}
 	case errors.Is(idemErr, errNoIdempotencyKey):

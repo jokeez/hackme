@@ -92,7 +92,7 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 		if oldBodyHash != hash || oldConfigHash != configHash || oldHeight != journalHeight || oldPrepaid != wantPrepaid {
 			return "", errEscrowIntentConflict
 		}
-		if err := verifyEscrowProjectedRelease(ctx, tx, operationID, campaign, owner, work, hash, configHash); err != nil {
+		if err := verifyEscrowProjectedRelease(ctx, tx, operationID, campaign, owner, work, hash, configHash, body.Open.PayerAddress == ""); err != nil {
 			return "", err
 		}
 		return "projected", tx.Commit()
@@ -142,7 +142,7 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 		if !escrowV2AdoptableCampaignStatus(existingStatus) {
 			return "", errEscrowIntentConflict
 		}
-		if !escrowV2PendingOwnerCompatible(existingOwner, owner) {
+		if !escrowV2PendingOwnerCompatible(existingOwner, owner, body.Open.PayerAddress == "") {
 			return "", errEscrowIntentConflict
 		}
 		keepOwner := strings.TrimSpace(existingOwner)
@@ -174,13 +174,13 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 			return "", err
 		}
 	}
-	if err := verifyEscrowProjectedRelease(ctx, tx, operationID, campaign, owner, work, hash, configHash); err != nil {
+	if err := verifyEscrowProjectedRelease(ctx, tx, operationID, campaign, owner, work, hash, configHash, body.Open.PayerAddress == ""); err != nil {
 		return "", err
 	}
 	return "projected", tx.Commit()
 }
 
-func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, campaign, owner string, work escrowPendingWorkV2, bodyHash, configHash string) error {
+func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, campaign, owner string, work escrowPendingWorkV2, bodyHash, configHash string, selfFunded bool) error {
 	var status, ownerRef, cfg, campType, title, target, task string
 	var budget int64
 	if err := tx.QueryRowContext(ctx, `SELECT status,owner_ref,config_json,campaign_type,title,target_ref,task_id,budget_runs FROM fuzz_campaigns WHERE id=?`, campaign).Scan(&status, &ownerRef, &cfg, &campType, &title, &target, &task, &budget); err != nil {
@@ -197,7 +197,7 @@ func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, 
 	if status != escrowCampaignAwaitingLaunch || cfg != string(storedWork.Config) || storedHash != configHash {
 		return errEscrowPendingProjection
 	}
-	if strings.TrimSpace(ownerRef) == "" || (!escrowV2PendingOwnerCompatible(ownerRef, owner) && strings.TrimSpace(ownerRef) != owner) {
+	if strings.TrimSpace(ownerRef) == "" || (!escrowV2PendingOwnerCompatible(ownerRef, owner, selfFunded) && strings.TrimSpace(ownerRef) != owner) {
 		return errEscrowPendingProjection
 	}
 	if campType != work.CampaignType || title != work.Title || target != work.TargetRef || task != work.TaskID {
@@ -244,7 +244,7 @@ func escrowV2AdoptableCampaignStatus(status string) bool {
 	return false
 }
 
-func escrowV2PendingOwnerCompatible(campaignOwner, pendingOwner string) bool {
+func escrowV2PendingOwnerCompatible(campaignOwner, pendingOwner string, selfFunded bool) bool {
 	campaignOwner = strings.TrimSpace(campaignOwner)
 	pendingOwner = strings.TrimSpace(pendingOwner)
 	if campaignOwner == "" || campaignOwner == pendingOwner {
@@ -255,5 +255,10 @@ func escrowV2PendingOwnerCompatible(campaignOwner, pendingOwner string) bool {
 	}
 	// Audit/CI labels are not chain debit owners. The pending open is still
 	// bound to the prepaid or wallet debit identity.
-	return !IsValidAddress(campaignOwner)
+	if !IsValidAddress(campaignOwner) {
+		return true
+	}
+	// Chain-funded pool-escrow keeps the customer owner_ref while debiting the
+	// hub wallet. Prepaid opens still require the prepaid identity.
+	return selfFunded && IsValidAddress(pendingOwner)
 }
