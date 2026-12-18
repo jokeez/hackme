@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -179,7 +180,9 @@ func (a *app) escrowV2LaunchIncomplete(ctx context.Context, campaignID string) b
 	}
 	_, op, state, err := a.chain.EscrowPendingByCampaignV2(ctx, campaignID)
 	if err != nil {
-		return false
+		// Missing pending rows are legacy campaigns. Any other lookup error must
+		// keep unpaid or pre-launch work locked.
+		return !errors.Is(err, sql.ErrNoRows)
 	}
 	switch state {
 	case "cancelled", "rejected", "omitted":
