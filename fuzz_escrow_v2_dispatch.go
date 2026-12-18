@@ -9,8 +9,50 @@ import (
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/fuzzengine"
+	"hackme/internal/fuzzingcli"
 	"hackme/internal/poolsync"
 )
+
+// ensureEscrowV2PoolPackage fills the publish-token package a pool register
+// requires. Older pending Dig opens sealed the work config before dig_package
+// was stamped, and those rows must still launch after inclusion.
+func ensureEscrowV2PoolPackage(cfg map[string]any, campaignType string) {
+	if cfg == nil {
+		return
+	}
+	if strings.TrimSpace(toString(cfg["dig_package"])) != "" || strings.TrimSpace(toString(cfg["hunt_package"])) != "" || strings.TrimSpace(toString(cfg["guard_pack"])) != "" {
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(campaignType), "hunt") {
+		cfg["hunt_package"] = "hunt_lite"
+		return
+	}
+	cfg["dig_package"] = fuzzingcli.DigPackageFromDepthTier(fuzzengine.ParseDepthTier(cfg))
+}
+
+func (a *app) persistEscrowV2PoolPackage(ctx context.Context, campaignID string, cfg map[string]any) error {
+	if a == nil || a.db == nil || cfg == nil || strings.TrimSpace(campaignID) == "" {
+		return nil
+	}
+	var raw string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&raw); err != nil {
+		return err
+	}
+	stored := parseMapJSON(raw)
+	changed := false
+	for _, key := range []string{"dig_package", "hunt_package", "guard_pack"} {
+		if strings.TrimSpace(toString(stored[key])) == "" && strings.TrimSpace(toString(cfg[key])) != "" {
+			stored[key] = cfg[key]
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	_, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(stored), campaignID)
+	return err
+}
 
 // syncEscrowV2HuntHarness uploads a Hunt harness only after the v2 open is
 // included. Create keeps the local artifact and leaves the coordinator empty.
@@ -101,6 +143,10 @@ func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchP
 		return err
 	}
 	if poolDistributedCampaign(cfg) {
+		ensureEscrowV2PoolPackage(cfg, work.CampaignType)
+		if err := a.persistEscrowV2PoolPackage(ctx, row.CampaignID, cfg); err != nil {
+			return err
+		}
 		if err := a.syncEscrowV2HuntHarness(ctx, work.CampaignType, cfg); err != nil {
 			return err
 		}
@@ -137,6 +183,10 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 		return err
 	}
 	if poolDistributedCampaign(cfg) {
+		ensureEscrowV2PoolPackage(cfg, work.CampaignType)
+		if err := a.persistEscrowV2PoolPackage(ctx, row.CampaignID, cfg); err != nil {
+			return err
+		}
 		if err := a.syncEscrowV2HuntHarness(ctx, work.CampaignType, cfg); err != nil {
 			return err
 		}

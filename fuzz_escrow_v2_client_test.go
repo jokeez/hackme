@@ -506,9 +506,13 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 			http.Error(w, "budget_hmc_required: publish requires budget_hmc >= 0.50 (prepaid)", http.StatusBadRequest)
 			return
 		}
+		cfg, _ := body["config"].(map[string]any)
+		if strings.TrimSpace(toString(cfg["dig_package"])) == "" {
+			http.Error(w, "publish token requires dig_package", http.StatusBadRequest)
+			return
+		}
 		statuses = append(statuses, strings.TrimSpace(toString(body["status"])))
 		budgets = append(budgets, asFloat64(body["budget_hmc"]))
-		cfg, _ := body["config"].(map[string]any)
 		keys = append(keys, strings.TrimSpace(toString(cfg["escrow_v2_dispatch_key"])))
 		w.Header().Set("Content-Type", "application/json")
 		if len(statuses) == 1 {
@@ -542,6 +546,13 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 	if len(statuses) != 0 {
 		t.Fatalf("pending create registered coordinator work: %v", statuses)
 	}
+	var pendingCfg string
+	if err := db.QueryRow(`SELECT config_json FROM local_fuzz_escrow_pending_configs WHERE campaign_id='pending-dig-pool'`).Scan(&pendingCfg); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(pendingCfg, `"dig_package":"scan"`) {
+		t.Fatalf("pending Dig work omitted dig_package: %s", pendingCfg)
+	}
 
 	appendAppPoH(t, a)
 	// Live Economics v2 locks a post-fee row below the 0.50 Dig floor. The test
@@ -551,6 +562,22 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE fuzz_campaigns SET config_json=json_remove(config_json, '$.budget_hmc_price', '$.budget_hmc') WHERE id='pending-dig-pool'`); err != nil {
+		t.Fatal(err)
+	}
+	// Older pending rows were sealed before dig_package was stamped. Dispatch must
+	// still register those included opens.
+	var work map[string]any
+	if err := json.Unmarshal([]byte(pendingCfg), &work); err != nil {
+		t.Fatal(err)
+	}
+	inner, _ := work["config"].(map[string]any)
+	delete(inner, "dig_package")
+	work["config"] = inner
+	stripped, err := json.Marshal(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE local_fuzz_escrow_pending_configs SET config_json=? WHERE campaign_id='pending-dig-pool'`, string(stripped)); err != nil {
 		t.Fatal(err)
 	}
 	a.dispatchEscrowV2Once(context.Background())
@@ -582,6 +609,24 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 	var launched int64
 	if err := db.QueryRow(`SELECT launched_at FROM local_fuzz_escrow_dispatch_outbox WHERE campaign_id='pending-dig-pool'`).Scan(&launched); err != nil || launched <= 0 {
 		t.Fatalf("launch marker %d %v", launched, err)
+	}
+}
+
+func TestEnsureEscrowV2PoolPackageFillsMissingDigPackage(t *testing.T) {
+	cfg := map[string]any{"depth_tier": "wasm_only"}
+	ensureEscrowV2PoolPackage(cfg, "fuzz")
+	if cfg["dig_package"] != "scan" {
+		t.Fatalf("dig package %#v", cfg["dig_package"])
+	}
+	huntCfg := map[string]any{}
+	ensureEscrowV2PoolPackage(huntCfg, "hunt")
+	if huntCfg["hunt_package"] != "hunt_lite" {
+		t.Fatalf("hunt package %#v", huntCfg["hunt_package"])
+	}
+	kept := map[string]any{"dig_package": "deep"}
+	ensureEscrowV2PoolPackage(kept, "fuzz")
+	if kept["dig_package"] != "deep" {
+		t.Fatalf("existing package overwritten: %#v", kept["dig_package"])
 	}
 }
 
@@ -688,6 +733,13 @@ func TestHuntCreateV2UploadsHarnessOnlyAfterInclusion(t *testing.T) {
 	}
 	if len(events) != 0 {
 		t.Fatalf("pending hunt published pool work: %v", events)
+	}
+	var huntPending string
+	if err := db.QueryRow(`SELECT config_json FROM local_fuzz_escrow_pending_configs WHERE campaign_id='pending-hunt-pool'`).Scan(&huntPending); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(huntPending, `"budget_shards":8`) || !strings.Contains(huntPending, `"hunt_package":"hunt_lite"`) {
+		t.Fatalf("pending hunt work omitted launch fields: %s", huntPending)
 	}
 	var status string
 	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-hunt-pool'`).Scan(&status); err != nil || status != escrowV2CampaignPending {
