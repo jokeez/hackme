@@ -719,6 +719,29 @@ func (s *Service) CampaignOwnerSecretHash(ctx context.Context, campaignID string
 	return strings.TrimSpace(v), nil
 }
 
+// ReplaceOrdersOwnerSecretHash overwrites the stored hash after an admin
+// dispatch retry that lost the one-time plaintext secret.
+func (s *Service) ReplaceOrdersOwnerSecretHash(ctx context.Context, campaignID, hash string) error {
+	if s == nil || s.DB == nil {
+		return fmt.Errorf("poolfuzz: no database")
+	}
+	campaignID = strings.TrimSpace(campaignID)
+	hash = strings.TrimSpace(hash)
+	if campaignID == "" || hash == "" {
+		return fmt.Errorf("poolfuzz: campaign id and secret hash required")
+	}
+	cfg, err := s.CampaignConfig(ctx, campaignID)
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfg["orders_owner_secret_hash"] = hash
+	_, err = s.DB.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalConfigJSON(cfg), campaignID)
+	return err
+}
+
 // StampOrdersOwnerSecretHash sets orders_owner_secret_hash once under BEGIN IMMEDIATE.
 // stamped is true only when this caller wrote the hash (plaintext may be returned once).
 func (s *Service) StampOrdersOwnerSecretHash(ctx context.Context, campaignID, hash string) (stamped bool, err error) {

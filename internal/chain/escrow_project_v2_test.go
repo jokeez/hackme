@@ -49,6 +49,27 @@ func projectAcceptedSetup(t *testing.T, name, owner string, prepaid bool) (*Serv
 	return svc, db, b
 }
 
+func TestEscrowProjectAdoptsAuditLabelOntoPendingOwner(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db, b := projectAcceptedSetup(t, "proj-audit-owner", owner, false)
+	ctx := context.Background()
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,owner_ref,created_at) VALUES(?,?,?,?,?,1)`,
+		b.Open.CampaignID, "property", "pending_escrow", "audit", "audit:"+b.Open.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	state, err := svc.projectEscrowAcceptedV2(ctx, b.OperationID)
+	if err != nil || state != "projected" {
+		t.Fatalf("project: %s %v", state, err)
+	}
+	var gotOwner, status string
+	if err := db.QueryRow(`SELECT owner_ref,status FROM fuzz_campaigns WHERE id=?`, b.Open.CampaignID).Scan(&gotOwner, &status); err != nil {
+		t.Fatal(err)
+	}
+	if gotOwner != owner || status != escrowCampaignAwaitingLaunch {
+		t.Fatalf("owner=%q status=%q", gotOwner, status)
+	}
+}
+
 func TestEscrowProjectAcceptedWalletLocksCampaign(t *testing.T) {
 	const owner = "HMC-1111111111111111"
 	svc, db, b := projectAcceptedSetup(t, "proj-wallet", owner, false)

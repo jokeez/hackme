@@ -146,7 +146,7 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 			return "", errEscrowIntentConflict
 		}
 		keepOwner := strings.TrimSpace(existingOwner)
-		if keepOwner == "" {
+		if keepOwner == "" || !IsValidAddress(keepOwner) {
 			keepOwner = owner
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE fuzz_campaigns SET campaign_type=?, status=?, title=?, owner_ref=?, task_id=?, target_ref=?, budget_runs=?, config_json=?, report_token_hash=CASE WHEN COALESCE(report_token_hash,'')='' THEN ? ELSE report_token_hash END, report_token_issued_at=CASE WHEN COALESCE(report_token_hash,'')='' AND ?!='' THEN ? ELSE report_token_issued_at END, started_at=0, completed_at=0 WHERE id=? AND status=?`,

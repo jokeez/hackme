@@ -84,12 +84,8 @@ func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchP
 		if err != nil {
 			return err
 		}
-		if sec := strings.TrimSpace(res.OrdersOwnerSecret); sec != "" {
-			if err := a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec); err != nil {
-				return err
-			}
-		} else if poolsync.LoadOrdersOwnerSecret(row.CampaignID) == "" {
-			return fmt.Errorf("coordinator owner secret missing before dispatch ACK")
+		if err := a.ensureEscrowV2OwnerSecret(ctx, row.CampaignID, ownerRef, work.CampaignType, escrow.BudgetRuns, claim, regCfg, res); err != nil {
+			return err
 		}
 	}
 	if _, err = a.chain.AckEscrowDispatchV2(ctx, row.OperationID, row.DispatchKey); err != nil {
@@ -117,10 +113,8 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 		if err != nil {
 			return err
 		}
-		if sec := strings.TrimSpace(res.OrdersOwnerSecret); sec != "" {
-			if err := a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec); err != nil {
-				return err
-			}
+		if err := a.ensureEscrowV2OwnerSecret(ctx, row.CampaignID, ownerRef, work.CampaignType, escrow.BudgetRuns, claim, regCfg, res); err != nil {
+			return err
 		}
 	} else if a.db != nil {
 		now := time.Now().Unix()
@@ -129,6 +123,41 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 		}
 	}
 	return a.chain.MarkEscrowDispatchLaunchedV2(ctx, row.OperationID)
+}
+
+func (a *app) ensureEscrowV2OwnerSecret(ctx context.Context, campaignID, ownerRef, ctype string, budgetRuns int, claim float64, cfg map[string]any, res poolsync.RegisterResult) error {
+	if sec := strings.TrimSpace(res.OrdersOwnerSecret); sec != "" {
+		return a.persistOrdersOwnerSecret(ctx, campaignID, sec)
+	}
+	if poolsync.LoadOrdersOwnerSecret(campaignID) != "" {
+		return nil
+	}
+	token := poolsync.CoordinatorAdminToken()
+	if token == "" {
+		return fmt.Errorf("coordinator owner secret missing and admin rotate is unavailable")
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfg["pool_distributed"] = true
+	_, rotated, err := poolsync.RegisterOnce(ctx, poolsync.ResolveCoordinatorURL(), token, poolsync.RegisterRequest{
+		ID:                campaignID,
+		CampaignType:      ctype,
+		Title:             campaignID,
+		OwnerRef:          ownerRef,
+		Status:            "planned",
+		BudgetRuns:        budgetRuns,
+		BudgetHMC:         claim,
+		Config:            cfg,
+		RotateOwnerSecret: true,
+	})
+	if err != nil {
+		return err
+	}
+	if sec := strings.TrimSpace(rotated.OrdersOwnerSecret); sec != "" {
+		return a.persistOrdersOwnerSecret(ctx, campaignID, sec)
+	}
+	return fmt.Errorf("coordinator owner secret missing before dispatch ACK")
 }
 
 func escrowV2CoordinatorConfig(cfg map[string]any) map[string]any {
