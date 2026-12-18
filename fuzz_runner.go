@@ -97,6 +97,9 @@ func (a *app) fuzzAutoRunnerTick(ctx context.Context) error {
 			return err
 		}
 		cfg := parseMapJSON(c.ConfigJSON)
+		if a.escrowV2LaunchIncomplete(ctx, c.ID) {
+			continue
+		}
 		if a.escrowV2OpenRequired(ctx) && c.BudgetRuns > 0 {
 			if esc, err := a.chain.GetFuzzEscrow(ctx, c.ID); err != nil || esc == nil || !strings.EqualFold(strings.TrimSpace(esc.Status), "open") {
 				continue

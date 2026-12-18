@@ -2,7 +2,7 @@
 
 Status: **serialization contract used by the gated v2 path**. Production activation is an operator env value on hub and witness, not a body-contract field.
 
-Implementation: `api/escrowv2`. The inert chain kernel now uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. This binding does not register a block dispatcher or expose an HTTP endpoint.
+Implementation: `api/escrowv2`. The chain kernel uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. The gated producer registers this kind only at or above the operator activation height; HTTP stays default-off until an operator env flag enables it.
 
 ## Wire identity
 
@@ -47,7 +47,7 @@ Existing v1 clients and endpoints do not change while the next block is below `H
 
 While the next block is below `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`, the block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks the unset default. The gated producer/import path may apply the kind only at/above the configured height. Live hub and witness currently set that operator env to `650000`. HMS rules, historical correction and header hash stay unchanged. The height is an operator env value, not a body-contract field.
 
-## Binding increment (still inert)
+## Binding increment
 
 The private canonical kernel now aliases the public body and uses its canonical
 encoder. Local reservation shares public term validation and adds the designated
@@ -65,6 +65,7 @@ reconciliation before queueing is required. Invalid old terms fail closed and
 retain their reservation for operator reconciliation/cancellation.
 
 Binding tests assert public canonical bytes produce the public fingerprint in
-HMC and SUP accepted receipts, reject private-only identifiers/fee spellings,
-and keep the production dispatcher at `unknown_kind`. This is not pending HTTP
-admission, ownership persistence, selection/cancel, projection or dispatch.
+HMC and SUP accepted receipts, and reject private-only identifiers/fee spellings.
+Below the operator activation height the live dispatcher still returns
+`unknown_kind`. HTTP admission, ownership persistence, selection/cancel,
+projection and dispatch are gated by later increments and the same height.

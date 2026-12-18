@@ -571,7 +571,7 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
 		return
 	}
-	if curStatus == "awaiting_launch" {
+	if curStatus == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
 		_ = a.pushCoordinatorCampaignStatus(r.Context(), campaignID, "cancelled")
 		a.tryCloseFuzzEscrowForStatus(r.Context(), campaignID, "cancelled")
 		row, err := a.chain.GetFuzzEscrow(r.Context(), campaignID)
@@ -587,7 +587,7 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		now := time.Now().Unix()
-		res, uerr := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`, now, campaignID, "awaiting_launch")
+		res, uerr := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status IN ('awaiting_launch','planned')`, now, campaignID)
 		if uerr != nil {
 			writeAPIError(w, http.StatusInternalServerError, "cancel_failed", "awaiting-launch cancel failed", nil)
 			return
