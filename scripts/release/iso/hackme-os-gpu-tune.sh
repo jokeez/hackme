@@ -29,28 +29,25 @@ for card in /sys/class/drm/card*/device; do
   if [[ -f "${card}/pwm1_enable" ]]; then
     echo 2 >"${card}/pwm1_enable" 2>/dev/null || true
   fi
-  # Optional OC sysfs (when driver exposes pp_od_clk_voltage)
-  if [[ -f "${card}/pp_od_clk_voltage" && "${HACKME_OS_GPU_OC:-1}" == "1" ]]; then
-    echo "[hackme-os-gpu] pp_od_clk_voltage present — use hackme-os-gpu-oc for manual OC"
+  # Direct OC is applied from the dashboard Hardware tune tab, not blindly at boot.
+  if [[ -f "${card}/pp_od_clk_voltage" ]]; then
+    echo "[hackme-os-gpu] AMD clocks ready for dashboard apply"
   fi
 done
 
 # --- NVIDIA ---
+# nvidia-smi can hang when the driver is installed and no NVIDIA GPU is present.
+# Boot tuning must finish so the dashboard node can start.
 if command -v nvidia-smi >/dev/null 2>&1; then
-  nvidia-smi -pm 1 2>/dev/null || true
-  nvidia-smi --auto-boost-permission=0 2>/dev/null || true
-  nvidia-smi --auto-boost-default=0 2>/dev/null || true
-  # Prefer max clocks when power limit allows
-  nvidia-smi -acp 0 2>/dev/null || true
-  for i in $(nvidia-smi -L 2>/dev/null | sed -n 's/^GPU \([0-9]*\).*/\1/p'); do
-    nvidia-smi -i "$i" -pl 100 2>/dev/null || true
-  done
-  echo "[hackme-os-gpu] nvidia persistence on"
+  timeout 8 nvidia-smi -pm 1 2>/dev/null || true
+  # Leave stock power and clocks. Hardware tune applies limits and locks directly.
+  timeout 8 nvidia-smi --query-gpu=index,name,clocks.current.graphics,clocks.current.memory,power.limit --format=csv,noheader 2>/dev/null || true
+  echo "[hackme-os-gpu] nvidia persistence on; clocks left at driver defaults"
 fi
 
 # OpenCL ICD sanity
 if command -v clinfo >/dev/null 2>&1; then
-  clinfo -l 2>/dev/null | head -20 >"${STATE_DIR}/opencl-ls.txt" || true
+  timeout 8 clinfo -l 2>/dev/null | head -20 >"${STATE_DIR}/opencl-ls.txt" || true
 fi
 lspci 2>/dev/null | grep -iE 'vga|3d|display' >"${STATE_DIR}/pci-gpu.txt" || true
 

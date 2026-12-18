@@ -5,6 +5,12 @@ set -uo pipefail
 STATUS="/opt/hackme/scripts/release/iso/hackme-miner-status.sh"
 TTY="/dev/tty1"
 
+# Dashboard boots stay on the graphical session. The tty status loop is
+# only for the text-console fallback image path.
+if [[ -e /etc/hackme/dashboard-ui ]]; then
+  exit 0
+fi
+
 # Wait for getty / boot banner before first paint.
 for _ in $(seq 1 30); do
   [[ -w "$TTY" ]] && break

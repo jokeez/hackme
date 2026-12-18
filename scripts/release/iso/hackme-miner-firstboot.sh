@@ -55,6 +55,11 @@ COORD_URL=${COORD_URL}
 COORD_TOKEN=${POOL_TOKEN}
 HACKME_MINER_ED25519_SEED_HEX=${SEED_HEX}
 HACKME_PAYOUT_WALLET=${PAYOUT_WALLET}
+EOF
+if [[ "$PAYOUT_WALLET" =~ ^HMC-[0-9a-fA-F]{64}$ ]]; then
+  echo "HACKME_MINER_ADDRESS_FORM=long" >>"$ENV_STATE"
+fi
+cat >>"$ENV_STATE" <<EOF
 BATCH_SIZE=16777216
 GPU_CHUNK=4194304
 SEARCH_TIMEOUT_MS=12000
@@ -84,8 +89,16 @@ if [[ "${HACKME_SKIP_HUNT_ENGINES:-0}" != "1" ]]; then
   done
   if [[ -n "$eng" ]]; then
     echo "[hackme-miner-firstboot] Hunt engines ← $eng"
-    HACKME_PREFIX="$ROOT" bash "$eng" --system --prefix "$ROOT" \
-      || echo "[hackme-miner-firstboot] WARN: Hunt engines incomplete" >&2
+    # Package installs can take minutes. Keep dashboard boot off that path.
+    if command -v systemd-run >/dev/null 2>&1; then
+      systemd-run --unit=hackme-hunt-engines --collect \
+        --property=Nice=10 \
+        /bin/bash -lc "HACKME_PREFIX='$ROOT' bash '$eng' --system --prefix '$ROOT'" \
+        || echo "[hackme-miner-firstboot] WARN: Hunt engines deferred start failed" >&2
+    else
+      HACKME_PREFIX="$ROOT" bash "$eng" --system --prefix "$ROOT" \
+        || echo "[hackme-miner-firstboot] WARN: Hunt engines incomplete" >&2
+    fi
     if [[ -f "${ROOT}/.env.hunt-engines" ]]; then
       # shellcheck disable=SC1090
       _hackme_prev_path="$PATH"

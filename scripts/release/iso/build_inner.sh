@@ -76,6 +76,11 @@ fi
 if [[ -d "$ISO_SCRIPTS" ]]; then
   cp -a "$ISO_SCRIPTS"/. "$CHROOT/tmp/iso-scripts/"
 fi
+if [[ -f /iso-version/CURRENT_ISO_VERSION ]]; then
+  cp -f /iso-version/CURRENT_ISO_VERSION "$CHROOT/tmp/iso-scripts/CURRENT_ISO_VERSION"
+elif [[ -f "$(dirname "$ISO_SCRIPTS")/CURRENT_ISO_VERSION" ]]; then
+  cp -f "$(dirname "$ISO_SCRIPTS")/CURRENT_ISO_VERSION" "$CHROOT/tmp/iso-scripts/CURRENT_ISO_VERSION"
+fi
 if [[ -d "$ISO_OVERLAY" ]]; then
   cp -a "$ISO_OVERLAY"/. "$CHROOT/tmp/iso-overlay/"
 fi

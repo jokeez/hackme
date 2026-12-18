@@ -51,9 +51,11 @@ Progress:
   - Explorer: short treasury keeps its balance; a prefix-sharing long form is a
     distinct account with balance 0. Pool `by-wallet` hits the short payout and
     misses the forged long.
-- **Out of this gate:** pool coordinator→campaign E2E; pool miner payouts that
-  remain short-only. Escrow v2 kind activation is a separate operator height
-  (`645000` on live hub and witness; the live tip is already past it) and is not claimed complete here.
+- **Out of this gate:** pool coordinator→campaign E2E. Pool miner payouts later
+  accepted an owned long or short form as the exact settlement address; workers
+  still send the short form unless `HACKME_MINER_ADDRESS_FORM=long`. Escrow v2
+  kind activation is a separate operator height (`645000` on live hub and
+  witness; the live tip is already past it) and is not claimed complete here.
 
 ## Why this was a separate gate
 

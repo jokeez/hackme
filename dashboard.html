@@ -3211,7 +3211,7 @@
 					<div class="flex flex-wrap items-start justify-between gap-4">
 						<div class="flex-1 min-w-0 max-w-3xl">
 							<h2 class="font-display text-sm font-bold tracking-[0.15em] text-white uppercase">Hardware tune</h2>
-							<p class="hardware-tune-subtitle text-[11px] mt-1 leading-relaxed text-gray-400">GPU power presets, CPU limit and rig profile for this computer. Changes are saved and the miner restarts to apply them.</p>
+							<p class="hardware-tune-subtitle text-[11px] mt-1 leading-relaxed text-gray-400">GPU power presets, direct core/memory clocks, CPU limit and rig profile for this computer. Clock changes apply immediately.</p>
 							
 						</div>
 						<button type="button" id="btn-hardware-refresh" class="shrink-0 text-[10px] px-3 py-1.5 rounded border border-neon/30 text-neon hover:bg-neon/10 uppercase tracking-wider">Refresh</button>
@@ -3247,7 +3247,7 @@
 						</div>
 						<div class="min-w-0 space-y-2">
 							<p class="text-[10px] uppercase tracking-[0.2em] text-neon/80 font-display">GPU — telemetry & power</p>
-							<p class="text-[10px] text-gray-600 leading-snug">NVIDIA: power limit via <code class="text-neon/70">nvidia-smi -pl</code> (host permissions). AMD: sysfs read; set PL with external tools.</p>
+							<p class="text-[10px] text-gray-600 leading-snug">NVIDIA: power limit via <code class="text-neon/70">nvidia-smi -pl</code> and clocks via <code class="text-neon/70">nvidia-smi -lgc/-lmc</code>. AMD clocks apply through <code class="text-neon/70">pp_od_clk_voltage</code> when the driver exposes it.</p>
 							<div id="hardware-gpu-cards" class="grid grid-cols-1 gap-4"></div>
 						</div>
 					</div>
@@ -16218,12 +16218,13 @@
 				const id = String(m.id || '');
 				const c = byId[id] || {};
 				const title = String(m.title || c.title || id);
-				const status = String(c.status || '—');
+				const status = escrowCreateStatusLabel(c.status || '—');
 				const done = fuzzSummaryRunsDone(c);
 				const bud = Number(c.budget_runs);
 				const runsCell = (Number.isFinite(bud) && bud > 0) ? (fmtUInt(done) + ' / ' + fmtUInt(bud)) : fmtUInt(done);
 				const cfg = c.config && typeof c.config === 'object' ? c.config : {};
-				const escrow = cfg.budget_hmc != null ? String(cfg.budget_hmc) + ' HMC' : '—';
+				const pendingRow = escrowCreatePending({ campaign: c, pending: String(c.status || '').toLowerCase() === 'pending_escrow' || String(c.status || '').toLowerCase() === 'awaiting_launch' });
+				const escrow = pendingRow ? 'not spendable' : (cfg.budget_hmc != null ? String(cfg.budget_hmc) + ' HMC' : '—');
 				const nativeSt = fuzzNativeStatus(c);
 				const tr = document.createElement('tr');
 				tr.dataset.campaignId = id;
@@ -16571,6 +16572,17 @@
 			el.classList.toggle('text-warn', !canPay || !tok);
 			el.classList.toggle('text-matrix', canPay && tok);
 		}
+		function escrowCreatePending(j) {
+			const c = (j && j.campaign) || {};
+			const st = String((c && c.status) || (j && j.status) || '').toLowerCase();
+			return !!(j && (j.pending === true || j.spendable === false || st === 'pending_escrow' || st === 'awaiting_launch'));
+		}
+		function escrowCreateStatusLabel(status) {
+			const st = String(status || '').toLowerCase();
+			if (st === 'pending_escrow' || st === 'awaiting_launch') return 'pending inclusion · not spendable';
+			return String(status || '—');
+		}
+
 		async function submitHuntCampaign() {
 			const msg = $('hunt-run-msg');
 			const box = $('hunt-run-result');
@@ -16669,18 +16681,35 @@
 					try { await refreshWallet(true); } catch (_) {}
 					return;
 				}
-				if (msg) msg.textContent = 'Hunt campaign created · escrow 50/50';
+				const huntPending = escrowCreatePending(j);
+				const huntCampaign = (j && j.campaign) || {};
+				const huntID = String(huntCampaign.id || j.campaign_id || '');
+				const huntTok = String(j.customer_report_token || '');
+				const huntReportURL = String(j.report_url || '');
+				if (huntID) {
+					saveSecurityAudit({ campaign_id: huntID, title, report_token: huntTok, report_url: huntReportURL });
+				}
+				if (msg) {
+					msg.textContent = huntPending
+						? 'Hunt accepted · escrow pending inclusion, not spendable yet'
+						: 'Hunt campaign created · escrow 50/50';
+				}
 				try { await refreshWallet(true); } catch (_) {}
 				if (box) {
 					box.classList.remove('hidden');
-					const c = (j && j.campaign) || {};
+					const c = huntCampaign;
 					const regSt = String(j.pool_register_status || (c.summary && c.summary.pool_register_status) || j.pool_sync || 'n/a');
 					const regErr = String(j.pool_register_error || (c.summary && c.summary.pool_register_error) || j.pool_sync_warning || '');
+					const escrowLine = huntPending
+						? 'pending inclusion · not spendable'
+						: String((j.escrow && j.escrow.status) || '');
 					box.innerHTML = [
-						'<div>campaign_id: <span class="text-warn">' + escapeHtml(c.id || '') + '</span></div>',
+						'<div>campaign_id: <span class="text-warn">' + escapeHtml(huntID) + '</span></div>',
+						'<div>status: <span class="text-neon">' + escapeHtml(escrowCreateStatusLabel(c.status || j.state || '')) + '</span></div>',
 						'<div>pool: <span class="text-neon">' + escapeHtml(String(j.pool_distributed || poolDist)) + '</span> · sync: ' + escapeHtml(regSt) + '</div>',
 						(regSt === 'pool_register_failed' ? '<div class="text-warn">pool_register_failed: ' + escapeHtml(regErr) + '</div>' : ''),
-						'<div>escrow: ' + escapeHtml(String((j.escrow && j.escrow.status) || '')) + '</div>',
+						'<div>escrow: ' + escapeHtml(escrowLine) + '</div>',
+						huntTok ? '<div class="text-gray-500">Report token saved — <a href="#" class="text-neon underline" data-goto-tab="fuzz">#fuzz</a> → Open HTML report.</div>' : '',
 					].join('');
 				}
 			} catch (e) {
@@ -16780,17 +16809,23 @@
 				const reportURL = String(j.report_url || '');
 				saveSecurityAudit({ order_id: oid, campaign_id: cid, title, report_token: tok, report_url: reportURL });
 				updateOrdersMarketUIMode();
+				const auditPending = escrowCreatePending(j);
 				if (msg) {
-					msg.textContent = 'Audit started · order ' + oid + ' · campaign ' + cid +
-						(j.pool_sync === 'ok' ? ' · pool ok' : (j.pool_sync_warning ? ' · ' + j.pool_sync_warning : ''));
+					msg.textContent = auditPending
+						? ('Audit accepted · order ' + oid + ' · campaign ' + cid + ' · escrow pending inclusion, not spendable yet')
+						: ('Audit started · order ' + oid + ' · campaign ' + cid +
+							(j.pool_sync === 'ok' ? ' · pool ok' : (j.pool_sync_warning ? ' · ' + j.pool_sync_warning : '')));
 				}
 				if (box) {
 					box.classList.remove('hidden');
 					const esc = j.escrow && typeof j.escrow === 'object' ? j.escrow : {};
+					const escrowLine = auditPending
+						? '<p>fuzz escrow: pending inclusion · not spendable</p>'
+						: ('<p>fuzz escrow: runs ' + escapeHtml(String(esc.runs_locked_hmc != null ? esc.runs_locked_hmc : '—')) +
+							' HMC · bounty ' + escapeHtml(String(esc.bounty_locked_hmc != null ? esc.bounty_locked_hmc : '—')) + ' HMC</p>');
 					box.innerHTML =
 						'<p><strong class="text-neon">order</strong> ' + escapeHtml(oid) + ' · <strong class="text-neon">campaign</strong> ' + escapeHtml(cid) + '</p>' +
-						'<p>fuzz escrow: runs ' + escapeHtml(String(esc.runs_locked_hmc != null ? esc.runs_locked_hmc : '—')) +
-						' HMC · bounty ' + escapeHtml(String(esc.bounty_locked_hmc != null ? esc.bounty_locked_hmc : '—')) + ' HMC</p>' +
+						escrowLine +
 						'<p class="text-gray-500">Report token saved — <a href="#" class="text-neon underline" data-goto-tab="fuzz">#fuzz</a> → Open HTML report' +
 						(reportURL ? (' · hub <span class="text-[10px] break-all">' + escapeHtml(reportURL) + '</span>') : '') + '.</p>';
 				}
@@ -17223,6 +17258,14 @@
 							'<button type="button" class="btn-hw-pl-apply px-2 py-1 rounded border border-neon/30 text-neon text-[10px] uppercase' + dis + '" data-idx="' + idx + '">Apply W</button></div>' +
 							(smiCmd ? '<p class="text-[9px] text-gray-600 font-mono mt-1">CLI: <code class="text-neon/70">' + escapeHtml(smiCmd) + '</code></p>' : '')
 						: '<p class="text-[10px] text-gray-500 mt-2">Power limit via this API is NVIDIA-only (<code class="text-neon/80">nvidia-smi -pl</code>). On AMD use Radeon Software / CoreCtrl.</p>';
+					const clockControls = d.can_set_clocks
+						? '<div class="flex flex-wrap items-end gap-2 mt-2">' +
+							'<label class="text-[10px] text-gray-500">core MHz<br><input id="hw-core-mhz-' + idx + '" type="number" min="100" step="1" class="mt-1 w-28 text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-neon" value="' + escapeHtml(String(Number(d.core_clock_mhz) > 0 ? Math.round(d.core_clock_mhz) : '')) + '" /></label>' +
+							'<label class="text-[10px] text-gray-500">mem MHz<br><input id="hw-mem-mhz-' + idx + '" type="number" min="100" step="1" class="mt-1 w-28 text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-neon" value="' + escapeHtml(String(Number(d.mem_clock_mhz) > 0 ? Math.round(d.mem_clock_mhz) : '')) + '" /></label>' +
+							'<button type="button" class="btn-hw-clk-apply px-2 py-1 rounded border border-matrix/30 text-matrix text-[10px] uppercase" data-idx="' + idx + '">Apply clocks</button>' +
+							'<button type="button" class="btn-hw-clk-reset px-2 py-1 rounded border border-warn/30 text-warn text-[10px] uppercase" data-idx="' + idx + '">Reset clocks</button></div>' +
+							'<p class="text-[9px] text-gray-600 font-mono">max ' + fmt(d.core_clock_max_mhz, 0) + ' / ' + fmt(d.mem_clock_max_mhz, 0) + ' MHz · applies immediately</p>'
+						: '<p class="text-[10px] text-gray-500 mt-2">Direct clock apply is unavailable on this driver.</p>';
 					gpuHtml +=
 						'<div class="rounded-xl border border-neon/25 bg-gradient-to-br from-black/55 via-black/40 to-neon/[0.07] p-4 sm:p-5 space-y-3 shadow-lg shadow-black/30 ring-1 ring-white/[0.06]">' +
 						'<div class="flex flex-wrap justify-between items-start gap-2 border-b border-white/10 pb-2">' +
@@ -17235,7 +17278,7 @@
 						'<div><span class="text-gray-500">Limit</span><br><span class="text-white">' + fmt(d.power_limit_w, 0) + ' W</span></div>' +
 						'<div><span class="text-gray-500">Min–max</span><br><span class="text-white">' + fmt(d.power_min_w, 0) + '–' + fmt(d.power_max_w, 0) + ' W</span></div>' +
 						'<div><span class="text-gray-500">Preset W</span><br><span class="text-neon/90">' + fmt(d.preset_eco_w, 0) + ' / ' + fmt(d.preset_daily_w, 0) + ' / ' + fmt(d.preset_turbo_w, 0) + '</span></div></div>' +
-						'<div class="pt-1 space-y-2">' + plControls + '</div>' +
+						'<div class="pt-1 space-y-2">' + plControls + clockControls + '</div>' +
 						'<p class="text-[10px] text-gray-500 border-t border-white/5 pt-2">Family: ' + escapeHtml(String(h.family || '—')) + ' · vendor: ' + escapeHtml(String(h.vendor || '—')) + ' · rec PL%: ' + recPl + '</p>' +
 						htipsHtml + ocBlock + '</div>';
 				});
@@ -17295,6 +17338,38 @@
 					}
 				});
 			});
+			gpuEl.querySelectorAll('.btn-hw-clk-apply').forEach((b) => {
+				b.addEventListener('click', async () => {
+					const idx = Number(b.getAttribute('data-idx'));
+					const coreInp = $('hw-core-mhz-' + idx);
+					const memInp = $('hw-mem-mhz-' + idx);
+					const core = coreInp ? Number(coreInp.value) : NaN;
+					const mem = memInp ? Number(memInp.value) : NaN;
+					const body = { gpu_index: idx };
+					if (Number.isFinite(core) && core > 0) body.core_clock_mhz = core;
+					if (Number.isFinite(mem) && mem > 0) body.mem_clock_mhz = mem;
+					if (!body.core_clock_mhz && !body.mem_clock_mhz) return;
+					try {
+						await postHardwareTune(body);
+						if ($('hardware-tune-msg')) $('hardware-tune-msg').textContent = 'GPU ' + idx + ' clocks applied';
+						await refreshHardwareTune();
+					} catch (err) {
+						if ($('hardware-tune-msg')) $('hardware-tune-msg').textContent = err && err.message ? err.message : 'GPU clock apply failed';
+					}
+				});
+			});
+			gpuEl.querySelectorAll('.btn-hw-clk-reset').forEach((b) => {
+				b.addEventListener('click', async () => {
+					const idx = Number(b.getAttribute('data-idx'));
+					try {
+						await postHardwareTune({ gpu_index: idx, reset_clocks: true });
+						if ($('hardware-tune-msg')) $('hardware-tune-msg').textContent = 'GPU ' + idx + ' clocks reset';
+						await refreshHardwareTune();
+					} catch (err) {
+						if ($('hardware-tune-msg')) $('hardware-tune-msg').textContent = err && err.message ? err.message : 'GPU clock reset failed';
+					}
+				});
+			});
 		}
 
 		async function postHardwareTune(body) {
@@ -17317,8 +17392,8 @@
 			try { jj = JSON.parse(raw); } catch (_) {}
 			if (!r.ok) {
 				// Prefer the actionable hint ("run with sudo / correct groups") over "exit status 4".
-				const why = jj && (jj.message || jj.error);
-				throw new Error((jj && jj.hint ? (why ? why + ' — ' : '') + jj.hint : why) || raw.slice(0, 280) || ('HTTP ' + r.status));
+				const why = jj && (jj.message || jj.hint || jj.error);
+				throw new Error(why || raw.slice(0, 280) || ('HTTP ' + r.status));
 			}
 			return jj;
 		}

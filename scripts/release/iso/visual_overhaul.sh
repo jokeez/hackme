@@ -38,6 +38,12 @@ install_plymouth() {
   mkdir -p "$theme_dst"
   install -m 0644 "${ASSETS}/plymouth/hackme.plymouth" "${theme_dst}/hackme.plymouth"
   install -m 0644 "${ASSETS}/plymouth/hackme.script" "${theme_dst}/hackme.script"
+  local art
+  local art
+  for art in "${ASSETS}/plymouth"/*.png; do
+    [[ -f "$art" ]] || continue
+    install -m 0644 "$art" "${theme_dst}/$(basename "$art")"
+  done
 
   mkdir -p "${chroot}/etc/plymouth"
   cat >"${chroot}/etc/plymouth/plymouthd.conf" <<'PLY'
@@ -45,13 +51,19 @@ install_plymouth() {
 [Daemon]
 Theme=hackme
 ShowDelay=0
-DeviceTimeout=8
+DeviceTimeout=4
 PLY
 
+  mkdir -p "${chroot}/etc/systemd/system/plymouth-quit.service.d"
+  if [[ -f "${ROOT}/overlay/etc/systemd/system/plymouth-quit.service.d/wait-dashboard.conf" ]]; then
+    install -m 0644 "${ROOT}/overlay/etc/systemd/system/plymouth-quit.service.d/wait-dashboard.conf" \
+      "${chroot}/etc/systemd/system/plymouth-quit.service.d/wait-dashboard.conf"
+  fi
+
   if [[ -f "${chroot}/etc/default/grub" ]]; then
-    # Installed systems: prefer text console (ISO GRUB uses grub-live.cfg).
+    # Disk install from this image keeps the same splash as the live ISO.
     if grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' "${chroot}/etc/default/grub" 2>/dev/null; then
-      sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=".*"/GRUB_CMDLINE_LINUX_DEFAULT="noplymouth console=tty1"/' \
+      sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=".*"/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"/' \
         "${chroot}/etc/default/grub" 2>/dev/null || true
     fi
   fi
@@ -68,6 +80,17 @@ install_grub_theme_iso() {
   local theme_dst="${iso}/boot/grub/themes/hackme"
   mkdir -p "$theme_dst"
   install -m 0644 "${ASSETS}/grub/theme.txt" "${theme_dst}/theme.txt"
+  if [[ -f "${ASSETS}/grub/background.png" ]]; then
+    install -m 0644 "${ASSETS}/grub/background.png" "${theme_dst}/background.png"
+  fi
+  if [[ -f "${ASSETS}/grub/logo.png" ]]; then
+    install -m 0644 "${ASSETS}/grub/logo.png" "${theme_dst}/logo.png"
+  fi
+  local pf2
+  for pf2 in "${ASSETS}/grub"/*.pf2; do
+    [[ -f "$pf2" ]] || continue
+    install -m 0644 "$pf2" "${theme_dst}/$(basename "$pf2")"
+  done
 
   # Optional: bundle DejaVu from host for gfxterm menu (best-effort)
   local font_dir=""

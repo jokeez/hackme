@@ -6,7 +6,7 @@ RIG_ENV="/var/lib/hackme/rig.env"
 mkdir -p /var/lib/hackme
 
 gpu_blob="$(
-  (lspci 2>/dev/null; clinfo 2>/dev/null | grep -E 'Device Name|Board name' || true) \
+  (lspci 2>/dev/null; timeout 8 clinfo 2>/dev/null | grep -E 'Device Name|Board name' || true) \
     | tr '[:upper:]' '[:lower:]' | tr -s ' \n' ' '
 )"
 

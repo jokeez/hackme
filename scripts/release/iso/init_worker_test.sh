@@ -45,6 +45,17 @@ wallet=   HMC-abcdef0123456789
 EOF
 run_case "messy_ini" "$TMP/messy.ini" "HMC-abcdef0123456789"
 
+LONG_WALLET="HMC-$(printf 'ab%.0s' {1..32})"
+cat >"$TMP/long.ini" <<EOF
+wallet=${LONG_WALLET}
+pool=https://hackme.tech/pool/coordinator
+EOF
+run_case "long_ini" "$TMP/long.ini" "$LONG_WALLET"
+grep -q '^HACKME_MINER_ADDRESS_FORM=long$' "$HACKME_INIT_ENV" || {
+  echo "FAIL long_ini: worker would present the short sibling of the long wallet"
+  exit 1
+}
+
 cat >"$TMP/badwallet.ini" <<'EOF'
 wallet=HMC-TOOSHORT
 EOF
@@ -67,9 +78,15 @@ if [[ -x "$ROOT/bin/minersign" ]] && command -v jq >/dev/null 2>&1; then
   rm -f "$HACKME_INIT_ENV"
   bash "$INIT" >/dev/null
   w="$(grep '^HACKME_PAYOUT_WALLET=' "$HACKME_INIT_ENV" | cut -d= -f2)"
-  if [[ ! "$w" =~ ^HMC-[0-9a-fA-F]{16}$ ]] || [[ "$w" == "HMC-719006d93916ad52" ]]; then
-    echo "FAIL zk_empty_ini: unexpected wallet $w"
+  if [[ ! "$w" =~ ^HMC-[0-9a-fA-F]{16}$ && ! "$w" =~ ^HMC-[0-9a-fA-F]{64}$ ]] || [[ "$w" == "HMC-719006d93916ad52" ]]; then
+    echo "FAIL zk_empty_ini: unexpected wallet form"
     exit 1
+  fi
+  if [[ "$w" =~ ^HMC-[0-9a-fA-F]{64}$ ]]; then
+    grep -q '^HACKME_MINER_ADDRESS_FORM=long$' "$HACKME_INIT_ENV" || {
+      echo "FAIL zk_empty_ini: long wallet missing ADDRESS_FORM=long"
+      exit 1
+    }
   fi
   grep -q '^HACKME_MINER_ED25519_SEED_HEX=' "$HACKME_INIT_ENV" || {
     echo "FAIL zk_empty_ini: missing seed"

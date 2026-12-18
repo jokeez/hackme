@@ -113,6 +113,18 @@ if command -v 7z >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&1; then
       echo "[verify-iso] FAIL squashfs uses zstd — casper panic on many rigs" >&2
       exit 9
     fi
+    SQ_LIST="$(unsquashfs -l "$SQ_TMP/casper/filesystem.squashfs" 2>/dev/null || true)"
+    if printf '%s\n' "$SQ_LIST" | grep -iE '(^|/)(firefox|opt/firefox)(/|$)' >/dev/null; then
+      echo "[verify-iso] FAIL: Firefox is still inside the live filesystem" >&2
+      exit 17
+    fi
+    echo "[verify-iso] PASS no Firefox in live filesystem"
+    if printf '%s\n' "$SQ_LIST" | grep 'hackme-os-shell.py' >/dev/null; then
+      echo "[verify-iso] PASS HackMe WebKit shell"
+    else
+      echo "[verify-iso] FAIL: missing hackme-os-shell.py" >&2
+      exit 18
+    fi
   else
     echo "[verify-iso] FAIL could not extract casper from ISO (7z)" >&2
     exit 10
@@ -140,13 +152,15 @@ if command -v isoinfo >/dev/null 2>&1; then
   fi
   rm -f "$SQ"
 fi
-if grep -aqE 'boot=casper.*noplymouth.*console=tty1' "$ISO_PATH" 2>/dev/null && ! grep -aq 'username=root' "$ISO_PATH" 2>/dev/null; then
-  echo "[verify-iso] PASS recommended entry (text console, casper-safe user)"
-elif grep -aq 'username=root' "$ISO_PATH" 2>/dev/null; then
+if grep -aq 'username=root' "$ISO_PATH" 2>/dev/null; then
   echo "[verify-iso] FAIL: username=root in ISO — casper panic exitcode=0x100; rebuild" >&2
   exit 12
+elif grep -aq 'boot=casper quiet splash' "$ISO_PATH" 2>/dev/null && grep -aqE 'boot=casper.*noplymouth.*console=tty1' "$ISO_PATH" 2>/dev/null; then
+  echo "[verify-iso] PASS default dashboard splash + text-console fallback"
+elif grep -aqE 'boot=casper.*noplymouth.*console=tty1' "$ISO_PATH" 2>/dev/null; then
+  echo "[verify-iso] PASS recommended entry (text console, casper-safe user)"
 elif grep -aq 'boot=casper quiet splash' "$ISO_PATH" 2>/dev/null; then
-  echo "[verify-iso] WARN: old ISO uses quiet splash default — rebuild for black-screen fix" >&2
+  echo "[verify-iso] WARN: splash default without a text-console fallback" >&2
 fi
 if grep -aq 'isolcpus=1' "$ISO_PATH" 2>/dev/null; then
   echo "[verify-iso] WARN: isolcpus still present in ISO; use recommended entry" >&2

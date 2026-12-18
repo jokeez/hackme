@@ -1,0 +1,26 @@
+[Unit]
+Description=HackMe OS dashboard kiosk
+After=hackme-node.service systemd-user-sessions.service
+Wants=hackme-node.service
+ConditionPathExists=/opt/hackme/scripts/release/iso/hackme-os-kiosk.sh
+
+[Service]
+Type=simple
+User=root
+Environment=DISPLAY=:0
+Environment=HOME=/root
+Environment=WEBKIT_DISABLE_COMPOSITING_MODE=1
+Environment=XAUTHORITY=/root/.Xauthority
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do curl -fsS --max-time 1 http://127.0.0.1:8080/ >/dev/null && exit 0; sleep 1; done; exit 0'
+ExecStart=/usr/bin/xinit /opt/hackme/scripts/release/iso/hackme-os-kiosk.sh -- :0 vt7 -nolisten tcp -keeptty
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target

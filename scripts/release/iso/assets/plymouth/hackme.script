@@ -1,39 +1,189 @@
-# HackMe Plymouth — minimal script (must init globals or some GPUs show black forever)
+# HackMe OS boot splash. The logo sits to the side and the ring around it
+# is the loading indicator.
 
-Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
-Window.SetBackgroundBottomColor(0.02, 0.08, 0.02);
+Window.SetBackgroundTopColor(0.012, 0.012, 0.024);
+Window.SetBackgroundBottomColor(0.012, 0.012, 0.024);
 
-my.pct = 0;
-my.blink = 0.0;
-my.dots = "";
+splash = Image("splash.png");
+splash_off = Image("splash-off.png");
+splash_sprite = Sprite();
+splash_sprite.SetZ(-100);
 
-message_sprite = Sprite(Text("HackMe OS"));
-message_sprite.SetPosition(Window.GetWidth() / 2, Window.GetHeight() / 2 - 20, 10000);
-message_sprite.SetAlignment("center");
+ring_sprite = Sprite();
+ring_sprite.SetZ(12);
 
-sub_sprite = Sprite(Text(""));
-sub_sprite.SetPosition(Window.GetWidth() / 2, Window.GetHeight() / 2 + 16, 10000);
-sub_sprite.SetAlignment("center");
+my.progress = 0.04;
+my.frames = 48;
+my.base_w = 1280;
+my.base_h = 800;
+my.cx = 483;
+my.cy = 400;
+my.ring = 416;
 
-fun refresh_callback() {
-    my.blink = my.blink + 0.08;
-    if (my.blink > 1.0)
-        my.blink = 0.0;
+fun ring_image(index) {
+    if (index == 0)
+        return Image("ring-00.png");
+    if (index == 1)
+        return Image("ring-01.png");
+    if (index == 2)
+        return Image("ring-02.png");
+    if (index == 3)
+        return Image("ring-03.png");
+    if (index == 4)
+        return Image("ring-04.png");
+    if (index == 5)
+        return Image("ring-05.png");
+    if (index == 6)
+        return Image("ring-06.png");
+    if (index == 7)
+        return Image("ring-07.png");
+    if (index == 8)
+        return Image("ring-08.png");
+    if (index == 9)
+        return Image("ring-09.png");
+    if (index == 10)
+        return Image("ring-10.png");
+    if (index == 11)
+        return Image("ring-11.png");
+    if (index == 12)
+        return Image("ring-12.png");
+    if (index == 13)
+        return Image("ring-13.png");
+    if (index == 14)
+        return Image("ring-14.png");
+    if (index == 15)
+        return Image("ring-15.png");
+    if (index == 16)
+        return Image("ring-16.png");
+    if (index == 17)
+        return Image("ring-17.png");
+    if (index == 18)
+        return Image("ring-18.png");
+    if (index == 19)
+        return Image("ring-19.png");
+    if (index == 20)
+        return Image("ring-20.png");
+    if (index == 21)
+        return Image("ring-21.png");
+    if (index == 22)
+        return Image("ring-22.png");
+    if (index == 23)
+        return Image("ring-23.png");
+    if (index == 24)
+        return Image("ring-24.png");
+    if (index == 25)
+        return Image("ring-25.png");
+    if (index == 26)
+        return Image("ring-26.png");
+    if (index == 27)
+        return Image("ring-27.png");
+    if (index == 28)
+        return Image("ring-28.png");
+    if (index == 29)
+        return Image("ring-29.png");
+    if (index == 30)
+        return Image("ring-30.png");
+    if (index == 31)
+        return Image("ring-31.png");
+    if (index == 32)
+        return Image("ring-32.png");
+    if (index == 33)
+        return Image("ring-33.png");
+    if (index == 34)
+        return Image("ring-34.png");
+    if (index == 35)
+        return Image("ring-35.png");
+    if (index == 36)
+        return Image("ring-36.png");
+    if (index == 37)
+        return Image("ring-37.png");
+    if (index == 38)
+        return Image("ring-38.png");
+    if (index == 39)
+        return Image("ring-39.png");
+    if (index == 40)
+        return Image("ring-40.png");
+    if (index == 41)
+        return Image("ring-41.png");
+    if (index == 42)
+        return Image("ring-42.png");
+    if (index == 43)
+        return Image("ring-43.png");
+    if (index == 44)
+        return Image("ring-44.png");
+    if (index == 45)
+        return Image("ring-45.png");
+    if (index == 46)
+        return Image("ring-46.png");
+    if (index == 47)
+        return Image("ring-47.png");
+    if (index == 48)
+        return Image("ring-48.png");
+    return Image("ring-00.png");
 }
 
-fun message_callback(text, progress) {
+fun layout() {
+    w = Window.GetWidth();
+    h = Window.GetHeight();
+    if (w < 640)
+        w = 640;
+    if (h < 480)
+        h = 480;
+    sx = w / my.base_w;
+    sy = h / my.base_h;
+    s = sx;
+    if (sy < sx)
+        s = sy;
+    sw = my.base_w * s;
+    sh = my.base_h * s;
+    ox = (w - sw) / 2;
+    oy = (h - sh) / 2;
+
+    mode = Plymouth.GetMode();
+    if (mode == "shutdown" || mode == "reboot" || mode == "suspend")
+        splash_sprite.SetImage(splash_off.Scale(sw, sh));
+    else
+        splash_sprite.SetImage(splash.Scale(sw, sh));
+    splash_sprite.SetPosition(ox, oy, -100);
+
+    shown = my.progress;
+    if (shown < 0)
+        shown = 0;
+    if (shown > 1)
+        shown = 1;
+    index = Math.Int(shown * my.frames + 0.5);
+    if (index < 0)
+        index = 0;
+    if (index > my.frames)
+        index = my.frames;
+    ring = ring_image(index);
+    rw = my.ring * s;
+    ring_sprite.SetImage(ring.Scale(rw, rw));
+    ring_sprite.SetPosition(ox + my.cx * s - rw / 2, oy + my.cy * s - rw / 2, 12);
+}
+
+fun refresh_callback() {
+    mode = Plymouth.GetMode();
+    if (mode == "shutdown" || mode == "reboot" || mode == "suspend") {
+        my.progress = my.progress - 0.018;
+        if (my.progress < 0.04)
+            my.progress = 1;
+    } else {
+        if (my.progress < 0.96)
+            my.progress = my.progress + 0.005;
+    }
+    layout();
+}
+
+fun progress_callback(duration, progress) {
     if (progress < 0)
         progress = 0;
     if (progress > 1)
         progress = 1;
-    my.pct = progress * 100;
-    my.dots = "";
-    if (my.blink < 0.5)
-        my.dots = "_";
-    message_sprite.SetText("HackMe OS — loading");
-    sub_sprite.SetText("compute engine " + my.pct + "%" + my.dots);
+    if (progress > my.progress)
+        my.progress = progress;
 }
 
 Plymouth.SetRefreshFunction(refresh_callback);
-Plymouth.SetMessageFunction(message_callback);
-Plymouth.SetBootProgressFunction(message_callback);
+Plymouth.SetBootProgressFunction(progress_callback);
+layout();
