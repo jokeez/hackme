@@ -382,3 +382,85 @@ func TestFuzzEscrowV2HTTPRejectsHuntBelowFloor(t *testing.T) {
 		t.Fatalf("hunt floor status %d body %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestFuzzEscrowV2HTTPPrepaidLongOwnerCollapses(t *testing.T) {
+	t.Setenv("HACKME_ESCROW_OPEN_V2_HTTP", "1")
+	t.Setenv("HACKME_TXSET_ACTIVATION_HEIGHT", "1")
+	t.Setenv("HACKME_ECONOMY_IN_BLOCK_ACTIVATION_HEIGHT", "1")
+	t.Setenv("HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT", "1")
+	t.Setenv("HACKME_ESCROW_OPEN_V2_DISPATCH", "1")
+	chain.ResetTxSetActivationHeightForTest()
+	chain.ResetEconomyInBlockActivationHeightForTest()
+	chain.ResetEscrowOpenV2ActivationHeightForTest()
+	t.Cleanup(func() {
+		chain.ResetTxSetActivationHeightForTest()
+		chain.ResetEconomyInBlockActivationHeightForTest()
+		chain.ResetEscrowOpenV2ActivationHeightForTest()
+	})
+	t.Setenv("HACKME_POOL_ORDERS_PUBLISH_TOKEN", "pool-publish-v2-token")
+
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	signer, err := nodecrypto.LoadOrCreate(filepath.Join(dir, "signer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := chain.New(db)
+	owner := signer.Address()
+	longOwner := signer.LongAddress()
+	if _, _, err := svc.InitGenesis(context.Background(), owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO orders_prepaid(address,balance_units,updated_at) VALUES(?,?,1)`, owner, 20*chain.UnitsPerHMC); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO accounts (address, balance_units, next_nonce, updated_at) VALUES (?, ?, 0, 1)
+		ON CONFLICT(address) DO UPDATE SET balance_units=excluded.balance_units`, chain.DevFeeAddress, 20*chain.UnitsPerHMC); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{chain: svc, db: db, signer: signer}
+	body := escrowv2.Body{OperationID: "http-long-op", Open: escrowv2.Open{
+		CampaignID: "http-long-camp", PayerAddress: owner, DebitAddress: chain.DevFeeAddress,
+		DebitUnits: 10 * chain.UnitsPerHMC, BudgetUnits: 10 * chain.UnitsPerHMC,
+		RunsPoolUnits: 2 * chain.UnitsPerHMC, BountyPoolUnits: 8 * chain.UnitsPerHMC,
+		BudgetRuns: 100, PerRunUnits: 2 * chain.UnitsPerHMC / 100, EscrowSplit: "20_80", FeeAsset: "HMC",
+	}}
+	payload, _ := json.Marshal(map[string]any{
+		"body": body,
+		"work": map[string]any{
+			"campaign_type": "property",
+			"title":         "http-long-camp",
+			"target_ref":    "target/unit",
+			"task_id":       "",
+			"config":        map[string]any{"harness": "unit", "auto_runner": "0"},
+		},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/escrow/v2/pending", bytes.NewReader(payload))
+	req.Header.Set("X-Hackme-Admin-Token", "pool-publish-v2-token")
+	req.Header.Set("X-Hackme-Orders-Owner-Ref", longOwner)
+	bodyHash, err := body.Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, sig, nonce, ts, err := a.signEscrowV2OwnerProof(longOwner, http.MethodPost, "/api/fuzz/escrow/v2/pending", bodyHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
+	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
+	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	req.Header.Set("X-Hackme-Orders-Owner-Nonce", nonce)
+	rec := httptest.NewRecorder()
+	a.handleFuzzEscrowV2(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("long prepaid admit status %d body %s", rec.Code, rec.Body.String())
+	}
+	st, err := svc.EscrowPendingStatusV2(context.Background(), owner, body.OperationID)
+	if err != nil || st.State != "queued" {
+		t.Fatalf("collapsed prepaid owner status %+v %v", st, err)
+	}
+}

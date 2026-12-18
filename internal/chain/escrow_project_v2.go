@@ -1,6 +1,6 @@
 package chain
 
-// Inert accepted projection. No HTTP, producer, startup or dispatch callers.
+// Accepted projection writes the campaign and consumes the prepaid hold.
 import (
 	"context"
 	"database/sql"

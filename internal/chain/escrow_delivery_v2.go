@@ -1,7 +1,7 @@
 package chain
 
-// Inert local delivery handshake. No producer/HTTP call sites. Never insert
-// these bodies into economy_pool until dispatch/activation/recovery are ready.
+// Local delivery handshake for queued v2 opens. The producer selects these
+// bodies only at or above the operator activation height.
 import (
 	"context"
 	"database/sql"

@@ -237,9 +237,13 @@ func (s *Service) submitOrderCreateInBlock(ctx context.Context, manifestJSON []b
 	if _, err := s.SubmitOrderCreateV1(ctx, manifestJSON); err != nil {
 		return nil, err
 	}
+	var walletAddr string
 	var balUnits uint64
 	s.mu.Lock()
-	err = s.db.QueryRowContext(ctx, `SELECT balance_units FROM wallet WHERE id=1`).Scan(&balUnits)
+	err = s.db.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&walletAddr)
+	if err == nil {
+		err = s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, strings.TrimSpace(walletAddr)).Scan(&balUnits)
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -288,19 +292,20 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var balUnits uint64
-	if err := tx.QueryRowContext(ctx, `SELECT balance_units FROM wallet WHERE id = 1`).Scan(&balUnits); err != nil {
+	var walletAddrHold string
+	if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddrHold); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", errors.New("chain: genesis required (wallet row missing)")
 		}
 		return "", err
 	}
+	walletAddrHold = strings.TrimSpace(walletAddrHold)
+	var balUnits uint64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, walletAddrHold).Scan(&balUnits); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
 	if balUnits < body.TotalDebitUnits {
 		return "", ErrInsufficientBalance
-	}
-	var walletAddrHold string
-	if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddrHold); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
 	}
 	blocked, err := s.escrowReservationBlocksSpend(ctx, "hmc", walletAddrHold, balUnits, body.TotalDebitUnits)
 	if err != nil {
@@ -508,6 +513,16 @@ func (s *Service) applyOrderCreateV1(ctx context.Context, tx *sql.Tx, blockIndex
 			return false, "insufficient_balance", nil
 		}
 		return false, "", err
+	}
+	// v2 escrow booking updates canonical accounts only. The primary wallet row is
+	// a local mirror, so a stale wallet must not reject an order the accounts can
+	// fund, and a high wallet must not hide an underfunded account. Witness wallets
+	// are a different address and stay untouched.
+	if touchWallet && walletBal != accountUnits {
+		if _, err := tx.ExecContext(ctx, `UPDATE wallet SET balance_units = ?, balance_hmc = ? WHERE id = 1`, accountUnits, UnitsToHMC(accountUnits)); err != nil {
+			return false, "", err
+		}
+		walletBal = accountUnits
 	}
 	if accountUnits < b.TotalDebitUnits || (touchWallet && walletBal < b.TotalDebitUnits) {
 		return false, "insufficient_balance", nil

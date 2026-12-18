@@ -10,8 +10,8 @@ import (
 
 // defaultEscrowOpenV2ActivationHeight is a far-ahead sentinel: fuzz_escrow_open_v2
 // stays unregistered until an operator sets a concrete height. Independent of
-// the economy-in-block and tx-set heights; production must not set this until
-// hub and witness run the same gated rules.
+// the economy-in-block and tx-set heights. Hub and witness must set the same
+// concrete height; the default sentinel keeps the kind unregistered.
 const defaultEscrowOpenV2ActivationHeight uint64 = 1 << 62
 
 var (

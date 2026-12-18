@@ -1,6 +1,6 @@
 package chain
 
-// Inert pending-admission storage primitive. No HTTP or producer callers.
+// Pending-admission storage. HTTP and the producer call this after authentication.
 // authenticatedOwner must come from authentication, never from request JSON.
 import (
 	"context"

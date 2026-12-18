@@ -1,5 +1,5 @@
-// Package escrowv2 defines a proposed forward escrow body. It does not submit,
-// authorize, include or dispatch operations. No live endpoint accepts this body.
+// Package escrowv2 defines the canonical fuzz_escrow_open_v2 body. Inclusion,
+// HTTP admission and dispatch stay behind the operator activation height.
 package escrowv2
 
 import (
@@ -128,7 +128,7 @@ func address(s string, shortOnly bool) bool {
 // ValidateTerms checks the proposed state-independent admission contract. It
 // does not check balances, signatures, tenant claims, fees/pricing policy or
 // operation/campaign uniqueness. Those remain separate admission/apply gates.
-// The inert chain kernel uses this schema; no live endpoint or dispatcher accepts it.
+// The chain kernel uses this schema. Live HTTP and the producer stay gated.
 func (b Body) ValidateTerms() error {
 	o := b.Open
 	bad := func() error { return errors.New("escrowv2: invalid terms") }

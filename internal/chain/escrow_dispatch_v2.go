@@ -1,6 +1,6 @@
 package chain
 
-// Inert dispatch outbox. No HTTP, coordinator, startup or runner callers.
+// Dispatch outbox for projected v2 opens. The hub worker ACKs and launches.
 import (
 	"context"
 	"crypto/sha256"

@@ -57,6 +57,9 @@ func escrowPendingStatusExport(st escrowPendingStatus) EscrowPendingStatusV2 {
 
 // AdmitEscrowPendingV2 reserves local availability for an authenticated owner.
 func (s *Service) AdmitEscrowPendingV2(ctx context.Context, authenticatedOwner string, b escrowv2.Body, work EscrowPendingWorkV2) (EscrowPendingStatusV2, error) {
+	if err := s.CheckEscrowOpenV2FeePolicy(ctx, b); err != nil {
+		return EscrowPendingStatusV2{}, err
+	}
 	st, err := s.admitEscrowPendingV2(ctx, authenticatedOwner, b, work.toInternal())
 	return escrowPendingStatusExport(st), err
 }
