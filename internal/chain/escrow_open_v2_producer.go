@@ -167,10 +167,14 @@ func (s *Service) RecoverEscrowOpenV2(ctx context.Context) error {
 	if err := s.reconcileEscrowCommittedSelectionsV2(ctx, nextIdx); err != nil {
 		return err
 	}
-	if _, err = s.recoverEscrowLocalV2(ctx); err != nil {
+	_, recoverErr := s.recoverEscrowLocalV2(ctx)
+	if err := s.cancelTerminalEscrowV2Campaigns(ctx); err != nil {
+		if recoverErr != nil {
+			return recoverErr
+		}
 		return err
 	}
-	return s.cancelTerminalEscrowV2Campaigns(ctx)
+	return recoverErr
 }
 
 // cancelTerminalEscrowV2Campaigns marks Dig/Hunt rows cancelled after a v2 open
@@ -197,6 +201,9 @@ func (s *Service) cancelTerminalEscrowV2Campaigns(ctx context.Context) error {
 	for _, campaign := range campaigns {
 		if _, err := s.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status IN (?, ?)`,
 			now, campaign, escrowCampaignPendingEscrow, escrowCampaignAwaitingLaunch); err != nil {
+			return err
+		}
+		if err := s.ReleaseEscrowSUPDiscount(ctx, campaign); err != nil {
 			return err
 		}
 	}

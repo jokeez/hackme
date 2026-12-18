@@ -752,6 +752,9 @@ func (a *app) handleFuzzCampaignCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_status", "status must be planned|running|paused|completed|cancelled", nil)
 		return
 	}
+	if a.escrowV2OpenRequired(r.Context()) {
+		status = "planned"
+	}
 	id := cleanFuzzID(req.ID, "campaign")
 	now := time.Now().Unix()
 	reportToken := newReportToken()

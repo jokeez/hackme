@@ -130,6 +130,20 @@ func (s *Service) SubmitServiceBurnV1(ctx context.Context, b ServiceBurnBody) (s
 	} else if n > maxEncodedBlockTxBytes {
 		return "entry_too_large", ErrCommittedEntryTooLarge
 	}
+	if sig, err := hex.DecodeString(strings.TrimSpace(b.SigEd25519)); err == nil {
+		idem := serviceBurnIdemTxHash(sig)
+		history := "sup_tx_history"
+		if b.Asset == ServiceBurnAssetHMS {
+			history = "hms_tx_history"
+		}
+		var seen string
+		switch err := s.db.QueryRowContext(ctx, `SELECT tx_hash FROM `+history+` WHERE tx_hash=?`, idem).Scan(&seen); {
+		case err == nil:
+			return "", nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return "internal_error", err
+		}
+	}
 	if b.Asset == ServiceBurnAssetSUP {
 		var bal uint64
 		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address=?`, from).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {

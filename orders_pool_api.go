@@ -574,7 +574,12 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 	if curStatus == "awaiting_launch" {
 		_ = a.pushCoordinatorCampaignStatus(r.Context(), campaignID, "cancelled")
 		a.tryCloseFuzzEscrowForStatus(r.Context(), campaignID, "cancelled")
-		if row, err := a.chain.GetFuzzEscrow(r.Context(), campaignID); err == nil && row != nil && strings.EqualFold(strings.TrimSpace(row.Status), "open") {
+		row, err := a.chain.GetFuzzEscrow(r.Context(), campaignID)
+		if err != nil && !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
+			writeAPIError(w, http.StatusInternalServerError, "escrow_load_failed", "awaiting-launch escrow lookup failed", nil)
+			return
+		}
+		if err == nil && row != nil && strings.EqualFold(strings.TrimSpace(row.Status), "open") {
 			queued, qerr := a.chain.FuzzEscrowCloseQueued(r.Context(), campaignID)
 			if qerr != nil || !queued {
 				writeAPIError(w, http.StatusConflict, "escrow_close_pending", "awaiting-launch escrow is still open", nil)
@@ -582,7 +587,15 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		now := time.Now().Unix()
-		_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`, now, campaignID, "awaiting_launch")
+		res, uerr := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`, now, campaignID, "awaiting_launch")
+		if uerr != nil {
+			writeAPIError(w, http.StatusInternalServerError, "cancel_failed", "awaiting-launch cancel failed", nil)
+			return
+		}
+		if n, nerr := res.RowsAffected(); nerr != nil || n != 1 {
+			writeAPIError(w, http.StatusConflict, "cancel_failed", "campaign left awaiting_launch before cancel", nil)
+			return
+		}
 		writeJSON(w, map[string]any{
 			"ok":          true,
 			"campaign_id": campaignID,

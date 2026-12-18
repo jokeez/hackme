@@ -396,7 +396,8 @@ kind in production:
   closed on 2026-12-18 (orders + exchange + compatibility + full-hash tests +
   rollout). Do not mix address work into the escrow-kind registration patch.
 - Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow` while the
-  activation height is unset. Once the next block is at/above both the v2
+  next block is below the configured activation height. Live hub and witness
+  currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=650000`. Once the next block is at/above both the v2
   height and the economy-in-block height, those creates refuse the legacy
   prebook, keep a `pending_escrow` campaign row, reserve a queued v2 open, and
   return `pending`/`spendable:false` with `escrow: null`. Projection adopts

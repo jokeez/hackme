@@ -662,7 +662,11 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	// Chain-funded path: /api/orders/pool-escrow — money already on hub wallet.
 	useTenantPrepaid := hubOwner != "" && !req.poolOrderChainFunded
 	if useTenantPrepaid {
-		if fundErr := a.ensureOrdersPrepaidForBudget(r.Context(), hubOwner, escrowBudgetHMC); fundErr != nil {
+		spendNeed := escrowBudgetHMC
+		if deferredPoHManifest != nil {
+			spendNeed += rewardHMC
+		}
+		if fundErr := a.ensureOrdersPrepaidForBudget(r.Context(), hubOwner, spendNeed); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
@@ -678,7 +682,11 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 			return
 		}
 	} else {
-		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), escrowBudgetHMC); fundErr != nil {
+		spendNeed := escrowBudgetHMC
+		if deferredPoHManifest != nil {
+			spendNeed += rewardHMC
+		}
+		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), spendNeed); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return

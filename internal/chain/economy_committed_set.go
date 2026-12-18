@@ -234,7 +234,42 @@ func (s *Service) economyTier(ctx context.Context) ([]BlockTx, error) {
 	if err != nil {
 		return nil, err
 	}
+	kept, err = s.filterReservedEconomySpends(ctx, kept)
+	if err != nil {
+		return nil, err
+	}
 	return s.filterOverCapMints(ctx, kept)
+}
+
+// filterReservedEconomySpends is producer-only. Consensus apply still books a
+// committed order_create from canonical balances; local v2 holds must not become
+// a block-validity input.
+func (s *Service) filterReservedEconomySpends(ctx context.Context, ordered []BlockTx) ([]BlockTx, error) {
+	var walletAddr string
+	_ = s.db.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddr)
+	var walletBal uint64
+	_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM wallet WHERE id = 1`).Scan(&walletBal)
+	kept := make([]BlockTx, 0, len(ordered))
+	for _, bt := range ordered {
+		if bt.Kind != BlockTxOrderCreate {
+			kept = append(kept, bt)
+			continue
+		}
+		var body OrderCreateBody
+		if json.Unmarshal(bt.Body, &body) != nil {
+			kept = append(kept, bt)
+			continue
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "hmc", walletAddr, walletBal, body.TotalDebitUnits)
+		if err != nil {
+			return nil, err
+		}
+		if blocked {
+			continue
+		}
+		kept = append(kept, bt)
+	}
+	return kept, nil
 }
 
 // filterOversizedEconomyTxs drops any pending economy entry whose encoded envelope exceeds

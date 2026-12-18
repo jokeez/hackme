@@ -904,12 +904,12 @@ func (s *Service) loadPendingSupForBlock(ctx context.Context, limit int) ([]pend
 		limit = DefaultSUPTransferMaxBatch
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT tx_hash, tx_json FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, limit)
+		`SELECT tx_hash, tx_json FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, max(limit*16, 1024))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []pendingSup
+	var candidates []pendingSup
 	for rows.Next() {
 		var h, raw string
 		if err := rows.Scan(&h, &raw); err != nil {
@@ -919,20 +919,35 @@ func (s *Service) loadPendingSupForBlock(ctx context.Context, limit int) ([]pend
 		if json.Unmarshal([]byte(raw), &tx) != nil {
 			continue
 		}
+		candidates = append(candidates, pendingSup{hash: h, tx: tx})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]pendingSup, 0, limit)
+	blockedFrom := map[string]uint64{}
+	for _, item := range candidates {
+		if minBlocked, ok := blockedFrom[item.tx.From]; ok && item.tx.Nonce >= minBlocked {
+			continue
+		}
 		var bal uint64
-		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address=?`, tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address=?`, item.tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		blocked, err := s.escrowReservationBlocksSpend(ctx, "sup", tx.From, bal, tx.AmountUnits+tx.FeeUnits)
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "sup", item.tx.From, bal, item.tx.AmountUnits+item.tx.FeeUnits)
 		if err != nil {
 			return nil, err
 		}
 		if blocked {
+			blockedFrom[item.tx.From] = item.tx.Nonce
 			continue
 		}
-		out = append(out, pendingSup{hash: h, tx: tx})
+		out = append(out, item)
+		if len(out) >= limit {
+			break
+		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SupTransferEvent is one inbound/outbound SUP transfer for activity feeds.

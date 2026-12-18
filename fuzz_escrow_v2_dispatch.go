@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/poolsync"
 )
 
 func escrowOpenV2DispatchEnabled() bool {
@@ -84,7 +85,11 @@ func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchP
 			return err
 		}
 		if sec := strings.TrimSpace(res.OrdersOwnerSecret); sec != "" {
-			a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec)
+			if err := a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec); err != nil {
+				return err
+			}
+		} else if poolsync.LoadOrdersOwnerSecret(row.CampaignID) == "" {
+			return fmt.Errorf("coordinator owner secret missing before dispatch ACK")
 		}
 	}
 	if _, err = a.chain.AckEscrowDispatchV2(ctx, row.OperationID, row.DispatchKey); err != nil {
@@ -113,7 +118,9 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 			return err
 		}
 		if sec := strings.TrimSpace(res.OrdersOwnerSecret); sec != "" {
-			a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec)
+			if err := a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec); err != nil {
+				return err
+			}
 		}
 	} else if a.db != nil {
 		now := time.Now().Unix()
@@ -175,7 +182,7 @@ func (a *app) prepareEscrowV2LocalLaunch(ctx context.Context, campaignID string,
 	if a == nil || a.chain == nil || cfg == nil {
 		return nil
 	}
-	if err := a.submitEscrowV2SUPBurn(ctx, cfg); err != nil {
+	if err := a.submitEscrowV2SUPBurn(ctx, campaignID, cfg); err != nil {
 		return err
 	}
 	raw, ok := cfg["escrow_v2_poh_manifest"]
@@ -201,7 +208,7 @@ func (a *app) prepareEscrowV2LocalLaunch(ctx context.Context, campaignID string,
 	return err
 }
 
-func (a *app) submitEscrowV2SUPBurn(ctx context.Context, cfg map[string]any) error {
+func (a *app) submitEscrowV2SUPBurn(ctx context.Context, campaignID string, cfg map[string]any) error {
 	raw, ok := cfg["escrow_v2_sup_burn"]
 	if !ok || raw == nil {
 		return nil
@@ -221,7 +228,7 @@ func (a *app) submitEscrowV2SUPBurn(ctx context.Context, cfg map[string]any) err
 	if code != "" {
 		return fmt.Errorf("sup burn %s", code)
 	}
-	return nil
+	return a.chain.ReleaseEscrowSUPDiscount(ctx, campaignID)
 }
 
 type escrowV2DispatchWork struct {

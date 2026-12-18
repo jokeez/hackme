@@ -120,6 +120,9 @@ func (s *Service) reconcileEscrowPendingV2(ctx context.Context, operationID stri
 				return "", err
 			}
 		}
+		if err := s.deleteEscrowSUPHoldTx(ctx, tx, campaign); err != nil {
+			return "", err
+		}
 		if err := verifyEscrowRejectedRelease(ctx, tx, operationID, campaign); err != nil {
 			return "", err
 		}

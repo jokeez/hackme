@@ -1467,10 +1467,11 @@ func (s *Service) claimOnePendingInCampaign(ctx context.Context, workerID, campa
 func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, campaignID string, now int64, opts ClaimOptions) (ClaimedWork, bool, error) {
 	var out ClaimedWork
 	var title, ownerRef, cfgJSON string
+	var status string
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT title, COALESCE(owner_ref,''), config_json
+		SELECT title, COALESCE(owner_ref,''), status, config_json
 		  FROM fuzz_campaigns
-		 WHERE id=? AND status IN ('planned','running')`, campaignID).Scan(&title, &ownerRef, &cfgJSON)
+		 WHERE id=? AND status IN ('planned','running')`, campaignID).Scan(&title, &ownerRef, &status, &cfgJSON)
 	if err == sql.ErrNoRows {
 		return out, false, nil
 	}
@@ -1479,6 +1480,9 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 	}
 	cfg := parseConfigJSON(cfgJSON)
 	if !poolDistributed(cfg) || IsInternalGateCampaign(campaignID, title, ownerRef, cfg) {
+		return out, false, nil
+	}
+	if escrowV2PlannedHold(status, cfg) {
 		return out, false, nil
 	}
 	if opts.SkipHunt && IsHuntCampaign(cfg) {

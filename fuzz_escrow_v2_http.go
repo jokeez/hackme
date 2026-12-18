@@ -10,6 +10,7 @@ import (
 
 	"hackme/api/escrowv2"
 	"hackme/internal/chain"
+	"hackme/internal/fuzzescrow"
 )
 
 func escrowOpenV2HTTPEnabled() bool {
@@ -129,6 +130,10 @@ func (a *app) handleFuzzEscrowV2Admit(w http.ResponseWriter, r *http.Request) {
 	owner := escrowV2HTTPOwner(presented, req.Body.Open.PayerAddress != "")
 	if err := a.chain.CheckEscrowOpenV2FeePolicy(r.Context(), req.Body); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "escrow_v2_fee_policy", err.Error(), nil)
+		return
+	}
+	if err := escrowV2HTTPProductFloor(req.Work.CampaignType, config, req.Body); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "budget_too_low", err.Error(), nil)
 		return
 	}
 	if _, err := a.chain.AdmitEscrowPendingV2(r.Context(), owner, req.Body, chain.EscrowPendingWorkV2{
@@ -306,6 +311,40 @@ func timeNowUnixApp() int64 {
 		return 1
 	}
 	return now
+}
+
+func escrowV2HTTPProductFloor(campaignType string, config []byte, body escrowv2.Body) error {
+	price := chain.UnitsToHMC(body.Open.DebitUnits)
+	if body.Open.FeeAsset != chain.FeeAssetHMC && body.Open.FeeAsset != "HMC" {
+		price = chain.UnitsToHMC(body.Open.BudgetUnits)
+	}
+	switch strings.ToLower(strings.TrimSpace(campaignType)) {
+	case "hunt":
+		pkg := ""
+		var cfg map[string]any
+		if json.Unmarshal(config, &cfg) == nil {
+			if v, ok := cfg["hunt_package"].(string); ok {
+				pkg = v
+			} else if v, ok := cfg["package"].(string); ok {
+				pkg = v
+			}
+		}
+		if min := fuzzescrow.MinBudgetHMCForHuntPackage(pkg); price+1e-12 < min {
+			return errors.New("hunt package requires a higher customer budget")
+		}
+	case "dig", "property":
+		pkg := ""
+		var cfg map[string]any
+		if json.Unmarshal(config, &cfg) == nil {
+			if v, ok := cfg["dig_package"].(string); ok {
+				pkg = v
+			}
+		}
+		if min := fuzzescrow.MinBudgetHMCForDigPackage(pkg); price+1e-12 < min {
+			return errors.New("dig package requires a higher customer budget")
+		}
+	}
+	return nil
 }
 
 func writeEscrowV2PendingError(w http.ResponseWriter, err error) {

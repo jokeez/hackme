@@ -891,7 +891,7 @@ func (s *Service) AppendPoHBlock(ctx context.Context, minerAddress string, nonce
 		// mempool candidates deterministically, carry the bodies in the block and fold the merkle
 		// root into the header hash (before signing). Below activation this is skipped and the
 		// fields stay empty, so hashes are unchanged.
-		pend, err := s.loadPendingTransfers(ctx, DefaultTransferMaxBatch)
+		pend, err := s.loadPendingTransfersForProducer(ctx, DefaultTransferMaxBatch)
 		if err != nil {
 			return nil, err
 		}

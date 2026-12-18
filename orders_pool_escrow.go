@@ -514,6 +514,30 @@ func (a *app) ordersPoolRefundOnClose(ctx context.Context, campaignID string) {
 	}
 }
 
+// ordersPoolRefundRejectedV2 returns customer funding when a v2 open never booked
+// escrow and the campaign is already cancelled.
+func (a *app) ordersPoolRefundRejectedV2(ctx context.Context, campaignID string) {
+	if a.db == nil || a.chain == nil {
+		return
+	}
+	var status string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&status); err != nil {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(status), "cancelled") {
+		return
+	}
+	if row, err := a.chain.GetFuzzEscrow(ctx, campaignID); err == nil && row != nil {
+		return
+	}
+	var funded uint64
+	if err := a.db.QueryRowContext(ctx, `SELECT funded_units FROM orders_pool_escrow WHERE campaign_id=? AND closed_queued=0`, campaignID).Scan(&funded); err != nil || funded == 0 {
+		return
+	}
+	a.queueOrdersPoolRefund(ctx, campaignID, funded, "v2 open rejected")
+	_, _ = a.db.ExecContext(ctx, `UPDATE orders_pool_escrow SET closed_queued=1 WHERE campaign_id=? AND closed_queued=0`, campaignID)
+}
+
 // recoverOrphanPoolFundingRow queues a full refund when funding was recorded but no
 // fuzz_campaigns row exists (create interrupted after INSERT).
 func (a *app) recoverOrphanPoolFundingRow(ctx context.Context, campaignID string) {
@@ -609,6 +633,7 @@ func (a *app) ordersPoolRefundTick(ctx context.Context) {
 		rows.Close()
 		for _, id := range ids {
 			a.ordersPoolRefundOnClose(ctx, id)
+			a.ordersPoolRefundRejectedV2(ctx, id)
 		}
 	}
 	a.sweepUnclaimedPoolFunding(ctx)

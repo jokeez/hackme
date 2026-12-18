@@ -45,7 +45,7 @@ Neither `ValidateTerms` nor `Fingerprint` checks canonical funding, signatures, 
 
 Existing v1 clients and endpoints do not change while the next block is below `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`. After that height, Dig/Hunt creates emit a pending reservation and never treat a successful local serialization as a spendable escrow response. Supporting this package is not capability negotiation and does not enable any enforcement toggle.
 
-While the activation height is unset, the block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks that default. The gated producer/import path may apply the kind only at/above a configured height. HMS rules, historical correction and header hash stay unchanged. Production height is an operator env value, not a body-contract field.
+While the next block is below `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`, the block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks the unset default. The gated producer/import path may apply the kind only at/above the configured height. Live hub and witness currently set that operator env to `650000`. HMS rules, historical correction and header hash stay unchanged. The height is an operator env value, not a body-contract field.
 
 ## Binding increment (still inert)
 

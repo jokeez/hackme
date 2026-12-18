@@ -298,6 +298,17 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 	if balUnits < body.TotalDebitUnits {
 		return "", ErrInsufficientBalance
 	}
+	var walletAddrHold string
+	if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id = 1`).Scan(&walletAddrHold); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	blocked, err := s.escrowReservationBlocksSpend(ctx, "hmc", walletAddrHold, balUnits, body.TotalDebitUnits)
+	if err != nil {
+		return "", err
+	}
+	if blocked {
+		return "", ErrInsufficientBalance
+	}
 	// Hourly escrow cap: ADMISSION-ONLY anti-spam courtesy, deliberately NOT a consensus rule. It uses
 	// a per-node env value and wall-clock, so it must never gate canonical booking (applyOrderCreateV1
 	// does not consult it). Two orders admitted concurrently can jointly exceed the cap in one block;
