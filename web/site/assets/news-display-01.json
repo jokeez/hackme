@@ -1,6 +1,21 @@
 {
   "items": [
     {
+      "id": "2026-09-22-rc17-1-hotpatch",
+      "date": "2026-09-22",
+      "title": "0.1.0-rc17.2 — worker lifecycle + claim-identity hotpatch",
+      "summary": "Runtime/UI channel bumped to 0.1.0-rc17.2: orphan lock reap, settlement Windows flock, escrow ErrNoRows honesty, hybrid claim pubkey required. Superseded by 0.1.0-rc17.2 full bundle (2026-09-25).",
+      "impact": "Historical release note — historical note — current channel is 0.1.0-rc20 (share-PPS). Hub/source builds report 0.1.0-rc17.2. Superseded: installers/ISO now on 0.1.0-rc17.2.",
+      "action": "Channel notes: https://hackme.tech/downloads.html · Bug bounty: https://github.com/jokeez/hackme/blob/main/docs/BUG_BOUNTY.md",
+      "tags": [
+        "release",
+        "rc17.1",
+        "hotpatch",
+        "security"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-09-15-release-rc17-live",
       "date": "2026-09-15",
       "title": "0.1.0-rc17 LIVE — paper Exchange · SUP · Hunt · Dig · installers published",
@@ -261,22 +276,6 @@
         "fuzzing",
         "libheif",
         "day07"
-      ],
-      "status": "published"
-    },
-    {
-      "id": "2026-07-27-oss-cve-watch-libheif-day06-libfuzzer",
-      "date": "2026-07-27",
-      "title": "OSS CVE Watch · libheif Day 6/14 · 194.43M libFuzzer exec · CLEAN",
-      "summary": "libheif Day 6: 23.6h libFuzzer, 194,431,138 exec at ~2,287/s. Corpus 2793, 7189 coverage edges. ASAN=0 — CLEAN.",
-      "impact": "Cumulative Days 1–6: ~815.70M exec on persistent HEIF/AVIF corpus.",
-      "action": "Day 6: https://hackme.tech/reports/oss-cve-watch-libheif/day06.html",
-      "tags": [
-        "research",
-        "oss-cve",
-        "fuzzing",
-        "libheif",
-        "day06"
       ],
       "status": "published"
     }

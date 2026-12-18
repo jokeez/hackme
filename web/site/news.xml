@@ -4,9 +4,16 @@
 <title>HackMe Network News</title>
 <link>https://hackme.tech/news.html</link>
 <description>Official HackMe pool, release, and research notices.</description>
-<lastBuildDate>Tue, 08 Dec 2026 03:05:00 +0000</lastBuildDate>
+<lastBuildDate>Fri, 18 Dec 2026 10:31:13 +0000</lastBuildDate>
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
+<item>
+<title>New Dig/Hunt escrow opens switch at block 645,000</title>
+<link>https://hackme.tech/news.html#2026-12-18-escrow-v2-height-645000</link>
+<guid isPermaLink="false">2026-12-18-escrow-v2-height-645000</guid>
+<pubDate>Fri, 18 Dec 2026 00:00:00 +0000</pubDate>
+<description>Hub and witness activate fuzz_escrow_open_v2 when the next block is 645,000 (tip 644,999). Below that next-block height paid Dig/Hunt/security-audit creates still open the current escrow. From that point a new create returns pending, is not spendable, and is not registered on the pool until the open is included and launched. Running campaigns keep their existing escrow.</description>
+</item>
 <item>
 <title>HackMe Fuzz is now a GitHub Action</title>
 <link>https://hackme.tech/news.html#2026-12-07-fuzz-github-action</link>
@@ -279,13 +286,6 @@
 <guid isPermaLink="false">2026-07-23-overnight-pool-customer-success</guid>
 <pubDate>Thu, 23 Jul 2026 00:00:00 +0000</pubDate>
 <description>Customer bootstrap path held through the night: overnight cjson Audit finished 2000/2000 with escrow closed clean; jsmn recovered from a frozen ~1421 settle tip to full catch-up (~22.6k runs paid). Distributed workerfuzz + PoH auto-switch kept the marketplace honest without fake CVE theater.</description>
-</item>
-<item>
-<title>B2B audits that CI can trust — crash-first reports · honest Scan/Audit/Deep</title>
-<link>https://hackme.tech/news.html#2026-07-22-b2b-customer-crash-first-report</link>
-<guid isPermaLink="false">2026-07-22-b2b-customer-crash-first-report</guid>
-<pubDate>Wed, 22 Jul 2026 00:00:00 +0000</pubDate>
-<description>Customer path is productized: register → wizard (Scan · Audit · Deep) → status → HTML report + CI gate. Crash-first triage means detector noise never fails the gate. Escrow 20/80 stays transparent; PoH miners auto-switch to orders while workerfuzz fleets dig pool fuzz. Example: HackMe Bootstrap Audit · cjson — runs progressing, gate crash-first, clean / no critical crash-class.</description>
 </item>
 </channel>
 </rss>
