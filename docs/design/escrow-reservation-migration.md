@@ -1,6 +1,6 @@
 # Escrow reservation migration
 
-Status: **activation height passed**. Hub and witness set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`, and the live tip is already past that height. New Dig/Hunt/security-audit creates refuse the legacy prebook. The first live local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187, registered on the coordinator only after launch, and replayed on the witness. Two older hunts remain on legacy escrow until they become idle. This is not a claim that escrow v2 is complete.
+Status: **activation height passed**. Hub and witness set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`, and the live tip is already past that height. New Dig/Hunt/security-audit creates refuse the legacy prebook. The first live local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187, registered on the coordinator only after launch, and replayed on the witness. A later pool Dig open that omitted `dig_package` was included at block 645303, launched on the coordinator, replayed on the witness, and closed. Two older hunts remain on legacy escrow until they become idle. This is not a claim that escrow v2 is complete.
 
 The sections below keep the original increment history. Later gated sections describe the producer, HTTP, dispatch and live operator height.
 
@@ -392,7 +392,9 @@ The live tip is already past that height. Admit no longer returns
 receipt. The proof campaign was then cancelled, and the unpaid-remainder close
 landed at block 645140 on both hub and witness. A later live pool Dig open was
 included at block 645187, registered on the coordinator only after launch, and
-replayed on the witness. Two older hunts remain `hold_until_idle`. A binary that
+replayed on the witness. A later pool Dig open that omitted `dig_package` was
+included at block 645303, launched on the coordinator, replayed on the witness,
+and closed. Two older hunts remain `hold_until_idle`. A binary that
 cannot replay `fuzz_escrow_open_v2` is not a safe rollback. Escrow v2 is not
 complete: the legacy hunt rows are still open, and pool miner long-payout is a
 separate patch.

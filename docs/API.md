@@ -187,7 +187,7 @@ canonical body. Fingerprinting alone does not reserve funds or prove inclusion.
 Live hub and witness set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`.
 The live tip is already past that height, so the next block is v2-active.
 New Dig/Hunt/security-audit creates refuse the legacy prebook. The first live
-local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187 and replayed on the witness.
+local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187 and replayed on the witness. A later pool Dig open that omitted `dig_package` was included at block 645303, registered on the coordinator only after launch, replayed on the witness, and closed.
 Two older hunts remain on legacy escrow until they become idle.
 This is not a claim that escrow v2 is complete.
 

@@ -12,7 +12,7 @@
         "escrow",
         "operators"
       ],
-      "summary": "Hub and witness activated fuzz_escrow_open_v2 at block 645,000. A new paid Dig/Hunt/security-audit create now returns pending, is not spendable, and is not registered on the pool until the open is included and launched. The first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness. Running campaigns keep their existing escrow.",
+      "summary": "Hub and witness activated fuzz_escrow_open_v2 at block 645,000. A new paid Dig/Hunt/security-audit create now returns pending, is not spendable, and is not registered on the pool until the open is included and launched. The first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness. A later pool Dig open that omitted the package field was included at block 645,303, launched on the coordinator, replayed on the witness, and closed. Running campaigns keep their existing escrow.",
       "impact": "Customers and operators: keep the campaign id and report token from create. Do not treat a pending response as funded work. Existing running hunts are not closed by this switch. Pool miner payouts remain a separate short-address path. This is not a claim that escrow v2 is complete, and it does not change Economics v2, which has been live since block 550,000.",
       "action": "Watch tip height on https://hackme.tech. Docs: https://hackme.tech/docs.html · roadmap: https://hackme.tech/roadmap.html · fuzz guide: https://hackme.tech/fuzz-guide.html",
       "links": {
@@ -23,18 +23,18 @@
       },
       "telegram": {
         "headline": "Dig/Hunt escrow opens switched at block 645,000",
-        "body": "⛓ **Escrow inclusion switched at block 645,000**\n\nA new paid Dig/Hunt create stays **pending** until inclusion and launch.\nThe first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness.\nRunning campaigns keep their existing escrow.\nThis is not a claim that escrow v2 is complete.\n\n👉 https://hackme.tech/docs.html"
+        "body": "⛓ **Escrow inclusion switched at block 645,000**\n\nA new paid Dig/Hunt create stays **pending** until inclusion and launch.\nThe first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness. A later pool Dig open that omitted the package field was included at block 645,303, launched on the coordinator, replayed on the witness, and closed.\nRunning campaigns keep their existing escrow.\nThis is not a claim that escrow v2 is complete.\n\n👉 https://hackme.tech/docs.html"
       },
       "social": {
         "lead": "Paid Dig/Hunt escrow opens switched at block 645,000. A new create returns pending until inclusion and launch.",
         "bullets": [
           "Hub and witness activated fuzz_escrow_open_v2 at block 645,000",
           "A new create returns pending until inclusion and launch",
-          "The first live local Dig open was included at block 645,138, and a live pool Dig open was included at block 645,187 and replayed on the witness",
+          "The first live local Dig open was included at block 645,138, a live pool Dig open was included at block 645,187, and a later pool Dig open that omitted the package field was included at block 645,303 and replayed on the witness",
           "Running campaigns keep their existing escrow",
           "Pool miner long-payout stays a separate later patch"
         ],
-        "body": "**Escrow inclusion switched at block 645,000**\n\nA new paid Dig/Hunt create returns pending and is not spendable until the open is included and launched. The first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness. Running campaigns keep their existing escrow.\n\nhttps://hackme.tech/docs.html"
+        "body": "**Escrow inclusion switched at block 645,000**\n\nA new paid Dig/Hunt create returns pending and is not spendable until the open is included and launched. The first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness. A later pool Dig open that omitted the package field was included at block 645,303, launched on the coordinator, replayed on the witness, and closed. Running campaigns keep their existing escrow.\n\nhttps://hackme.tech/docs.html"
       }
     },
     {
