@@ -1,6 +1,6 @@
 # Escrow reservation migration
 
-Status: **gated wiring present**. Hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=650000`. Below that height the live dispatcher still returns `unknown_kind`, and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. This is not a claim that escrow v2 is complete.
+Status: **gated wiring present**. Hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`. Below that height the live dispatcher still returns `unknown_kind`, and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. This is not a claim that escrow v2 is complete.
 
 The sections below keep the original increment history. Later gated sections describe the producer, HTTP, dispatch and live operator height.
 
@@ -385,7 +385,7 @@ reverse those rows. Admin GET of that plan stays available while v2 client
 HTTP is off. A completed or cancelled campaign whose escrow is still open
 retries the unpaid-remainder close on a later finalize/cancel.
 
-Hub and witness already run the gated binary with operator height `650000`.
+Hub and witness already run the gated binary with operator height `645000`.
 HTTP and dispatch are enabled on the hub below that height; admit still returns
 `escrow_v2_inactive` until the next block reaches it. After the first v2 block,
 a binary that cannot replay it is not a safe rollback. Escrow v2 is not complete
@@ -401,7 +401,7 @@ kind in production:
   rollout). Do not mix address work into the escrow-kind registration patch.
 - Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow` while the
   next block is below the configured activation height. Live hub and witness
-  currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=650000`. Once the next block is at/above both the v2
+  currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`. Once the next block is at/above both the v2
   height and the economy-in-block height, those creates refuse the legacy
   prebook, keep a `pending_escrow` campaign row, reserve a queued v2 open, and
   return `pending`/`spendable:false` with `escrow: null`. Projection adopts

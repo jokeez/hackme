@@ -173,24 +173,39 @@ If `HACKME_P2P_TOKEN` is specified, `/api/p2p/*` requires the header `X-Hackme-P
 - **400** — invalid transfer transaction; field `code` contains the reason (`invalid_signature`, `invalid_nonce`, `insufficient_balance`, `pending_nonce_conflict`, etc.).
 - **429** — local rate-limit (`/api/tx/send`, `/api/sup/tx/send`, `/api/tasks`, `/api/p2p/tx`, `/api/push_work`) or anti-abuse limit coordinator was triggered.
 
-## Forward escrow open v2 body (defined, not an API)
+## Forward escrow open v2
 
-`api/escrowv2` defines the proposed canonical body for the future
-`fuzz_escrow_open_v2` block kind. It is a wire/schema contract only. No HTTP
-endpoint accepts it, no client currently emits it, and constructing or
-fingerprinting it does not create a campaign, reserve funds, create a receipt,
-or prove inclusion.
-
-The body contains `operation_id` and fixed-unit `open` terms. The kind supplies
-the protocol version. It deliberately has no `created_at` or `debit_wallet`:
-block time is committed context and wallet mirrors are not consensus inputs.
+`api/escrowv2` defines the canonical body for `fuzz_escrow_open_v2`. The body
+contains `operation_id` and fixed-unit `open` terms. The kind supplies the
+protocol version. It has no `created_at` or `debit_wallet`: block time is
+committed context and wallet mirrors are not consensus inputs.
 `CanonicalJSON` emits every field in fixed declaration order, including zero and
-empty values. `DecodeCanonical` accepts only that exact byte representation and
-rejects unknown/duplicate fields, trailing values, whitespace, alternate
-escapes/numbers, and legacy-only fields. `Fingerprint` is SHA-256 of
-`fuzz_escrow_open_v2`, a unit separator, and the canonical body; it is an
-identity fingerprint, not an authorization signature or inclusion receipt.
+empty values. `DecodeCanonical` accepts only that exact byte representation.
+`Fingerprint` is SHA-256 of `fuzz_escrow_open_v2`, a unit separator, and the
+canonical body. Fingerprinting alone does not reserve funds or prove inclusion.
 
-This schema does not yet define admission, balances, HTTP response states,
-selection/cancellation, projection, dispatch, or activation. Those are later
-increments and must not be inferred from this package.
+Live hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`.
+Below that height the dispatcher still returns `unknown_kind`, and Dig/Hunt/
+security-audit creates stay on legacy `OpenFuzzEscrow`. This is not a claim that
+escrow v2 is complete.
+
+When the next block is at/above both 645000 and the economy-in-block height,
+new paid Dig/Hunt/security-audit creates refuse the legacy prebook, keep a
+`pending_escrow` campaign, queue a v2 open, and return `pending` /
+`spendable:false` with `escrow: null`. Campaign GET stays pending until dispatch
+launch. Escrow GET still exposes the live open row after inclusion so settlement
+can proceed.
+
+Operator HTTP, default-off in code and enabled on the live hub:
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/fuzz/escrow/v2/pending` | Admit and queue a canonical v2 open. Returns 503 `escrow_v2_inactive` until the next block reaches the activation height. Requires the orders publish token and a nonce owner proof bound to method, path, and body fingerprint. |
+| GET | `/api/fuzz/escrow/v2/pending/{operation_id}` | Local pending status. Never a spendable escrow. |
+| POST | `/api/fuzz/escrow/v2/pending/{operation_id}/cancel` | Cancel an unqueued or queued open. Selected bodies stay locked. |
+| GET | `/api/fuzz/escrow/v2/legacy-inventory` | Admin read-only list of still-open legacy escrow rows. |
+| GET | `/api/fuzz/escrow/v2/legacy-drain-plan` | Admin read-only drain plan. Running campaigns stay `hold_until_idle`. |
+
+HTTP admit checks the live order-fee schedule, strips unsigned hub-only work
+keys, and collapses a long prepaid Owner-Ref to the short prepaid key after the
+proof. Pool miner payouts remain a separate short-form path.

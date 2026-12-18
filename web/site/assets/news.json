@@ -1,6 +1,42 @@
 {
   "items": [
     {
+      "id": "2026-12-18-escrow-v2-height-645000",
+      "date": "2026-12-18",
+      "title": "New Dig/Hunt escrow opens switch at block 645,000",
+      "featured": true,
+      "status": "published",
+      "tags": [
+        "announcement",
+        "orders",
+        "escrow",
+        "operators"
+      ],
+      "summary": "Hub and witness activate fuzz_escrow_open_v2 at block 645,000. Below that height paid Dig/Hunt/security-audit creates still open the current escrow. From 645,000 a new create returns pending and is not spendable until the open is included and launched. Running campaigns keep their existing escrow.",
+      "impact": "Customers and operators: keep the campaign id and report token from create. Do not treat a pending response as funded work. Existing running hunts are not closed by this switch. Pool miner payouts remain a separate short-address path. This is not a claim that escrow v2 is complete, and it does not change Economics v2, which has been live since block 550,000.",
+      "action": "Watch tip height on https://hackme.tech. Docs: https://hackme.tech/docs.html · roadmap: https://hackme.tech/roadmap.html · fuzz guide: https://hackme.tech/fuzz-guide.html",
+      "links": {
+        "docs": "https://hackme.tech/docs.html",
+        "roadmap": "https://hackme.tech/roadmap.html",
+        "guide": "https://hackme.tech/fuzz-guide.html",
+        "news": "https://hackme.tech/news.html#2026-12-18-escrow-v2-height-645000"
+      },
+      "telegram": {
+        "headline": "New Dig/Hunt escrow opens switch at block 645,000",
+        "body": "⛓ **Escrow inclusion change at block 645,000**\n\nBelow that height paid Dig/Hunt creates still use the current escrow.\nFrom 645,000 a new create stays **pending** until inclusion and launch.\nRunning campaigns keep their existing escrow.\n\n👉 https://hackme.tech/docs.html"
+      },
+      "social": {
+        "lead": "New paid Dig/Hunt escrow opens switch at block 645,000. Below that height the current escrow path stays in use.",
+        "bullets": [
+          "Hub and witness activate fuzz_escrow_open_v2 at block 645,000",
+          "A new create from that height returns pending until inclusion and launch",
+          "Running campaigns keep their existing escrow",
+          "Pool miner long-payout stays a separate later patch"
+        ],
+        "body": "**Escrow inclusion change at block 645,000**\n\nBelow that height paid Dig/Hunt creates still open the current escrow. From 645,000 a new create returns pending and is not spendable until the open is included and launched. Running campaigns keep their existing escrow.\n\nhttps://hackme.tech/docs.html"
+      }
+    },
+    {
       "id": "2026-12-07-fuzz-github-action",
       "date": "2026-12-07",
       "title": "HackMe Fuzz is now a GitHub Action",

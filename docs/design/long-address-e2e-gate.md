@@ -1,8 +1,9 @@
 # Long-address end-to-end — activation gate
 
 Status: **closed 2026-12-18** after identity-fix PRs, live compatibility audit,
-and coordinated rollout. Escrow/orders v2 kind activation is still a separate
-stage. Not implemented as a single patch with escrow-kind registration.
+and coordinated rollout. Escrow/orders v2 kind activation stays a separate
+stage. Live hub and witness currently set that operator height to `645000`.
+This gate is not a claim that escrow v2 is complete.
 
 Progress:
 
@@ -51,8 +52,8 @@ Progress:
     distinct account with balance 0. Pool `by-wallet` hits the short payout and
     misses the forged long.
 - **Out of this gate:** pool coordinator→campaign E2E; pool miner payouts that
-  remain short-only. Escrow v2 kind registration/activation stays a later,
-  separate patch.
+  remain short-only. Escrow v2 kind activation is a separate operator height
+  (`645000` on live hub and witness) and is not claimed complete here.
 
 ## Why this was a separate gate
 

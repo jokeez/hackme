@@ -1,6 +1,6 @@
 # Forward escrow inclusion contract — implementation boundary
 
-Status: **gated wiring present**. Production hub and witness run the same binary with `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=650000`; below that height the live dispatcher still returns `unknown_kind`. HTTP and dispatch stay default-off in code and are operator env flags. Dispatch retries are bound to one coordinator key, admission stays closed until dispatch is enabled, and pool register after inclusion claims the customer SKU price. See the [increment status and limitations](escrow-reservation-migration.md).
+Status: **gated wiring present**. Production hub and witness run the same binary with `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`; below that height the live dispatcher still returns `unknown_kind`. HTTP and dispatch stay default-off in code and are operator env flags. Dispatch retries are bound to one coordinator key, admission stays closed until dispatch is enabled, and pool register after inclusion claims the customer SKU price. See the [increment status and limitations](escrow-reservation-migration.md).
 
 ## Do not reuse historical v1 semantics
 
