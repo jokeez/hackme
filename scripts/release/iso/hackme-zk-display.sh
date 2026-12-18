@@ -28,10 +28,18 @@ render_public() {
   hackme_ui_zk_tty_banner "$WALLET" "" "${POOL:-https://hackme.tech/pool/coordinator}" "$VER"
 }
 
-# Local interactive TTYs may show the phrase (physical console).
-for tty in /dev/tty1 /dev/ttyS0; do
-  [[ -w "$tty" ]] && render >"$tty" 2>/dev/null || true
-done
+# Dashboard boot keeps the graphical session. The recovery phrase is shown
+# once in the kiosk gate, not painted over tty, console, or serial.
+# Text-console boots still get the local banner.
+console_mode=0
+grep -q 'hackme.console=1' /proc/cmdline 2>/dev/null && console_mode=1
+if [[ ! -e /etc/hackme/dashboard-ui || "$console_mode" == 1 ]]; then
+  for tty in /dev/tty1; do
+    [[ -w "$tty" ]] && render >"$tty" 2>/dev/null || true
+  done
+  # /dev/console and residual tee paths: redacted only.
+  render_public >/dev/console 2>/dev/null || true
+fi
 
 # Persist a redacted copy under root-only log (no phrase).
 log_dir="/var/lib/hackme"
@@ -40,6 +48,3 @@ logf="${log_dir}/zk-wallet-display.log"
 umask 077
 render_public >>"$logf" 2>/dev/null || true
 chmod 600 "$logf" 2>/dev/null || true
-
-# /dev/console and residual tee paths: redacted only.
-render_public >/dev/console 2>/dev/null || true

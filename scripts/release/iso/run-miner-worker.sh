@@ -35,6 +35,10 @@ export COORD_URL COORD_TOKEN
 export HACKME_REPO_ROOT="$ROOT"
 export SKIP_WORKER_BUILD=1
 export HACKME_GPU_BACKEND="${HACKME_GPU_BACKEND:-auto}"
+# Keep the presented payout form aligned with the wallet written at first boot.
+if [[ -z "${HACKME_MINER_ADDRESS_FORM:-}" && "${HACKME_PAYOUT_WALLET:-}" =~ ^HMC-[0-9a-fA-F]{64}$ ]]; then
+  export HACKME_MINER_ADDRESS_FORM=long
+fi
 
 WORKER_ID="${WORKER_ID:-worker-$(hostname -s 2>/dev/null || echo rig)}"
 export WORKER_ID

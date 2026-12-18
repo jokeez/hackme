@@ -1,61 +1,31 @@
-# HackMe OS — GRUB2 theme (black + dashboard neon cyan #00d1ff / matrix #39ff14)
+# HackMe OS — simple GRUB theme. Logo and HACKME are baked into background.png.
 title-text: ""
-desktop-color: "#05080f"
+desktop-color: "#030306"
+desktop-image: "background.png"
 terminal-font: "DejaVu Sans Mono Regular 12"
-terminal-box: "terminal_box_*.png"
 
 + boot_menu {
-  left = 8%
-  width = 84%
-  top = 42%
+  left = 22%
+  width = 56%
+  top = 48%
   height = 42%
   item_font = "DejaVu Sans Regular 14"
-  item_color = "#00d1ff"
-  item_bg_color = "#05080f"
-  selected_item_color = "#05080f"
+  item_color = "#d7eef6"
+  item_bg_color = "#0b141c"
+  selected_item_color = "#031018"
   selected_item_bg_color = "#00d1ff"
-  item_height = 32
+  item_height = 34
   item_padding = 10
   item_spacing = 6
   scrollbar = false
 }
 
 + label {
-  top = 6%
+  top = 90%
   left = 0
   width = 100%
   align = "center"
-  text = "HACKME OS · 0.1.0-rc18 · BARE-METAL KERNEL LOADING..."
-  color = "#00d1ff"
-  font = "DejaVu Sans Bold 18"
-}
-
-+ label {
-  top = 14%
-  left = 0
-  width = 100%
-  align = "center"
-  text = ">>> Blake3 share-PPS · public pool · hackme.tech <<<"
-  color = "#39ff14"
-  font = "DejaVu Sans Regular 12"
-}
-
-+ label {
-  top = 22%
-  left = 0
-  width = 100%
-  align = "center"
-  text = "┌ dashboard-parity neon ─ isolcpus · GPU max · zero-knowledge wallet ┐"
-  color = "#4de4ff"
-  font = "DejaVu Sans Regular 11"
-}
-
-+ label {
-  top = 92%
-  left = 0
-  width = 100%
-  align = "center"
-  text = "Recommended = fast USB boot · Safe = nomodeset · Max = toram (8GB+ RAM)"
+  text = "Enter starts the dashboard"
   color = "#6d8099"
   font = "DejaVu Sans Regular 10"
 }

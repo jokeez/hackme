@@ -19,7 +19,7 @@ log() { echo "[hackme-init] $*" | tee -a "$LOG"; }
 # HMC- + 16 hex (consensus dev/treasury format)
 valid_hmc() {
   local a="$1"
-  [[ "$a" =~ ^HMC-[0-9a-fA-F]{16}$ ]]
+  [[ "$a" =~ ^HMC-[0-9a-fA-F]{16}$ || "$a" =~ ^HMC-[0-9a-fA-F]{64}$ ]]
 }
 
 sanitized_line() {
@@ -121,7 +121,7 @@ zk_enabled() {
 generate_zk_wallet() {
   local json wallet seed phrase pubkey
   json="$("${ROOT}/bin/minersign" -gen-seed 2>/dev/null)" || return 1
-  wallet="$(printf '%s' "$json" | jq -r '.miner_address_from_pubkey // empty')"
+  wallet="$(printf '%s' "$json" | jq -r '.miner_address_long // .miner_address_from_pubkey // empty')"
   seed="$(printf '%s' "$json" | jq -r '.HACKME_MINER_ED25519_SEED_HEX // .miner_seed_hex // empty')"
   phrase="$(printf '%s' "$json" | jq -r '.recovery_phrase // empty')"
   pubkey="$(printf '%s' "$json" | jq -r '.miner_pubkey_ed25519 // empty')"
@@ -181,9 +181,16 @@ if [[ -z "$WALLET" ]]; then
       # shellcheck source=hackme-os-ui.sh
       source "$UI"
       VER="$(grep -E '^VERSION_ID=' /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '"' || echo "$HACKME_UI_VERSION")"
-      for tty in /dev/tty1 /dev/ttyS0 /dev/console; do
-        [[ -w "$tty" ]] && hackme_ui_zk_tty_banner "$WALLET" "$RECOVERY_PHRASE" "$POOL_URL" "$VER" >"$tty" 2>/dev/null || true
-      done
+      # Dashboard boot shows the phrase once in the kiosk gate. Do not paint it
+      # onto tty or serial, where a screenshot or log capture would keep it.
+      console_mode=0
+      grep -q 'hackme.console=1' /proc/cmdline 2>/dev/null && console_mode=1
+      if [[ ! -e /etc/hackme/dashboard-ui || "$console_mode" == 1 ]]; then
+        # Local console only. Serial stays redacted so a log capture cannot keep the phrase.
+        for tty in /dev/tty1 /dev/console; do
+          [[ -w "$tty" ]] && hackme_ui_zk_tty_banner "$WALLET" "$RECOVERY_PHRASE" "$POOL_URL" "$VER" >"$tty" 2>/dev/null || true
+        done
+      fi
     fi
   else
     WALLET="$DEFAULT_WALLET"
@@ -197,6 +204,11 @@ WORKER_ID="worker-${HOST_ID}-$(openssl rand -hex 2 2>/dev/null || echo 00)"
 {
   echo "# init-worker.sh $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "HACKME_PAYOUT_WALLET=$WALLET"
+  # Long and short are distinct accounts. A displayed long wallet must be the
+  # form the worker presents, or the first claim locks the short sibling.
+  if [[ "$WALLET" =~ ^HMC-[0-9a-fA-F]{64}$ ]]; then
+    echo "HACKME_MINER_ADDRESS_FORM=long"
+  fi
   echo "COORD_URL=$POOL_URL"
   echo "WORKER_ID=$WORKER_ID"
   echo "HACKME_OS_INIT=1"
@@ -217,9 +229,10 @@ WORKER_ID="worker-${HOST_ID}-$(openssl rand -hex 2 2>/dev/null || echo 00)"
 } >"$OUT_ENV"
 chmod 600 "$OUT_ENV"
 
-if [[ "$ZK_MODE" == "1" ]] && command -v systemctl >/dev/null 2>&1; then
-  systemctl start hackme-zk-display.service 2>/dev/null || true
-fi
+# Do not start hackme-zk-display here. That unit is ordered After= this
+# service, so a blocking start deadlocks boot and the dashboard never opens.
+# systemd starts the banner unit after init-worker exits.
 
+touch "${RUN_STATE}/init-done"
 log "init OK env=$OUT_ENV pool=$POOL_URL zk=$ZK_MODE"
 exit 0

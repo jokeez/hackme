@@ -78,6 +78,7 @@ build_docker() {
   docker run --rm --privileged --network host \
     -v "${PAYLOAD_DIR}:/payload:ro" \
     -v "${ISO_DIR}:/iso-scripts:ro" \
+    -v "${ROOT_DIR}/scripts/release/CURRENT_ISO_VERSION:/iso-version/CURRENT_ISO_VERSION:ro" \
     -v "${ISO_DIR}/overlay:/iso-overlay:ro" \
     -v "${OUT_DIR}:/out" \
     -e VERSION="$VERSION" \

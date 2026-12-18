@@ -396,8 +396,8 @@ replayed on the witness. A later pool Dig open that omitted `dig_package` was
 included at block 645303, launched on the coordinator, replayed on the witness,
 and closed. Two older hunts remain `hold_until_idle`. A binary that
 cannot replay `fuzz_escrow_open_v2` is not a safe rollback. Escrow v2 is not
-complete: the legacy hunt rows are still open, and pool miner long-payout is a
-separate patch.
+complete: the legacy hunt rows are still open. Pool miner long-payout shipped
+later as its own patch and does not close this stage.
 
 ## Activation gates outside the escrow kind itself
 
@@ -443,5 +443,7 @@ kind in production:
   activation height is an env choice on hub and witness. The first v2 block has
   already been produced, so a binary that cannot replay `fuzz_escrow_open_v2`
   is not a safe rollback.
-- Miner long-payout stays a separate patch. Pool coordinator→campaign E2E for
+- Miner long-payout stays outside this escrow-kind activation. It later shipped
+  as its own patch: settlement pays the locked long or short address exactly,
+  and workers still default to the short form. Pool coordinator→campaign E2E for
   long-address identity is also outside this escrow-kind activation.

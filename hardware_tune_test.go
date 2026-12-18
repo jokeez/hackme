@@ -1,11 +1,43 @@
 package main
 
 import (
+	"os"
 	"runtime"
 	"testing"
 
 	"hackme/internal/gpuhost"
 )
+
+func TestClockTargetOK(t *testing.T) {
+	if err := clockTargetOK(1800, 2100); err != nil {
+		t.Fatal(err)
+	}
+	if err := clockTargetOK(2200, 2100); err == nil {
+		t.Fatal("expected max rejection")
+	}
+	if err := clockTargetOK(50, 2100); err == nil {
+		t.Fatal("expected floor rejection")
+	}
+}
+
+func TestParseDPMClockTable(t *testing.T) {
+	cur, max := parseDPMClockTable("0: 300Mhz\n1: 1200Mhz *\n2: 1500Mhz\n")
+	if cur != 1200 || max != 1500 {
+		t.Fatalf("cur=%v max=%v", cur, max)
+	}
+}
+
+func TestAMDHighestDPMLevel(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/pp_dpm_sclk"
+	if err := os.WriteFile(path, []byte("0: 500Mhz\n1: 1200Mhz *\n2: 2100Mhz\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := amdHighestDPMLevel(path)
+	if err != nil || idx != 2 {
+		t.Fatalf("idx=%d err=%v", idx, err)
+	}
+}
 
 func TestBuildHardwareTuneDevicesNotNull(t *testing.T) {
 	a := &app{}

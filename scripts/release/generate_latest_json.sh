@@ -23,6 +23,13 @@ fi
 GH_BASE="${HACKME_RELEASE_BASE_URL:-https://github.com/jokeez/hackme/releases/download/${VERSION}}"
 SITE_BASE="${HACKME_SITE_DIST_BASE_URL:-https://hackme.tech/dist/release_${VERSION}}"
 
+# The published rc20 feed said channel=stable while the version was still an rc.
+# A prerelease suffix stays on the rc channel until the version itself is stable.
+CHANNEL="stable"
+case "$VERSION" in
+  *-*) CHANNEL="rc" ;;
+esac
+
 sha_of() {
   local f="$1"
   awk -v name="$f" '$2 == name || $NF == name { print $1; exit }' "${DIST_DIR}/SHA256SUMS.txt"
@@ -100,7 +107,7 @@ jq -nc \
   --arg version "$VERSION" \
   --arg commit "$COMMIT" \
   --arg build_date_utc "$BUILD_DATE" \
-  --arg channel "stable" \
+  --arg channel "$CHANNEL" \
   --arg min_updater "1" \
   --argjson platforms "$platforms" \
   --arg notes "Replace binaries only; never overwrite .env, data/, logs/, wallet seeds." \

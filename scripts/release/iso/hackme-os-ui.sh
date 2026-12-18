@@ -1,9 +1,23 @@
 #!/usr/bin/env bash
 # HackMe OS terminal UI — shared colors, frames, ASCII, status panels.
 # Source:  source /opt/hackme/scripts/release/iso/hackme-os-ui.sh
-set -euo pipefail
+# This file is sourced by boot services. Do not enable errexit here:
+# a missing version file must not abort wallet setup.
+set -uo pipefail
 
-HACKME_UI_VERSION="${HACKME_UI_VERSION:-$(tr -d ' \n\r' <"$(dirname "$0")/../CURRENT_ISO_VERSION" 2>/dev/null || echo 0.1.0-rc18)}"
+_hackme_ui_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_hackme_ui_ver=""
+for _hackme_ui_vf in \
+  "${_hackme_ui_dir}/../CURRENT_ISO_VERSION" \
+  /opt/hackme/scripts/release/CURRENT_ISO_VERSION \
+  /etc/hackme/iso-version; do
+  if [[ -r "$_hackme_ui_vf" ]]; then
+    _hackme_ui_ver="$(tr -d ' \n\r' <"$_hackme_ui_vf" || true)"
+    [[ -n "$_hackme_ui_ver" ]] && break
+  fi
+done
+HACKME_UI_VERSION="${HACKME_UI_VERSION:-${_hackme_ui_ver:-0.1.0-local}}"
+unset _hackme_ui_dir _hackme_ui_ver _hackme_ui_vf
 # Match local dashboard (127.0.0.1:8080): neon cyan + matrix green
 HACKME_UI_NEON="${HACKME_UI_NEON:-#00d1ff}"
 
@@ -142,10 +156,10 @@ hackme_ui_gpu_metrics() {
   # Prints lines: temp|fan|name — best-effort RX 580 / NVIDIA
   local temp="—" fan="—" name="—" util="—"
   if command -v nvidia-smi >/dev/null 2>&1; then
-    name="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 | tr -d '\r')"
-    util="$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r')"
-    temp="$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r')"
-    fan="$(nvidia-smi --query-gpu=fan.speed --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r')"
+    name="$(timeout 5 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 | tr -d '\r' || true)"
+    util="$(timeout 5 nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r' || true)"
+    temp="$(timeout 5 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r' || true)"
+    fan="$(timeout 5 nvidia-smi --query-gpu=fan.speed --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r' || true)"
     [[ -n "$temp" && "$temp" != "[N/A]" ]] && temp="${temp}°C" || temp="—"
     [[ -n "$fan" && "$fan" != "[N/A]" ]] && fan="${fan}%" || fan="—"
     [[ -n "$util" ]] && util="${util}%" || util="—"

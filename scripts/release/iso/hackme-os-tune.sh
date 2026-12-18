@@ -8,6 +8,7 @@ LOG="${STATE_DIR}/tune.log"
 exec > >(tee -a "$LOG") 2>&1
 
 echo "[hackme-os] tune start $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+[[ -w /dev/ttyS0 ]] && echo "[hackme-os] tune start" >/dev/ttyS0 || true
 
 # Live rig: no swap jitter (toram already in GRUB).
 if command -v swapoff >/dev/null 2>&1; then
@@ -95,6 +96,7 @@ cat >/etc/motd <<'MOTD'
 ║  HACKME OS — bare-metal kernel · neon pool rig           ║
 ║  GRUB/Plymouth themed · Zero-Knowledge wallet on USB   ║
 ╠══════════════════════════════════════════════════════════╣
+║  dashboard             http://127.0.0.1:8080             ║
 ║  hackme-os-status      GPU temp · fans · GH/s · pool     ║
 ║  hackme-show-wallet    HMC address + recovery phrase     ║
 ║  hackme-os-benchmark   60s local speed test              ║
@@ -111,3 +113,4 @@ if [[ -x /opt/hackme/scripts/release/iso/hackme-os-rig-profile.sh ]]; then
 fi
 
 echo "[hackme-os] tune done ncpu=${NCPU} miner_cpus=${MINE_CPUS} system_cpus=${SYS_CPUS}"
+[[ -w /dev/ttyS0 ]] && echo "[hackme-os] tune done" >/dev/ttyS0 || true

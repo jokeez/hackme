@@ -10,6 +10,7 @@
 // Flags:
 //
 //	-gen-seed            print a fresh seed + pubkey + derived payout address
+//	-print-address       print short and long addresses for HACKME_MINER_ED25519_SEED_HEX
 //	-nonce-file PATH     persistent monotonic submit_nonce store (required for stdin mode)
 package main
 
@@ -42,8 +43,21 @@ func deriveLongAddress(pub ed25519.PublicKey) string {
 
 func main() {
 	genSeed := flag.Bool("gen-seed", false, "generate ed25519 seed (32 bytes hex) and derived miner address")
+	printAddress := flag.Bool("print-address", false, "print short and long miner addresses for HACKME_MINER_ED25519_SEED_HEX")
 	noncePath := flag.String("nonce-file", "", "persistent monotonic submit_nonce store (required)")
 	flag.Parse()
+
+	if *printAddress {
+		seedHex := strings.TrimSpace(os.Getenv("HACKME_MINER_ED25519_SEED_HEX"))
+		seed, err := hex.DecodeString(seedHex)
+		if err != nil || len(seed) != ed25519.SeedSize {
+			fmt.Fprintf(os.Stderr, "minersign: invalid seed hex (want %d bytes)\n", ed25519.SeedSize)
+			os.Exit(1)
+		}
+		pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
+		fmt.Printf("%s\n%s\n", deriveAddress(pub), deriveLongAddress(pub))
+		return
+	}
 
 	if *genSeed {
 		pub, priv, err := ed25519.GenerateKey(nil)

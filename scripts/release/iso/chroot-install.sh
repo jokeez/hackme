@@ -12,18 +12,20 @@ exit 0
 POL
 chmod +x /usr/sbin/policy-rc.d
 
-echo "[chroot] enable universe/multiverse for live + OpenCL"
-if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
-  sed -i 's/Components: main$/Components: main universe restricted multiverse/' /etc/apt/sources.list.d/ubuntu.sources
-elif [[ -f /etc/apt/sources.list ]]; then
-  sed -i 's/ main$/ main universe restricted multiverse/' /etc/apt/sources.list 2>/dev/null || true
+echo "[chroot] enable main/restricted/universe/multiverse"
+KEYRING=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+if [[ ! -f "$KEYRING" ]]; then
+  echo "[chroot] FAIL: missing $KEYRING" >&2
+  exit 1
 fi
-if ! grep -q universe /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null; then
-  cat >>/etc/apt/sources.list <<'APT'
-deb http://archive.ubuntu.com/ubuntu noble universe restricted multiverse
-deb http://archive.ubuntu.com/ubuntu noble-updates universe restricted multiverse
-APT
-fi
+cat >/etc/apt/sources.list.d/ubuntu.sources <<EOF
+Types: deb
+URIs: http://archive.ubuntu.com/ubuntu
+Suites: noble noble-updates noble-security
+Components: main restricted universe multiverse
+Signed-By: ${KEYRING}
+EOF
+rm -f /etc/apt/sources.list.d/ubuntu.sources.bak
 
 echo "[chroot] apt packages"
 apt-get update -y
@@ -36,9 +38,35 @@ apt-get install -y --no-install-recommends \
   ca-certificates curl jq openssl zstd sudo \
   ocl-icd-libopencl1 clinfo \
   grub-efi-amd64-bin \
-  plymouth plymouth-label \
+  plymouth plymouth-label plymouth-themes \
   lm-sensors \
-  squashfs-tools rsync
+  squashfs-tools rsync \
+  python3 xz-utils \
+  xserver-xorg xserver-xorg-video-all xserver-xorg-input-all xserver-xorg-legacy \
+  xinit x11-xserver-utils x11-utils dbus-x11 \
+  fonts-dejavu-core fonts-liberation \
+  libgtk-3-0t64 libdbus-glib-1-2 libxt6 libx11-xcb1 libasound2t64 \
+  libdbus-1-3 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libdrm2 \
+  libpango-1.0-0 libcairo2 libpci3 libatk1.0-0t64 libcups2t64 \
+  python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
+  linux-headers-generic
+
+echo "[chroot] NVIDIA driver for direct Hardware tune clocks"
+apt-get update -y
+apt-cache policy nvidia-driver-580 | head -20
+KVER="$(basename "$(ls -1d /lib/modules/* 2>/dev/null | sort -V | tail -1)")"
+if [[ -n "$KVER" ]]; then
+  apt-get install -y --no-install-recommends "linux-headers-${KVER}" || true
+fi
+apt-get install -y --no-install-recommends nvidia-driver-580
+command -v nvidia-smi >/dev/null
+echo "[chroot] nvidia-driver-580 installed (${KVER:-unknown kernel})"
+
+echo "[chroot] HackMe WebKit shell"
+python3 -c 'import gi; gi.require_version("Gtk","3.0"); gi.require_version("WebKit2","4.1"); from gi.repository import Gtk, WebKit2'
+test -f /tmp/iso-scripts/hackme-os-shell.py
+rm -rf /opt/firefox /usr/bin/firefox /usr/lib/firefox /usr/local/bin/firefox /etc/firefox
+echo "[chroot] webkit shell ready"
 
 echo "[chroot] hackme payload → /opt/hackme"
 mkdir -p /opt/hackme/bin /opt/hackme/scripts/ops /opt/hackme/scripts/release/iso /opt/hackme/logs
@@ -77,6 +105,16 @@ if [[ -d /tmp/iso-scripts ]]; then
   cp -a /tmp/iso-scripts/. /opt/hackme/scripts/release/iso/
   chmod +x /opt/hackme/scripts/release/iso/*.sh
 fi
+mkdir -p /opt/hackme/scripts/release /etc/hackme
+if [[ -f /tmp/iso-scripts/CURRENT_ISO_VERSION ]]; then
+  install -m 0644 /tmp/iso-scripts/CURRENT_ISO_VERSION /opt/hackme/scripts/release/CURRENT_ISO_VERSION
+elif [[ -f /tmp/CURRENT_ISO_VERSION ]]; then
+  install -m 0644 /tmp/CURRENT_ISO_VERSION /opt/hackme/scripts/release/CURRENT_ISO_VERSION
+fi
+if [[ -f /opt/hackme/scripts/release/CURRENT_ISO_VERSION ]]; then
+  install -m 0644 /opt/hackme/scripts/release/CURRENT_ISO_VERSION /etc/hackme/iso-version
+fi
+touch /etc/hackme/dashboard-ui
 if [[ -d /tmp/iso-overlay ]]; then
   cp -a /tmp/iso-overlay/etc/. /etc/
 fi
@@ -144,7 +182,13 @@ systemctl enable hackme-zk-display.service
 systemctl enable hackme-miner-firstboot.service
 systemctl enable hackme-miner-worker.service
 systemctl enable hackme-miner-status.service
+systemctl enable hackme-node.service
+systemctl enable hackme-os-kiosk.service
 systemctl enable ssh.service
+chmod +x /opt/hackme/scripts/release/iso/hackme-os-node.sh \
+  /opt/hackme/scripts/release/iso/hackme-os-kiosk.sh \
+  /opt/hackme/scripts/release/iso/hackme-os-kiosk-gate.py \
+  /opt/hackme/scripts/release/iso/hackme-os-shell.py 2>/dev/null || true
 
 # casper-md5check expects /cdrom/md5sum.txt (Ubuntu desktop ISO); we ship SHA256 on the website instead.
 systemctl disable casper-md5check.service 2>/dev/null || true

@@ -42,6 +42,11 @@ type gpuTuneDevice struct {
 	PresetsAvailable   bool                `json:"presets_available"`
 	DriverMismatch     bool                `json:"driver_mismatch,omitempty"`
 	NvidiaSMIPlCommand string              `json:"nvidia_smi_pl_command,omitempty"`
+	CoreClockMHz       float64             `json:"core_clock_mhz,omitempty"`
+	MemClockMHz        float64             `json:"mem_clock_mhz,omitempty"`
+	CoreClockMaxMHz    float64             `json:"core_clock_max_mhz,omitempty"`
+	MemClockMaxMHz     float64             `json:"mem_clock_max_mhz,omitempty"`
+	CanSetClocks       bool                `json:"can_set_clocks"`
 }
 
 type hardwareTuneEnv struct {
@@ -67,6 +72,7 @@ type hardwareTuneResponse struct {
 	NvidiaSMI          bool            `json:"nvidia_smi"`
 	AMDTelemetry       bool            `json:"amd_telemetry"`
 	CanSetPowerLimit   bool            `json:"can_set_power_limit"`
+	CanSetClocks       bool            `json:"can_set_clocks"`
 	PresetsAvailable   bool            `json:"presets_available"`
 	DriverMismatch     bool            `json:"driver_mismatch,omitempty"`
 	ActiveRigProfileID string          `json:"active_rig_profile_id,omitempty"`
@@ -356,6 +362,7 @@ func (a *app) buildHardwareTuneResponse() hardwareTuneResponse {
 	}
 
 	if len(nvRows) > 0 {
+		clockRows := queryNVIDIAClockRows()
 		for _, nv := range nvRows {
 			p := powerByIdx[nv.Index]
 			dev := gpuTuneDevice{
@@ -364,9 +371,13 @@ func (a *app) buildHardwareTuneResponse() hardwareTuneResponse {
 				Hints: gputune.ForGPUName(nv.Name), PowerReadable: p.PowerOK,
 			}
 			finalizeTuneDevice(&dev, nv.Index, driverMismatch)
+			attachNVIDIAClocks(&dev, clockRows)
 			resp.Devices = append(resp.Devices, dev)
 			if dev.PresetsAvailable {
 				resp.PresetsAvailable = true
+			}
+			if dev.CanSetClocks {
+				resp.CanSetClocks = true
 			}
 		}
 		if driverMismatch {
@@ -405,9 +416,13 @@ func (a *app) buildHardwareTuneResponse() hardwareTuneResponse {
 			}
 			finalizeTuneDevice(&dev, am.Index, false)
 			dev.PresetsAvailable = false // NVIDIA -pl presets; AMD uses vendor tools only
+			attachAMDClocks(&dev)
+			if dev.CanSetClocks {
+				resp.CanSetClocks = true
+			}
 			resp.Devices = append(resp.Devices, dev)
 		}
-		resp.Message = "AMD: temp/load from sysfs (amdgpu). Power limit via API is NVIDIA-only (nvidia-smi -pl); on AMD use vendor tools / BIOS."
+		resp.Message = "AMD: temp/load and current clocks from sysfs (amdgpu). Power limit and clock apply via this API stay NVIDIA-only; AMD overdrive formats differ by GPU family."
 		if strings.Contains(strings.ToLower(resp.ActiveRigProfileID), "nvidia") {
 			resp.Message += " Env HACKME_RIG_PROFILE looks NVIDIA-specific — use Hardware → Detect GPU → Apply AMD profile."
 		}
@@ -423,6 +438,10 @@ func (a *app) buildHardwareTuneResponse() hardwareTuneResponse {
 			Hints: gputune.ForGPUName(name), PowerReadable: p.PowerOK,
 		}
 		finalizeTuneDevice(&dev, 0, driverMismatch)
+		attachNVIDIAClocks(&dev, queryNVIDIAClockRows())
+		if dev.CanSetClocks {
+			resp.CanSetClocks = true
+		}
 		resp.Devices = append(resp.Devices, dev)
 		if dev.PresetsAvailable {
 			resp.PresetsAvailable = true
@@ -471,8 +490,16 @@ func (a *app) handleHardwareTune(w http.ResponseWriter, r *http.Request) {
 		_, hasSoft := raw["soft_cap_pct"]
 		_, hasGPU := raw["gpu_index"]
 		_, hasPL := raw["power_limit_w"]
-		if hasSoft && (hasGPU || hasPL) {
+		_, hasCore := raw["core_clock_mhz"]
+		_, hasMem := raw["mem_clock_mhz"]
+		_, hasReset := raw["reset_clocks"]
+		hasClock := hasCore || hasMem || hasReset
+		if hasSoft && (hasGPU || hasPL || hasClock) {
 			http.Error(w, "use either soft_cap_pct or gpu power fields, not both", http.StatusBadRequest)
+			return
+		}
+		if hasClock {
+			a.handleHardwareTuneClocks(w, raw)
 			return
 		}
 		if hasSoft {

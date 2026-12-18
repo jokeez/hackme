@@ -14,6 +14,12 @@ jq -e '.schema=="hackme.release.latest.v1"
   and ([.platforms[]|select(.id=="linux")]|length)==1
   and (.platforms[]|select(.id=="linux")|.sha256|length)==64' \
   "$DIST/latest.json" >/dev/null
+# An rc version must not publish channel=stable. The live rc20 feed did that.
+if [[ "$VERSION" == *-* ]]; then
+  jq -e '.channel=="rc"' "$DIST/latest.json" >/dev/null
+else
+  jq -e '.channel=="stable"' "$DIST/latest.json" >/dev/null
+fi
 jq -e '.' "$ROOT/dist/latest.json" >/dev/null
 
 # Rewrite URLs to file:// for offline test
