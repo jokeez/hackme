@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"hackme/internal/chain"
+	"hackme/internal/hunt"
 	"hackme/internal/poolsync"
 )
 
@@ -578,5 +582,196 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 	var launched int64
 	if err := db.QueryRow(`SELECT launched_at FROM local_fuzz_escrow_dispatch_outbox WHERE campaign_id='pending-dig-pool'`).Scan(&launched); err != nil || launched <= 0 {
 		t.Fatalf("launch marker %d %v", launched, err)
+	}
+}
+
+func TestHuntCreateV2UploadsHarnessOnlyAfterInclusion(t *testing.T) {
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-v2-client")
+	t.Setenv("HACKME_ORDERS_PREPAID_HUB_SECRET", "hub-prepaid-secret-for-tests-only")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "coord-admin-v2-pool")
+	t.Setenv("HACKME_ORDERS_OWNER_SECRET_DIR", t.TempDir())
+	activateEscrowV2ClientForTest(t)
+
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HACKME_REPO_ROOT", root)
+	hash, err := hunt.CatalogHarnessHash(root, "jsmn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := hunt.SafeCacheFile(root, "hunt-harness", hash, "bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cachePath); err != nil {
+		if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cachePath, []byte("v2-hunt-harness-fixture"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(cachePath) })
+	}
+
+	var events []string
+	harnessReady := false
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/fuzz/pool/hunt/harness/") && (r.Method == http.MethodHead || r.Method == http.MethodGet):
+			if !harnessReady {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/api/fuzz/pool/hunt/harness" && r.Method == http.MethodPost:
+			harnessReady = true
+			events = append(events, "harness")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.URL.Path == "/api/fuzz/pool/campaigns" && r.Method == http.MethodPost:
+			if !harnessReady {
+				http.Error(w, "missing_harness", http.StatusConflict)
+				return
+			}
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("register json: %v", err)
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			if asFloat64(body["budget_hmc"])+1e-12 < 15 {
+				http.Error(w, "budget_hmc_required: publish requires budget_hmc >= 15.00 (prepaid)", http.StatusBadRequest)
+				return
+			}
+			events = append(events, strings.TrimSpace(toString(body["status"])))
+			w.Header().Set("Content-Type", "application/json")
+			if len(events) == 2 {
+				_, _ = w.Write([]byte(`{"ok":true,"orders_owner_secret":"hunt-owner-secret-v2"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+
+	a, db := newWalletTestApp(t)
+	fundEscrowClientWallet(t, a)
+	body, _ := json.Marshal(map[string]any{
+		"id":               "pending-hunt-pool",
+		"package":          "hunt_lite",
+		"target_id":        "jsmn",
+		"catalog":          true,
+		"title":            "pending-hunt-pool",
+		"pool_distributed": true,
+		"budget_hmc":       15,
+		"budget_shards":    8,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
+	rec := httptest.NewRecorder()
+	a.handleHuntAPI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("hunt pending create status %d body %s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["pending"] != true || resp["spendable"] != false || resp["escrow"] != nil {
+		t.Fatalf("pending hunt response %#v", resp)
+	}
+	if len(events) != 0 {
+		t.Fatalf("pending hunt published pool work: %v", events)
+	}
+	var status string
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-hunt-pool'`).Scan(&status); err != nil || status != escrowV2CampaignPending {
+		t.Fatalf("pending hunt status %q %v", status, err)
+	}
+
+	appendAppPoH(t, a)
+	if _, err := db.Exec(`UPDATE fuzz_campaign_escrow SET budget_units=1350000000 WHERE campaign_id='pending-hunt-pool'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET config_json=json_remove(config_json, '$.budget_hmc_price', '$.budget_hmc') WHERE id='pending-hunt-pool'`); err != nil {
+		t.Fatal(err)
+	}
+	a.dispatchEscrowV2Once(context.Background())
+	if len(events) < 3 || events[0] != "harness" || events[1] != "planned" || events[len(events)-1] != "running" {
+		t.Fatalf("hunt launch order %v", events)
+	}
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-hunt-pool'`).Scan(&status); err != nil || status != "running" {
+		t.Fatalf("hunt campaign status %q %v", status, err)
+	}
+}
+
+func TestOrdersPoolFinalizeRefusesV2BeforeLaunch(t *testing.T) {
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-v2-client")
+	t.Setenv("HACKME_POOL_ORDERS_PUBLISH_TOKEN", "pool-publish-v2-finalize")
+	activateEscrowV2ClientForTest(t)
+
+	a, db := newWalletTestApp(t)
+	fundEscrowClientWallet(t, a)
+	owner, _, err := a.chain.Wallet(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"id":            "pending-dig-finalize",
+		"campaign_type": "fuzz",
+		"title":         "pending-dig-finalize",
+		"owner_ref":     owner,
+		"budget_hmc":    10.0,
+		"budget_runs":   100,
+		"config":        map[string]any{"pool_distributed": false, "auto_runner": "0"},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/campaigns", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pending create status %d body %s", rec.Code, rec.Body.String())
+	}
+
+	finalize := func() *httptest.ResponseRecorder {
+		payload, _ := json.Marshal(map[string]any{"campaign_id": "pending-dig-finalize"})
+		fin := httptest.NewRequest(http.MethodPost, "/api/orders/pool/finalize", bytes.NewReader(payload))
+		fin.Header.Set("X-Hackme-Admin-Token", "pool-publish-v2-finalize")
+		fin.Header.Set("X-Hackme-Orders-Owner-Ref", owner)
+		pub, sig, ts, err := a.signOrdersPoolOwnerProof(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fin.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
+		fin.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
+		fin.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+		out := httptest.NewRecorder()
+		a.handleOrdersPoolAPI(out, fin)
+		return out
+	}
+	if got := finalize(); got.Code != http.StatusConflict {
+		t.Fatalf("pending finalize status %d body %s", got.Code, got.Body.String())
+	}
+
+	appendAppPoH(t, a)
+	var status string
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-dig-finalize'`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "awaiting_launch" && status != escrowV2CampaignPending {
+		t.Fatalf("pre-launch status %q", status)
+	}
+	if got := finalize(); got.Code != http.StatusConflict {
+		t.Fatalf("awaiting-launch finalize status %d body %s", got.Code, got.Body.String())
+	}
+	row, err := a.chain.GetFuzzEscrow(context.Background(), "pending-dig-finalize")
+	if err != nil || row == nil || !strings.EqualFold(row.Status, "open") {
+		t.Fatalf("finalize before launch closed escrow: %+v %v", row, err)
 	}
 }

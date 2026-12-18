@@ -12,6 +12,25 @@ import (
 	"hackme/internal/poolsync"
 )
 
+// syncEscrowV2HuntHarness uploads a Hunt harness only after the v2 open is
+// included. Create keeps the local artifact and leaves the coordinator empty.
+func (a *app) syncEscrowV2HuntHarness(ctx context.Context, campaignType string, cfg map[string]any) error {
+	if cfg == nil || !poolDistributedCampaign(cfg) {
+		return nil
+	}
+	if !strings.EqualFold(strings.TrimSpace(campaignType), "hunt") && strings.TrimSpace(toString(cfg["harness_hash"])) == "" {
+		return nil
+	}
+	if deferred, _ := cfg["harness_build_deferred"].(bool); deferred {
+		return nil
+	}
+	if err := a.syncHuntHarnessToCoordinator(ctx, cfg); err != nil {
+		return err
+	}
+	a.syncCorpusNamespaceToCoordinator(ctx, cfg)
+	return nil
+}
+
 func escrowOpenV2DispatchEnabled() bool {
 	return envBool("HACKME_ESCROW_OPEN_V2_DISPATCH", false) && chain.EscrowOpenV2ActivationConfigured()
 }
@@ -82,8 +101,11 @@ func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchP
 		return err
 	}
 	if poolDistributedCampaign(cfg) {
+		if err := a.syncEscrowV2HuntHarness(ctx, work.CampaignType, cfg); err != nil {
+			return err
+		}
 		regCfg := escrowV2CoordinatorConfig(cfg)
-		claim := escrowV2PoolClaimBudgetHMC(cfg, escrow)
+		claim := poolRegisterClaimBudgetHMC(a.escrowV2DispatchCustomerPrice(ctx, row.CampaignID, cfg, escrow), escrow)
 		res, err := a.registerPoolCampaignOnCoordinatorStatus(ctx, row.CampaignID, ownerRef, work.CampaignType, "planned", escrow.BudgetRuns, a.escrowV2CampaignBudgetSeconds(ctx, row.CampaignID), claim, regCfg)
 		if err != nil {
 			return err
@@ -115,8 +137,11 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 		return err
 	}
 	if poolDistributedCampaign(cfg) {
+		if err := a.syncEscrowV2HuntHarness(ctx, work.CampaignType, cfg); err != nil {
+			return err
+		}
 		regCfg := escrowV2CoordinatorConfig(cfg)
-		claim := escrowV2PoolClaimBudgetHMC(cfg, escrow)
+		claim := poolRegisterClaimBudgetHMC(a.escrowV2DispatchCustomerPrice(ctx, row.CampaignID, cfg, escrow), escrow)
 		res, err := a.registerPoolCampaignOnCoordinatorStatus(ctx, row.CampaignID, ownerRef, work.CampaignType, "running", escrow.BudgetRuns, a.escrowV2CampaignBudgetSeconds(ctx, row.CampaignID), claim, regCfg)
 		if err != nil {
 			return err
@@ -209,10 +234,6 @@ func (a *app) escrowV2DispatchCustomerPrice(ctx context.Context, campaignID stri
 		return debit
 	}
 	return price
-}
-
-func escrowV2PoolClaimBudgetHMC(cfg map[string]any, escrow *chain.FuzzEscrowRow) float64 {
-	return poolRegisterClaimBudgetHMC(escrowV2CustomerPriceHMC(cfg), escrow)
 }
 
 func (a *app) stampEscrowV2CampaignBudget(ctx context.Context, campaignID string, cfg map[string]any, escrow *chain.FuzzEscrowRow) error {

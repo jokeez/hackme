@@ -222,7 +222,7 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	if a.escrowV2OpenRequired(r.Context()) {
-		status = "planned"
+		status = escrowV2CampaignPending
 	}
 	startedAt := int64(0)
 	if status == "running" {
@@ -267,14 +267,6 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 			}
 			cfg = marshalMapJSON(cfgMap)
 			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, id)
-			if deferred, _ := cfgMap["harness_build_deferred"].(bool); !deferred {
-				if syncErr := a.syncHuntHarnessToCoordinator(r.Context(), cfgMap); syncErr != nil {
-					_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
-					writeHarnessSyncAPIError(w, syncErr, map[string]any{"harness_hash": cfgMap["harness_hash"]})
-					return
-				}
-				a.syncCorpusNamespaceToCoordinator(r.Context(), cfgMap)
-			}
 		}
 		if a.finishEscrowV2ClientOpen(w, r, id, hubOwner, budgetHMC, shards, fuzzescrow.EscrowSplit5050, huntEscrowV2FeeAsset(cfgMap), "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
 			return
@@ -299,14 +291,6 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 			}
 			cfg = marshalMapJSON(cfgMap)
 			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, id)
-			if deferred, _ := cfgMap["harness_build_deferred"].(bool); !deferred {
-				if syncErr := a.syncHuntHarnessToCoordinator(r.Context(), cfgMap); syncErr != nil {
-					_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
-					writeHarnessSyncAPIError(w, syncErr, map[string]any{"harness_hash": cfgMap["harness_hash"]})
-					return
-				}
-				a.syncCorpusNamespaceToCoordinator(r.Context(), cfgMap)
-			}
 		}
 		if a.finishEscrowV2ClientOpen(w, r, id, "", budgetHMC, shards, fuzzescrow.EscrowSplit5050, huntEscrowV2FeeAsset(cfgMap), "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
 			return

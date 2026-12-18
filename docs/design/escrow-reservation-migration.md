@@ -414,7 +414,8 @@ kind in production:
   that pending row only after an accepted receipt. Cancel of a queued pending
   reservation releases the hold and does not use the legacy refund path.
   Local campaigns launch without a coordinator; pool campaigns still register
-  after inclusion. Pool register claims the customer SKU price and stamps
+  after inclusion. A pool Hunt create keeps the local harness and does not
+  upload it to the coordinator until that post-inclusion dispatch. Pool register claims the customer SKU price and stamps
   `budget_hmc_price`, then persists the coordinator owner secret from the first
   planned register. A rejected or omitted open cancels the `pending_escrow`
   campaign after reservations are released. SUP audit discount verifies the
@@ -434,8 +435,8 @@ kind in production:
 - Hub, coordinator and witness must run the same gated binary. Drain rehearsal
   holds running campaigns and closes only idle leftovers by the unpaid-remainder
   path. HTTP and dispatch are enabled only after that rehearsal. The operator
-  activation height is an env choice on hub and witness. Until the first v2 block,
-  rollback to the previous binary remains possible. After that block, a binary
-  that cannot replay `fuzz_escrow_open_v2` is not a safe rollback.
+  activation height is an env choice on hub and witness. The first v2 block has
+  already been produced, so a binary that cannot replay `fuzz_escrow_open_v2`
+  is not a safe rollback.
 - Miner long-payout stays a separate patch. Pool coordinator→campaign E2E for
   long-address identity is also outside this escrow-kind activation.

@@ -108,13 +108,17 @@ func (a *app) handleHuntCampaignOneShot(w http.ResponseWriter, r *http.Request) 
 		"harness_hash":    hash,
 		"hunt_source_rel": sourceRel,
 	}
-	if syncErr := a.syncHuntHarnessToCoordinator(r.Context(), cfgProbe); syncErr != nil {
-		writeHarnessSyncAPIError(w, syncErr, map[string]any{
-			"harness_hash":           hash,
-			"harness_content_sha256": contentSHA,
-			"byte_size":              size,
-		})
-		return
+	// A v2 open is not included yet, so the coordinator must not receive the
+	// harness until dispatch launches the paid campaign.
+	if !a.escrowV2OpenRequired(r.Context()) {
+		if syncErr := a.syncHuntHarnessToCoordinator(r.Context(), cfgProbe); syncErr != nil {
+			writeHarnessSyncAPIError(w, syncErr, map[string]any{
+				"harness_hash":           hash,
+				"harness_content_sha256": contentSHA,
+				"byte_size":              size,
+			})
+			return
+		}
 	}
 
 	createBody, err := json.Marshal(req.CreateRequest)

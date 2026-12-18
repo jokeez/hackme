@@ -925,7 +925,7 @@ func readSecurityAuditWasmPath(repoRoot, rel string) ([]byte, error) {
 
 func securityAuditInitialStatus(v2 bool) string {
 	if v2 {
-		return "planned"
+		return escrowV2CampaignPending
 	}
 	return "running"
 }
