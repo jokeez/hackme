@@ -21,13 +21,21 @@ Progress:
 - **Wallet / desk:** HackMe #261 exchange-login bridge prefers long challenge +
   accepts 16|64 in the signed message. Demo #20 Connect auth uses long; #21
   withdraw self-check uses `accountIdentityHmc` (not `slice(0,20)`).
-- **Compatibility audit:** lab SQLite (`data/exchange.db`) clean — 29 unique
-  legacy-16 accounts, no long-form rows, no prefix splits. Script accepts
-  Postgres via `-pg` (exchange-api #27). Staging/live audit still required when
-  that DB is reachable (`go run ./scripts/audit_hmc_address_compat.go -pg "$EXCHANGE_DATABASE_URL"`).
-- **Still open before gate close:** staging/live read-only audit must be OK;
-  any findings get focused fix PRs (no auto-merge of balances). Escrow v2 kind
-  activation remains blocked until this gate closes.
+- **Compatibility audit:**
+  - Lab SQLite (`data/exchange.db`) clean — 29 unique legacy-16 accounts, no
+    long-form rows, no prefix splits.
+  - Live exchange Postgres (read-only, 2026-12-18): **287** unique legacy-16
+    accounts, **0** long-form rows, **0** prefix splits, **0** bad formats.
+    Balances: 158 rows, no negative / over-reserved. History present
+    (`client_orders` / `fills` / `ledger_entries` non-empty; 63 open orders).
+    `auth_pubkey` bound on 73 accounts, unbound on 214 (never logged in since
+    key-bind column — not a split). Deposit rows 156, none stored as long.
+    No auto-merge of balances.
+- **Still open before gate close:** coordinated rollout of current API / SPA /
+  wallet-bridge versions, then a post-deploy smoke of wallet → frontend → API.
+  Production still runs pre-long-address builds (API/node ~2026-12-13, SPA
+  ~2026-12-02). Escrow v2 kind activation remains blocked until this gate
+  closes.
 
 ## Why this is not “already done”
 
