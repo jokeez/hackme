@@ -700,8 +700,8 @@ func (a *app) handleOrdersPoolFinalize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	curStatus := strings.ToLower(strings.TrimSpace(c.Status))
-	if curStatus == escrowV2CampaignPending {
-		writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be finalized before inclusion", nil)
+	if curStatus == escrowV2CampaignPending || curStatus == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
+		writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be finalized before launch", nil)
 		return
 	}
 	if curStatus == "cancelled" || curStatus == "completed" {

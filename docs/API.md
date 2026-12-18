@@ -195,7 +195,8 @@ When the next block is at/above both 645000 and the economy-in-block height,
 new paid Dig/Hunt/security-audit creates refuse the legacy prebook, keep a
 `pending_escrow` campaign, queue a v2 open, and return `pending` /
 `spendable:false` with `escrow: null`. Campaign GET stays pending until dispatch
-launch. Pool work is not registered while the create is pending. Escrow GET
+launch. Pool work is not registered while the create is pending, and a pool
+Hunt harness is not uploaded to the coordinator until that launch. Escrow GET
 still exposes the live open row after inclusion so settlement can proceed.
 
 Operator HTTP, default-off in code and enabled on the live hub:

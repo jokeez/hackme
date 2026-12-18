@@ -753,7 +753,7 @@ func (a *app) handleFuzzCampaignCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.escrowV2OpenRequired(r.Context()) {
-		status = "planned"
+		status = escrowV2CampaignPending
 	}
 	id := cleanFuzzID(req.ID, "campaign")
 	now := time.Now().Unix()
