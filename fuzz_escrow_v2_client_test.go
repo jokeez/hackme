@@ -498,6 +498,10 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
+		if asFloat64(body["budget_hmc"])+1e-12 < 0.5 {
+			http.Error(w, "budget_hmc_required: publish requires budget_hmc >= 0.50 (prepaid)", http.StatusBadRequest)
+			return
+		}
 		statuses = append(statuses, strings.TrimSpace(toString(body["status"])))
 		budgets = append(budgets, asFloat64(body["budget_hmc"]))
 		cfg, _ := body["config"].(map[string]any)
@@ -518,8 +522,8 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 		"id":             "pending-dig-pool",
 		"campaign_type":  "fuzz",
 		"title":          "pending-dig-pool",
-		"budget_hmc":     10.0,
-		"budget_runs":    100,
+		"budget_hmc":     0.5,
+		"budget_runs":    8,
 		"budget_seconds": 120,
 		"config":         map[string]any{"pool_distributed": true, "auto_runner": "0"},
 	})
@@ -536,12 +540,21 @@ func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
 	}
 
 	appendAppPoH(t, a)
+	// Live Economics v2 locks a post-fee row below the 0.50 Dig floor. The test
+	// chain stays on the pre-v2 schedule, so rewrite the row and drop the sealed
+	// price to prove dispatch still claims the customer debit.
+	if _, err := db.Exec(`UPDATE fuzz_campaign_escrow SET budget_units=45000000 WHERE campaign_id='pending-dig-pool'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET config_json=json_remove(config_json, '$.budget_hmc_price', '$.budget_hmc') WHERE id='pending-dig-pool'`); err != nil {
+		t.Fatal(err)
+	}
 	a.dispatchEscrowV2Once(context.Background())
 	if len(statuses) < 2 || statuses[0] != "planned" || statuses[len(statuses)-1] != "running" {
 		t.Fatalf("coordinator statuses %v", statuses)
 	}
 	for i, budget := range budgets {
-		if budget != 10 {
+		if budget != 0.5 {
 			t.Fatalf("register %d claimed post-fee budget %.8f", i, budget)
 		}
 		if keys[i] == "" {

@@ -32,6 +32,14 @@ func (a *app) admitEscrowV2Client(ctx context.Context, campaignID, payerAddr str
 	if err != nil {
 		return zero, err
 	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	// Projection replaces the campaign config with this sealed payload. Keep the
+	// customer price here so pool dispatch does not fall back to the post-fee row.
+	if budgetHMC > 0 {
+		cfg["budget_hmc_price"] = budgetHMC
+	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		return zero, err

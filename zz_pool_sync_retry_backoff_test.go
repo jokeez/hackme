@@ -6,6 +6,19 @@ import (
 	"time"
 )
 
+func TestEscrowV2UnregisteredSettleMissing(t *testing.T) {
+	missing := errors.New("settle outbox HTTP 404: not found")
+	if !escrowV2UnregisteredSettleMissingState("pending", 0, missing) {
+		t.Fatal("unregistered v2 campaign 404 must allow close")
+	}
+	if escrowV2UnregisteredSettleMissingState("pending", 0, errors.New("settle outbox HTTP 403: forbidden")) {
+		t.Fatal("auth failure is not a missing campaign")
+	}
+	if escrowV2UnregisteredSettleMissingState("acked", 2, missing) {
+		t.Fatal("acked dispatch must not treat 404 as an empty outbox")
+	}
+}
+
 func TestSettleAuthEmptyAllowsClose(t *testing.T) {
 	auth := errors.New("settle outbox HTTP 403: forbidden")
 	if !settleAuthEmptyAllowsClose(auth, 0, nil) {

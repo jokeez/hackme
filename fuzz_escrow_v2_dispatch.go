@@ -190,6 +190,27 @@ func escrowV2CustomerPriceHMC(cfg map[string]any) float64 {
 	return asFloat64(cfg["budget_hmc"])
 }
 
+// escrowV2DispatchCustomerPrice prefers the sealed customer debit. A config
+// price that only matches the post-fee escrow row is the rewritten miner budget,
+// not the amount the coordinator floor checks.
+func (a *app) escrowV2DispatchCustomerPrice(ctx context.Context, campaignID string, cfg map[string]any, escrow *chain.FuzzEscrowRow) float64 {
+	price := escrowV2CustomerPriceHMC(cfg)
+	if a == nil || a.chain == nil {
+		return price
+	}
+	debit, err := a.chain.EscrowOpenDebitPriceHMC(ctx, campaignID)
+	if err != nil || debit <= 0 {
+		return price
+	}
+	if price <= 0 {
+		return debit
+	}
+	if escrow != nil && price+1e-9 < debit && price <= escrow.BudgetHMC+1e-9 {
+		return debit
+	}
+	return price
+}
+
 func escrowV2PoolClaimBudgetHMC(cfg map[string]any, escrow *chain.FuzzEscrowRow) float64 {
 	return poolRegisterClaimBudgetHMC(escrowV2CustomerPriceHMC(cfg), escrow)
 }
@@ -198,7 +219,7 @@ func (a *app) stampEscrowV2CampaignBudget(ctx context.Context, campaignID string
 	if cfg == nil {
 		return nil
 	}
-	price := escrowV2CustomerPriceHMC(cfg)
+	price := a.escrowV2DispatchCustomerPrice(ctx, campaignID, cfg, escrow)
 	stampEscrowBudgetClaim(cfg, price, escrow)
 	if a == nil || a.db == nil || strings.TrimSpace(campaignID) == "" {
 		return nil
@@ -208,8 +229,9 @@ func (a *app) stampEscrowV2CampaignBudget(ctx context.Context, campaignID string
 		return err
 	}
 	stored := parseMapJSON(raw)
-	if storedPrice := escrowV2CustomerPriceHMC(stored); storedPrice > 0 {
+	if storedPrice := a.escrowV2DispatchCustomerPrice(ctx, campaignID, stored, escrow); storedPrice > price {
 		price = storedPrice
+		stampEscrowBudgetClaim(cfg, price, escrow)
 	}
 	stampEscrowBudgetClaim(stored, price, escrow)
 	_, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(stored), campaignID)
