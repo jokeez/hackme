@@ -3,6 +3,7 @@ package poolfuzz
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -569,6 +570,33 @@ func (s *Service) CampaignExists(ctx context.Context, campaignID string) (bool, 
 		return false, err
 	}
 	return true, nil
+}
+
+// CampaignEscrowV2Dispatch returns the stored v2 dispatch key and campaign status.
+// Missing campaigns return empty key and empty status.
+func (s *Service) CampaignEscrowV2Dispatch(ctx context.Context, campaignID string) (key, status string, err error) {
+	if s == nil || s.DB == nil {
+		return "", "", fmt.Errorf("poolfuzz: no database")
+	}
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" {
+		return "", "", nil
+	}
+	var cfgJSON string
+	err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(status,''), COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&status, &cfgJSON)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	var cfg map[string]any
+	if json.Unmarshal([]byte(cfgJSON), &cfg) == nil {
+		if v, ok := cfg["escrow_v2_dispatch_key"].(string); ok {
+			key = strings.TrimSpace(v)
+		}
+	}
+	return key, strings.TrimSpace(status), nil
 }
 
 func configTruthyAny(cfg map[string]any, key string) bool {

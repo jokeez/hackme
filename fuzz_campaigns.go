@@ -827,6 +827,9 @@ func (a *app) handleFuzzCampaignCreate(w http.ResponseWriter, r *http.Request) {
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
 		}
+		if a.finishEscrowV2ClientOpen(w, r, id, "", req.BudgetHMC, req.BudgetRuns, escrowSplit, req.FeeAsset, ctype, strings.TrimSpace(req.Title), strings.TrimSpace(req.TargetRef), strings.TrimSpace(req.TaskID), reportToken, reportTokenHashHex, cfgMap) {
+			return
+		}
 		escrow, err := a.chain.OpenFuzzEscrowWithFee(r.Context(), id, req.BudgetHMC, req.BudgetRuns, escrowSplit, req.FeeAsset)
 		if err != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
@@ -1012,6 +1015,9 @@ func (a *app) handleFuzzCampaignGet(w http.ResponseWriter, r *http.Request, camp
 	}
 	c, err := a.getFuzzCampaign(r.Context(), campaignID)
 	if err == sql.ErrNoRows {
+		if a.writeEscrowV2PendingCampaign(w, r, campaignID) {
+			return
+		}
 		writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
 		return
 	}
@@ -1021,12 +1027,45 @@ func (a *app) handleFuzzCampaignGet(w http.ResponseWriter, r *http.Request, camp
 	}
 	resp := map[string]any{"ok": true, "campaign": c}
 	a.attachPoolRegisterFields(resp, c)
+	if strings.EqualFold(strings.TrimSpace(c.Status), escrowV2CampaignPending) {
+		resp["pending"] = true
+		resp["spendable"] = false
+		resp["escrow"] = nil
+		if a.chain != nil {
+			if _, op, state, perr := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID); perr == nil {
+				resp["operation_id"] = op
+				resp["state"] = state
+			}
+		}
+		writeJSON(w, resp)
+		return
+	}
 	if a.chain != nil {
 		if esc, err := a.chain.GetFuzzEscrow(r.Context(), campaignID); err == nil {
 			resp["escrow"] = esc
 		}
 	}
 	writeJSON(w, resp)
+}
+
+func (a *app) writeEscrowV2PendingCampaign(w http.ResponseWriter, r *http.Request, campaignID string) bool {
+	if a == nil || a.chain == nil {
+		return false
+	}
+	_, op, state, err := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID)
+	if err != nil {
+		return false
+	}
+	writeJSON(w, map[string]any{
+		"ok":           true,
+		"pending":      true,
+		"spendable":    false,
+		"campaign_id":  campaignID,
+		"operation_id": op,
+		"state":        state,
+		"escrow":       nil,
+	})
+	return true
 }
 
 func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, campaignID string) {
@@ -1044,6 +1083,19 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 	status := strings.TrimSpace(strings.ToLower(req.Status))
 	if !allowedCampaignStatus(status) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_status", "status must be planned|running|paused|completed|cancelled", nil)
+		return
+	}
+	if c, err := a.getFuzzCampaign(r.Context(), campaignID); err == nil && strings.EqualFold(strings.TrimSpace(c.Status), escrowV2CampaignPending) {
+		if status != "cancelled" {
+			writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot change status before inclusion", nil)
+			return
+		}
+		cancelled, cerr := a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID)
+		if !cancelled || cerr != nil {
+			writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "campaign_id": campaignID, "status": "cancelled", "pending": false, "spendable": false, "escrow": nil})
 		return
 	}
 	// Hub-authoritative campaigns: never flip local status unless hub cancel/finalize succeeds.
@@ -1185,6 +1237,14 @@ func (a *app) rollbackNewCampaignEscrow(ctx context.Context, campaignID string) 
 	rbCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if a.chain != nil {
+		if _, err := a.chain.GetFuzzEscrow(rbCtx, campaignID); err != nil {
+			if cancelled, cerr := a.cancelEscrowV2PendingIfPresent(rbCtx, campaignID); cancelled && cerr == nil {
+				if a.db != nil {
+					_, _ = a.db.ExecContext(rbCtx, `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
+				}
+				return
+			}
+		}
 		// Full undo (escrow + v2 fee) while nothing was paid. Do not fall back to Cancel:
 		// Cancel keeps the platform fee, so a create that never ran would still charge ~10%.
 		if err := a.chain.RollbackUnstartedFuzzEscrow(rbCtx, campaignID); err != nil {
@@ -1235,6 +1295,7 @@ func (a *app) retryFailedCampaignRollbacks(ctx context.Context) {
 		WHERE e.status='open' AND e.runs_paid_units=0 AND e.bounty_paid_units=0
 		  AND COALESCE(e.crash_bonus_paid_units,0)=0 AND COALESCE(e.refunded_bounty_units,0)=0
 		  AND NOT EXISTS (SELECT 1 FROM fuzz_campaigns c WHERE c.id=e.campaign_id)
+		  AND NOT EXISTS (SELECT 1 FROM fuzz_escrow_open_receipts r WHERE r.campaign_id=e.campaign_id AND r.outcome='accepted')
 		  AND COALESCE(e.created_at,0) > 0
 		  AND COALESCE(e.created_at,0) < ?
 		LIMIT 16`, time.Now().Unix()-120)

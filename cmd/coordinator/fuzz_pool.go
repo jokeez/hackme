@@ -1110,6 +1110,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			pkg := configString(req.Config, "dig_package")
 			req.Config = fuzzingcli.FinalizeDigCampaignConfig(req.Config, pkg, pack, repoRoot)
 		}
+		if handled := coordEscrowV2DispatchGate(w, r, pf, req.ID, req.Status, req.Config); handled {
+			return
+		}
 		publishIdempotent := false
 		if isPublish && !isAdmin {
 			stripPublishEscalationConfig(req.Config)
@@ -2412,6 +2415,86 @@ func startPoolFuzzTicker(ctx context.Context, pf *poolfuzz.Service) {
 			}
 		}
 	}()
+}
+
+func escrowV2DispatchKeyFromConfig(cfg map[string]any) string {
+	if cfg == nil {
+		return ""
+	}
+	v, _ := cfg["escrow_v2_dispatch_key"].(string)
+	return strings.TrimSpace(v)
+}
+
+func validEscrowV2DispatchKey(key string) bool {
+	if len(key) != 64 {
+		return false
+	}
+	for _, c := range key {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// coordEscrowV2DispatchGate makes a v2 dispatch retry idempotent. The first
+// register stores the key. A later request with the same key may start a
+// planned campaign. A different or missing key cannot rewrite that campaign.
+func coordEscrowV2DispatchGate(w http.ResponseWriter, r *http.Request, pf *poolfuzz.Service, campaignID, status string, cfg map[string]any) bool {
+	key := escrowV2DispatchKeyFromConfig(cfg)
+	if key != "" && !validEscrowV2DispatchKey(key) {
+		http.Error(w, "escrow_v2_dispatch_key invalid", http.StatusBadRequest)
+		return true
+	}
+	if pf == nil {
+		if key != "" {
+			http.Error(w, "escrow v2 dispatch unavailable", http.StatusServiceUnavailable)
+			return true
+		}
+		return false
+	}
+	stored, storedStatus, err := pf.CampaignEscrowV2Dispatch(r.Context(), campaignID)
+	if err != nil {
+		http.Error(w, "campaign lookup failed", http.StatusInternalServerError)
+		return true
+	}
+	if stored == "" && key == "" {
+		return false
+	}
+	if stored == "" && key != "" {
+		exists, err := pf.CampaignExists(r.Context(), campaignID)
+		if err != nil {
+			http.Error(w, "campaign lookup failed", http.StatusInternalServerError)
+			return true
+		}
+		if exists {
+			http.Error(w, "campaign id exists without this escrow v2 dispatch key", http.StatusConflict)
+			return true
+		}
+		return false
+	}
+	if key == "" || key != stored {
+		http.Error(w, "escrow v2 dispatch key conflict", http.StatusConflict)
+		return true
+	}
+	want := strings.TrimSpace(strings.ToLower(status))
+	if want == "running" && strings.EqualFold(storedStatus, "planned") {
+		if err := pf.SetCampaignStatus(r.Context(), campaignID, "running"); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return true
+		}
+		storedStatus = "running"
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":               true,
+		"campaign_id":      campaignID,
+		"pool_distributed": true,
+		"idempotent":       true,
+		"status":           storedStatus,
+		"dispatch_key":     stored,
+	})
+	return true
 }
 
 // campaignOwnerReadable: a publish-token reader may see a campaign's progress/findings when it

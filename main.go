@@ -447,6 +447,9 @@ func main() {
 	}
 	nodeID := computeNodeID(signer)
 	ch := chain.NewWithSigner(db, signer)
+	if err := ch.RecoverEscrowOpenV2(context.Background()); err != nil {
+		log.Printf("escrow v2 local recovery: %v", err)
+	}
 	// A witness that opens a copy of the hub DB has its own signing key. Rebind
 	// would move the primary wallet balance onto that key and split the ledger
 	// from the hub without changing the block hash.
@@ -607,6 +610,8 @@ func main() {
 	mux.HandleFunc("/api/hunt/", a.handleHuntAPI)
 	mux.HandleFunc("/proof/", a.handleProofPretty)
 	mux.HandleFunc("/api/fuzz/pool/settle", a.handleFuzzPoolSettle)
+	mux.HandleFunc("/api/fuzz/escrow/v2/", a.handleFuzzEscrowV2)
+	mux.HandleFunc("/api/fuzz/escrow/v2", a.handleFuzzEscrowV2)
 	mux.HandleFunc("/api/fuzz/escrow/cleanup-stale", a.handleFuzzEscrowCleanupStale)
 	mux.HandleFunc("/api/fuzz/escrow/reopen-settle-drain", a.handleFuzzEscrowReopenSettleDrain)
 	mux.HandleFunc("/api/fuzz/marketplace", a.handleFuzzMarketplace)
@@ -695,6 +700,8 @@ func main() {
 	if u := strings.TrimSpace(os.Getenv("HACKME_POOL_COORDINATOR_URL")); u != "" {
 		log.Printf("Pool coordinator proxy enabled: %s (token set=%v)", u, strings.TrimSpace(os.Getenv("HACKME_POOL_COORDINATOR_TOKEN")) != "")
 	}
+	escrowV2DispatchConfiguredLog()
+	a.startEscrowV2DispatchWorker()
 	if poolSyncCoordinatorConfigured() {
 		a.startPoolSyncWorker()
 		if poolsync.FuzzSettlePullEnabled() {

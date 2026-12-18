@@ -125,6 +125,7 @@ type ciDigResp struct {
 	// Replayed is set by the pool when an Idempotency-Key matched an order it had
 	// already created, so the log can say so instead of implying a fresh charge.
 	Replayed bool `json:"replayed,omitempty"`
+	Pending  bool `json:"pending,omitempty"`
 }
 
 // publishDig creates the order. One attempt only: the call spends escrow, so

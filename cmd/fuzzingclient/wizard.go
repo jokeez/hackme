@@ -274,7 +274,17 @@ func doWizard(base string, args []string) error {
 	if v, ok := resp["escrow"]; ok {
 		out["escrow"] = v
 	}
+	if pending, _ := resp["pending"].(bool); pending {
+		out["pending"] = true
+		out["spendable"] = false
+		if state, ok := resp["state"]; ok {
+			out["state"] = state
+		}
+	}
 	printJSON(out)
+	if pending, _ := resp["pending"].(bool); pending {
+		fmt.Fprintln(os.Stderr, "Escrow is pending inclusion. This response is not a spendable budget.")
+	}
 	fmt.Fprintln(os.Stderr, "")
 	if havePack {
 		fmt.Fprintln(os.Stderr, "Pack:", pack.ID, "—", pack.Title)

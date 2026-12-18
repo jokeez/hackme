@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"hackme/api/escrowv2"
@@ -109,12 +110,10 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 		}
 		return "", errEscrowIntentConflict
 	}
-	var existingCampaign int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_campaigns WHERE id=?`, campaign).Scan(&existingCampaign); err != nil {
-		return "", err
-	}
-	if existingCampaign != 0 {
-		return "", errEscrowIntentConflict
+	var existingStatus, existingOwner string
+	existErr := tx.QueryRowContext(ctx, `SELECT status, owner_ref FROM fuzz_campaigns WHERE id=?`, campaign).Scan(&existingStatus, &existingOwner)
+	if existErr != nil && !errors.Is(existErr, sql.ErrNoRows) {
+		return "", existErr
 	}
 	prepaidDebited := 0
 	if body.Open.PayerAddress != "" {
@@ -131,10 +130,25 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 			now = blockTime
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fuzz_campaigns(id,campaign_type,status,title,description,owner_ref,task_id,target_ref,budget_runs,budget_seconds,config_json,summary_json,created_at,started_at,completed_at)
- VALUES(?,?,?,?,?,?,?,?,?,0,?,'{}',?,0,0)`,
-		campaign, work.CampaignType, escrowCampaignAwaitingLaunch, work.Title, "", owner, work.TaskID, work.TargetRef, int64(body.Open.BudgetRuns), configJSON, now); err != nil {
-		return "", err
+	campaignConfig := string(work.Config)
+	reportHash := escrowV2ReportTokenHashFromConfig(work.Config)
+	if errors.Is(existErr, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fuzz_campaigns(id,campaign_type,status,title,description,owner_ref,task_id,target_ref,budget_runs,budget_seconds,config_json,summary_json,report_token_hash,report_token_issued_at,created_at,started_at,completed_at)
+ VALUES(?,?,?,?,?,?,?,?,?,0,?,'{}',?,?,?,0,0)`,
+			campaign, work.CampaignType, escrowCampaignAwaitingLaunch, work.Title, "", owner, work.TaskID, work.TargetRef, int64(body.Open.BudgetRuns), campaignConfig, reportHash, reportIssuedAt(reportHash, now), now); err != nil {
+			return "", err
+		}
+	} else {
+		if strings.TrimSpace(existingStatus) != escrowCampaignPendingEscrow {
+			return "", errEscrowIntentConflict
+		}
+		if !escrowV2PendingOwnerCompatible(existingOwner, owner) {
+			return "", errEscrowIntentConflict
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE fuzz_campaigns SET campaign_type=?, status=?, title=?, owner_ref=?, task_id=?, target_ref=?, budget_runs=?, config_json=?, report_token_hash=CASE WHEN COALESCE(report_token_hash,'')='' THEN ? ELSE report_token_hash END, report_token_issued_at=CASE WHEN COALESCE(report_token_hash,'')='' AND ?!='' THEN ? ELSE report_token_issued_at END, started_at=0, completed_at=0 WHERE id=? AND status=?`,
+			work.CampaignType, escrowCampaignAwaitingLaunch, work.Title, owner, work.TaskID, work.TargetRef, int64(body.Open.BudgetRuns), campaignConfig, reportHash, reportHash, now, campaign, escrowCampaignPendingEscrow); err != nil {
+			return "", err
+		}
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_projections(operation_id,campaign_id,body_hash,config_hash,block_index,prepaid_debited) VALUES(?,?,?,?,?,?)`,
 		operationID, campaign, hash, configHash, journalHeight, prepaidDebited)
@@ -172,7 +186,11 @@ func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, 
 	if err := tx.QueryRowContext(ctx, `SELECT config_json,config_hash FROM local_fuzz_escrow_pending_configs WHERE operation_id=?`, operationID).Scan(&storedCfg, &storedHash); err != nil {
 		return err
 	}
-	if status != escrowCampaignAwaitingLaunch || ownerRef != owner || cfg != storedCfg || storedHash != configHash {
+	var storedWork escrowPendingWorkV2
+	if err := json.Unmarshal([]byte(storedCfg), &storedWork); err != nil {
+		return err
+	}
+	if status != escrowCampaignAwaitingLaunch || ownerRef != owner || cfg != string(storedWork.Config) || storedHash != configHash {
 		return errEscrowPendingProjection
 	}
 	if campType != work.CampaignType || title != work.Title || target != work.TargetRef || task != work.TaskID {
@@ -193,4 +211,29 @@ func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, 
 		return errEscrowPendingProjection
 	}
 	return nil
+}
+
+func escrowV2ReportTokenHashFromConfig(raw json.RawMessage) string {
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return ""
+	}
+	hash, _ := cfg["escrow_v2_report_token_hash"].(string)
+	return strings.TrimSpace(hash)
+}
+
+func reportIssuedAt(hash string, now int64) int64 {
+	if strings.TrimSpace(hash) == "" {
+		return 0
+	}
+	return now
+}
+
+func escrowV2PendingOwnerCompatible(campaignOwner, pendingOwner string) bool {
+	campaignOwner = strings.TrimSpace(campaignOwner)
+	pendingOwner = strings.TrimSpace(pendingOwner)
+	if campaignOwner == "" || campaignOwner == pendingOwner {
+		return true
+	}
+	return pendingOwner == OrdersPrepaidNormalizeAddr(pendingOwner) && OrdersPrepaidNormalizeAddr(campaignOwner) == pendingOwner
 }

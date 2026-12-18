@@ -256,6 +256,26 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
 		}
+		if a.escrowV2OpenRequired(r.Context()) && poolDistributedCampaign(cfgMap) {
+			if pubErr := a.publishHuntHarnessForConfig(r.Context(), cfgMap); pubErr != nil {
+				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
+				writeAPIError(w, http.StatusBadRequest, "harness_publish_failed", pubErr.Error(), nil)
+				return
+			}
+			cfg = marshalMapJSON(cfgMap)
+			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, id)
+			if deferred, _ := cfgMap["harness_build_deferred"].(bool); !deferred {
+				if syncErr := a.syncHuntHarnessToCoordinator(r.Context(), cfgMap); syncErr != nil {
+					_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
+					writeHarnessSyncAPIError(w, syncErr, map[string]any{"harness_hash": cfgMap["harness_hash"]})
+					return
+				}
+				a.syncCorpusNamespaceToCoordinator(r.Context(), cfgMap)
+			}
+		}
+		if a.finishEscrowV2ClientOpen(w, r, id, hubOwner, budgetHMC, shards, fuzzescrow.EscrowSplit5050, chain.FeeAssetHMC, "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
+			return
+		}
 		escrow, err = a.chain.OpenFuzzEscrowForOwner(r.Context(), id, hubOwner, budgetHMC, shards, fuzzescrow.EscrowSplit5050, chain.FeeAssetHMC)
 		if err != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
@@ -266,6 +286,26 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), budgetHMC); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
+			return
+		}
+		if a.escrowV2OpenRequired(r.Context()) && poolDistributedCampaign(cfgMap) {
+			if pubErr := a.publishHuntHarnessForConfig(r.Context(), cfgMap); pubErr != nil {
+				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
+				writeAPIError(w, http.StatusBadRequest, "harness_publish_failed", pubErr.Error(), nil)
+				return
+			}
+			cfg = marshalMapJSON(cfgMap)
+			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, id)
+			if deferred, _ := cfgMap["harness_build_deferred"].(bool); !deferred {
+				if syncErr := a.syncHuntHarnessToCoordinator(r.Context(), cfgMap); syncErr != nil {
+					_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
+					writeHarnessSyncAPIError(w, syncErr, map[string]any{"harness_hash": cfgMap["harness_hash"]})
+					return
+				}
+				a.syncCorpusNamespaceToCoordinator(r.Context(), cfgMap)
+			}
+		}
+		if a.finishEscrowV2ClientOpen(w, r, id, "", budgetHMC, shards, fuzzescrow.EscrowSplit5050, chain.FeeAssetHMC, "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
 			return
 		}
 		escrow, err = a.chain.OpenFuzzEscrowWithFee(r.Context(), id, budgetHMC, shards, fuzzescrow.EscrowSplit5050, toString(cfgMap["fee_asset"]))
@@ -389,6 +429,11 @@ func (a *app) handleHuntCampaignRunLocal(w http.ResponseWriter, r *http.Request,
 	}
 	if strings.ToLower(strings.TrimSpace(c.CampaignType)) != "hunt" {
 		writeAPIError(w, http.StatusBadRequest, "not_hunt", "campaign is not hunt type", nil)
+		return
+	}
+	st := strings.ToLower(strings.TrimSpace(c.Status))
+	if st == escrowV2CampaignPending || st == "awaiting_launch" {
+		writeAPIError(w, http.StatusConflict, "pending_locked", "hunt cannot run before the v2 escrow is included and launched", nil)
 		return
 	}
 	cfg := c.Config

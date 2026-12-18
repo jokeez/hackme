@@ -272,7 +272,7 @@ func (s *Service) debitEscrowRelock(ctx context.Context, tx *sql.Tx, debitAddr, 
 	debitAddr = strings.TrimSpace(debitAddr)
 	payerAddr = OrdersPrepaidNormalizeAddr(payerAddr)
 	if payerAddr != "" {
-		if err := s.debitOrdersPrepaidTx(ctx, tx, payerAddr, units); err != nil {
+		if err := s.debitOrdersPrepaidAvailableTx(ctx, tx, payerAddr, units); err != nil {
 			return err
 		}
 		return s.debitAccountsOnly(ctx, tx, debitAddr, units)

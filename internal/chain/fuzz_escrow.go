@@ -110,6 +110,9 @@ func (s *Service) openFuzzEscrowWithFee(ctx context.Context, campaignID, payerAd
 	if campaignID == "" {
 		return nil, errors.New("chain: campaign_id required")
 	}
+	if s.EscrowOpenV2RequiredForNextBlock(ctx) {
+		return nil, errors.New("chain: fuzz_escrow_open_v2 required")
+	}
 	minBudget := fuzzescrow.MinCampaignBudgetHMC
 	switch escrowSplit {
 	case fuzzescrow.EscrowSplit5050:
@@ -276,7 +279,7 @@ func (s *Service) debitFuzzEscrowRefund(ctx context.Context, tx *sql.Tx, campaig
 		return err
 	}
 	if tenant {
-		if err := s.debitOrdersPrepaidTx(ctx, tx, addr, units); err != nil {
+		if err := s.debitOrdersPrepaidAvailableTx(ctx, tx, addr, units); err != nil {
 			return err
 		}
 		return s.debitAccountsOnly(ctx, tx, DevFeeAddress, units)
@@ -776,6 +779,19 @@ func (s *Service) RollbackUnstartedFuzzEscrow(ctx context.Context, campaignID st
 	}
 	if status != "open" || runsPaid != 0 || bountyPaid != 0 || crashPaid != 0 || refunded != 0 {
 		return ErrFuzzEscrowStarted
+	}
+	var receipted int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='fuzz_escrow_open_receipts'`).Scan(&receipted); err != nil {
+		return err
+	}
+	if receipted == 1 {
+		var accepted int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE campaign_id=? AND outcome='accepted'`, campaignID).Scan(&accepted); err != nil {
+			return err
+		}
+		if accepted != 0 {
+			return ErrFuzzEscrowStarted
+		}
 	}
 	// Above the height the open may already be in a block (both nodes debited). Crediting
 	// here would move DevFee, burn, and prepaid between blocks. Leave the pending open so

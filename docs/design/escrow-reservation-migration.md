@@ -338,8 +338,54 @@ reporting without a receipt join, refusal to omit a receipted body. Kind stays
 unregistered; unsupported binary downgrade after a future new-version block is
 still not a safe rollback.
 
-Still not implemented: real coordinator send/dedup, producer/HTTP callers,
-AppendPoHBlock/ImportPoHBlock with v2, or kind activation.
+## Gated producer / import / recovery (not activated)
+
+`HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT` defaults to the far-ahead sentinel
+`1<<62`. While it is unset:
+
+- the live dispatcher still hard-fails `fuzz_escrow_open_v2` as `unknown_kind`;
+- the producer does not select local pending rows;
+- v1 `OpenFuzzEscrow` / Dig / Hunt paths are unchanged.
+
+When a concrete height is configured, and only at/above that height **and** the
+existing economy-in-block height:
+
+- the producer selects queued bodies with `selectEscrowPendingV2` and a height
+  key, without inserting them into `economy_pool`;
+- `AppendPoHBlock` / `ImportPoHBlock` apply the canonical kernel inside the
+  committed-set transaction;
+- after commit, local recovery advances receipt → projection → dispatch outbox,
+  and a selected body omitted from that committed set is released only through
+  `releaseEscrowSelectedOmissionV2`.
+
+HTTP (`HACKME_ESCROW_OPEN_V2_HTTP=1`) and coordinator dispatch
+(`HACKME_ESCROW_OPEN_V2_DISPATCH=1`) stay off by default. Admission is refused
+until the next block is at/above both the v2 height and the economy-in-block
+height, and until the dispatch worker is enabled, so funds are not reserved
+before inclusion and launch are possible. Admit, status and cancel require a
+nonce proof bound to the exact owner, method, path and, for admit, the body
+fingerprint. A legacy orders-pool proof is not enough. Pending HTTP responses
+never report a spendable escrow before dispatch ACK. Dispatch registers the
+coordinator campaign as `planned` under the exact pending owner and the stable
+dispatch key, ACKs locally, then starts the campaign. The coordinator accepts
+a retry only for the same key. Live v1 prepaid spends and the prepaid budget
+check see only the unreserved balance; projection still debits the hold that
+admission reserved. An accepted v2 receipt blocks the legacy unstarted
+rollback and the orphan sweeper. A selected body that no longer fits the block
+budget does not halt production; the committed omission is released after the
+block. A committed block is not rolled back if local recovery fails; recovery
+retries on the next block, import, dispatch tick or startup. Legacy inventory
+(`InventoryLegacyFuzzEscrow`) and the drain plan (`PlanLegacyFuzzEscrowDrain`)
+are read-only: they list still-open rows without an accepted v2 receipt.
+Running campaigns stay `hold_until_idle`. Only a completed or cancelled
+campaign is named `close_unpaid_remainder`. They never close, refund, or
+reverse those rows. Admin GET of that plan stays available while v2 client
+HTTP is off. A completed or cancelled campaign whose escrow is still open
+retries the unpaid-remainder close on a later finalize/cancel.
+
+This is not production activation. Hub and witness must run the same binary
+before any height is agreed. After a new-version block exists, a binary that
+cannot replay it is not a safe rollback.
 
 ## Activation gates outside the escrow kind itself
 
@@ -349,6 +395,25 @@ kind in production:
 - The separate **[long-address end-to-end gate](long-address-e2e-gate.md)**
   closed on 2026-12-18 (orders + exchange + compatibility + full-hash tests +
   rollout). Do not mix address work into the escrow-kind registration patch.
-- Next: register the kind, update hub/witness together, inventory/drain
-  legacy prebooked rows, wire HTTP/clients, then choose activation. Do not flip a
-  “v2-only” flag early.
+- Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow` while the
+  activation height is unset. Once the next block is at/above both the v2
+  height and the economy-in-block height, those creates refuse the legacy
+  prebook, keep a `pending_escrow` campaign row, reserve a queued v2 open, and
+  return `pending`/`spendable:false` with `escrow: null`. Projection adopts
+  that pending row only after an accepted receipt. Cancel of a queued pending
+  reservation releases the hold and does not use the legacy refund path.
+  Local campaigns launch without a coordinator; pool campaigns still register
+  after inclusion. SUP audit discount stays closed on this pending path until
+  a post-inclusion burn exists. Hunt local run refuses `pending_escrow` and
+  `awaiting_launch`. CLI/action clients keep the campaign id and report token
+  from a pending create and treat the response as not spendable. A local
+  rehearsal covers Dig pending → inclusion → local launch, and a legacy
+  unpaid-remainder close that empties the drain plan without a second refund.
+- Remaining before a chosen height: deploy the same gated rules on hub and
+  witness, rehearse the read-only legacy drain plan at a matching checkpoint
+  and close idle leftover rows by the existing unpaid-remainder path (do not
+  blanket-refund, and do not close running campaigns), enable HTTP only after
+  that rehearsal, then choose activation. Do not flip a “v2-only” flag early.
+- Readiness of the gated binary is not activation. Production
+  `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT` stays unset until those
+  operational gates close.

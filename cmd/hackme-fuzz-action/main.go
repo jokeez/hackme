@@ -233,6 +233,9 @@ func runPublish(api *gateClient, plan *Plan, g GateOptions, title, label, publis
 	} else {
 		fmt.Fprintf(stdout, "published campaign %s (package %s, guard sha256 %s)\n", created.CampaignID, plan.DigPackage, plan.Wasm.SHA256)
 	}
+	if created.Pending {
+		fmt.Fprintln(stdout, "escrow is pending inclusion; waiting for the campaign to launch before the gate")
+	}
 	if githubOutput != "" {
 		if err := appendFile(githubOutput, func(w io.Writer) error {
 			return writeOutputs(w, [][2]string{{"campaign-id", created.CampaignID}})

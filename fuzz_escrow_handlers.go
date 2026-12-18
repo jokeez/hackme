@@ -136,7 +136,12 @@ func (a *app) handleFuzzEscrowCleanupStale(w http.ResponseWriter, r *http.Reques
 				a.tryCloseFuzzEscrowForStatus(ctx, item.id, st)
 				row, err = a.chain.GetFuzzEscrow(ctx, item.id)
 				if err == nil && (row == nil || !strings.EqualFold(strings.TrimSpace(row.Status), "closed")) {
-					err = errors.New("escrow still open after drain/close attempt")
+					queued, qerr := a.chain.FuzzEscrowCloseQueued(ctx, item.id)
+					if qerr != nil {
+						err = qerr
+					} else if !queued {
+						err = errors.New("escrow still open after drain/close attempt")
+					}
 				}
 			default:
 				err = nil
@@ -257,6 +262,22 @@ func (a *app) handleFuzzEscrowGet(w http.ResponseWriter, r *http.Request, campai
 	row, err := a.chain.GetFuzzEscrow(r.Context(), campaignID)
 	if err != nil {
 		if errors.Is(err, chain.ErrFuzzEscrowNotFound) {
+			if a.db != nil {
+				var status string
+				if qerr := a.db.QueryRowContext(r.Context(), `SELECT status FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&status); qerr == nil {
+					st := strings.ToLower(strings.TrimSpace(status))
+					if st == escrowV2CampaignPending || st == "awaiting_launch" {
+						writeJSON(w, map[string]any{
+							"ok":        true,
+							"pending":   true,
+							"spendable": false,
+							"status":    st,
+							"escrow":    nil,
+						})
+						return
+					}
+				}
+			}
 			writeAPIError(w, http.StatusNotFound, "escrow_not_found", "no escrow for campaign", nil)
 			return
 		}

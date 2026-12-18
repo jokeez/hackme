@@ -151,6 +151,20 @@ func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body Fu
 		}
 	}
 	if body.PayerAddress != "" {
+		if requirePrepaid {
+			var balance uint64
+			err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM orders_prepaid WHERE address=?`, body.PayerAddress).Scan(&balance)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return false, err
+			}
+			reserved, err := s.reservedOrdersPrepaidUnitsTx(ctx, tx, body.PayerAddress)
+			if err != nil {
+				return false, err
+			}
+			if reserved > balance || balance-reserved < body.DebitUnits {
+				return false, ErrFuzzInsufficientBalance
+			}
+		}
 		res, err := tx.ExecContext(ctx,
 			`UPDATE orders_prepaid SET balance_units = balance_units - ?, updated_at = ?
 			 WHERE address = ? AND balance_units >= ?`,

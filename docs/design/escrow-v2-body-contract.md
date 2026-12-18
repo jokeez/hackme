@@ -1,6 +1,6 @@
 # Escrow v2 body contract — stage 1
 
-Status: **proposed, inert serialization contract; not an accepted HTTP API or activated block kind**.
+Status: **serialization contract used by the gated v2 path; production activation is not chosen**.
 
 Implementation: `api/escrowv2`. The inert chain kernel now uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. This binding does not register a block dispatcher or expose an HTTP endpoint.
 
@@ -43,9 +43,9 @@ Neither `ValidateTerms` nor `Fingerprint` checks canonical funding, signatures, 
 
 ## Compatibility and activation
 
-Existing v1 clients and endpoints do not change. No client emits this format yet. Future clients need an explicit pending/status workflow and body-bound authorization; a successful local serialization is never a spendable escrow response. Supporting this package is not capability negotiation and does not enable any enforcement toggle.
+Existing v1 clients and endpoints do not change while `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT` is unset. After a future height, Dig/Hunt creates emit a pending reservation and never treat a successful local serialization as a spendable escrow response. Supporting this package is not capability negotiation and does not enable any enforcement toggle.
 
-The existing block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks that boundary. Stage 1 introduced no production imports; the follow-up binding imports it only in the inert chain components. No deployment, activation height, HMS rule, historical correction or header hash change is part of this contract.
+While `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT` is unset, the block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks that default. The later gated producer/import path may apply the kind only at/above a configured height. No production activation height, HMS rule, historical correction or header hash change is part of this contract.
 
 ## Binding increment (still inert)
 

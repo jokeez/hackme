@@ -53,6 +53,16 @@ func (s *Service) listEscrowRecoverCandidatesV2(ctx context.Context) ([]string, 
 }
 
 func (s *Service) advanceEscrowLocalV2(ctx context.Context, operationID string) (string, error) {
+	current, err := s.currentEscrowLocalStateV2(ctx, operationID)
+	if err != nil {
+		return "", err
+	}
+	switch current {
+	case "projected":
+		return s.enqueueEscrowDispatchV2(ctx, operationID)
+	case "dispatch_pending", "dispatched", "rejected", "omitted":
+		return current, nil
+	}
 	state, err := s.reconcileEscrowPendingV2(ctx, operationID)
 	if err != nil {
 		return "", err
@@ -74,6 +84,26 @@ func (s *Service) advanceEscrowLocalV2(ctx context.Context, operationID string) 
 	default:
 		return "", errEscrowIntentConflict
 	}
+}
+
+func (s *Service) currentEscrowLocalStateV2(ctx context.Context, operationID string) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if err := lockEscrowIntentStore(ctx, tx); err != nil {
+		return "", err
+	}
+	var admission string
+	if err := tx.QueryRowContext(ctx, `SELECT state FROM local_fuzz_escrow_pending_owners WHERE operation_id=?`, operationID).Scan(&admission); err != nil {
+		return "", err
+	}
+	state, err := escrowPendingDeliveryState(ctx, tx, operationID, admission)
+	if err != nil {
+		return "", err
+	}
+	return state, tx.Commit()
 }
 
 // releaseEscrowSelectedOmissionV2 is the only path that may release a selected

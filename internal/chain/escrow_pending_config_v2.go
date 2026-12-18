@@ -16,6 +16,7 @@ const (
 	escrowPendingConfigKind      = "local_fuzz_escrow_pending_config_v1"
 	escrowPendingConfigMaxBytes  = 65536
 	escrowCampaignAwaitingLaunch = "awaiting_launch"
+	escrowCampaignPendingEscrow  = "pending_escrow"
 )
 
 var errEscrowPendingConfig = errors.New("chain: escrow pending config invalid")

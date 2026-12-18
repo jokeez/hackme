@@ -1,6 +1,6 @@
 # Forward escrow inclusion contract — implementation boundary
 
-Status: **forward-protocol design, not wired or activated**. An inert, unregistered booking/receipt kernel now exercises part of this contract; the complete admission/inclusion/projection/dispatch protocol is not implemented. See the [increment status and limitations](escrow-reservation-migration.md).
+Status: **gated wiring present, production activation not chosen**. The booking/receipt kernel, pending admission, producer selection, committed apply, local recovery and a default-off HTTP/dispatch surface exist behind `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`. Below that height the live dispatcher still returns `unknown_kind`. Dispatch retries are bound to one coordinator key, and admission stays closed until dispatch is enabled. See the [increment status and limitations](escrow-reservation-migration.md).
 
 ## Do not reuse historical v1 semantics
 
@@ -45,10 +45,11 @@ Restore tests must distinguish local snapshot restoration from chain recovery. A
 
 ## Existing integration boundaries to migrate together
 
-- `orders_pool_api.go:openFuzzEscrowForOwnerRetry` and `security_audit.go:openFuzzEscrowRetrySplit` currently return a spendable escrow row, not a pending operation. Replacing their callee alone cannot preserve that contract safely.
-- `hunt_handlers.go` creates campaign metadata, opens escrow and immediately stamps the escrow budget claim. Pending admission needs a separate response/state and must not call `stampEscrowBudgetClaim` before accepted inclusion.
-- `orders_pool_api.go:handleOrdersPoolCancel` authorizes against an existing campaign row. Durable pending requests therefore need an ownership record that exists before work is dispatched; do not lose authorization by deleting the metadata early.
-- `fuzz_campaigns.go:rollbackNewCampaignEscrow` and the failed-rollback retry loop intentionally undo legacy prebooked opens. They must remain version-aware: a pending reservation is released, not refunded through the legacy undo path.
+- Dig/Hunt/security-audit creates switch only when the next block requires v2. The gated path keeps the campaign row as `pending_escrow`, returns `pending` with `escrow: null`, and does not stamp a spendable budget or register coordinator work. Legacy `OpenFuzzEscrow` then refuses.
+- Projection adopts that pending campaign after an accepted receipt and stores the admitted inner work config. HTTP admit that never created a campaign still inserts `awaiting_launch`.
+- Cancel of a `pending_escrow` campaign releases the queued reservation. It does not push a coordinator cancel or run the legacy refund path.
+- Escrow GET on `pending_escrow` / `awaiting_launch` returns `pending` with `escrow: null`. Hunt local run stays closed until launch.
+- `fuzz_campaigns.go:rollbackNewCampaignEscrow` and the failed-rollback retry loop remain version-aware: a pending reservation is released, not refunded through the legacy undo path.
 - Main chain and campaign/coordinator storage are separate transaction domains. The canonical receipt must be authoritative; local projection/outbox recovery must bridge them without pretending one SQL transaction commits all stores atomically.
 
 ## Acceptance gates before production wiring
@@ -58,5 +59,5 @@ Restore tests must distinguish local snapshot restoration from chain recovery. A
 - Actual byte-budget omission, real conflicting signed transfer, insufficient HMC/SUP, overflow boundaries, same-block open/settle/close.
 - Duplicate accepted/rejected operation, altered body, campaign conflict, cancellation before/during selection.
 - Fault injection after each write, before/after block commit, before/after projection commit, before/after external dispatch acknowledgement.
-- Live SQLite snapshot + restore/resync; witness catch-up; legacy prebooked inventory/drain at an agreed checkpoint.
+- Live SQLite snapshot + restore/resync; witness catch-up; legacy prebooked inventory/drain at an agreed checkpoint. Running campaigns stay held; only idle leftovers close by the unpaid-remainder path.
 - Same supported rules on hub and witness before agreeing a future activation. No enforcement toggle or production migration is authorized merely by passing component tests.

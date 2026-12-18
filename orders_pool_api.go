@@ -390,6 +390,10 @@ func (a *app) ordersPoolHubCapable() bool {
 
 // registerPoolCampaignOnCoordinator mints hubv1 for a live hub escrow and registers once.
 func (a *app) registerPoolCampaignOnCoordinator(ctx context.Context, campaignID, ownerRef, ctype string, budgetRuns, budgetSeconds int, budgetHMC float64, cfg map[string]any) (poolsync.RegisterResult, error) {
+	return a.registerPoolCampaignOnCoordinatorStatus(ctx, campaignID, ownerRef, ctype, "running", budgetRuns, budgetSeconds, budgetHMC, cfg)
+}
+
+func (a *app) registerPoolCampaignOnCoordinatorStatus(ctx context.Context, campaignID, ownerRef, ctype, status string, budgetRuns, budgetSeconds int, budgetHMC float64, cfg map[string]any) (poolsync.RegisterResult, error) {
 	hubSec := poolsync.OrdersPrepaidHubSecret()
 	if hubSec == "" {
 		return poolsync.RegisterResult{}, errors.New("hub prepaid secret not configured")
@@ -413,12 +417,16 @@ func (a *app) registerPoolCampaignOnCoordinator(ctx context.Context, campaignID,
 			cfg["orders_settle_pull"] = true
 		}
 	}
+	status = strings.TrimSpace(strings.ToLower(status))
+	if status == "" {
+		status = "running"
+	}
 	req := poolsync.RegisterRequest{
 		ID:                 campaignID,
 		CampaignType:       ctype,
 		Title:              toString(cfg["title"]),
 		OwnerRef:           ownerRef,
-		Status:             "running",
+		Status:             status,
 		BudgetRuns:         budgetRuns,
 		BudgetSeconds:      budgetSeconds,
 		BudgetHMC:          budgetHMC,
@@ -441,7 +449,7 @@ func (a *app) registerPoolCampaignOnCoordinator(ctx context.Context, campaignID,
 // ensureOrdersPrepaidForBudget checks hub tenant prepaid covers needHMC (no local wallet debit).
 func (a *app) ensureOrdersPrepaidForBudget(ctx context.Context, owner string, needHMC float64) error {
 	owner = chain.OrdersPrepaidNormalizeAddr(owner)
-	bal, err := a.chain.GetOrdersPrepaidHMC(ctx, owner)
+	bal, err := a.chain.GetOrdersPrepaidAvailableHMC(ctx, owner)
 	if err != nil {
 		return &ordersAutoFundError{
 			HTTPStatus: http.StatusInternalServerError,
@@ -515,6 +523,26 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := a.getFuzzCampaign(r.Context(), campaignID)
 	if err != nil {
+		if pendingOwner, _, _, perr := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID); perr == nil {
+			if pendingOwner != owner && chain.OrdersPrepaidNormalizeAddr(pendingOwner) != owner {
+				writeAPIError(w, http.StatusForbidden, "owner_mismatch", "pending owner does not match Owner-Ref", nil)
+				return
+			}
+			if cancelled, cerr := a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID); cancelled {
+				if cerr != nil {
+					writeAPIError(w, http.StatusConflict, "pending_locked", cerr.Error(), nil)
+					return
+				}
+				writeJSON(w, map[string]any{
+					"ok":          true,
+					"campaign_id": campaignID,
+					"status":      "cancelled",
+					"pending":     false,
+					"spendable":   false,
+				})
+				return
+			}
+		}
 		writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
 		return
 	}
@@ -524,9 +552,28 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	curStatus := strings.ToLower(strings.TrimSpace(c.Status))
+	if curStatus == escrowV2CampaignPending {
+		if cancelled, cerr := a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID); cancelled {
+			if cerr != nil {
+				writeAPIError(w, http.StatusConflict, "pending_locked", cerr.Error(), nil)
+				return
+			}
+			writeJSON(w, map[string]any{
+				"ok":          true,
+				"campaign_id": campaignID,
+				"status":      "cancelled",
+				"pending":     false,
+				"spendable":   false,
+				"escrow":      nil,
+			})
+			return
+		}
+		writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
+		return
+	}
 	if curStatus == "cancelled" || curStatus == "completed" {
+		escrow := a.retryTerminalEscrowClose(r.Context(), campaignID, curStatus)
 		prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
-		escrow, _ := a.chain.GetFuzzEscrow(r.Context(), campaignID)
 		writeJSON(w, map[string]any{
 			"ok":               true,
 			"campaign_id":      campaignID,
@@ -610,9 +657,13 @@ func (a *app) handleOrdersPoolFinalize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	curStatus := strings.ToLower(strings.TrimSpace(c.Status))
+	if curStatus == escrowV2CampaignPending {
+		writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be finalized before inclusion", nil)
+		return
+	}
 	if curStatus == "cancelled" || curStatus == "completed" {
+		escrow := a.retryTerminalEscrowClose(r.Context(), campaignID, curStatus)
 		prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
-		escrow, _ := a.chain.GetFuzzEscrow(r.Context(), campaignID)
 		writeJSON(w, map[string]any{
 			"ok":               true,
 			"campaign_id":      campaignID,
@@ -653,6 +704,24 @@ func (a *app) handleOrdersPoolFinalize(w http.ResponseWriter, r *http.Request) {
 		"spendable_hmc": prepaid,
 		"escrow":        escrow,
 	})
+}
+
+// retryTerminalEscrowClose retries the unpaid-remainder close when a campaign
+// is already completed or cancelled but its escrow is still open. A later
+// finalize/cancel used to return already_terminal and leave the leftover locked.
+func (a *app) retryTerminalEscrowClose(ctx context.Context, campaignID, status string) *chain.FuzzEscrowRow {
+	if a == nil || a.chain == nil {
+		return nil
+	}
+	escrow, _ := a.chain.GetFuzzEscrow(ctx, campaignID)
+	if escrow != nil {
+		st := strings.ToLower(strings.TrimSpace(escrow.Status))
+		if st == "open" || st == "bounty_paid" {
+			a.tryCloseFuzzEscrowForStatus(ctx, campaignID, status)
+			escrow, _ = a.chain.GetFuzzEscrow(ctx, campaignID)
+		}
+	}
+	return escrow
 }
 
 func (a *app) pushCoordinatorCampaignStatus(ctx context.Context, campaignID, status string) error {
