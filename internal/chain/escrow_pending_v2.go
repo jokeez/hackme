@@ -87,6 +87,14 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 	if n != 0 {
 		return out, errEscrowIntentConflict
 	}
+	var existingOwner string
+	existErr := tx.QueryRowContext(ctx, `SELECT COALESCE(owner_ref,'') FROM fuzz_campaigns WHERE id=?`, b.Open.CampaignID).Scan(&existingOwner)
+	if existErr != nil && !errors.Is(existErr, sql.ErrNoRows) {
+		return out, existErr
+	}
+	if existErr == nil && !escrowV2PendingOwnerCompatible(existingOwner, authenticatedOwner, b.Open.PayerAddress == "", escrowV2TxWallet(ctx, tx)) {
+		return out, errEscrowIntentConflict
+	}
 	// Existing ownerless reservations require explicit reconciliation; never
 	// adopt them or report an availability error caused by their own resources.
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_fuzz_escrow_intents WHERE campaign_id=?`, b.Open.CampaignID).Scan(&n); err != nil {

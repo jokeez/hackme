@@ -111,7 +111,7 @@ func printStatusHuman(v OrderStatusView, hasToken bool) {
 	} else {
 		fmt.Fprintln(os.Stderr, "  PoH solves: n/a (pass --order for PoH %)")
 	}
-	if v.Escrow == nil && (v.CampaignStatus == "pending_escrow" || v.CampaignStatus == "awaiting_launch") {
+	if v.Escrow == nil && (v.CampaignStatus == "pending_escrow" || v.CampaignStatus == "awaiting_launch" || v.CampaignStatus == "planned") {
 		fmt.Fprintln(os.Stderr, "  Escrow:     pending inclusion, not spendable")
 	} else if v.Escrow != nil {
 		fmt.Fprintf(os.Stderr, "  Escrow:     spent %.4f HMC (runs %.4f + bounty %.4f + crash_bonus %.4f) · locked_bounty %.4f · status=%s\n",

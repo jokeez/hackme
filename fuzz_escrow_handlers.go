@@ -285,15 +285,27 @@ func (a *app) handleFuzzEscrowGet(w http.ResponseWriter, r *http.Request, campai
 		return
 	}
 	out := map[string]any{"ok": true, "escrow": row}
+	launchIncomplete := a.escrowV2LaunchIncomplete(r.Context(), campaignID)
 	if a.db != nil {
-		var summaryJSON string
+		var status, summaryJSON string
 		if err := a.db.QueryRowContext(r.Context(),
-			`SELECT summary_json FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&summaryJSON); err == nil {
+			`SELECT COALESCE(status,''), COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&status, &summaryJSON); err == nil {
+			st := strings.ToLower(strings.TrimSpace(status))
+			if st == escrowV2CampaignPending || st == "awaiting_launch" || launchIncomplete {
+				out["pending"] = true
+				out["spendable"] = false
+			}
 			poolRuns := intFromAny(parseMapJSON(summaryJSON)["runs_done"])
 			if poolRuns > 0 {
 				out["pool_runs_done"] = poolRuns
 			}
+		} else if launchIncomplete {
+			out["pending"] = true
+			out["spendable"] = false
 		}
+	} else if launchIncomplete {
+		out["pending"] = true
+		out["spendable"] = false
 	}
 	writeJSON(w, out)
 }

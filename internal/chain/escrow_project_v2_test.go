@@ -70,6 +70,77 @@ func TestEscrowProjectAdoptsAuditLabelOntoPendingOwner(t *testing.T) {
 	}
 }
 
+func TestEscrowProjectKeepsChainFundedCustomerOwner(t *testing.T) {
+	const wallet = "HMC-1111111111111111"
+	const customer = "HMC-2222222222222222"
+	svc, db, b := projectAcceptedSetup(t, "proj-customer-owner", wallet, false)
+	ctx := context.Background()
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,owner_ref,created_at) VALUES(?,?,?,?,?,1)`,
+		b.Open.CampaignID, "property", "pending_escrow", "pool-escrow", customer); err != nil {
+		t.Fatal(err)
+	}
+	state, err := svc.projectEscrowAcceptedV2(ctx, b.OperationID)
+	if err != nil || state != "projected" {
+		t.Fatalf("project: %s %v", state, err)
+	}
+	var gotOwner, status string
+	if err := db.QueryRow(`SELECT owner_ref,status FROM fuzz_campaigns WHERE id=?`, b.Open.CampaignID).Scan(&gotOwner, &status); err != nil {
+		t.Fatal(err)
+	}
+	if gotOwner != customer || status != escrowCampaignAwaitingLaunch {
+		t.Fatalf("owner=%q status=%q", gotOwner, status)
+	}
+}
+
+func TestEscrowAdmitRefusesCrossCustomerCampaignOwner(t *testing.T) {
+	const hub = "HMC-1111111111111111"
+	const victim = "HMC-2222222222222222"
+	const attacker = "HMC-5555555555555555"
+	svc, db := openChainDB(t, "admit-cross-owner.db", hub)
+	setAccountUnits(t, db, attacker, 20*UnitsPerHMC)
+	ctx := context.Background()
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,owner_ref,created_at) VALUES(?,?,?,?,?,1)`,
+		"cross-camp", "property", "planned", "victim", victim); err != nil {
+		t.Fatal(err)
+	}
+	body := escrowv2.Body{OperationID: "cross-op", Open: escrowV2TermsFromLegacy(reservationTestBody("cross-camp", attacker))}
+	if _, err := svc.admitEscrowPendingV2(ctx, attacker, body, testEscrowPendingWork("cross")); !errors.Is(err, errEscrowIntentConflict) {
+		t.Fatalf("cross-customer admit: %v", err)
+	}
+	var owner, status, title string
+	if err := db.QueryRow(`SELECT owner_ref,status,title FROM fuzz_campaigns WHERE id='cross-camp'`).Scan(&owner, &status, &title); err != nil {
+		t.Fatal(err)
+	}
+	if owner != victim || status != "planned" || title != "victim" {
+		t.Fatalf("cross-customer admit mutated campaign %s %s %s", owner, status, title)
+	}
+	var pending int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM local_fuzz_escrow_pending_owners WHERE campaign_id='cross-camp'`).Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("cross-customer pending rows %d %v", pending, err)
+	}
+}
+
+func TestEscrowProjectRefusesPrepaidOwnerMismatch(t *testing.T) {
+	const tenant = "HMC-3333333333333333"
+	const other = "HMC-4444444444444444"
+	svc, db, b := projectAcceptedSetup(t, "proj-prepaid-mismatch", tenant, true)
+	ctx := context.Background()
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,owner_ref,created_at) VALUES(?,?,?,?,?,1)`,
+		b.Open.CampaignID, "property", "pending_escrow", "prepaid", other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.projectEscrowAcceptedV2(ctx, b.OperationID); !errors.Is(err, errEscrowIntentConflict) {
+		t.Fatalf("prepaid mismatch: %v", err)
+	}
+	var status, owner string
+	if err := db.QueryRow(`SELECT status, owner_ref FROM fuzz_campaigns WHERE id=?`, b.Open.CampaignID).Scan(&status, &owner); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending_escrow" || owner != other {
+		t.Fatalf("prepaid mismatch mutated campaign %s %s", status, owner)
+	}
+}
+
 func TestEscrowProjectAcceptedWalletLocksCampaign(t *testing.T) {
 	const owner = "HMC-1111111111111111"
 	svc, db, b := projectAcceptedSetup(t, "proj-wallet", owner, false)

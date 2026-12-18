@@ -286,6 +286,9 @@ func TestDigCreateV2PendingIncludesAndLaunchesLocally(t *testing.T) {
 	if pendingEscrow["escrow"] == nil {
 		t.Fatalf("included escrow GET must expose the open row for the coordinator probe: %#v", pendingEscrow)
 	}
+	if pendingEscrow["pending"] != true || pendingEscrow["spendable"] != false {
+		t.Fatalf("included escrow GET must stay not spendable until launch: %#v", pendingEscrow)
+	}
 	campReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/pending-dig-e2e", nil)
 	campReq.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
 	campRec := httptest.NewRecorder()
