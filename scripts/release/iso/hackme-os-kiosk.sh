@@ -17,6 +17,9 @@ if [[ -x /usr/bin/xset ]]; then
 fi
 chvt 7 2>/dev/null || true
 
+umask 077
+python3 -c 'import secrets; print(secrets.token_hex(16))' > /run/hackme-os/gate.token
+chmod 600 /run/hackme-os/gate.token
 python3 "$GATE" &
 gate_pid=$!
 cleanup() {
@@ -25,13 +28,13 @@ cleanup() {
 trap cleanup EXIT
 
 for _ in $(seq 1 40); do
-  if curl -fsS --max-time 1 http://127.0.0.1:18090/ >/dev/null 2>&1; then
+  if curl -fsS --max-time 1 http://127.0.0.1:18090/health >/dev/null 2>&1; then
     break
   fi
   sleep 0.25
 done
 
-url="http://127.0.0.1:18090/"
+url="http://127.0.0.1:18090/?k=$(tr -d '\r\n' </run/hackme-os/gate.token)"
 if [[ -f "$SHELL_BIN" ]] && python3 -c 'import gi; gi.require_version("Gtk","3.0"); gi.require_version("WebKit2","4.1")' >/dev/null 2>&1; then
   python3 "$SHELL_BIN" "$url" &
   shell_pid=$!

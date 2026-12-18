@@ -156,10 +156,10 @@ hackme_ui_gpu_metrics() {
   # Prints lines: temp|fan|name — best-effort RX 580 / NVIDIA
   local temp="—" fan="—" name="—" util="—"
   if command -v nvidia-smi >/dev/null 2>&1; then
-    name="$(timeout 5 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 | tr -d '\r')"
-    util="$(timeout 5 nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r')"
-    temp="$(timeout 5 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r')"
-    fan="$(timeout 5 nvidia-smi --query-gpu=fan.speed --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r')"
+    name="$(timeout 5 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 | tr -d '\r' || true)"
+    util="$(timeout 5 nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r' || true)"
+    temp="$(timeout 5 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r' || true)"
+    fan="$(timeout 5 nvidia-smi --query-gpu=fan.speed --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '\r' || true)"
     [[ -n "$temp" && "$temp" != "[N/A]" ]] && temp="${temp}°C" || temp="—"
     [[ -n "$fan" && "$fan" != "[N/A]" ]] && fan="${fan}%" || fan="—"
     [[ -n "$util" ]] && util="${util}%" || util="—"

@@ -7,7 +7,7 @@ TTY="/dev/tty1"
 
 # Dashboard boots stay on the graphical session. The tty status loop is
 # only for the text-console fallback image path.
-if [[ -e /etc/hackme/dashboard-ui ]]; then
+if [[ -e /etc/hackme/dashboard-ui ]] && ! grep -q 'hackme.console=1' /proc/cmdline 2>/dev/null; then
   exit 0
 fi
 

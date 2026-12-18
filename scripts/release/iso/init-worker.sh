@@ -183,8 +183,11 @@ if [[ -z "$WALLET" ]]; then
       VER="$(grep -E '^VERSION_ID=' /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '"' || echo "$HACKME_UI_VERSION")"
       # Dashboard boot shows the phrase once in the kiosk gate. Do not paint it
       # onto tty or serial, where a screenshot or log capture would keep it.
-      if [[ ! -e /etc/hackme/dashboard-ui ]]; then
-        for tty in /dev/tty1 /dev/ttyS0 /dev/console; do
+      console_mode=0
+      grep -q 'hackme.console=1' /proc/cmdline 2>/dev/null && console_mode=1
+      if [[ ! -e /etc/hackme/dashboard-ui || "$console_mode" == 1 ]]; then
+        # Local console only. Serial stays redacted so a log capture cannot keep the phrase.
+        for tty in /dev/tty1 /dev/console; do
           [[ -w "$tty" ]] && hackme_ui_zk_tty_banner "$WALLET" "$RECOVERY_PHRASE" "$POOL_URL" "$VER" >"$tty" 2>/dev/null || true
         done
       fi
@@ -230,5 +233,6 @@ chmod 600 "$OUT_ENV"
 # service, so a blocking start deadlocks boot and the dashboard never opens.
 # systemd starts the banner unit after init-worker exits.
 
+touch "${RUN_STATE}/init-done"
 log "init OK env=$OUT_ENV pool=$POOL_URL zk=$ZK_MODE"
 exit 0

@@ -16709,7 +16709,7 @@
 						'<div>pool: <span class="text-neon">' + escapeHtml(String(j.pool_distributed || poolDist)) + '</span> · sync: ' + escapeHtml(regSt) + '</div>',
 						(regSt === 'pool_register_failed' ? '<div class="text-warn">pool_register_failed: ' + escapeHtml(regErr) + '</div>' : ''),
 						'<div>escrow: ' + escapeHtml(escrowLine) + '</div>',
-						huntTok ? '<div class="text-gray-500">Report token saved — <a href="#" class="text-neon underline" data-goto-tab="fuzz">#fuzz</a> → Open HTML report.</div>' : '',
+						huntTok ? '<div class="text-gray-500">Report token saved — <a href="#fuzz" class="text-neon underline">#fuzz</a> → Open HTML report.</div>' : '',
 					].join('');
 				}
 			} catch (e) {

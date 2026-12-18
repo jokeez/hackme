@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -120,8 +121,8 @@ func applyNVIDIAClocks(index int, coreMHz, memMHz float64, reset bool) (string, 
 		coreOut, coreErr := runNvidiaSMI("-i", idx, "-rgc")
 		memOut, memErr := runNvidiaSMI("-i", idx, "-rmc")
 		detail := strings.TrimSpace(coreOut + "\n" + memOut)
-		if coreErr != nil && memErr != nil {
-			return detail, fmt.Errorf("reset clocks failed")
+		if coreErr != nil || memErr != nil {
+			return detail, fmt.Errorf("reset clocks incomplete")
 		}
 		return detail, nil
 	}
@@ -154,19 +155,36 @@ func applyNVIDIAClocks(index int, coreMHz, memMHz float64, reset bool) (string, 
 }
 
 func amdCardDevicePath(index int) string {
-	matches, _ := filepath.Glob("/sys/class/drm/card[0-9]*/device")
-	seen := 0
-	for _, dev := range matches {
-		vendor, _ := os.ReadFile(filepath.Join(dev, "vendor"))
-		if strings.TrimSpace(string(vendor)) != "0x1002" {
+	ents, err := os.ReadDir("/sys/class/drm")
+	if err != nil {
+		return ""
+	}
+	type card struct {
+		num int
+		dev string
+	}
+	var cards []card
+	for _, ent := range ents {
+		name := ent.Name()
+		if !strings.HasPrefix(name, "card") {
 			continue
 		}
-		if seen == index {
-			return dev
+		num, err := strconv.Atoi(strings.TrimPrefix(name, "card"))
+		if err != nil {
+			continue
 		}
-		seen++
+		dev := filepath.Join("/sys/class/drm", name, "device")
+		driver, err := filepath.EvalSymlinks(filepath.Join(dev, "driver"))
+		if err != nil || !strings.EqualFold(filepath.Base(driver), "amdgpu") {
+			continue
+		}
+		cards = append(cards, card{num: num, dev: dev})
 	}
-	return ""
+	sort.Slice(cards, func(i, j int) bool { return cards[i].num < cards[j].num })
+	if index < 0 || index >= len(cards) {
+		return ""
+	}
+	return cards[index].dev
 }
 
 func readAMDClocks(index int) gpuClockRow {
@@ -260,7 +278,9 @@ func attachAMDClocks(dev *gpuTuneDevice) {
 	dev.MemClockMHz = row.MemMHz
 	dev.CoreClockMaxMHz = row.CoreMax
 	dev.MemClockMaxMHz = row.MemMax
-	dev.CanSetClocks = amdCardDevicePath(dev.Index) != "" && fileExists(filepath.Join(amdCardDevicePath(dev.Index), "pp_od_clk_voltage"))
+	// AMD overdrive indexes and voltage formats differ by GPU family. Showing a
+	// clock apply that the driver ignores is worse than leaving clocks read-only.
+	dev.CanSetClocks = false
 }
 
 func fileExists(path string) bool {
@@ -269,42 +289,13 @@ func fileExists(path string) bool {
 }
 
 func applyAMDClocks(index int, coreMHz, memMHz float64, reset bool) (string, error) {
-	dev := amdCardDevicePath(index)
-	if dev == "" {
+	_ = coreMHz
+	_ = memMHz
+	_ = reset
+	if amdCardDevicePath(index) == "" {
 		return "", fmt.Errorf("AMD GPU %d not found", index)
 	}
-	od := filepath.Join(dev, "pp_od_clk_voltage")
-	level := filepath.Join(dev, "power_dpm_force_performance_level")
-	if reset {
-		_ = os.WriteFile(level, []byte("auto\n"), 0o644)
-		if err := os.WriteFile(od, []byte("r\n"), 0o644); err != nil {
-			return "", err
-		}
-		return "amd clocks reset", nil
-	}
-	_ = os.WriteFile(level, []byte("manual\n"), 0o644)
-	if coreMHz > 0 {
-		idx, err := amdHighestDPMLevel(filepath.Join(dev, "pp_dpm_sclk"))
-		if err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(od, []byte(fmt.Sprintf("s %d %d\n", idx, int(coreMHz+0.5))), 0o644); err != nil {
-			return "", err
-		}
-	}
-	if memMHz > 0 {
-		idx, err := amdHighestDPMLevel(filepath.Join(dev, "pp_dpm_mclk"))
-		if err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(od, []byte(fmt.Sprintf("m %d %d\n", idx, int(memMHz+0.5))), 0o644); err != nil {
-			return "", err
-		}
-	}
-	if err := os.WriteFile(od, []byte("c\n"), 0o644); err != nil {
-		return "", err
-	}
-	return "amd clocks applied", nil
+	return "", fmt.Errorf("AMD clock apply is not available on this driver")
 }
 
 func clockPermissionHint(detail string) (code, hint string) {

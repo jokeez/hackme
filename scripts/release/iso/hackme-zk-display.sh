@@ -31,8 +31,10 @@ render_public() {
 # Dashboard boot keeps the graphical session. The recovery phrase is shown
 # once in the kiosk gate, not painted over tty, console, or serial.
 # Text-console boots still get the local banner.
-if [[ ! -e /etc/hackme/dashboard-ui ]]; then
-  for tty in /dev/tty1 /dev/ttyS0; do
+console_mode=0
+grep -q 'hackme.console=1' /proc/cmdline 2>/dev/null && console_mode=1
+if [[ ! -e /etc/hackme/dashboard-ui || "$console_mode" == 1 ]]; then
+  for tty in /dev/tty1; do
     [[ -w "$tty" ]] && render >"$tty" 2>/dev/null || true
   done
   # /dev/console and residual tee paths: redacted only.

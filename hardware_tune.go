@@ -362,6 +362,7 @@ func (a *app) buildHardwareTuneResponse() hardwareTuneResponse {
 	}
 
 	if len(nvRows) > 0 {
+		clockRows := queryNVIDIAClockRows()
 		for _, nv := range nvRows {
 			p := powerByIdx[nv.Index]
 			dev := gpuTuneDevice{
@@ -370,7 +371,7 @@ func (a *app) buildHardwareTuneResponse() hardwareTuneResponse {
 				Hints: gputune.ForGPUName(nv.Name), PowerReadable: p.PowerOK,
 			}
 			finalizeTuneDevice(&dev, nv.Index, driverMismatch)
-			attachNVIDIAClocks(&dev, queryNVIDIAClockRows())
+			attachNVIDIAClocks(&dev, clockRows)
 			resp.Devices = append(resp.Devices, dev)
 			if dev.PresetsAvailable {
 				resp.PresetsAvailable = true
@@ -421,7 +422,7 @@ func (a *app) buildHardwareTuneResponse() hardwareTuneResponse {
 			}
 			resp.Devices = append(resp.Devices, dev)
 		}
-		resp.Message = "AMD: temp/load from sysfs (amdgpu). Power limit via API is NVIDIA-only (nvidia-smi -pl). Clocks apply directly when the driver exposes pp_od_clk_voltage."
+		resp.Message = "AMD: temp/load and current clocks from sysfs (amdgpu). Power limit and clock apply via this API stay NVIDIA-only; AMD overdrive formats differ by GPU family."
 		if strings.Contains(strings.ToLower(resp.ActiveRigProfileID), "nvidia") {
 			resp.Message += " Env HACKME_RIG_PROFILE looks NVIDIA-specific — use Hardware → Detect GPU → Apply AMD profile."
 		}

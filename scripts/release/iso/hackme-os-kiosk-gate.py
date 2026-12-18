@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import html
+import hmac
 import json
 import os
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 RUN = Path("/run/hackme-os")
 ZK = RUN / "zk-wallet.json"
 ACK = RUN / "zk-ack"
+INIT_DONE = RUN / "init-done"
+TOKEN = RUN / "gate.token"
 DASH = "http://127.0.0.1:8080/"
 
 
@@ -22,6 +26,33 @@ def node_ready() -> bool:
             return 200 <= resp.status < 500
     except (urllib.error.URLError, TimeoutError, OSError):
         return False
+
+
+def gate_token() -> str:
+    try:
+        return TOKEN.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def request_token(handler: BaseHTTPRequestHandler) -> str:
+    query = parse_qs(urlparse(handler.path).query)
+    if query.get("k"):
+        return str(query["k"][0])
+    cookie = handler.headers.get("Cookie") or ""
+    for part in cookie.split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == "hackme_gate":
+            return value
+    return ""
+
+
+def authorized(handler: BaseHTTPRequestHandler) -> bool:
+    expected = gate_token()
+    got = request_token(handler)
+    if not expected or not got:
+        return False
+    return hmac.compare_digest(expected, got)
 
 
 def zk_payload() -> tuple[str, str]:
@@ -77,6 +108,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send(200, b"ok", "text/plain")
             return
+        if not authorized(self):
+            self._send(403, b"forbidden", "text/plain")
+            return
         if path == "/ack":
             RUN.mkdir(parents=True, exist_ok=True)
             ACK.write_text("1\n", encoding="utf-8")
@@ -85,7 +119,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", DASH)
             self.end_headers()
             return
-        if not node_ready():
+        query = parse_qs(urlparse(self.path).query)
+        if query.get("k"):
+            self.send_response(302)
+            self.send_header("Set-Cookie", "hackme_gate=" + gate_token() + "; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
+        if not INIT_DONE.exists() or not node_ready():
             self._send(200, page("HackMe OS", """
 <h1>HACKME OS</h1>
 <p>Starting the local dashboard on 127.0.0.1:8080</p>

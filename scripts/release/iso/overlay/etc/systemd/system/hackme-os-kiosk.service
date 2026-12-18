@@ -3,6 +3,7 @@ Description=HackMe OS dashboard kiosk
 After=hackme-node.service systemd-user-sessions.service
 Wants=hackme-node.service
 ConditionPathExists=/opt/hackme/scripts/release/iso/hackme-os-kiosk.sh
+ConditionKernelCommandLine=!hackme.console=1
 
 [Service]
 Type=simple

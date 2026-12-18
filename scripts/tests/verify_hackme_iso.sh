@@ -98,6 +98,7 @@ fi
 if command -v 7z >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&1; then
   SQ_TMP="$(mktemp -d)"
   FSZ_TMP="$(mktemp)"
+  trap 'rm -rf "$SQ_TMP" "$FSZ_TMP"' EXIT
   if 7z x -y -o"$SQ_TMP" "$ISO_PATH" casper/filesystem.squashfs casper/filesystem.size >/dev/null 2>&1; then
     SQ_UNC="$(unsquashfs -s "$SQ_TMP/casper/filesystem.squashfs" 2>/dev/null | awk '/^Filesystem size/ {print $3; exit}')"
     SQ_FILE="$(tr -d '\r\n' <"$SQ_TMP/casper/filesystem.size" 2>/dev/null || true)"
