@@ -346,9 +346,9 @@ AppendPoHBlock/ImportPoHBlock with v2, or kind activation.
 Before claiming the escrow/orders v2 migration “complete” or activating the new
 kind in production:
 
-- Close the separate **[long-address end-to-end gate](long-address-e2e-gate.md)**
-  (orders + exchange + compatibility + full-hash tests). Do not mix that work
-  into the escrow-kind registration patch.
-- Only then: register the kind, update hub/witness together, inventory/drain
+- The separate **[long-address end-to-end gate](long-address-e2e-gate.md)**
+  closed on 2026-12-18 (orders + exchange + compatibility + full-hash tests +
+  rollout). Do not mix address work into the escrow-kind registration patch.
+- Next: register the kind, update hub/witness together, inventory/drain
   legacy prebooked rows, wire HTTP/clients, then choose activation. Do not flip a
   “v2-only” flag early.

@@ -1,7 +1,8 @@
 # Long-address end-to-end — activation gate
 
-Status: **required before claiming escrow/orders v2 migration complete**. Not
-implemented as a single patch with escrow-kind registration. Separate PRs only.
+Status: **closed 2026-12-18** after identity-fix PRs, live compatibility audit,
+and coordinated rollout. Escrow/orders v2 kind activation is still a separate
+stage. Not implemented as a single patch with escrow-kind registration.
 
 Progress:
 
@@ -18,9 +19,13 @@ Progress:
     accepts long HMC destinations via `NormalizeDestination`.
   - Auth challenge embeds the requested long form in-message (#26) while session
     account stays legacy-16.
+  - Challenge long form (#26), Verifier full-hash bind (#27), withdraw own-long
+    + exact deposit-long + pre-rotation master (#28).
 - **Wallet / desk:** HackMe #261 exchange-login bridge prefers long challenge +
   accepts 16|64 in the signed message. Demo #20 Connect auth uses long; #21
-  withdraw self-check uses `accountIdentityHmc` (not `slice(0,20)`).
+  withdraw self-check uses `accountIdentityHmc` (not `slice(0,20)`); #22
+  walletLogin binds the local pubkey. Dashboard miner lookup no longer aliases
+  long→short (#264).
 - **Compatibility audit:**
   - Lab SQLite (`data/exchange.db`) clean — 29 unique legacy-16 accounts, no
     long-form rows, no prefix splits.
@@ -31,13 +36,25 @@ Progress:
     `auth_pubkey` bound on 73 accounts, unbound on 214 (never logged in since
     key-bind column — not a split). Deposit rows 156, none stored as long.
     No auto-merge of balances.
-- **Still open before gate close:** coordinated rollout of current API / SPA /
-  wallet-bridge versions, then a post-deploy smoke of wallet → frontend → API.
-  Production still runs pre-long-address builds (API/node ~2026-12-13, SPA
-  ~2026-12-02). Escrow v2 kind activation remains blocked until this gate
-  closes.
+- **Rollout (2026-12-18):**
+  - Exchange API `bce6acf` (includes #28) on origin; health matching/ledger ok.
+  - Desk SPA `boot-Bdod5isH-6dc370ef.js` (demo `16ba06d`, includes #22).
+  - Hub node `e4d3dd70fb24` / `0.1.0-rc20` (includes #260/#261/#264).
+- **Post-deploy smoke:**
+  - Signed long and short login land on the same legacy-16 session; challenge
+    embeds the presented long form; forged long (same 16-hex prefix, wrong tail)
+    is refused.
+  - After long login, `/balances` and HMC `/deposit/address` match the short
+    login of the same key.
+  - Desk Connect on the live SPA opened a session without manual truncation.
+  - Explorer: short treasury keeps its balance; a prefix-sharing long form is a
+    distinct account with balance 0. Pool `by-wallet` hits the short payout and
+    misses the forged long.
+- **Out of this gate:** pool coordinator→campaign E2E; pool miner payouts that
+  remain short-only. Escrow v2 kind registration/activation stays a later,
+  separate patch.
 
-## Why this is not “already done”
+## Why this was a separate gate
 
 - The chain accepts both `HMC-`+16 hex (legacy) and `HMC-`+64 hex (long). They are
   **distinct on-chain accounts** for the same key; balances must not be merged by
@@ -45,9 +62,9 @@ Progress:
 - Orders prepaid maps long → short for the **local prepaid ledger key**
   (`OrdersPrepaidNormalizeAddr`). Accepting a long string in a field does not mean
   independent long-address prepaid identity.
-- The exchange can map a long login onto an existing account and check a full
-  pubkey hash in places, but many paths and messages remain legacy-16. Partial
-  handlers ≠ proven wallet → orders/exchange → withdraw.
+- Exchange session IDs stay legacy-16. Partial handlers were not enough: wallet →
+  orders/exchange → withdraw had to be proven for both forms, with a full pubkey
+  hash bind.
 
 ## Required checks
 
@@ -62,6 +79,9 @@ Progress:
 4. **Tests for both formats:** long must bind the **entire** pubkey hash, not only
    the first 16 hex characters.
 5. Fixes in focused PRs, then a coordinated rollout.
+
+The 2026-12-18 rollout and post-deploy smoke close this gate. Keep the checks
+above as the regression bar if address handling changes again.
 
 ## Product preference
 
