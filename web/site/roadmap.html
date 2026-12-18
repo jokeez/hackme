@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Ecosystem Roadmap — HackMe Network</title>
-  <meta name="description" content="Current HackMe roadmap: 0.1.0-rc20 LIVE (paid pool Dig/Hunt), soft-launch spot desk (matching + HMC/SUP; Soft-MM tape; USDT HOT_SEND=0), HMC pool live, Dig/Hunt customers, external CEX deferred. Economics v2 live since block 550,000. Escrow v2 inclusion for new Dig/Hunt opens is set for block 645,000. Updated 18 December 2026." />
+  <meta name="description" content="Current HackMe roadmap: 0.1.0-rc20 LIVE (paid pool Dig/Hunt), soft-launch spot desk (matching + HMC/SUP; Soft-MM tape; USDT HOT_SEND=0), HMC pool live, Dig/Hunt customers, external CEX deferred. Economics v2 live since block 550,000. Escrow v2 inclusion for new Dig/Hunt opens switched at block 645,000. Updated 18 December 2026." />
   <link rel="canonical" href="https://hackme.tech/roadmap.html" />
   <link rel="stylesheet" href="./assets/styles.css?v=20261024eco1" />
   <link rel="icon" href="/favicon.ico" type="image/x-icon" />
@@ -105,11 +105,11 @@
           <p>Local-node escrow → WASM Dig + coverage-guided Hunt (libFuzzer/AFL++) · customer-first. Site path: <a href="./orders.html">orders</a> · packages on <a href="./developers.html">developers</a> · <a href="./fuzz-guide.html">fuzz guide</a>.</p>
         </div>
       </div>
-      <div class="roadmap-milestone planned">
-        <span class="roadmap-badge planned">645,000</span>
+      <div class="roadmap-milestone shipped">
+        <span class="roadmap-badge shipped">Live</span>
         <div>
           <strong>Escrow v2 inclusion for new Dig/Hunt opens</strong>
-          <p>Hub and witness activate <code>fuzz_escrow_open_v2</code> when the next block is <strong>645,000</strong> (tip 644,999). Below that next-block height paid creates still use the current escrow. From that point a new create stays pending until inclusion and launch, and pool work waits until launch. Running campaigns keep their existing escrow. Pool miner long-payout is a separate later patch.</p>
+          <p>Hub and witness switched <code>fuzz_escrow_open_v2</code> on at block <strong>645,000</strong>. A new paid create stays pending until inclusion and launch, and pool work waits until launch. The first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness. Running campaigns keep their existing escrow. This is not a claim that escrow v2 is complete. Pool miner long-payout is a separate later patch.</p>
         </div>
       </div>
       <div class="roadmap-milestone shipped">

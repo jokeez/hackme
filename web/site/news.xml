@@ -8,11 +8,11 @@
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
 <item>
-<title>New Dig/Hunt escrow opens switch at block 645,000</title>
+<title>Dig/Hunt escrow opens switched at block 645,000</title>
 <link>https://hackme.tech/news.html#2026-12-18-escrow-v2-height-645000</link>
 <guid isPermaLink="false">2026-12-18-escrow-v2-height-645000</guid>
 <pubDate>Fri, 18 Dec 2026 00:00:00 +0000</pubDate>
-<description>Hub and witness activate fuzz_escrow_open_v2 when the next block is 645,000 (tip 644,999). Below that next-block height paid Dig/Hunt/security-audit creates still open the current escrow. From that point a new create returns pending, is not spendable, and is not registered on the pool until the open is included and launched. Running campaigns keep their existing escrow.</description>
+<description>Hub and witness activated fuzz_escrow_open_v2 at block 645,000. A new paid Dig/Hunt/security-audit create now returns pending, is not spendable, and is not registered on the pool until the open is included and launched. The first live local Dig open was included at block 645,138 and replayed on the witness. A live pool Dig open was included at block 645,187, registered on the coordinator only after launch, and replayed on the witness. Running campaigns keep their existing escrow.</description>
 </item>
 <item>
 <title>HackMe Fuzz is now a GitHub Action</title>

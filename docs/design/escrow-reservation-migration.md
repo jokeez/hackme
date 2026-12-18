@@ -1,6 +1,6 @@
 # Escrow reservation migration
 
-Status: **gated wiring present**. Hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`. While the next block is below 645000 the live dispatcher still returns `unknown_kind`, and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. The switch starts at tip 644999. This is not a claim that escrow v2 is complete.
+Status: **activation height passed**. Hub and witness set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`, and the live tip is already past that height. New Dig/Hunt/security-audit creates refuse the legacy prebook. The first live local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187, registered on the coordinator only after launch, and replayed on the witness. Two older hunts remain on legacy escrow until they become idle. This is not a claim that escrow v2 is complete.
 
 The sections below keep the original increment history. Later gated sections describe the producer, HTTP, dispatch and live operator height.
 
@@ -385,11 +385,17 @@ reverse those rows. Admin GET of that plan stays available while v2 client
 HTTP is off. A completed or cancelled campaign whose escrow is still open
 retries the unpaid-remainder close on a later finalize/cancel.
 
-Hub and witness already run the gated binary with operator height `645000`.
-HTTP and dispatch are enabled on the hub below that height; admit still returns
-`escrow_v2_inactive` until the next block reaches it. After the first v2 block,
-a binary that cannot replay it is not a safe rollback. Escrow v2 is not complete
-until that first block is produced and replayed.
+Hub and witness run the gated binary with operator height `645000`.
+The live tip is already past that height. Admit no longer returns
+`escrow_v2_inactive`. The first live local Dig open was included at block
+645138, projected, and launched; the witness replayed the same block hash and
+receipt. The proof campaign was then cancelled, and the unpaid-remainder close
+landed at block 645140 on both hub and witness. A later live pool Dig open was
+included at block 645187, registered on the coordinator only after launch, and
+replayed on the witness. Two older hunts remain `hold_until_idle`. A binary that
+cannot replay `fuzz_escrow_open_v2` is not a safe rollback. Escrow v2 is not
+complete: the legacy hunt rows are still open, and pool miner long-payout is a
+separate patch.
 
 ## Activation gates outside the escrow kind itself
 
@@ -401,7 +407,7 @@ kind in production:
   rollout). Do not mix address work into the escrow-kind registration patch.
 - Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow` while the
   next block is below the configured activation height. Live hub and witness
-  currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`. Once the next block is at/above both the v2
+  set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`, and the live tip is already past it. Once the next block is at/above both the v2
   height and the economy-in-block height, those creates refuse the legacy
   prebook, keep a `pending_escrow` campaign row, reserve a queued v2 open, and
   return `pending`/`spendable:false` with `escrow: null`. Projection adopts
