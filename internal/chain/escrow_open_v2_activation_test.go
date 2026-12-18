@@ -26,4 +26,10 @@ func TestEscrowOpenV2ActivationGateDefaultOff(t *testing.T) {
 	if !EscrowOpenV2ActivationConfigured() {
 		t.Fatal("explicit height must count as configured")
 	}
+	if _, ok := parseEscrowOpenV2SelectionKey("escrow-v2-h-9223372036854775808"); ok {
+		t.Fatal("selection height above int64 must be rejected")
+	}
+	if h, ok := parseEscrowOpenV2SelectionKey("escrow-v2-h-900000"); !ok || h != 900000 {
+		t.Fatalf("selection key parse %d %v", h, ok)
+	}
 }

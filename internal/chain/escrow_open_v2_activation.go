@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -26,7 +27,7 @@ func EscrowOpenV2ActivationHeight() uint64 {
 	escrowOpenV2HeightOnce.Do(func() {
 		escrowOpenV2Height = defaultEscrowOpenV2ActivationHeight
 		if v := strings.TrimSpace(os.Getenv("HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT")); v != "" {
-			if n, err := strconv.ParseUint(v, 10, 64); err == nil && n >= 1 {
+			if n, err := strconv.ParseUint(v, 10, 64); err == nil && n >= 1 && n <= math.MaxInt64 {
 				escrowOpenV2Height = n
 			}
 		}
@@ -61,7 +62,7 @@ func parseEscrowOpenV2SelectionKey(key string) (uint64, bool) {
 		return 0, false
 	}
 	n, err := strconv.ParseUint(strings.TrimPrefix(key, prefix), 10, 64)
-	if err != nil || n == 0 {
+	if err != nil || n == 0 || n > math.MaxInt64 {
 		return 0, false
 	}
 	return n, true

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 
 	"hackme/api/escrowv2"
 	"hackme/internal/block"
@@ -209,6 +210,9 @@ func (s *Service) reconcileEscrowCommittedSelectionsV2(ctx context.Context, next
 		}
 		if included {
 			return fmt.Errorf("chain: escrow v2 %s included at height %d without a receipt", row.op, height)
+		}
+		if height > math.MaxInt64 {
+			return fmt.Errorf("chain: escrow v2 selection height %d exceeds int64", height)
 		}
 		if _, err := s.releaseEscrowSelectedOmissionV2(ctx, row.op, row.key, int64(height)); err != nil {
 			return err

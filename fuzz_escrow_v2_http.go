@@ -125,18 +125,17 @@ func (a *app) handleFuzzEscrowV2Admit(w http.ResponseWriter, r *http.Request) {
 	if !a.requireEscrowV2OwnerProof(w, r, owner, bodyHash) {
 		return
 	}
-	st, err := a.chain.AdmitEscrowPendingV2(r.Context(), owner, req.Body, chain.EscrowPendingWorkV2{
+	if _, err := a.chain.AdmitEscrowPendingV2(r.Context(), owner, req.Body, chain.EscrowPendingWorkV2{
 		CampaignType: req.Work.CampaignType,
 		Title:        req.Work.Title,
 		TargetRef:    req.Work.TargetRef,
 		TaskID:       req.Work.TaskID,
 		Config:       config,
-	})
-	if err != nil {
+	}); err != nil {
 		writeEscrowV2PendingError(w, err)
 		return
 	}
-	st, err = a.chain.QueueEscrowPendingV2(r.Context(), owner, req.Body.OperationID)
+	st, err := a.chain.QueueEscrowPendingV2(r.Context(), owner, req.Body.OperationID)
 	if err != nil {
 		writeEscrowV2PendingError(w, err)
 		return
