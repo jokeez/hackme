@@ -451,3 +451,70 @@ func TestApplyOrderCreateV1SoftRejectsUnfundedSUPFee(t *testing.T) {
 		t.Fatalf("unfunded SUP fee: applied=%v rej=%q, want false/insufficient_sup_fee", applied, rej)
 	}
 }
+
+func TestOrderCreateAdmitUsesAccountsWhenWalletStale(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, walletAddr := setupOrderService(t, 100_000_000_000)
+	if _, err := svc.db.ExecContext(ctx, `UPDATE wallet SET balance_units=0, balance_hmc=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if acctUnits(t, svc, ctx, walletAddr) < 10_000_000_000 {
+		t.Fatal("accounts were not funded")
+	}
+	if _, err := svc.SubmitOrderCreateV1(ctx, []byte(`{"id":"ord-stale-wallet","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`)); err != nil {
+		t.Fatalf("stale wallet blocked a funded account: %v", err)
+	}
+	if _, err := svc.db.ExecContext(ctx, `UPDATE accounts SET balance_units=0 WHERE address=?`, walletAddr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.db.ExecContext(ctx, `UPDATE wallet SET balance_units=?, balance_hmc=? WHERE id=1`, 100_000_000_000, 1000.0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SubmitOrderCreateV1(ctx, []byte(`{"id":"ord-stale-accounts","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`)); err == nil {
+		t.Fatal("stale high wallet admitted an empty account")
+	}
+}
+
+func TestOrderCreateApplyResyncsWalletFromAccounts(t *testing.T) {
+	ResetEconomyInBlockActivationHeightForTest()
+	ctx := context.Background()
+	svc, walletAddr := setupOrderService(t, 100_000_000_000)
+	manifest := []byte(`{"id":"ord-resync","reward_hmc":5,"target_solves":2,"difficulty_score":1,"ttl_sec":7200}`)
+	hash, err := svc.SubmitOrderCreateV1(ctx, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bodyJSON string
+	if err := svc.db.QueryRowContext(ctx, `SELECT body_json FROM economy_pool WHERE tx_hash=?`, hash).Scan(&bodyJSON); err != nil {
+		t.Fatal(err)
+	}
+	var body OrderCreateBody
+	if err := json.Unmarshal([]byte(bodyJSON), &body); err != nil {
+		t.Fatal(err)
+	}
+	before := acctUnits(t, svc, ctx, walletAddr)
+	if _, err := svc.db.ExecContext(ctx, `UPDATE wallet SET balance_units=?, balance_hmc=? WHERE id=1`, before+50_000_000_000, UnitsToHMC(before+50_000_000_000)); err != nil {
+		t.Fatal(err)
+	}
+	dbtx, err := svc.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, rej, err := svc.applyEconomyBlockTx(ctx, dbtx, 5, 1_700_000_000, BlockTx{Kind: BlockTxOrderCreate, Body: json.RawMessage(bodyJSON)})
+	if err != nil || !applied || rej != "" {
+		_ = dbtx.Rollback()
+		t.Fatalf("apply after stale wallet: applied=%v rej=%q err=%v", applied, rej, err)
+	}
+	if err := dbtx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	want := before - body.TotalDebitUnits
+	if got := acctUnits(t, svc, ctx, walletAddr); got != want {
+		t.Fatalf("account=%d want %d", got, want)
+	}
+	var wallet uint64
+	if err := svc.db.QueryRowContext(ctx, `SELECT balance_units FROM wallet WHERE id=1`).Scan(&wallet); err != nil || wallet != want {
+		t.Fatalf("wallet=%d want %d err=%v", wallet, want, err)
+	}
+}

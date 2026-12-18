@@ -44,3 +44,30 @@ func TestOpenFuzzEscrowRefusedWhenV2Required(t *testing.T) {
 		t.Fatal("v2 price builder accepted a below-minimum budget")
 	}
 }
+
+func TestAdmitEscrowPendingV2RejectsUnpricedFeeWhenEconomicsV2(t *testing.T) {
+	activateEscrowOpenV2ForTest(t)
+	t.Setenv("HACKME_ECONOMICS_V2_ACTIVATION_HEIGHT", "1")
+	ResetEconomicsV2ActivationHeightForTest()
+	t.Cleanup(ResetEconomicsV2ActivationHeightForTest)
+
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "v2-admit-fee.db", owner)
+	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+	body, _, err := svc.BuildEscrowOpenV2FromPrice(context.Background(), "priced-admit", "", 10, 100, fuzzescrow.EscrowSplit2080, FeeAssetHMC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpriced := body
+	unpriced.Open.DebitUnits = unpriced.Open.BudgetUnits
+	unpriced.Open.FeeBurnUnits = 0
+	unpriced.Open.FeePlatformUnits = 0
+	unpriced.Open.FeeSUPUnits = 0
+	work := EscrowPendingWorkV2{CampaignType: "property", Title: "priced-admit", TargetRef: "target/unit", Config: []byte(`{"auto_runner":"0","harness":"unit"}`)}
+	if _, err := svc.AdmitEscrowPendingV2(context.Background(), owner, unpriced, work); err == nil {
+		t.Fatal("exported admit accepted unpriced fee terms")
+	}
+	if _, err := svc.AdmitEscrowPendingV2(context.Background(), owner, body, work); err != nil {
+		t.Fatalf("priced admit: %v", err)
+	}
+}

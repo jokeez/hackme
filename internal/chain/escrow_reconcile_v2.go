@@ -1,6 +1,6 @@
 package chain
 
-// Inert receipt reconciliation; no HTTP, producer, startup or dispatch callers.
+// Receipt reconciliation for local v2 cursors. Recovery and dispatch call this.
 import (
 	"context"
 	"database/sql"

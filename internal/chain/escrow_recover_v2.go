@@ -1,9 +1,8 @@
 package chain
 
-// Inert local recovery rehearsal. No HTTP, startup, producer or coordinator
-// callers. Restores local projection/outbox cursors from canonical receipts
+// Local recovery restores projection/outbox cursors from canonical receipts
 // without requeueing, refunding, ACK'ing dispatch, or treating a missing
-// receipt as omission.
+// receipt as omission. Startup, import and dispatch call this.
 import (
 	"context"
 	"database/sql"
