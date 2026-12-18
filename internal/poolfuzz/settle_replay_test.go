@@ -3,6 +3,7 @@ package poolfuzz
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hackme/internal/store"
@@ -121,5 +122,49 @@ func TestPromoteAppliedSettleIntentsMarksPaid(t *testing.T) {
 	}
 	if st != "paid" {
 		t.Fatalf("settle_run_status=%q want paid", st)
+	}
+}
+
+func TestReplayCampaignSettlesKeepsLongMinerAddress(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "replay-long.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	svc := &Service{DB: db}
+	id := "camp-replay-long"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "hunt", Status: "completed", BudgetRuns: 1,
+		Config: map[string]any{"pool_distributed": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	long := "HMC-" + strings.Repeat("ab", 32)
+	if len(long) != 68 {
+		t.Fatalf("long fixture len=%d", len(long))
+	}
+	now := int64(1_700_000_200)
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO fuzz_work_items
+		 (campaign_id, id, input_n, status, attempts, result_ok, miner_address, settle_run_status, created_at, updated_at)
+		 VALUES (?, 1, 1, 'done', 1, 1, ?, 'pending', ?, ?)`,
+		id, long, now, now); err != nil {
+		t.Fatal(err)
+	}
+	runs, _, _, err := svc.ReplayCampaignSettles(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs enqueued=%d want 1", runs)
+	}
+	var got string
+	if err := db.QueryRowContext(ctx,
+		`SELECT miner_address FROM fuzz_settle_outbox WHERE campaign_id=? AND work_item_id=1`, id).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != long {
+		t.Fatalf("outbox miner=%q want exact long %q", got, long)
 	}
 }

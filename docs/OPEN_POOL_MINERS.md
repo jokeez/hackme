@@ -41,6 +41,8 @@ Windows OOTB = **Dig WASM + PoH mining** only. Hunt coverage engines (libFuzzer/
 4. Dashboard → verify worker connects to `https://hackme.tech/pool/coordinator`.
 5. Register payout wallet (`HMC-…`) on the coordinator for your worker ID.
 
+Payout addresses are `HMC-` plus 16 hex (legacy) or 64 hex (long). They are distinct accounts: a long address is never shortened to the first 16 hex. Workers keep sending the legacy form unless `HACKME_MINER_ADDRESS_FORM=long`. An existing short payout lock stays the settlement destination even if the same key later presents its long form.
+
 Smoke checklist (no Hunt engines): `bash scripts/ops/windows_miner_ootb_checklist.sh`.
 
 ## New miner (Linux / second PC)

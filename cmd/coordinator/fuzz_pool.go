@@ -1385,7 +1385,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		}
 		// Bind payout lock only after a fully successful claim (not on no_fuzz_work /
 		// rate-limit / harness reject — those must not squat an unlocked id).
-		wm.bindClaimPayoutFromPub(workerID, pub)
+		wm.bindClaimPayout(workerID, pub, req.MinerAddress)
 		if okCharge, reasonCharge := wm.chargeClaimWorker(workerID, now); !okCharge {
 			// Lease already held — release so a rate-limited success does not stick.
 			_, _ = pf.ReleaseWorkLease(r.Context(), work.CampaignID, work.ItemID, workerID)
@@ -1515,7 +1515,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 					continue
 				}
 			}
-			wm.bindClaimPayoutFromPub(workerID, pub)
+			wm.bindClaimPayout(workerID, pub, req.MinerAddress)
 			if okCharge, reasonCharge := wm.chargeClaimWorker(workerID, now); !okCharge {
 				_, _ = pf.ReleaseWorkLease(r.Context(), work.CampaignID, work.ItemID, workerID)
 				wm.recordDrop(reasonCharge)
@@ -1670,8 +1670,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		// require a matching signed payout address — unsigned/forged-id submits cannot
 		// ride an existing lease or rewrite the hunt claim.
 		locked := wm.lockedPayoutAddress(strings.TrimSpace(req.WorkerID))
+		memLocked := ""
 		if locked != "" {
-			if payoutAddr == "" || !strings.EqualFold(locked, payoutAddr) {
+			if payoutAddr == "" || !payoutSubmitMatchesLock(locked, payoutAddr, req.MinerPubKey) {
 				wm.markSubmitOutcome(req.WorkerID, ipKey, "payout_address_locked", now)
 				// M14 reject: the signing key does not own this worker_id's claim-time
 				// payout lock — either a forged worker_id (lease_owner is the victim) or
@@ -1685,12 +1686,11 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		} else if payoutAddr != "" {
 			// No durable lock yet — keep in-memory check for session-bound workers.
 			wm.mu.Lock()
-			memLocked := ""
 			if wm.worker != nil {
 				memLocked = strings.TrimSpace(wm.worker[req.WorkerID].PayoutAddress)
 			}
 			wm.mu.Unlock()
-			if memLocked != "" && !strings.EqualFold(memLocked, payoutAddr) {
+			if memLocked != "" && !payoutSubmitMatchesLock(memLocked, payoutAddr, req.MinerPubKey) {
 				wm.markSubmitOutcome(req.WorkerID, ipKey, "payout_address_locked", now)
 				// Same M14 reject posture as the durable-lock branch above: strike
 				// nobody, release nothing (the declared id is forgeable), and return
@@ -1700,6 +1700,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				return
 			}
 		}
+		payoutAddr = lockedPayoutDestination(locked, memLocked, payoutAddr)
 		if okSub, reasonSub := wm.chargeSubmitWorker(req.WorkerID, now); !okSub {
 			wm.recordDrop(reasonSub)
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -1740,7 +1741,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			// Unlocked forgeable ids must not snipe a victim shard on submit error
 			// (TTL reclaim handles abandon); locked+matched means the real miner.
 			locked := wm.lockedPayoutAddress(strings.TrimSpace(req.WorkerID))
-			if locked != "" && payoutAddr != "" && strings.EqualFold(locked, payoutAddr) {
+			if locked != "" && payoutAddr != "" && payoutSubmitMatchesLock(locked, payoutAddr, req.MinerPubKey) {
 				_, _ = pf.ReleaseWorkLease(r.Context(), req.CampaignID, req.ItemID, req.WorkerID)
 			}
 			wm.markSubmitOutcome(req.WorkerID, ipKey, "fuzz_submit_failed", now)
@@ -1866,12 +1867,13 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				continue
 			}
 			locked := wm.lockedPayoutAddress(workerID)
-			if locked != "" && (payoutAddr == "" || !strings.EqualFold(locked, payoutAddr)) {
+			if locked != "" && (payoutAddr == "" || !payoutSubmitMatchesLock(locked, payoutAddr, it.MinerPubKey)) {
 				wm.markSubmitOutcome(workerID, ipKey, "payout_address_locked", now)
 				row["error"] = "payout_address_locked"
 				results = append(results, row)
 				continue
 			}
+			payoutAddr = lockedPayoutDestination(locked, "", payoutAddr)
 			if okSub, reasonSub := wm.chargeSubmitWorker(workerID, now); !okSub {
 				row["error"] = reasonSub
 				results = append(results, row)

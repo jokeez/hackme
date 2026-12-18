@@ -35,6 +35,11 @@ func deriveAddress(pub ed25519.PublicKey) string {
 	return "HMC-" + hex.EncodeToString(sum[:])[:16]
 }
 
+func deriveLongAddress(pub ed25519.PublicKey) string {
+	sum := sha256.Sum256(pub)
+	return "HMC-" + hex.EncodeToString(sum[:])
+}
+
 func main() {
 	genSeed := flag.Bool("gen-seed", false, "generate ed25519 seed (32 bytes hex) and derived miner address")
 	noncePath := flag.String("nonce-file", "", "persistent monotonic submit_nonce store (required)")
@@ -55,6 +60,7 @@ func main() {
 			"miner_seed_hex":                hex.EncodeToString(seed),
 			"miner_pubkey_ed25519":          hex.EncodeToString(pub),
 			"miner_address_from_pubkey":     deriveAddress(pub),
+			"miner_address_long":            deriveLongAddress(pub),
 			"HACKME_MINER_ED25519_SEED_HEX": hex.EncodeToString(seed),
 			"recovery_phrase":               recoveryPhrase,
 			"recovery_phrase_note":          "24-word phrase encodes your 32-byte HackMe mining key (HMC payout). Write it down offline to claim mined HMC — not a Bitcoin/Ethereum wallet seed.",
@@ -129,6 +135,7 @@ func main() {
 		"miner_sig_alg":        "ed25519",
 		"submit_nonce":         submitNonce,
 		"miner_address":        deriveAddress(pub),
+		"miner_address_long":   deriveLongAddress(pub),
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
