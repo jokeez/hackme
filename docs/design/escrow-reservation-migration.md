@@ -1,6 +1,6 @@
 # Escrow reservation migration
 
-Status: **gated wiring present**. Hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`. Below that height the live dispatcher still returns `unknown_kind`, and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. This is not a claim that escrow v2 is complete.
+Status: **gated wiring present**. Hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`. While the next block is below 645000 the live dispatcher still returns `unknown_kind`, and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. The switch starts at tip 644999. This is not a claim that escrow v2 is complete.
 
 The sections below keep the original increment history. Later gated sections describe the producer, HTTP, dispatch and live operator height.
 

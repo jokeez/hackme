@@ -185,26 +185,27 @@ empty values. `DecodeCanonical` accepts only that exact byte representation.
 canonical body. Fingerprinting alone does not reserve funds or prove inclusion.
 
 Live hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`.
-Below that height the dispatcher still returns `unknown_kind`, and Dig/Hunt/
-security-audit creates stay on legacy `OpenFuzzEscrow`. This is not a claim that
-escrow v2 is complete.
+While the next block is below 645000 the dispatcher still returns `unknown_kind`,
+and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. The switch
+starts when tip is 644999, because admission and creates check the next block.
+This is not a claim that escrow v2 is complete.
 
 When the next block is at/above both 645000 and the economy-in-block height,
 new paid Dig/Hunt/security-audit creates refuse the legacy prebook, keep a
 `pending_escrow` campaign, queue a v2 open, and return `pending` /
 `spendable:false` with `escrow: null`. Campaign GET stays pending until dispatch
-launch. Escrow GET still exposes the live open row after inclusion so settlement
-can proceed.
+launch. Pool work is not registered while the create is pending. Escrow GET
+still exposes the live open row after inclusion so settlement can proceed.
 
 Operator HTTP, default-off in code and enabled on the live hub:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/fuzz/escrow/v2/pending` | Admit and queue a canonical v2 open. Returns 503 `escrow_v2_inactive` until the next block reaches the activation height. Requires the orders publish token and a nonce owner proof bound to method, path, and body fingerprint. |
-| GET | `/api/fuzz/escrow/v2/pending/{operation_id}` | Local pending status. Never a spendable escrow. |
-| POST | `/api/fuzz/escrow/v2/pending/{operation_id}/cancel` | Cancel an unqueued or queued open. Selected bodies stay locked. |
-| GET | `/api/fuzz/escrow/v2/legacy-inventory` | Admin read-only list of still-open legacy escrow rows. |
-| GET | `/api/fuzz/escrow/v2/legacy-drain-plan` | Admin read-only drain plan. Running campaigns stay `hold_until_idle`. |
+| POST | `/api/fuzz/escrow/v2/pending` | Admit and queue a canonical v2 open. Returns 503 `escrow_v2_inactive` until the next block reaches the activation height. Body is `{ "body": <canonical v2 body>, "work": { "campaign_type", "title", "target_ref", "task_id", "config" } }`. Requires the orders publish token, `X-Hackme-Orders-Owner-Ref`, and a nonce owner proof bound to method, path, and body fingerprint (`X-Hackme-Orders-Owner-PubKey`, `X-Hackme-Orders-Owner-Sig`, `X-Hackme-Orders-Owner-Ts`, `X-Hackme-Orders-Owner-Nonce`). |
+| GET | `/api/fuzz/escrow/v2/pending/{operation_id}` | Local pending status. Never a spendable escrow. Requires the publish token, owner ref, and a fresh owner proof bound to method and path. |
+| POST | `/api/fuzz/escrow/v2/pending/{operation_id}/cancel` | Cancel an unqueued or queued open. Selected bodies stay locked. Same publish-token and owner-proof headers as status. |
+| GET | `/api/fuzz/escrow/v2/legacy-inventory` | Admin read-only list of still-open legacy escrow rows. Requires the admin token. |
+| GET | `/api/fuzz/escrow/v2/legacy-drain-plan` | Admin read-only drain plan. Running campaigns stay `hold_until_idle`. Requires the admin token. |
 
 HTTP admit checks the live order-fee schedule, strips unsigned hub-only work
 keys, and collapses a long prepaid Owner-Ref to the short prepaid key after the

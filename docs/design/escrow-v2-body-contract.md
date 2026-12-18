@@ -2,7 +2,7 @@
 
 Status: **serialization contract used by the gated v2 path**. Production activation is an operator env value on hub and witness, not a body-contract field.
 
-Implementation: `api/escrowv2`. The chain kernel uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. The gated producer registers this kind only at or above the operator activation height; HTTP stays default-off until an operator env flag enables it. Live hub and witness currently set that height to `645000`, and the live hub has the HTTP flag enabled. Below 645000 admit still returns inactive.
+Implementation: `api/escrowv2`. The chain kernel uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. The gated producer registers this kind only at or above the operator activation height; HTTP stays default-off until an operator env flag enables it. Live hub and witness currently set that height to `645000`, and the live hub has the HTTP flag enabled. Admit stays inactive until the next block reaches 645000.
 
 ## Wire identity
 
