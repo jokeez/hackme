@@ -4,14 +4,25 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hackme/internal/poolfuzz"
 	"hackme/internal/store"
 )
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
 
 func TestEscrowV2DispatchKeyIsIdempotentAndStartsOnce(t *testing.T) {
 	mux, pf := escrowV2DispatchMux(t)
@@ -41,6 +52,29 @@ func TestEscrowV2DispatchKeyIsIdempotentAndStartsOnce(t *testing.T) {
 	rec = postCoordinatorCampaign(t, mux, "admin-tok", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("retry register %d %s", rec.Code, rec.Body.String())
+	}
+	var retry map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &retry); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := retry["orders_owner_secret"]; ok {
+		t.Fatal("idempotent retry must not reprint the owner secret")
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/pool/campaigns", bytes.NewReader(mustJSON(t, body)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "admin-tok")
+	req.Header.Set("X-Hackme-Rotate-Owner-Secret", "1")
+	rot := httptest.NewRecorder()
+	mux.ServeHTTP(rot, req)
+	if rot.Code != http.StatusOK {
+		t.Fatalf("rotate %d %s", rot.Code, rot.Body.String())
+	}
+	var rotated map[string]any
+	if err := json.Unmarshal(rot.Body.Bytes(), &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(fmt.Sprint(rotated["orders_owner_secret"])) == "" || rotated["orders_owner_secret"] == nil {
+		t.Fatalf("admin rotate did not return a replacement secret: %s", rot.Body.String())
 	}
 	_, status, err = pf.CampaignEscrowV2Dispatch(context.Background(), "camp-v2-dispatch")
 	if err != nil || status != "planned" {

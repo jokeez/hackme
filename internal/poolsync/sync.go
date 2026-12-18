@@ -29,6 +29,7 @@ type RegisterRequest struct {
 	PrepaidAttestation string         `json:"prepaid_attestation,omitempty"`
 	EscrowFingerprint  string         `json:"escrow_fingerprint,omitempty"`
 	Config             map[string]any `json:"config"`
+	RotateOwnerSecret  bool           `json:"-"`
 }
 
 // RegisterResult captures one-time secrets returned by the coordinator.
@@ -270,6 +271,9 @@ func RegisterOnce(ctx context.Context, coordURL, token string, req RegisterReque
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("X-Hackme-Admin-Token", token)
+	if req.RotateOwnerSecret {
+		httpReq.Header.Set("X-Hackme-Rotate-Owner-Secret", "1")
+	}
 	if owner := strings.TrimSpace(req.OwnerRef); owner != "" {
 		httpReq.Header.Set("X-Hackme-Orders-Owner-Ref", owner)
 	}

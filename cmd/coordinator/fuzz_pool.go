@@ -1110,7 +1110,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			pkg := configString(req.Config, "dig_package")
 			req.Config = fuzzingcli.FinalizeDigCampaignConfig(req.Config, pkg, pack, repoRoot)
 		}
-		if handled := coordEscrowV2DispatchGate(w, r, pf, req.ID, req.Status, req.Config); handled {
+		if handled := coordEscrowV2DispatchGate(w, r, pf, req.ID, req.Status, req.Config, isAdmin); handled {
 			return
 		}
 		publishIdempotent := false
@@ -2440,7 +2440,7 @@ func validEscrowV2DispatchKey(key string) bool {
 // coordEscrowV2DispatchGate makes a v2 dispatch retry idempotent. The first
 // register stores the key. A later request with the same key may start a
 // planned campaign. A different or missing key cannot rewrite that campaign.
-func coordEscrowV2DispatchGate(w http.ResponseWriter, r *http.Request, pf *poolfuzz.Service, campaignID, status string, cfg map[string]any) bool {
+func coordEscrowV2DispatchGate(w http.ResponseWriter, r *http.Request, pf *poolfuzz.Service, campaignID, status string, cfg map[string]any, isAdmin bool) bool {
 	key := escrowV2DispatchKeyFromConfig(cfg)
 	if key != "" && !validEscrowV2DispatchKey(key) {
 		http.Error(w, "escrow_v2_dispatch_key invalid", http.StatusBadRequest)
@@ -2485,15 +2485,29 @@ func coordEscrowV2DispatchGate(w http.ResponseWriter, r *http.Request, pf *poolf
 		}
 		storedStatus = "running"
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	resp := map[string]any{
 		"ok":               true,
 		"campaign_id":      campaignID,
 		"pool_distributed": true,
 		"idempotent":       true,
 		"status":           storedStatus,
 		"dispatch_key":     stored,
-	})
+	}
+	if isAdmin && strings.TrimSpace(r.Header.Get("X-Hackme-Rotate-Owner-Secret")) == "1" {
+		sec, hash, err := newOrdersOwnerSecret()
+		if err != nil {
+			http.Error(w, "owner secret mint failed", http.StatusInternalServerError)
+			return true
+		}
+		if err := pf.ReplaceOrdersOwnerSecretHash(r.Context(), campaignID, hash); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return true
+		}
+		resp["orders_owner_secret"] = sec
+		resp["orders_owner_secret_header"] = "X-Hackme-Orders-Owner-Secret"
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(resp)
 	return true
 }
 

@@ -904,7 +904,7 @@ func (s *Service) loadPendingSupForBlock(ctx context.Context, limit int) ([]pend
 		limit = DefaultSUPTransferMaxBatch
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT tx_hash, tx_json FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, max(limit*16, 1024))
+		`SELECT tx_hash, tx_json FROM sup_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC`)
 	if err != nil {
 		return nil, err
 	}

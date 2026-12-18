@@ -850,11 +850,7 @@ func (s *Service) loadPendingTransfersForProducer(ctx context.Context, limit int
 	if limit <= 0 {
 		limit = DefaultTransferMaxBatch
 	}
-	scan := limit * 16
-	if scan < 1024 {
-		scan = 1024
-	}
-	pool, err := s.loadPendingTransfers(ctx, scan)
+	pool, err := s.loadPendingTransfers(ctx, 1<<20)
 	if err != nil {
 		return nil, err
 	}
