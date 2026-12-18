@@ -221,6 +221,9 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		writeAPIError(w, http.StatusBadRequest, "invalid_status", "invalid status", nil)
 		return
 	}
+	if a.escrowV2OpenRequired(r.Context()) {
+		status = "planned"
+	}
 	startedAt := int64(0)
 	if status == "running" {
 		startedAt = now

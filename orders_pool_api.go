@@ -571,6 +571,27 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
 		return
 	}
+	if curStatus == "awaiting_launch" {
+		_ = a.pushCoordinatorCampaignStatus(r.Context(), campaignID, "cancelled")
+		a.tryCloseFuzzEscrowForStatus(r.Context(), campaignID, "cancelled")
+		if row, err := a.chain.GetFuzzEscrow(r.Context(), campaignID); err == nil && row != nil && strings.EqualFold(strings.TrimSpace(row.Status), "open") {
+			queued, qerr := a.chain.FuzzEscrowCloseQueued(r.Context(), campaignID)
+			if qerr != nil || !queued {
+				writeAPIError(w, http.StatusConflict, "escrow_close_pending", "awaiting-launch escrow is still open", nil)
+				return
+			}
+		}
+		now := time.Now().Unix()
+		_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`, now, campaignID, "awaiting_launch")
+		writeJSON(w, map[string]any{
+			"ok":          true,
+			"campaign_id": campaignID,
+			"status":      "cancelled",
+			"pending":     false,
+			"spendable":   false,
+		})
+		return
+	}
 	if curStatus == "cancelled" || curStatus == "completed" {
 		escrow := a.retryTerminalEscrowClose(r.Context(), campaignID, curStatus)
 		prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)

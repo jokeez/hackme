@@ -420,9 +420,16 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(out)
 		return
 	}
+	var created map[string]any
+	_ = json.Unmarshal(out, &created)
+	if created == nil {
+		created = map[string]any{}
+	}
 	escrowUnits := uint64(0)
 	if row, err := a.chain.GetFuzzEscrow(ctx, req.CampaignID); err == nil && row != nil {
 		escrowUnits = chain.HMCToUnits(row.BudgetHMC)
+	} else if pending, _ := created["pending"].(bool); pending && priceUnits > 0 {
+		escrowUnits = priceUnits
 	}
 	// Anything paid above the price is returned right away.
 	if tx.AmountUnits > priceUnits {
@@ -431,12 +438,6 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 	_, _ = a.db.ExecContext(ctx, `UPDATE orders_pool_escrow SET escrow_units=? WHERE campaign_id=?`, escrowUnits, req.CampaignID)
 	log.Printf("orders pool escrow: %s funded by %s (%s HMC, tx %s)", logsafe.ID(req.CampaignID), logsafe.ID(req.Owner),
 		strconv.FormatFloat(chain.UnitsToHMC(tx.AmountUnits), 'f', 8, 64), logsafe.ID(req.FundingTx[:16]))
-
-	var created map[string]any
-	_ = json.Unmarshal(out, &created)
-	if created == nil {
-		created = map[string]any{}
-	}
 	created["ok"] = true
 	created["owner_ref"] = req.Owner
 	created["orders_owner_secret"] = secret

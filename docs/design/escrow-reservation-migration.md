@@ -338,7 +338,7 @@ reporting without a receipt join, refusal to omit a receipted body. Kind stays
 unregistered; unsupported binary downgrade after a future new-version block is
 still not a safe rollback.
 
-## Gated producer / import / recovery (not activated)
+## Gated producer / import / recovery
 
 `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT` defaults to the far-ahead sentinel
 `1<<62`. While it is unset:
@@ -403,17 +403,26 @@ kind in production:
   that pending row only after an accepted receipt. Cancel of a queued pending
   reservation releases the hold and does not use the legacy refund path.
   Local campaigns launch without a coordinator; pool campaigns still register
-  after inclusion. SUP audit discount stays closed on this pending path until
-  a post-inclusion burn exists. Hunt local run refuses `pending_escrow` and
-  `awaiting_launch`. CLI/action clients keep the campaign id and report token
-  from a pending create and treat the response as not spendable. A local
-  rehearsal covers Dig pending → inclusion → local launch, and a legacy
+  after inclusion. Pool register claims the customer SKU price and stamps
+  `budget_hmc_price`, then persists the coordinator owner secret from the first
+  planned register. A rejected or omitted open cancels the `pending_escrow`
+  campaign after reservations are released. SUP audit discount verifies the
+  owner-signed burn at create, stores it on the pending config, and submits
+  `service_burn_v1` only after the v2 open is included. Hunt local run refuses
+  `pending_escrow` and `awaiting_launch`. Escrow GET returns the live open row
+  after inclusion so the coordinator probe can settle; campaign GET stays
+  pending and not spendable until dispatch ACK. CLI/action clients keep the
+  campaign id and report token from a pending create and treat the response as
+  not spendable. HTTP admit checks the live order-fee schedule, strips unsigned
+  hub-only work keys, and collapses a long prepaid Owner-Ref to the short
+  prepaid key after the proof.
+  A local rehearsal covers Dig pending → inclusion → local launch, and a legacy
   unpaid-remainder close that empties the drain plan without a second refund.
-- Remaining before a chosen height: deploy the same gated rules on hub and
-  witness, rehearse the read-only legacy drain plan at a matching checkpoint
-  and close idle leftover rows by the existing unpaid-remainder path (do not
-  blanket-refund, and do not close running campaigns), enable HTTP only after
-  that rehearsal, then choose activation. Do not flip a “v2-only” flag early.
-- Readiness of the gated binary is not activation. Production
-  `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT` stays unset until those
-  operational gates close.
+- Hub, coordinator and witness must run the same gated binary. Drain rehearsal
+  holds running campaigns and closes only idle leftovers by the unpaid-remainder
+  path. HTTP and dispatch are enabled only after that rehearsal. The operator
+  activation height is an env choice on hub and witness. Until the first v2 block,
+  rollback to the previous binary remains possible. After that block, a binary
+  that cannot replay `fuzz_escrow_open_v2` is not a safe rollback.
+- Miner long-payout stays a separate patch. Pool coordinator→campaign E2E for
+  long-address identity is also outside this escrow-kind activation.

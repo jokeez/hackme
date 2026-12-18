@@ -17,6 +17,14 @@ func parseConfigJSON(raw string) map[string]any {
 	return m
 }
 
+func escrowV2PlannedHold(status string, cfg map[string]any) bool {
+	if !strings.EqualFold(strings.TrimSpace(status), "planned") {
+		return false
+	}
+	key, _ := cfg["escrow_v2_dispatch_key"].(string)
+	return strings.TrimSpace(key) != ""
+}
+
 func marshalConfigJSON(m map[string]any) string {
 	if m == nil {
 		return "{}"

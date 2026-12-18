@@ -47,7 +47,12 @@ func (a *app) admitEscrowV2Client(ctx context.Context, campaignID, payerAddr str
 	}); err != nil {
 		return zero, err
 	}
-	return a.chain.QueueEscrowPendingV2(ctx, owner, body.OperationID)
+	st, err := a.chain.QueueEscrowPendingV2(ctx, owner, body.OperationID)
+	if err != nil {
+		_ = a.chain.CancelEscrowPendingV2(ctx, owner, body.OperationID)
+		return zero, err
+	}
+	return st, nil
 }
 
 // finishEscrowV2ClientOpen handles a create once v2 inclusion is required.
@@ -69,19 +74,19 @@ func (a *app) finishEscrowV2ClientOpen(w http.ResponseWriter, r *http.Request, c
 	if reportHash != "" {
 		cfg["escrow_v2_report_token_hash"] = reportHash
 	}
-	st, err := a.admitEscrowV2Client(r.Context(), campaignID, payerAddr, budgetHMC, budgetRuns, escrowSplit, feeAsset, campaignType, title, targetRef, taskID, cfg)
-	if err != nil {
-		a.dropUnstartedEscrowV2Campaign(r.Context(), campaignID)
-		writeAPIError(w, http.StatusBadRequest, "escrow_v2_pending_failed", err.Error(), nil)
-		return true
-	}
 	if a.db != nil {
-		if _, err := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status=?, started_at=0, completed_at=0 WHERE id=?`, escrowV2CampaignPending, campaignID); err != nil {
-			_, _ = a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID)
+		if _, err := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status=?, started_at=0, completed_at=0 WHERE id=? AND status IN ('planned','running',?)`, escrowV2CampaignPending, campaignID, escrowV2CampaignPending); err != nil {
 			a.dropUnstartedEscrowV2Campaign(r.Context(), campaignID)
 			writeAPIError(w, http.StatusInternalServerError, "escrow_v2_pending_failed", "pending campaign status failed", nil)
 			return true
 		}
+	}
+	st, err := a.admitEscrowV2Client(r.Context(), campaignID, payerAddr, budgetHMC, budgetRuns, escrowSplit, feeAsset, campaignType, title, targetRef, taskID, cfg)
+	if err != nil {
+		_, _ = a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID)
+		a.dropUnstartedEscrowV2Campaign(r.Context(), campaignID)
+		writeAPIError(w, http.StatusBadRequest, "escrow_v2_pending_failed", err.Error(), nil)
+		return true
 	}
 	extra := map[string]any{}
 	if reportToken != "" {
@@ -90,6 +95,11 @@ func (a *app) finishEscrowV2ClientOpen(w http.ResponseWriter, r *http.Request, c
 	}
 	if c, cerr := a.getFuzzCampaign(r.Context(), campaignID); cerr == nil {
 		extra["campaign"] = c
+	}
+	if cfg != nil {
+		if _, ok := cfg["escrow_v2_sup_burn"]; ok {
+			extra["sup_burn_status"] = "pending_inclusion"
+		}
 	}
 	writeEscrowV2ClientPending(w, st, extra)
 	return true

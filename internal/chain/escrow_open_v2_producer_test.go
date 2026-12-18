@@ -129,6 +129,9 @@ func TestEscrowOpenV2AppendRejectsThenReleases(t *testing.T) {
 	if _, err := svc.queueEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,created_at) VALUES(?,?,?,?,1)`, body.Open.CampaignID, "fuzz", "pending_escrow", "reject"); err != nil {
+		t.Fatal(err)
+	}
 	setAccountUnits(t, db, owner, 0)
 	blk := appendTestPoH(t, svc)
 	if !committedSetHasKind(t, blk, escrowv2.Kind) {
@@ -151,6 +154,10 @@ func TestEscrowOpenV2AppendRejectsThenReleases(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?`, body.Open.CampaignID).Scan(&escrowRows); err != nil || escrowRows != 0 {
 		t.Fatalf("reject booked escrow %d %v", escrowRows, err)
+	}
+	var campStatus string
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id=?`, body.Open.CampaignID).Scan(&campStatus); err != nil || campStatus != "cancelled" {
+		t.Fatalf("reject campaign status %q %v", campStatus, err)
 	}
 }
 
@@ -396,4 +403,21 @@ func openEscrowV2HubWitness(t *testing.T, genesisAddr string) (*Service, *sql.DB
 	}
 	t.Cleanup(func() { witnessDB.Close() })
 	return hub, hubDB, New(witnessDB), witnessDB
+}
+
+func TestEscrowOpenV2ReservationBlocksLocalTransferSubmit(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "v2-reserve-xfer.db", owner)
+	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	body := admitDeliveryTestBody(t, svc, owner, "reserve-xfer-op", "reserve-xfer-camp")
+	if blocked, err := svc.escrowReservationBlocksSpend(ctx, "hmc", owner, 20*UnitsPerHMC, 20*UnitsPerHMC); err != nil || !blocked {
+		t.Fatalf("reservation should block a full-balance spend: blocked=%v err=%v", blocked, err)
+	}
+	if err := svc.cancelUnqueuedEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if blocked, err := svc.escrowReservationBlocksSpend(ctx, "hmc", owner, 20*UnitsPerHMC, 20*UnitsPerHMC); err != nil || blocked {
+		t.Fatalf("released reservation still blocks spend: blocked=%v err=%v", blocked, err)
+	}
 }

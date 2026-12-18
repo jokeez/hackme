@@ -293,6 +293,19 @@ func (s *Service) SubmitTransferTx(ctx context.Context, tx TransferTx) (string, 
 	if code == "" {
 		code, msg = s.checkSpendRulesNextQ(ctx, s.db, tx.From, tx.To, tx.PubKeyEd25519)
 	}
+	if code == "" {
+		var bal uint64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", "internal_error", err
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "hmc", tx.From, bal, tx.AmountUnits+tx.FeeUnits)
+		if err != nil {
+			return "", "internal_error", err
+		}
+		if blocked {
+			return "", "insufficient_balance", errors.New("insufficient balance")
+		}
+	}
 	if code != "" {
 		return "", code, errors.New(msg)
 	}
@@ -827,7 +840,22 @@ func (s *Service) loadPendingTransfers(ctx context.Context, limit int) ([]pendin
 		}
 		return out[i].receivedAt < out[j].receivedAt
 	})
-	return out, nil
+	filtered := out[:0]
+	for _, item := range out {
+		var bal uint64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, item.tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "hmc", item.tx.From, bal, item.tx.AmountUnits+item.tx.FeeUnits)
+		if err != nil {
+			return nil, err
+		}
+		if blocked {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered, nil
 }
 
 // hmcApplyBypassValidate is a test seam. Production leaves it false so

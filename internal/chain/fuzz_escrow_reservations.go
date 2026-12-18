@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 )
 
 var (
@@ -182,6 +183,54 @@ func escrowIntentAvailable(ctx context.Context, tx *sql.Tx, r escrowReservationR
 		balance -= units
 	}
 	return balance, rows.Err()
+}
+
+// reservedEscrowUnits is the local v2 hold for one resource. Missing reservation
+// tables mean nothing is held. Consensus transfer apply must not call this:
+// local reservations are not a block-validity input.
+func (s *Service) reservedEscrowUnits(ctx context.Context, kind, address string) (uint64, error) {
+	address = strings.TrimSpace(address)
+	if s == nil || address == "" {
+		return 0, nil
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='local_fuzz_escrow_reservations'`).Scan(&n); err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT units FROM local_fuzz_escrow_reservations WHERE resource_kind=? AND address=?`, kind, address)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var reserved uint64
+	for rows.Next() {
+		var units uint64
+		if err := rows.Scan(&units); err != nil {
+			return 0, err
+		}
+		if reserved+units < reserved {
+			return 0, ErrFuzzInsufficientBalance
+		}
+		reserved += units
+	}
+	return reserved, rows.Err()
+}
+
+func (s *Service) escrowReservationBlocksSpend(ctx context.Context, kind, address string, balance, spend uint64) (bool, error) {
+	reserved, err := s.reservedEscrowUnits(ctx, kind, address)
+	if err != nil {
+		return true, err
+	}
+	if reserved == 0 {
+		return false, nil
+	}
+	if reserved > balance || balance-reserved < spend {
+		return true, nil
+	}
+	return false, nil
 }
 
 // cancelFuzzEscrowIntent only cancels unqueued local intents. It is NOT the

@@ -1027,18 +1027,26 @@ func (a *app) handleFuzzCampaignGet(w http.ResponseWriter, r *http.Request, camp
 	}
 	resp := map[string]any{"ok": true, "campaign": c}
 	a.attachPoolRegisterFields(resp, c)
-	if strings.EqualFold(strings.TrimSpace(c.Status), escrowV2CampaignPending) {
-		resp["pending"] = true
-		resp["spendable"] = false
-		resp["escrow"] = nil
+	st := strings.ToLower(strings.TrimSpace(c.Status))
+	if st == escrowV2CampaignPending || st == "awaiting_launch" || st == "planned" {
 		if a.chain != nil {
-			if _, op, state, perr := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID); perr == nil {
+			if _, op, state, perr := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID); perr == nil && state != "dispatched" {
+				resp["pending"] = true
+				resp["spendable"] = false
+				resp["escrow"] = nil
 				resp["operation_id"] = op
 				resp["state"] = state
+				writeJSON(w, resp)
+				return
 			}
 		}
-		writeJSON(w, resp)
-		return
+		if st == escrowV2CampaignPending {
+			resp["pending"] = true
+			resp["spendable"] = false
+			resp["escrow"] = nil
+			writeJSON(w, resp)
+			return
+		}
 	}
 	if a.chain != nil {
 		if esc, err := a.chain.GetFuzzEscrow(r.Context(), campaignID); err == nil {

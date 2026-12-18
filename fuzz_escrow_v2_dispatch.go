@@ -35,7 +35,6 @@ func (a *app) dispatchEscrowV2Once(ctx context.Context) {
 	}
 	if err := a.chain.RecoverEscrowOpenV2(ctx); err != nil {
 		log.Printf("escrow v2 recovery before dispatch: %v", err)
-		return
 	}
 	rows, err := a.chain.ListEscrowDispatchPendingV2(ctx)
 	if err != nil {
@@ -64,21 +63,28 @@ func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchP
 	if err != nil {
 		return err
 	}
-	ownerRef := strings.TrimSpace(row.OwnerAddress)
+	ownerRef := a.escrowV2DispatchOwner(ctx, row)
 	if ownerRef == "" || !chain.IsValidAddress(ownerRef) {
 		return fmt.Errorf("dispatch owner is not an exact chain address")
 	}
 	if hash := escrowV2ReportTokenHash(cfg); hash != "" && a.db != nil {
 		_, _ = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET report_token_hash=? WHERE id=? AND COALESCE(report_token_hash,'')=''`, hash, row.CampaignID)
 	}
+	if err := a.stampEscrowV2CampaignBudget(ctx, row.CampaignID, cfg, escrow); err != nil {
+		return err
+	}
 	if err := a.prepareEscrowV2LocalLaunch(ctx, row.CampaignID, cfg); err != nil {
 		return err
 	}
 	if poolDistributedCampaign(cfg) {
 		regCfg := escrowV2CoordinatorConfig(cfg)
-		_, err = a.registerPoolCampaignOnCoordinatorStatus(ctx, row.CampaignID, ownerRef, work.CampaignType, "planned", escrow.BudgetRuns, 0, escrow.BudgetHMC, regCfg)
+		claim := escrowV2PoolClaimBudgetHMC(cfg, escrow)
+		res, err := a.registerPoolCampaignOnCoordinatorStatus(ctx, row.CampaignID, ownerRef, work.CampaignType, "planned", escrow.BudgetRuns, a.escrowV2CampaignBudgetSeconds(ctx, row.CampaignID), claim, regCfg)
 		if err != nil {
 			return err
+		}
+		if sec := strings.TrimSpace(res.OrdersOwnerSecret); sec != "" {
+			a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec)
 		}
 	}
 	if _, err = a.chain.AckEscrowDispatchV2(ctx, row.OperationID, row.DispatchKey); err != nil {
@@ -92,15 +98,22 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 	if err != nil {
 		return err
 	}
-	ownerRef := strings.TrimSpace(row.OwnerAddress)
+	ownerRef := a.escrowV2DispatchOwner(ctx, row)
 	if ownerRef == "" || !chain.IsValidAddress(ownerRef) {
 		return fmt.Errorf("dispatch owner is not an exact chain address")
 	}
+	if err := a.stampEscrowV2CampaignBudget(ctx, row.CampaignID, cfg, escrow); err != nil {
+		return err
+	}
 	if poolDistributedCampaign(cfg) {
 		regCfg := escrowV2CoordinatorConfig(cfg)
-		_, err = a.registerPoolCampaignOnCoordinatorStatus(ctx, row.CampaignID, ownerRef, work.CampaignType, "running", escrow.BudgetRuns, 0, escrow.BudgetHMC, regCfg)
+		claim := escrowV2PoolClaimBudgetHMC(cfg, escrow)
+		res, err := a.registerPoolCampaignOnCoordinatorStatus(ctx, row.CampaignID, ownerRef, work.CampaignType, "running", escrow.BudgetRuns, a.escrowV2CampaignBudgetSeconds(ctx, row.CampaignID), claim, regCfg)
 		if err != nil {
 			return err
+		}
+		if sec := strings.TrimSpace(res.OrdersOwnerSecret); sec != "" {
+			a.persistOrdersOwnerSecret(ctx, row.CampaignID, sec)
 		}
 	} else if a.db != nil {
 		now := time.Now().Unix()
@@ -114,7 +127,7 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 func escrowV2CoordinatorConfig(cfg map[string]any) map[string]any {
 	out := make(map[string]any, len(cfg))
 	for k, v := range cfg {
-		if k == "escrow_v2_report_token_hash" || k == "escrow_v2_poh_manifest" {
+		if k == "escrow_v2_report_token_hash" || k == "escrow_v2_poh_manifest" || k == "escrow_v2_sup_burn" {
 			continue
 		}
 		out[k] = v
@@ -122,9 +135,48 @@ func escrowV2CoordinatorConfig(cfg map[string]any) map[string]any {
 	return out
 }
 
+func escrowV2CustomerPriceHMC(cfg map[string]any) float64 {
+	if cfg == nil {
+		return 0
+	}
+	if price := asFloat64(cfg["budget_hmc_price"]); price > 0 {
+		return price
+	}
+	return asFloat64(cfg["budget_hmc"])
+}
+
+func escrowV2PoolClaimBudgetHMC(cfg map[string]any, escrow *chain.FuzzEscrowRow) float64 {
+	return poolRegisterClaimBudgetHMC(escrowV2CustomerPriceHMC(cfg), escrow)
+}
+
+func (a *app) stampEscrowV2CampaignBudget(ctx context.Context, campaignID string, cfg map[string]any, escrow *chain.FuzzEscrowRow) error {
+	if cfg == nil {
+		return nil
+	}
+	price := escrowV2CustomerPriceHMC(cfg)
+	stampEscrowBudgetClaim(cfg, price, escrow)
+	if a == nil || a.db == nil || strings.TrimSpace(campaignID) == "" {
+		return nil
+	}
+	var raw string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&raw); err != nil {
+		return err
+	}
+	stored := parseMapJSON(raw)
+	if storedPrice := escrowV2CustomerPriceHMC(stored); storedPrice > 0 {
+		price = storedPrice
+	}
+	stampEscrowBudgetClaim(stored, price, escrow)
+	_, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(stored), campaignID)
+	return err
+}
+
 func (a *app) prepareEscrowV2LocalLaunch(ctx context.Context, campaignID string, cfg map[string]any) error {
 	if a == nil || a.chain == nil || cfg == nil {
 		return nil
+	}
+	if err := a.submitEscrowV2SUPBurn(ctx, cfg); err != nil {
+		return err
 	}
 	raw, ok := cfg["escrow_v2_poh_manifest"]
 	if !ok || raw == nil {
@@ -147,6 +199,29 @@ func (a *app) prepareEscrowV2LocalLaunch(ctx context.Context, campaignID string,
 	_, err = a.chain.InsertOrderTask(ctx, manifest)
 	_ = campaignID
 	return err
+}
+
+func (a *app) submitEscrowV2SUPBurn(ctx context.Context, cfg map[string]any) error {
+	raw, ok := cfg["escrow_v2_sup_burn"]
+	if !ok || raw == nil {
+		return nil
+	}
+	blob, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	var burn chain.ServiceBurnBody
+	if err := json.Unmarshal(blob, &burn); err != nil {
+		return err
+	}
+	code, err := a.chain.SubmitServiceBurnV1(ctx, burn)
+	if err != nil {
+		return err
+	}
+	if code != "" {
+		return fmt.Errorf("sup burn %s", code)
+	}
+	return nil
 }
 
 type escrowV2DispatchWork struct {
@@ -178,6 +253,30 @@ func (a *app) escrowV2DispatchPayload(ctx context.Context, row chain.EscrowDispa
 	cfg["escrow_v2_operation_id"] = row.OperationID
 	cfg["escrow_v2_body_hash"] = row.BodyHash
 	return escrow, work, cfg, nil
+}
+
+func (a *app) escrowV2DispatchOwner(ctx context.Context, row chain.EscrowDispatchPendingV2) string {
+	if a != nil && a.db != nil {
+		var owner string
+		if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(owner_ref,'') FROM fuzz_campaigns WHERE id=?`, row.CampaignID).Scan(&owner); err == nil {
+			owner = strings.TrimSpace(owner)
+			if chain.IsValidAddress(owner) {
+				return owner
+			}
+		}
+	}
+	return strings.TrimSpace(row.OwnerAddress)
+}
+
+func (a *app) escrowV2CampaignBudgetSeconds(ctx context.Context, campaignID string) int {
+	if a == nil || a.db == nil {
+		return 0
+	}
+	var seconds int
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(budget_seconds,0) FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&seconds); err != nil {
+		return 0
+	}
+	return seconds
 }
 
 func escrowV2DispatchConfiguredLog() {

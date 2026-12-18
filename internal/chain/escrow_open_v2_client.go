@@ -121,11 +121,48 @@ func (s *Service) BuildEscrowOpenV2FromPrice(ctx context.Context, campaignID, pa
 	if err := body.ValidateTerms(); err != nil {
 		return body, "", err
 	}
+	if err := s.CheckEscrowOpenV2FeePolicy(ctx, body); err != nil {
+		return body, "", err
+	}
 	owner := debitAddr
 	if payerAddr != "" {
 		owner = payerAddr
 	}
 	return body, owner, nil
+}
+
+// CheckEscrowOpenV2FeePolicy requires the body to match the live Economics v2
+// order-fee schedule. HTTP admit must not book a client-chosen zero fee.
+func (s *Service) CheckEscrowOpenV2FeePolicy(ctx context.Context, body escrowv2.Body) error {
+	if s == nil {
+		return errors.New("chain: escrow v2 fee policy unavailable")
+	}
+	tipH := s.FeeEraTipHeight(ctx)
+	if !EconomicsV2ActiveForIndex(tipH + 1) {
+		if body.Open.FeeBurnUnits != 0 || body.Open.FeePlatformUnits != 0 || body.Open.FeeSUPUnits != 0 || body.Open.DebitUnits != body.Open.BudgetUnits {
+			return errors.New("chain: escrow v2 fee terms do not match the pre-v2 schedule")
+		}
+		return nil
+	}
+	asset, err := NormalizeFeeAsset(body.Open.FeeAsset)
+	if err != nil {
+		return err
+	}
+	if err := s.checkFeeAssetAllowed(asset); err != nil {
+		return err
+	}
+	priceUnits := body.Open.BudgetUnits + body.Open.FeeBurnUnits + body.Open.FeePlatformUnits
+	if asset == FeeAssetHMC && body.Open.DebitUnits != priceUnits {
+		return errors.New("chain: escrow v2 debit does not match priced customer budget")
+	}
+	if asset == FeeAssetSUP && body.Open.DebitUnits != body.Open.BudgetUnits {
+		return errors.New("chain: escrow v2 SUP debit does not match escrow budget")
+	}
+	fee, rem := OrderFeeV2FromPrice(tipH, priceUnits, asset)
+	if rem != body.Open.BudgetUnits || fee.BurnUnits != body.Open.FeeBurnUnits || fee.PlatformUnits != body.Open.FeePlatformUnits || fee.SUPUnits != body.Open.FeeSUPUnits {
+		return errors.New("chain: escrow v2 fee terms do not match the current order-fee schedule")
+	}
+	return nil
 }
 
 // EscrowPendingByCampaignV2 finds the local pending owner and operation for a campaign.

@@ -673,6 +673,19 @@ func (s *Service) SubmitSupTransferTx(ctx context.Context, tx SupTransferTx) (st
 	if code == "" {
 		code, msg = s.checkSpendRulesNextQ(ctx, s.db, tx.From, tx.To, tx.PubKeyEd25519)
 	}
+	if code == "" {
+		var bal uint64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address=?`, tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", "internal_error", err
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "sup", tx.From, bal, tx.AmountUnits+tx.FeeUnits)
+		if err != nil {
+			return "", "internal_error", err
+		}
+		if blocked {
+			return "", "insufficient_sup_balance", errors.New("insufficient SUP balance")
+		}
+	}
 	if code != "" {
 		return "", code, errors.New(msg)
 	}
@@ -904,6 +917,17 @@ func (s *Service) loadPendingSupForBlock(ctx context.Context, limit int) ([]pend
 		}
 		var tx SupTransferTx
 		if json.Unmarshal([]byte(raw), &tx) != nil {
+			continue
+		}
+		var bal uint64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(balance_sup_units,0) FROM accounts WHERE address=?`, tx.From).Scan(&bal); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		blocked, err := s.escrowReservationBlocksSpend(ctx, "sup", tx.From, bal, tx.AmountUnits+tx.FeeUnits)
+		if err != nil {
+			return nil, err
+		}
+		if blocked {
 			continue
 		}
 		out = append(out, pendingSup{hash: h, tx: tx})

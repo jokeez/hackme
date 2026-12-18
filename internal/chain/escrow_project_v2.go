@@ -139,14 +139,18 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 			return "", err
 		}
 	} else {
-		if strings.TrimSpace(existingStatus) != escrowCampaignPendingEscrow {
+		if !escrowV2AdoptableCampaignStatus(existingStatus) {
 			return "", errEscrowIntentConflict
 		}
 		if !escrowV2PendingOwnerCompatible(existingOwner, owner) {
 			return "", errEscrowIntentConflict
 		}
+		keepOwner := strings.TrimSpace(existingOwner)
+		if keepOwner == "" {
+			keepOwner = owner
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE fuzz_campaigns SET campaign_type=?, status=?, title=?, owner_ref=?, task_id=?, target_ref=?, budget_runs=?, config_json=?, report_token_hash=CASE WHEN COALESCE(report_token_hash,'')='' THEN ? ELSE report_token_hash END, report_token_issued_at=CASE WHEN COALESCE(report_token_hash,'')='' AND ?!='' THEN ? ELSE report_token_issued_at END, started_at=0, completed_at=0 WHERE id=? AND status=?`,
-			work.CampaignType, escrowCampaignAwaitingLaunch, work.Title, owner, work.TaskID, work.TargetRef, int64(body.Open.BudgetRuns), campaignConfig, reportHash, reportHash, now, campaign, escrowCampaignPendingEscrow); err != nil {
+			work.CampaignType, escrowCampaignAwaitingLaunch, work.Title, keepOwner, work.TaskID, work.TargetRef, int64(body.Open.BudgetRuns), campaignConfig, reportHash, reportHash, now, campaign, existingStatus); err != nil {
 			return "", err
 		}
 	}
@@ -190,7 +194,10 @@ func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, 
 	if err := json.Unmarshal([]byte(storedCfg), &storedWork); err != nil {
 		return err
 	}
-	if status != escrowCampaignAwaitingLaunch || ownerRef != owner || cfg != string(storedWork.Config) || storedHash != configHash {
+	if status != escrowCampaignAwaitingLaunch || cfg != string(storedWork.Config) || storedHash != configHash {
+		return errEscrowPendingProjection
+	}
+	if strings.TrimSpace(ownerRef) == "" || (!escrowV2PendingOwnerCompatible(ownerRef, owner) && strings.TrimSpace(ownerRef) != owner) {
 		return errEscrowPendingProjection
 	}
 	if campType != work.CampaignType || title != work.Title || target != work.TargetRef || task != work.TaskID {
@@ -229,11 +236,24 @@ func reportIssuedAt(hash string, now int64) int64 {
 	return now
 }
 
+func escrowV2AdoptableCampaignStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case escrowCampaignPendingEscrow, "planned", "running":
+		return true
+	}
+	return false
+}
+
 func escrowV2PendingOwnerCompatible(campaignOwner, pendingOwner string) bool {
 	campaignOwner = strings.TrimSpace(campaignOwner)
 	pendingOwner = strings.TrimSpace(pendingOwner)
 	if campaignOwner == "" || campaignOwner == pendingOwner {
 		return true
 	}
-	return pendingOwner == OrdersPrepaidNormalizeAddr(pendingOwner) && OrdersPrepaidNormalizeAddr(campaignOwner) == pendingOwner
+	if pendingOwner == OrdersPrepaidNormalizeAddr(pendingOwner) && OrdersPrepaidNormalizeAddr(campaignOwner) == pendingOwner {
+		return true
+	}
+	// Audit/CI labels are not chain debit owners. The pending open is still
+	// bound to the prepaid or wallet debit identity.
+	return !IsValidAddress(campaignOwner)
 }
