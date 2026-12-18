@@ -142,7 +142,7 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 		if !escrowV2AdoptableCampaignStatus(existingStatus) {
 			return "", errEscrowIntentConflict
 		}
-		if !escrowV2PendingOwnerCompatible(existingOwner, owner, body.Open.PayerAddress == "") {
+		if !escrowV2PendingOwnerCompatible(existingOwner, owner, body.Open.PayerAddress == "", escrowV2TxWallet(ctx, tx)) {
 			return "", errEscrowIntentConflict
 		}
 		keepOwner := strings.TrimSpace(existingOwner)
@@ -197,7 +197,7 @@ func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, 
 	if status != escrowCampaignAwaitingLaunch || cfg != string(storedWork.Config) || storedHash != configHash {
 		return errEscrowPendingProjection
 	}
-	if strings.TrimSpace(ownerRef) == "" || (!escrowV2PendingOwnerCompatible(ownerRef, owner, selfFunded) && strings.TrimSpace(ownerRef) != owner) {
+	if strings.TrimSpace(ownerRef) == "" || (!escrowV2PendingOwnerCompatible(ownerRef, owner, selfFunded, escrowV2TxWallet(ctx, tx)) && strings.TrimSpace(ownerRef) != owner) {
 		return errEscrowPendingProjection
 	}
 	if campType != work.CampaignType || title != work.Title || target != work.TargetRef || task != work.TaskID {
@@ -244,21 +244,30 @@ func escrowV2AdoptableCampaignStatus(status string) bool {
 	return false
 }
 
-func escrowV2PendingOwnerCompatible(campaignOwner, pendingOwner string, selfFunded bool) bool {
+func escrowV2TxWallet(ctx context.Context, tx *sql.Tx) string {
+	var addr string
+	if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&addr); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(addr)
+}
+
+func escrowV2PendingOwnerCompatible(campaignOwner, pendingOwner string, selfFunded bool, hubWallet string) bool {
 	campaignOwner = strings.TrimSpace(campaignOwner)
 	pendingOwner = strings.TrimSpace(pendingOwner)
+	hubWallet = strings.TrimSpace(hubWallet)
 	if campaignOwner == "" || campaignOwner == pendingOwner {
 		return true
 	}
 	if pendingOwner == OrdersPrepaidNormalizeAddr(pendingOwner) && OrdersPrepaidNormalizeAddr(campaignOwner) == pendingOwner {
 		return true
 	}
-	// Audit/CI labels are not chain debit owners. The pending open is still
-	// bound to the prepaid or wallet debit identity.
+	// Audit/CI labels are not chain debit owners. Only the hub wallet may
+	// adopt those rows on a self-funded open.
 	if !IsValidAddress(campaignOwner) {
-		return true
+		return selfFunded && hubWallet != "" && pendingOwner == hubWallet
 	}
-	// Chain-funded pool-escrow keeps the customer owner_ref while debiting the
-	// hub wallet. Prepaid opens still require the prepaid identity.
-	return selfFunded && IsValidAddress(pendingOwner)
+	// Chain-funded pool-escrow keeps the customer owner_ref while the hub
+	// wallet funds the open. Another customer wallet cannot adopt that row.
+	return selfFunded && hubWallet != "" && pendingOwner == hubWallet && IsValidAddress(campaignOwner)
 }
