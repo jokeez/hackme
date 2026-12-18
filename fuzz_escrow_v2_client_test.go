@@ -414,6 +414,19 @@ func TestHuntLocalRunRefusesV2BeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestEscrowV2LaunchIncompleteFailsClosedOnLookupError(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	if a.escrowV2LaunchIncomplete(context.Background(), "missing-legacy") {
+		t.Fatal("legacy campaign without pending row must stay runnable")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !a.escrowV2LaunchIncomplete(context.Background(), "missing-legacy") {
+		t.Fatal("pending lookup error must keep the launch lock")
+	}
+}
+
 func TestEscrowV2RejectedPendingCancelReleasesCampaign(t *testing.T) {
 	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-v2-client")
 	activateEscrowV2ClientForTest(t)
