@@ -2066,6 +2066,78 @@ func deriveAddressFromPubHex(pubHex string) (string, bool) {
 	return "HMC-" + hex.EncodeToString(sum[:])[:16], true
 }
 
+// payoutAddressForMiner returns the exact payout form this key may lock.
+// Empty hint keeps the historical short address. A long hint is accepted only
+// when it is the full pubkey hash; it is never truncated to the short sibling.
+func payoutAddressForMiner(pubHex, addrHint string) (string, bool) {
+	short, ok := deriveAddressFromPubHex(pubHex)
+	if !ok {
+		return "", false
+	}
+	addrHint = canonicalMinerAddress(addrHint)
+	if addrHint == "" {
+		return short, true
+	}
+	if !chain.PubKeyOwnsAddress(pubHex, addrHint) {
+		return "", false
+	}
+	return addrHint, true
+}
+
+// payoutNonceAddr keeps hybrid replay keys on the short identity of the key.
+// Short and long submits of the same key must share one nonce lane.
+func canonicalMinerAddress(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if len(addr) >= 4 && strings.EqualFold(addr[:4], "HMC-") {
+		return "HMC-" + strings.ToLower(addr[4:])
+	}
+	return addr
+}
+
+func payoutNonceAddr(addr string) string {
+	addr = canonicalMinerAddress(addr)
+	if short := chain.LegacyAddressOfLong(addr); short != "" {
+		return short
+	}
+	return addr
+}
+
+func payoutSubmitMatchesLock(locked, submitted, pubHex string) bool {
+	if locked == "" || submitted == "" {
+		return false
+	}
+	if strings.EqualFold(locked, submitted) {
+		return true
+	}
+	return payoutLockCompatible(pubHex, locked, submitted)
+}
+
+// lockedPayoutDestination keeps settlement on the address already bound to the
+// worker. A same-key sibling form may prove identity, but it must not move the
+// payout onto the other on-chain account.
+func lockedPayoutDestination(locked, memLocked, presented string) string {
+	if locked = strings.TrimSpace(locked); locked != "" {
+		return locked
+	}
+	if memLocked = strings.TrimSpace(memLocked); memLocked != "" {
+		return memLocked
+	}
+	return strings.TrimSpace(presented)
+}
+
+func payoutLockCompatible(pubHex, locked, submitted string) bool {
+	if locked == "" || submitted == "" {
+		return true
+	}
+	if strings.EqualFold(locked, submitted) {
+		return true
+	}
+	// Same key may present the other form. Keep the existing lock; do not
+	// rebind unpaid accruals onto the sibling account.
+	return chain.PubKeyOwnsAddress(pubHex, canonicalMinerAddress(locked)) &&
+		chain.PubKeyOwnsAddress(pubHex, canonicalMinerAddress(submitted))
+}
+
 func payoutAddressLockedReason(locked, submitted string) string {
 	// Client-facing reason stays constant. The locked and submitted addresses
 	// used to be interpolated here, so one claim against a known worker_id
@@ -2091,15 +2163,19 @@ func (m *workManager) checkReleaseMinerIdentity(workerID, pubHex, addrHint strin
 
 // bindClaimPayoutFromPub writes the sticky payout lock after a successful claim/lease.
 func (m *workManager) bindClaimPayoutFromPub(workerID, pubHex string) {
+	m.bindClaimPayout(workerID, pubHex, "")
+}
+
+func (m *workManager) bindClaimPayout(workerID, pubHex, addrHint string) {
 	pubHex = strings.TrimSpace(pubHex)
 	if pubHex == "" {
 		return
 	}
-	derived, ok := deriveAddressFromPubHex(pubHex)
+	addr, ok := payoutAddressForMiner(pubHex, addrHint)
 	if !ok {
 		return
 	}
-	m.notePayoutLock(workerID, derived)
+	m.notePayoutLock(workerID, addr)
 }
 
 // checkMinerIdentity validates pubkey/address against an existing payout lock.
@@ -2128,18 +2204,18 @@ func (m *workManager) checkMinerIdentity(workerID, pubHex, addrHint string, crea
 		return true, ""
 	}
 
-	derived, okAddr := deriveAddressFromPubHex(pubHex)
-	if !okAddr {
+	if _, okAddr := deriveAddressFromPubHex(pubHex); !okAddr {
 		return false, "invalid_pubkey"
 	}
-	if addrHint != "" && !strings.EqualFold(addrHint, derived) {
+	submitted, okAddr := payoutAddressForMiner(pubHex, addrHint)
+	if !okAddr {
 		return false, "pubkey_address_mismatch"
 	}
-	if locked != "" && !strings.EqualFold(locked, derived) {
-		return false, payoutAddressLockedReason(locked, derived)
+	if locked != "" && !payoutLockCompatible(pubHex, locked, submitted) {
+		return false, payoutAddressLockedReason(locked, submitted)
 	}
 	if locked == "" && createLock {
-		m.notePayoutLock(workerID, derived)
+		m.notePayoutLock(workerID, submitted)
 	}
 	return true, ""
 }
@@ -2290,8 +2366,10 @@ func (m *workManager) validateHybridSignature(req submitWorkRequest) (ok bool, r
 	if !okAddr {
 		return false, "invalid_pubkey", ""
 	}
-	if addr != "" && !strings.EqualFold(addr, derivedAddr) {
-		return false, "pubkey_address_mismatch", ""
+	if addr != "" {
+		if _, ok := payoutAddressForMiner(pubHex, addr); !ok {
+			return false, "pubkey_address_mismatch", ""
+		}
 	}
 	sig, err := hex.DecodeString(sigHex)
 	if err != nil || len(sig) != ed25519.SignatureSize {
@@ -2300,6 +2378,10 @@ func (m *workManager) validateHybridSignature(req submitWorkRequest) (ok bool, r
 	pub, _ := hex.DecodeString(pubHex)
 	if !ed25519.Verify(ed25519.PublicKey(pub), canonicalSubmitBytes(req), sig) {
 		return false, "invalid_signature", ""
+	}
+	payoutAddr, okPayout := payoutAddressForMiner(pubHex, addr)
+	if !okPayout {
+		return false, "pubkey_address_mismatch", ""
 	}
 	scope := submitNonceScope(derivedAddr, req.WorkerID)
 	if maxNonce, ok := m.signedSubmitNonceMax[scope]; ok && req.SubmitNonce <= maxNonce {
@@ -2321,7 +2403,7 @@ func (m *workManager) validateHybridSignature(req submitWorkRequest) (ok bool, r
 	if _, exists := m.acceptedSignedPayloads[sigPayload]; exists {
 		return false, "duplicate_signed_payload", ""
 	}
-	return true, "", derivedAddr
+	return true, "", payoutAddr
 }
 
 // blake3BootstrapBatch: cold-start Blake3 lease without credited GH/s.
@@ -2538,10 +2620,13 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 			m.rejectedSubmits++
 			return false, "payout_lock_unavailable", 0, "", false
 		}
-		if locked != "" && !strings.EqualFold(locked, signerAddr) {
+		if locked != "" && !payoutSubmitMatchesLock(locked, signerAddr, req.MinerPubKey) {
 			m.signedRejects++
 			m.rejectedSubmits++
 			return false, payoutAddressLockedReason(locked, signerAddr), 0, "", false
+		}
+		if locked != "" {
+			signerAddr = locked
 		}
 	}
 	if rec.ExpiresAt < now {
@@ -4238,7 +4323,7 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 			})
 			return
 		}
-		wm.bindClaimPayoutFromPub(workerID, req.MinerPubKey)
+		wm.bindClaimPayout(workerID, req.MinerPubKey, req.MinerAddress)
 		// After payout bind, stamp lease with bound miner_address for Blake3 v3.
 		boundMiner := ""
 		wm.mu.Lock()

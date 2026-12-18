@@ -206,9 +206,17 @@ func LoadHybridKey() (ed25519.PrivateKey, string, string, bool, error) {
 	priv := ed25519.NewKeyFromSeed(seed)
 	pub := priv.Public().(ed25519.PublicKey)
 	sum := sha256.Sum256(pub)
-	addr := "HMC-" + hex.EncodeToString(sum[:])[:16]
-	if PayoutIsTreasury(addr) {
-		return nil, "", "", false, fmt.Errorf("payout address %s is treasury/dev-fee — generate a dedicated worker key (minersign -gen-seed)", addr)
+	short := "HMC-" + hex.EncodeToString(sum[:])[:16]
+	long := "HMC-" + hex.EncodeToString(sum[:])
+	addr := short
+	// Default stays short so a worker can roll out before the coordinator.
+	// HACKME_MINER_ADDRESS_FORM=long presents the full pubkey hash; the coordinator
+	// must accept that exact form and must not truncate it back to short.
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("HACKME_MINER_ADDRESS_FORM")), "long") {
+		addr = long
+	}
+	if PayoutIsTreasury(short) {
+		return nil, "", "", false, fmt.Errorf("payout address %s is treasury/dev-fee — generate a dedicated worker key (minersign -gen-seed)", short)
 	}
 	return priv, hex.EncodeToString(pub), addr, true, nil
 }

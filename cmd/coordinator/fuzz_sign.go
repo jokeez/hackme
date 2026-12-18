@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+
+	"hackme/internal/chain"
 )
 
 type fuzzSubmitAuth struct {
@@ -16,12 +18,28 @@ type fuzzSubmitAuth struct {
 	SubmitNonce  uint64
 }
 
+func validMinerPayoutAddress(addr string) bool {
+	return chain.IsValidAddress(canonicalMinerAddress(addr))
+}
+
+func fuzzPayoutAndNonce(pubHex, addr string) (payout, nonceAddr string, ok bool) {
+	nonceAddr, ok = deriveAddressFromPubHex(pubHex)
+	if !ok {
+		return "", "", false
+	}
+	payout, ok = payoutAddressForMiner(pubHex, addr)
+	if !ok {
+		return "", "", false
+	}
+	return payout, nonceAddr, true
+}
+
 // validateFuzzHybridSignature binds miner_address to ed25519 proof-of-possession (same model as PoH submit).
 // Any non-empty miner_address for escrow payout requires hybrid PoP (B4 fail-closed).
 // M1: signature checks only — nonce is committed via commitFuzzHybridNonce after work accept.
 func (m *workManager) validateFuzzHybridSignature(auth fuzzSubmitAuth, body []byte) (ok bool, reason string, payoutAddr string) {
 	addr := strings.TrimSpace(auth.MinerAddress)
-	if addr != "" && (!strings.HasPrefix(addr, "HMC-") || len(addr) != 20) {
+	if addr != "" && !validMinerPayoutAddress(addr) {
 		return false, "invalid_miner_address", ""
 	}
 	if m == nil || !m.hybridSignerEnabled {
@@ -50,11 +68,11 @@ func (m *workManager) validateFuzzHybridSignature(auth fuzzSubmitAuth, body []by
 	if alg != "ed25519" {
 		return false, "unsupported_sig_alg", ""
 	}
-	derived, okAddr := deriveAddressFromPubHex(pubHex)
+	payout, nonceAddr, okAddr := fuzzPayoutAndNonce(pubHex, addr)
 	if !okAddr {
-		return false, "invalid_pubkey", ""
-	}
-	if addr != "" && !strings.EqualFold(addr, derived) {
+		if _, validPub := deriveAddressFromPubHex(pubHex); !validPub {
+			return false, "invalid_pubkey", ""
+		}
 		return false, "pubkey_address_mismatch", ""
 	}
 	sig, err := hex.DecodeString(sigHex)
@@ -68,15 +86,15 @@ func (m *workManager) validateFuzzHybridSignature(auth fuzzSubmitAuth, body []by
 	// Same mutex as PoH submit — concurrent map reads without it panic under load.
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if maxNonce, ok := m.signedSubmitNonceMax[derived]; ok && auth.SubmitNonce <= maxNonce {
+	if maxNonce, ok := m.signedSubmitNonceMax[nonceAddr]; ok && auth.SubmitNonce <= maxNonce {
 		return false, "replay", ""
 	}
-	nonceKey := derived + ":fuzz:" + strconv.FormatUint(auth.SubmitNonce, 10)
+	nonceKey := nonceAddr + ":fuzz:" + strconv.FormatUint(auth.SubmitNonce, 10)
 	if _, exists := m.acceptedSubmitNonces[nonceKey]; exists {
 		return false, "replay", ""
 	}
 	// Validate-only: do not burn nonce / update max until commitFuzzHybridNonce after Submit OK.
-	return true, "", derived
+	return true, "", payout
 }
 
 // commitFuzzHybridNonce records a fuzz submit nonce after the work item was accepted.
@@ -84,6 +102,7 @@ func (m *workManager) commitFuzzHybridNonce(derived string, submitNonce uint64) 
 	if m == nil || derived == "" || submitNonce == 0 {
 		return
 	}
+	derived = payoutNonceAddr(derived)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.acceptedSubmitNonces == nil {
@@ -110,7 +129,7 @@ func (m *workManager) commitFuzzHybridNonce(derived string, submitNonce uint64) 
 // Nonce lane is separate from submit (:fuzz-rel:) so release/submit nonces never collide.
 func (m *workManager) validateFuzzReleaseSignature(auth fuzzSubmitAuth, body []byte) (ok bool, reason string, payoutAddr string) {
 	addr := strings.TrimSpace(auth.MinerAddress)
-	if addr != "" && (!strings.HasPrefix(addr, "HMC-") || len(addr) != 20) {
+	if addr != "" && !validMinerPayoutAddress(addr) {
 		return false, "invalid_miner_address", ""
 	}
 	if m == nil || !m.hybridSignerEnabled {
@@ -138,11 +157,11 @@ func (m *workManager) validateFuzzReleaseSignature(auth fuzzSubmitAuth, body []b
 	if alg != "ed25519" {
 		return false, "unsupported_sig_alg", ""
 	}
-	derived, okAddr := deriveAddressFromPubHex(pubHex)
+	payout, nonceAddr, okAddr := fuzzPayoutAndNonce(pubHex, addr)
 	if !okAddr {
-		return false, "invalid_pubkey", ""
-	}
-	if addr != "" && !strings.EqualFold(addr, derived) {
+		if _, validPub := deriveAddressFromPubHex(pubHex); !validPub {
+			return false, "invalid_pubkey", ""
+		}
 		return false, "pubkey_address_mismatch", ""
 	}
 	sig, err := hex.DecodeString(sigHex)
@@ -155,11 +174,11 @@ func (m *workManager) validateFuzzReleaseSignature(auth fuzzSubmitAuth, body []b
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	nonceKey := derived + ":fuzz-rel:" + strconv.FormatUint(auth.SubmitNonce, 10)
+	nonceKey := nonceAddr + ":fuzz-rel:" + strconv.FormatUint(auth.SubmitNonce, 10)
 	if _, exists := m.acceptedSubmitNonces[nonceKey]; exists {
 		return false, "replay", ""
 	}
-	return true, "", derived
+	return true, "", payout
 }
 
 // commitFuzzReleaseNonce burns a release PoP nonce after a successful lease release.
@@ -167,6 +186,7 @@ func (m *workManager) commitFuzzReleaseNonce(derived string, releaseNonce uint64
 	if m == nil || derived == "" || releaseNonce == 0 {
 		return
 	}
+	derived = payoutNonceAddr(derived)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.acceptedSubmitNonces == nil {
