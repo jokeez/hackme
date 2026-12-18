@@ -184,10 +184,11 @@ empty values. `DecodeCanonical` accepts only that exact byte representation.
 `Fingerprint` is SHA-256 of `fuzz_escrow_open_v2`, a unit separator, and the
 canonical body. Fingerprinting alone does not reserve funds or prove inclusion.
 
-Live hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`.
-While the next block is below 645000 the dispatcher still returns `unknown_kind`,
-and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. The switch
-starts when tip is 644999, because admission and creates check the next block.
+Live hub and witness set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`.
+The live tip is already past that height, so the next block is v2-active.
+New Dig/Hunt/security-audit creates refuse the legacy prebook. The first live
+local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187 and replayed on the witness.
+Two older hunts remain on legacy escrow until they become idle.
 This is not a claim that escrow v2 is complete.
 
 When the next block is at/above both 645000 and the economy-in-block height,
@@ -201,7 +202,7 @@ Operator HTTP, default-off in code and enabled on the live hub:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/fuzz/escrow/v2/pending` | Admit and queue a canonical v2 open. Returns 503 `escrow_v2_inactive` until the next block reaches the activation height. Body is `{ "body": <canonical v2 body>, "work": { "campaign_type", "title", "target_ref", "task_id", "config" } }`. Requires the orders publish token, `X-Hackme-Orders-Owner-Ref`, and a nonce owner proof bound to method, path, and body fingerprint (`X-Hackme-Orders-Owner-PubKey`, `X-Hackme-Orders-Owner-Sig`, `X-Hackme-Orders-Owner-Ts`, `X-Hackme-Orders-Owner-Nonce`). |
+| POST | `/api/fuzz/escrow/v2/pending` | Admit and queue a canonical v2 open. Returns 503 `escrow_v2_inactive` while the next block is below the activation height. Live hub is already past 645000. Body is `{ "body": <canonical v2 body>, "work": { "campaign_type", "title", "target_ref", "task_id", "config" } }`. Requires the orders publish token, `X-Hackme-Orders-Owner-Ref`, and a nonce owner proof bound to method, path, and body fingerprint (`X-Hackme-Orders-Owner-PubKey`, `X-Hackme-Orders-Owner-Sig`, `X-Hackme-Orders-Owner-Ts`, `X-Hackme-Orders-Owner-Nonce`). |
 | GET | `/api/fuzz/escrow/v2/pending/{operation_id}` | Local pending status. Never a spendable escrow. Requires the publish token, owner ref, and a fresh owner proof bound to method and path. |
 | POST | `/api/fuzz/escrow/v2/pending/{operation_id}/cancel` | Cancel an unqueued or queued open. Selected bodies stay locked. Same publish-token and owner-proof headers as status. |
 | GET | `/api/fuzz/escrow/v2/legacy-inventory` | Admin read-only list of still-open legacy escrow rows. Requires the admin token. |

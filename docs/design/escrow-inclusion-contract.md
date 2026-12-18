@@ -1,6 +1,6 @@
 # Forward escrow inclusion contract — implementation boundary
 
-Status: **gated wiring present**. Production hub and witness run the same binary with `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`; while the next block is below that height the live dispatcher still returns `unknown_kind`. The switch starts at tip 644999. HTTP and dispatch stay default-off in code and are operator env flags; the live hub currently has both enabled. Dispatch retries are bound to one coordinator key, admission stays closed until dispatch is enabled, and pool register after inclusion claims the customer SKU price. See the [increment status and limitations](escrow-reservation-migration.md).
+Status: **activation height passed**. Production hub and witness run the same binary with `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`. The live tip is already past 645000, so the dispatcher accepts `fuzz_escrow_open_v2`. HTTP and dispatch stay default-off in code and are operator env flags; the live hub has both enabled. The first live local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187, registered on the coordinator only after launch, and replayed on the witness. Two older hunts remain on legacy escrow. This is not a claim that escrow v2 is complete. See the [increment status and limitations](escrow-reservation-migration.md).
 
 ## Do not reuse historical v1 semantics
 

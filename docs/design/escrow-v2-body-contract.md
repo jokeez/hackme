@@ -2,7 +2,7 @@
 
 Status: **serialization contract used by the gated v2 path**. Production activation is an operator env value on hub and witness, not a body-contract field.
 
-Implementation: `api/escrowv2`. The chain kernel uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. The gated producer registers this kind only at or above the operator activation height; HTTP stays default-off until an operator env flag enables it. Live hub and witness currently set that height to `645000`, and the live hub has the HTTP flag enabled. Admit stays inactive until the next block reaches 645000.
+Implementation: `api/escrowv2`. The chain kernel uses this exact body and canonical encoder. Local reservation validates the same public terms, with an additional custody check. No legacy timestamp/wallet fields enter the public body or receipt fingerprint. The gated producer registers this kind only at or above the operator activation height; HTTP stays default-off until an operator env flag enables it. Live hub and witness set that height to `645000`, the live tip is already past it, and the live hub has the HTTP flag enabled. Admit is active for the next block.
 
 ## Wire identity
 
@@ -45,7 +45,7 @@ Neither `ValidateTerms` nor `Fingerprint` checks canonical funding, signatures, 
 
 Existing v1 clients and endpoints do not change while the next block is below `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`. After that height, Dig/Hunt creates emit a pending reservation and never treat a successful local serialization as a spendable escrow response. Supporting this package is not capability negotiation and does not enable any enforcement toggle.
 
-While the next block is below `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`, the block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks the unset default. The gated producer/import path may apply the kind only at/above the configured height. Live hub and witness currently set that operator env to `645000`. HMS rules, historical correction and header hash stay unchanged. The height is an operator env value, not a body-contract field.
+While the next block is below `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT`, the block dispatcher must still return `unknown_kind` for this kind and commit no effects. A regression test locks the unset default. The gated producer/import path may apply the kind only at/above the configured height. Live hub and witness set that operator env to `645000`, and the live tip is already past it. HMS rules, historical correction and header hash stay unchanged. The height is an operator env value, not a body-contract field.
 
 ## Binding increment
 
