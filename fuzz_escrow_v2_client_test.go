@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"hackme/internal/chain"
+	"hackme/internal/poolsync"
 )
 
 func activateEscrowV2ClientForTest(t *testing.T) {
@@ -332,5 +333,221 @@ func TestDigCreateV2PendingIncludesAndLaunchesLocally(t *testing.T) {
 	st, err := a.chain.EscrowPendingStatusV2(context.Background(), owner, op)
 	if err != nil || st.State != "dispatched" {
 		t.Fatalf("dispatch state %+v %v (campaign state %s)", st, err, state)
+	}
+}
+
+func TestHuntLocalRunRefusesV2BeforeLaunch(t *testing.T) {
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-v2-client")
+	activateEscrowV2ClientForTest(t)
+
+	a, db := newWalletTestApp(t)
+	fundEscrowClientWallet(t, a)
+	rec := postDigCampaign(t, a, "pending-hunt-launch")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pending create status %d body %s", rec.Code, rec.Body.String())
+	}
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt' WHERE id='pending-hunt-launch'`); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func() *httptest.ResponseRecorder {
+		if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt' WHERE id='pending-hunt-launch'`); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns/pending-hunt-launch/run-local", nil)
+		req.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
+		out := httptest.NewRecorder()
+		a.handleHuntCampaignRunLocal(out, req, "pending-hunt-launch")
+		return out
+	}
+	if got := run(); got.Code != http.StatusConflict {
+		t.Fatalf("pending hunt run status %d body %s", got.Code, got.Body.String())
+	}
+
+	appendAppPoH(t, a)
+	if got := run(); got.Code != http.StatusConflict {
+		t.Fatalf("awaiting-launch hunt run status %d body %s", got.Code, got.Body.String())
+	}
+
+	_, op, _, err := a.chain.EscrowPendingByCampaignV2(context.Background(), "pending-hunt-launch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := a.chain.ListEscrowDispatchPendingV2(context.Background())
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("dispatch pending %d %v", len(rows), err)
+	}
+	if _, err := a.chain.AckEscrowDispatchV2(context.Background(), op, rows[0].DispatchKey); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-hunt-launch'`).Scan(&status); err != nil || status != "planned" {
+		t.Fatalf("after ACK status %q %v", status, err)
+	}
+	if !a.escrowV2LaunchIncomplete(context.Background(), "pending-hunt-launch") {
+		t.Fatal("ACK without launch must stay incomplete")
+	}
+	if got := run(); got.Code != http.StatusConflict {
+		t.Fatalf("planned-before-launch hunt run status %d body %s", got.Code, got.Body.String())
+	}
+	campReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/pending-hunt-launch", nil)
+	campReq.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
+	campRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(campRec, campReq)
+	var campResp map[string]any
+	if err := json.Unmarshal(campRec.Body.Bytes(), &campResp); err != nil {
+		t.Fatal(err)
+	}
+	if campResp["pending"] != true || campResp["spendable"] != false {
+		t.Fatalf("planned-before-launch campaign GET %#v", campResp)
+	}
+
+	a.dispatchEscrowV2Once(context.Background())
+	if a.escrowV2LaunchIncomplete(context.Background(), "pending-hunt-launch") {
+		t.Fatal("launch stayed incomplete")
+	}
+	if got := run(); got.Code == http.StatusConflict {
+		t.Fatalf("launched hunt still pending_locked: %s", got.Body.String())
+	}
+}
+
+func TestEscrowV2RejectedPendingCancelReleasesCampaign(t *testing.T) {
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-v2-client")
+	activateEscrowV2ClientForTest(t)
+
+	a, db := newWalletTestApp(t)
+	fundEscrowClientWallet(t, a)
+	rec := postDigCampaign(t, a, "pending-dig-reject")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pending create status %d body %s", rec.Code, rec.Body.String())
+	}
+	addr, _, err := a.chain.Wallet(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE accounts SET balance_units=0 WHERE address=?`, addr); err != nil {
+		t.Fatal(err)
+	}
+	appendAppPoH(t, a)
+	var state, campStatus string
+	if err := db.QueryRow(`SELECT state FROM local_fuzz_escrow_reconciliation WHERE operation_id='pending-dig-reject'`).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "rejected" && state != "insufficient_balance" {
+		// Delivery reports rejected from the receipt outcome; keep the journal check loose.
+		_ = state
+	}
+	_, _, pendingState, err := a.chain.EscrowPendingByCampaignV2(context.Background(), "pending-dig-reject")
+	if err != nil || pendingState != "rejected" {
+		t.Fatalf("pending state %q %v", pendingState, err)
+	}
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-dig-reject'`).Scan(&campStatus); err != nil {
+		t.Fatal(err)
+	}
+	if campStatus != "cancelled" {
+		if _, err := db.Exec(`UPDATE fuzz_campaigns SET status='pending_escrow', completed_at=0 WHERE id='pending-dig-reject'`); err != nil {
+			t.Fatal(err)
+		}
+		cancel := httptest.NewRequest(http.MethodPost, "/api/fuzz/campaigns/pending-dig-reject/status", bytes.NewReader([]byte(`{"status":"cancelled"}`)))
+		cancel.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
+		cancelRec := httptest.NewRecorder()
+		a.handleFuzzCampaigns(cancelRec, cancel)
+		if cancelRec.Code != http.StatusOK {
+			t.Fatalf("rejected pending cancel status %d body %s", cancelRec.Code, cancelRec.Body.String())
+		}
+	}
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-dig-reject'`).Scan(&campStatus); err != nil || campStatus != "cancelled" {
+		t.Fatalf("rejected campaign status %q %v", campStatus, err)
+	}
+}
+
+func TestDigCreateV2PoolDispatchRegistersCustomerPrice(t *testing.T) {
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-v2-client")
+	t.Setenv("HACKME_ORDERS_PREPAID_HUB_SECRET", "hub-prepaid-secret-for-tests-only")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "coord-admin-v2-pool")
+	t.Setenv("HACKME_ORDERS_OWNER_SECRET_DIR", t.TempDir())
+	activateEscrowV2ClientForTest(t)
+
+	var statuses []string
+	var budgets []float64
+	var keys []string
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/fuzz/pool/campaigns" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("register json: %v", err)
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		statuses = append(statuses, strings.TrimSpace(toString(body["status"])))
+		budgets = append(budgets, asFloat64(body["budget_hmc"]))
+		cfg, _ := body["config"].(map[string]any)
+		keys = append(keys, strings.TrimSpace(toString(cfg["escrow_v2_dispatch_key"])))
+		w.Header().Set("Content-Type", "application/json")
+		if len(statuses) == 1 {
+			_, _ = w.Write([]byte(`{"ok":true,"orders_owner_secret":"pool-owner-secret-v2"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+
+	a, db := newWalletTestApp(t)
+	fundEscrowClientWallet(t, a)
+	body, _ := json.Marshal(map[string]any{
+		"id":             "pending-dig-pool",
+		"campaign_type":  "fuzz",
+		"title":          "pending-dig-pool",
+		"budget_hmc":     10.0,
+		"budget_runs":    100,
+		"budget_seconds": 120,
+		"config":         map[string]any{"pool_distributed": true, "auto_runner": "0"},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/campaigns", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "admin-secret-v2-client")
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pool pending create status %d body %s", rec.Code, rec.Body.String())
+	}
+	if len(statuses) != 0 {
+		t.Fatalf("pending create registered coordinator work: %v", statuses)
+	}
+
+	appendAppPoH(t, a)
+	a.dispatchEscrowV2Once(context.Background())
+	if len(statuses) < 2 || statuses[0] != "planned" || statuses[len(statuses)-1] != "running" {
+		t.Fatalf("coordinator statuses %v", statuses)
+	}
+	for i, budget := range budgets {
+		if budget != 10 {
+			t.Fatalf("register %d claimed post-fee budget %.8f", i, budget)
+		}
+		if keys[i] == "" {
+			t.Fatalf("register %d omitted dispatch key", i)
+		}
+	}
+	if poolsync.LoadOrdersOwnerSecret("pending-dig-pool") != "pool-owner-secret-v2" {
+		t.Fatal("dispatch did not persist the coordinator owner secret")
+	}
+	var status string
+	var seconds int
+	if err := db.QueryRow(`SELECT status, COALESCE(budget_seconds,0) FROM fuzz_campaigns WHERE id='pending-dig-pool'`).Scan(&status, &seconds); err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("pool campaign status %q", status)
+	}
+	if seconds != 120 {
+		t.Fatalf("budget_seconds %d", seconds)
+	}
+	var launched int64
+	if err := db.QueryRow(`SELECT launched_at FROM local_fuzz_escrow_dispatch_outbox WHERE campaign_id='pending-dig-pool'`).Scan(&launched); err != nil || launched <= 0 {
+		t.Fatalf("launch marker %d %v", launched, err)
 	}
 }

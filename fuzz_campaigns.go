@@ -1031,9 +1031,9 @@ func (a *app) handleFuzzCampaignGet(w http.ResponseWriter, r *http.Request, camp
 	resp := map[string]any{"ok": true, "campaign": c}
 	a.attachPoolRegisterFields(resp, c)
 	st := strings.ToLower(strings.TrimSpace(c.Status))
-	if st == escrowV2CampaignPending || st == "awaiting_launch" || st == "planned" {
+	if st == escrowV2CampaignPending || st == "awaiting_launch" || st == "planned" || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
 		if a.chain != nil {
-			if _, op, state, perr := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID); perr == nil && state != "dispatched" {
+			if _, op, state, perr := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID); perr == nil && (state != "dispatched" || a.escrowV2LaunchIncomplete(r.Context(), campaignID)) {
 				resp["pending"] = true
 				resp["spendable"] = false
 				resp["escrow"] = nil
@@ -1043,7 +1043,7 @@ func (a *app) handleFuzzCampaignGet(w http.ResponseWriter, r *http.Request, camp
 				return
 			}
 		}
-		if st == escrowV2CampaignPending {
+		if st == escrowV2CampaignPending || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
 			resp["pending"] = true
 			resp["spendable"] = false
 			resp["escrow"] = nil
@@ -1096,18 +1096,26 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		writeAPIError(w, http.StatusBadRequest, "invalid_status", "status must be planned|running|paused|completed|cancelled", nil)
 		return
 	}
-	if c, err := a.getFuzzCampaign(r.Context(), campaignID); err == nil && strings.EqualFold(strings.TrimSpace(c.Status), escrowV2CampaignPending) {
-		if status != "cancelled" {
-			writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot change status before inclusion", nil)
+	if c, err := a.getFuzzCampaign(r.Context(), campaignID); err == nil {
+		cur := strings.ToLower(strings.TrimSpace(c.Status))
+		if cur == escrowV2CampaignPending || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
+			if status != "cancelled" {
+				writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot change status before launch", nil)
+				return
+			}
+			if cur == escrowV2CampaignPending {
+				cancelled, cerr := a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID)
+				if !cancelled || cerr != nil {
+					writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
+					return
+				}
+			} else if err := a.cancelEscrowV2BeforeLaunch(r.Context(), campaignID); err != nil {
+				writeAPIError(w, http.StatusConflict, "escrow_close_pending", err.Error(), nil)
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "campaign_id": campaignID, "status": "cancelled", "pending": false, "spendable": false, "escrow": nil})
 			return
 		}
-		cancelled, cerr := a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID)
-		if !cancelled || cerr != nil {
-			writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
-			return
-		}
-		writeJSON(w, map[string]any{"ok": true, "campaign_id": campaignID, "status": "cancelled", "pending": false, "spendable": false, "escrow": nil})
-		return
 	}
 	// Hub-authoritative campaigns: never flip local status unless hub cancel/finalize succeeds.
 	// Treat pool_distributed + HACKME_ORDERS_HUB_URL like hub_pool (mirrors may omit the flag).

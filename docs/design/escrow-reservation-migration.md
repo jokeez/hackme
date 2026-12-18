@@ -1,10 +1,12 @@
-# Escrow reservation migration — inert increments 1–2
+# Escrow reservation migration
 
-Status: **inert foundation, not a fix of production escrow admission**.
+Status: **gated wiring present**. Hub and witness currently set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=650000`. Below that height the live dispatcher still returns `unknown_kind`, and Dig/Hunt/security-audit creates stay on legacy `OpenFuzzEscrow`. This is not a claim that escrow v2 is complete.
+
+The sections below keep the original increment history. Later gated sections describe the producer, HTTP, dispatch and live operator height.
 
 ## Purpose
 
-Current `OpenFuzzEscrow` still prebooks canonical state before its open appears in a committed block. This increment does not change that legacy path. It introduces private local-reservation primitives, with no HTTP, coordinator, block-applier or production call sites. Do not activate or deploy these primitives as a completed migration.
+Current `OpenFuzzEscrow` still prebooks canonical state before its open appears in a committed block while the next block is below the configured v2 height. Increment 1 introduced private local-reservation primitives. Those primitives later became the pending path used after activation; they are not a completed production migration by themselves.
 
 `reserveFuzzEscrowIntent` validates a fixed-unit open body and writes immutable local intent/reservation rows in one SQLite write transaction. It reserves:
 
@@ -383,9 +385,11 @@ reverse those rows. Admin GET of that plan stays available while v2 client
 HTTP is off. A completed or cancelled campaign whose escrow is still open
 retries the unpaid-remainder close on a later finalize/cancel.
 
-This is not production activation. Hub and witness must run the same binary
-before any height is agreed. After a new-version block exists, a binary that
-cannot replay it is not a safe rollback.
+Hub and witness already run the gated binary with operator height `650000`.
+HTTP and dispatch are enabled on the hub below that height; admit still returns
+`escrow_v2_inactive` until the next block reaches it. After the first v2 block,
+a binary that cannot replay it is not a safe rollback. Escrow v2 is not complete
+until that first block is produced and replayed.
 
 ## Activation gates outside the escrow kind itself
 
@@ -410,9 +414,11 @@ kind in production:
   campaign after reservations are released. SUP audit discount verifies the
   owner-signed burn at create, stores it on the pending config, and submits
   `service_burn_v1` only after the v2 open is included. Hunt local run refuses
-  `pending_escrow` and `awaiting_launch`. Escrow GET returns the live open row
+  `pending_escrow` and `awaiting_launch`, and also while a v2 dispatch is
+  acknowledged but not yet launched. Autorunners skip that same launch-incomplete
+  window. Escrow GET returns the live open row
   after inclusion so the coordinator probe can settle; campaign GET stays
-  pending and not spendable until dispatch ACK. CLI/action clients keep the
+  pending and not spendable until dispatch launch. CLI/action clients keep the
   campaign id and report token from a pending create and treat the response as
   not spendable. HTTP admit checks the live order-fee schedule, strips unsigned
   hub-only work keys, and collapses a long prepaid Owner-Ref to the short

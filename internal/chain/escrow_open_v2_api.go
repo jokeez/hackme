@@ -128,6 +128,28 @@ func (s *Service) ListEscrowDispatchLaunchV2(ctx context.Context) ([]EscrowDispa
 	return s.listEscrowDispatchOutboxV2(ctx, `d.status='acked' AND d.launched_at=0`)
 }
 
+// EscrowDispatchLaunchedV2 reports whether an acknowledged dispatch has been
+// marked started. Missing rows are not launched.
+func (s *Service) EscrowDispatchLaunchedV2(ctx context.Context, operationID string) (bool, error) {
+	ready, err := s.escrowLocalTablesReady(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !ready {
+		return false, nil
+	}
+	var launched int64
+	var status string
+	err = s.db.QueryRowContext(ctx, `SELECT status, launched_at FROM local_fuzz_escrow_dispatch_outbox WHERE operation_id=?`, strings.TrimSpace(operationID)).Scan(&status, &launched)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return status == "acked" && launched > 0, nil
+}
+
 // MarkEscrowDispatchLaunchedV2 records that the coordinator campaign is running.
 func (s *Service) MarkEscrowDispatchLaunchedV2(ctx context.Context, operationID string) error {
 	ready, err := s.escrowLocalTablesReady(ctx)

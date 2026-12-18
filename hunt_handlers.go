@@ -276,7 +276,7 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 				a.syncCorpusNamespaceToCoordinator(r.Context(), cfgMap)
 			}
 		}
-		if a.finishEscrowV2ClientOpen(w, r, id, hubOwner, budgetHMC, shards, fuzzescrow.EscrowSplit5050, chain.FeeAssetHMC, "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
+		if a.finishEscrowV2ClientOpen(w, r, id, hubOwner, budgetHMC, shards, fuzzescrow.EscrowSplit5050, huntEscrowV2FeeAsset(cfgMap), "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
 			return
 		}
 		escrow, err = a.chain.OpenFuzzEscrowForOwner(r.Context(), id, hubOwner, budgetHMC, shards, fuzzescrow.EscrowSplit5050, chain.FeeAssetHMC)
@@ -308,7 +308,7 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 				a.syncCorpusNamespaceToCoordinator(r.Context(), cfgMap)
 			}
 		}
-		if a.finishEscrowV2ClientOpen(w, r, id, "", budgetHMC, shards, fuzzescrow.EscrowSplit5050, chain.FeeAssetHMC, "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
+		if a.finishEscrowV2ClientOpen(w, r, id, "", budgetHMC, shards, fuzzescrow.EscrowSplit5050, huntEscrowV2FeeAsset(cfgMap), "hunt", title, toString(cfgMap["upstream_target_id"]), "", reportToken, reportTokenHashHex, cfgMap) {
 			return
 		}
 		escrow, err = a.chain.OpenFuzzEscrowWithFee(r.Context(), id, budgetHMC, shards, fuzzescrow.EscrowSplit5050, toString(cfgMap["fee_asset"]))
@@ -435,7 +435,7 @@ func (a *app) handleHuntCampaignRunLocal(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	st := strings.ToLower(strings.TrimSpace(c.Status))
-	if st == escrowV2CampaignPending || st == "awaiting_launch" {
+	if st == escrowV2CampaignPending || st == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
 		writeAPIError(w, http.StatusConflict, "pending_locked", "hunt cannot run before the v2 escrow is included and launched", nil)
 		return
 	}

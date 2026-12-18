@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -161,6 +162,48 @@ func writeEscrowV2ClientPending(w http.ResponseWriter, st chain.EscrowPendingSta
 	writeJSON(w, resp)
 }
 
+func huntEscrowV2FeeAsset(cfg map[string]any) string {
+	if cfg != nil {
+		if asset := strings.TrimSpace(toString(cfg["fee_asset"])); asset != "" {
+			return asset
+		}
+	}
+	return chain.FeeAssetHMC
+}
+
+// escrowV2LaunchIncomplete is true while a v2 open exists and dispatch has not
+// marked the campaign started. Legacy campaigns have no pending row and stay false.
+func (a *app) escrowV2LaunchIncomplete(ctx context.Context, campaignID string) bool {
+	if a == nil || a.chain == nil {
+		return false
+	}
+	_, op, state, err := a.chain.EscrowPendingByCampaignV2(ctx, campaignID)
+	if err != nil {
+		return false
+	}
+	switch state {
+	case "cancelled", "rejected", "omitted":
+		return false
+	case "dispatched":
+		launched, lerr := a.chain.EscrowDispatchLaunchedV2(ctx, op)
+		return lerr != nil || !launched
+	default:
+		return true
+	}
+}
+
+func (a *app) escrowV2CampaignTerminal(ctx context.Context, campaignID string) bool {
+	if a == nil || a.db == nil {
+		return false
+	}
+	var status string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&status); err != nil {
+		return false
+	}
+	status = strings.ToLower(strings.TrimSpace(status))
+	return status == "cancelled" || status == "completed"
+}
+
 func (a *app) cancelEscrowV2PendingIfPresent(ctx context.Context, campaignID string) (bool, error) {
 	if a == nil || a.chain == nil {
 		return false, nil
@@ -169,16 +212,51 @@ func (a *app) cancelEscrowV2PendingIfPresent(ctx context.Context, campaignID str
 	if err != nil {
 		return false, nil
 	}
-	if state != "unqueued" && state != "queued" {
+	switch state {
+	case "unqueued", "queued":
+		if err := a.chain.CancelEscrowPendingByCampaignV2(ctx, campaignID); err != nil {
+			return true, err
+		}
+	case "rejected", "omitted", "cancelled":
+		_ = a.chain.RecoverEscrowOpenV2(ctx)
+		if a.chain != nil {
+			_ = a.chain.ReleaseEscrowSUPDiscount(ctx, campaignID)
+		}
+	default:
 		return true, fmt.Errorf("pending escrow is %s", state)
 	}
-	if err := a.chain.CancelEscrowPendingByCampaignV2(ctx, campaignID); err != nil {
-		return true, err
-	}
 	if a.db != nil {
-		_, _ = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`, time.Now().Unix(), campaignID, escrowV2CampaignPending)
+		_, _ = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status IN (?, 'awaiting_launch', 'planned')`, time.Now().Unix(), campaignID, escrowV2CampaignPending)
 	}
 	return true, nil
+}
+
+func (a *app) cancelEscrowV2BeforeLaunch(ctx context.Context, campaignID string) error {
+	if a.escrowV2CampaignTerminal(ctx, campaignID) {
+		a.tryCloseFuzzEscrowForStatus(ctx, campaignID, "cancelled")
+		return nil
+	}
+	if poolSyncCoordinatorConfigured() {
+		_ = a.pushCoordinatorCampaignStatus(ctx, campaignID, "cancelled")
+	}
+	a.tryCloseFuzzEscrowForStatus(ctx, campaignID, "cancelled")
+	if a.chain != nil {
+		row, err := a.chain.GetFuzzEscrow(ctx, campaignID)
+		if err != nil && !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
+			return err
+		}
+		if err == nil && row != nil && strings.EqualFold(strings.TrimSpace(row.Status), "open") {
+			queued, qerr := a.chain.FuzzEscrowCloseQueued(ctx, campaignID)
+			if qerr != nil || !queued {
+				return fmt.Errorf("escrow still open after cancel")
+			}
+		}
+	}
+	if a.db != nil {
+		_, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status IN (?, 'awaiting_launch', 'planned')`, time.Now().Unix(), campaignID, escrowV2CampaignPending)
+		return err
+	}
+	return nil
 }
 
 func escrowV2ReportTokenHash(cfg map[string]any) string {

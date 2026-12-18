@@ -60,6 +60,10 @@ func (a *app) dispatchEscrowV2Once(ctx context.Context) {
 }
 
 func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
+	if a.escrowV2CampaignTerminal(ctx, row.CampaignID) {
+		a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, "cancelled")
+		return nil
+	}
 	escrow, work, cfg, err := a.escrowV2DispatchPayload(ctx, row)
 	if err != nil {
 		return err
@@ -95,6 +99,10 @@ func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchP
 }
 
 func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
+	if a.escrowV2CampaignTerminal(ctx, row.CampaignID) {
+		a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, "cancelled")
+		return a.chain.MarkEscrowDispatchLaunchedV2(ctx, row.OperationID)
+	}
 	escrow, work, cfg, err := a.escrowV2DispatchPayload(ctx, row)
 	if err != nil {
 		return err
@@ -116,7 +124,8 @@ func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPen
 		if err := a.ensureEscrowV2OwnerSecret(ctx, row.CampaignID, ownerRef, work.CampaignType, escrow.BudgetRuns, claim, regCfg, res); err != nil {
 			return err
 		}
-	} else if a.db != nil {
+	}
+	if a.db != nil {
 		now := time.Now().Unix()
 		if _, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='running', started_at=CASE WHEN started_at=0 THEN ? ELSE started_at END WHERE id=? AND status IN (?, 'awaiting_launch', 'planned')`, now, row.CampaignID, escrowV2CampaignPending); err != nil {
 			return err

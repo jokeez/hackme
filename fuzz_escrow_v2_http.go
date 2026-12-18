@@ -183,17 +183,31 @@ func (a *app) handleFuzzEscrowV2PendingOp(w http.ResponseWriter, r *http.Request
 		}
 		writeEscrowV2PendingStatus(w, st)
 	case action == "cancel" && r.Method == http.MethodPost:
-		if err := a.chain.CancelEscrowPendingV2(r.Context(), owner, op); err != nil {
-			writeEscrowV2PendingError(w, err)
-			return
-		}
 		st, err := a.chain.EscrowPendingStatusV2(r.Context(), owner, op)
 		if err != nil {
 			writeEscrowV2PendingError(w, err)
 			return
 		}
+		switch st.State {
+		case "unqueued", "queued":
+			if err := a.chain.CancelEscrowPendingV2(r.Context(), owner, op); err != nil {
+				writeEscrowV2PendingError(w, err)
+				return
+			}
+		case "rejected", "omitted", "cancelled":
+			_ = a.chain.RecoverEscrowOpenV2(r.Context())
+			_ = a.chain.ReleaseEscrowSUPDiscount(r.Context(), st.CampaignID)
+		default:
+			writeEscrowV2PendingError(w, chain.ErrEscrowPendingSelected)
+			return
+		}
+		st, err = a.chain.EscrowPendingStatusV2(r.Context(), owner, op)
+		if err != nil {
+			writeEscrowV2PendingError(w, err)
+			return
+		}
 		if a.db != nil && st.CampaignID != "" {
-			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`, timeNowUnixApp(), st.CampaignID, escrowV2CampaignPending)
+			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status IN (?, 'awaiting_launch')`, timeNowUnixApp(), st.CampaignID, escrowV2CampaignPending)
 		}
 		writeEscrowV2PendingStatus(w, st)
 	default:
