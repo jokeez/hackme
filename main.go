@@ -760,8 +760,8 @@ func main() {
 		ReadTimeout:       15 * time.Second,
 		// Fund Orders waits up to 75s for inclusion and then confirms on the hub.
 		// A 30s write deadline drops that response after the transfer is already sent.
-		WriteTimeout:      120 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		WriteTimeout: 120 * time.Second,
+		IdleTimeout:  60 * time.Second,
 	}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
