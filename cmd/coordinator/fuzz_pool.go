@@ -1566,12 +1566,23 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": err.Error()})
 			return
 		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		raw, err := json.Marshal(map[string]any{
 			"ok":                     true,
 			"corpus_snapshot_sha256": sha,
 			"corpus_seeds":           fuzzengine.CorpusSeedsClaimMaps(seeds),
 		})
+		if err != nil {
+			http.Error(w, "corpus snapshot encode failed", http.StatusInternalServerError)
+			return
+		}
+		if len(raw) > fuzzengine.MaxCorpusSnapshotHTTPBytes {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "corpus_snapshot_too_large"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write(raw)
 	})
 
 	mux.HandleFunc("/api/fuzz/work/submit", func(w http.ResponseWriter, r *http.Request) {

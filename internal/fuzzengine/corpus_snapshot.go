@@ -7,6 +7,11 @@ import (
 	"fmt"
 )
 
+// MaxCorpusSnapshotHTTPBytes is the largest corpus-snapshot HTTP body a pool
+// worker accepts. Hunt snapshots crossed the old 4 MiB reader, so workers
+// discarded a successful fetch and released the lease without running.
+const MaxCorpusSnapshotHTTPBytes = 32 << 20
+
 type corpusSeedWire struct {
 	InputU64      uint64 `json:"input_u64"`
 	InputBytesHex string `json:"input_bytes_hex,omitempty"`

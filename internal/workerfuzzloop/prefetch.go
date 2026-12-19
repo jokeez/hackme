@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"hackme/internal/fuzzengine"
 	"hackme/internal/poolsync"
 )
 
@@ -91,14 +92,22 @@ func fetchCorpusSnapshotOnce(ctx context.Context, cl *http.Client, base, token s
 		return nil, "", err
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	raw, err := readCorpusSnapshotHTTPBody(res.Body)
+	if err != nil {
+		return nil, "", err
+	}
 	var wrap struct {
 		OK                   bool             `json:"ok"`
 		Reason               string           `json:"reason,omitempty"`
 		CorpusSeeds          []map[string]any `json:"corpus_seeds"`
 		CorpusSnapshotSHA256 string           `json:"corpus_snapshot_sha256"`
 	}
-	_ = json.Unmarshal(raw, &wrap)
+	if err := json.Unmarshal(raw, &wrap); err != nil {
+		if res.StatusCode != http.StatusOK {
+			return nil, "", fmt.Errorf("HTTP %d %s", res.StatusCode, shortHTTPBody(res.StatusCode, raw))
+		}
+		return nil, "", fmt.Errorf("HTTP %d corpus snapshot json: %w", res.StatusCode, err)
+	}
 	if res.StatusCode != http.StatusOK || !wrap.OK {
 		if wrap.Reason != "" {
 			return nil, "", fmt.Errorf("HTTP %d %s", res.StatusCode, wrap.Reason)
@@ -106,6 +115,17 @@ func fetchCorpusSnapshotOnce(ctx context.Context, cl *http.Client, base, token s
 		return nil, "", fmt.Errorf("HTTP %d %s", res.StatusCode, shortHTTPBody(res.StatusCode, raw))
 	}
 	return wrap.CorpusSeeds, wrap.CorpusSnapshotSHA256, nil
+}
+
+func readCorpusSnapshotHTTPBody(r io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, int64(fuzzengine.MaxCorpusSnapshotHTTPBytes)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > fuzzengine.MaxCorpusSnapshotHTTPBytes {
+		return nil, fmt.Errorf("corpus snapshot exceeds %d bytes", fuzzengine.MaxCorpusSnapshotHTTPBytes)
+	}
+	return raw, nil
 }
 
 func ensureCorpusSeeds(ctx context.Context, cfg Config, base string, cr *ClaimResp) error {
