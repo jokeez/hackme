@@ -67,6 +67,35 @@ func TestEscrowDispatchAckUnlocksOnce(t *testing.T) {
 	}
 }
 
+func TestEscrowDispatchAckDrainsCancelledCampaign(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db, b := projectAcceptedSetup(t, "disp-cancel", owner, false)
+	ctx := context.Background()
+	if _, err := svc.projectEscrowAcceptedV2(ctx, b.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.enqueueEscrowDispatchV2(ctx, b.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET status='cancelled' WHERE id=?`, b.Open.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	state, err := svc.ackEscrowDispatchV2(ctx, b.OperationID, "coord-ack-cancel")
+	if err != nil || state != "dispatched" {
+		t.Fatalf("terminal ack: %s %v", state, err)
+	}
+	var outbox, camp string
+	if err := db.QueryRow(`SELECT status FROM local_fuzz_escrow_dispatch_outbox WHERE operation_id=?`, b.OperationID).Scan(&outbox); err != nil || outbox != "acked" {
+		t.Fatalf("outbox %s %v", outbox, err)
+	}
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id=?`, b.Open.CampaignID).Scan(&camp); err != nil || camp != "cancelled" {
+		t.Fatalf("campaign relaunched: %s %v", camp, err)
+	}
+	if again, err := svc.ackEscrowDispatchV2(ctx, b.OperationID, "coord-ack-cancel"); err != nil || again != "dispatched" {
+		t.Fatalf("replay terminal ack: %s %v", again, err)
+	}
+}
+
 func TestEscrowDispatchRequiresProjection(t *testing.T) {
 	const owner = "HMC-1111111111111111"
 	svc, _, b := projectAcceptedSetup(t, "disp-early", owner, false)

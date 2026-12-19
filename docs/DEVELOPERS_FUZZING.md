@@ -4,7 +4,8 @@
 
 | Need | Where |
 |------|--------|
-| Pay for useful-PoW / fuzz orders | **Local node** `http://127.0.0.1:8080/#orders` + developer or admin token |
+| Pay for useful-PoW orders | **Local node** `http://127.0.0.1:8080/#orders` + developer or admin token |
+| Create a paid Dig/Hunt campaign | **Local node** wizard/API + **admin** token. A developer token opens orders, not campaign create. |
 | Wallet / escrow | **Local node** `#wallet` (your `hackme.db`) |
 | Automation | **hackme-fuzzing CLI** → `--base http://127.0.0.1:8080` only (wizard **blocks** hackme.tech) |
 | Watch network | [fuzzing-console.html](https://hackme.tech/fuzzing-console.html) (read-only) |
@@ -29,7 +30,8 @@ hackme-fuzzing register --base http://127.0.0.1:8080 --save
 4. **Recommended (B2B final):**
 
 ```bash
-export HACKME_ADMIN_TOKEN=…   # or use saved developer token
+export HACKME_ADMIN_TOKEN=…   # paid Dig/Hunt create requires the local admin token
+# Windows Orders: the CLI does not read .env.orders.windows unless HACKME_ORDERS_ENV_FILE points at it.
 hackme-fuzzing wizard --pack secrets --package audit --title "Secrets scan"
 hackme-fuzzing wizard --pack filter_utf8 --package audit --title "FluxTap-class filter preflight"
 hackme-fuzzing wizard --wasm ./guard.wasm --package deep --public-proof

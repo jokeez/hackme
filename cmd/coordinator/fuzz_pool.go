@@ -1997,9 +1997,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			releaseNonce = req.ReleaseNonce
 			ipKey := clientIPKey(r)
 			now := time.Now().Unix()
-			// IP/ban gate only — never charge the declared worker claim bucket on
-			// release (unlocked ids pass check-only identity with any pubkey).
-			if ok, reason := wm.allowClaimPeer(workerID, ipKey, now); !ok {
+			// Ban gate only. Release must not spend the claim IP bucket: the
+			// worker still has to return an extra Hunt lease after a claim.
+			if ok, reason := wm.allowReleasePeer(workerID, ipKey, now); !ok {
 				wm.recordDrop("release_" + reason)
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.WriteHeader(http.StatusTooManyRequests)

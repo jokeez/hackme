@@ -33,10 +33,17 @@ if [[ ! -f "${ISS}" ]]; then
   exit 1
 fi
 
+# Inno numeric metadata cannot carry a prerelease suffix. 0.1.0-rc20 -> 0.1.0.0.
+VERSION_INFO="$(printf '%s' "${VERSION}" | sed -E 's/^([0-9]+)\.([0-9]+)\.([0-9]+).*/\1.\2.\3.0/')"
+if [[ ! "${VERSION_INFO}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "[inno] cannot derive numeric version metadata from ${VERSION}" >&2
+  exit 1
+fi
+
 run_iscc() {
   local iscc_bin="$1"
-  echo "[inno] ${iscc_bin} /DMyAppVersion=${VERSION} ${ISS}"
-  "${iscc_bin}" "/DMyAppVersion=${VERSION}" "/DMyAppPublisher=HackMe Network" "${ISS}"
+  echo "[inno] ${iscc_bin} /DMyAppVersion=${VERSION} /DMyAppVersionInfo=${VERSION_INFO} ${ISS}"
+  "${iscc_bin}" "/DMyAppVersion=${VERSION}" "/DMyAppVersionInfo=${VERSION_INFO}" "/DMyAppPublisher=HackMe Network" "${ISS}"
 }
 
 built=0
@@ -49,13 +56,16 @@ elif [[ -x "/usr/bin/iscc" ]]; then
 elif command -v docker >/dev/null 2>&1; then
   echo "[inno] trying Docker image amake/innosetup ..."
   docker run --rm -v "${ROOT_DIR}:/work" -w /work amake/innosetup \
-    "/DMyAppVersion=${VERSION}" "/DMyAppPublisher=HackMe Network" "scripts/release/windows/hackme.iss"
+    "/DMyAppVersion=${VERSION}" "/DMyAppVersionInfo=${VERSION_INFO}" "/DMyAppPublisher=HackMe Network" "scripts/release/windows/hackme.iss"
   built=1
 fi
 
 if [[ "${built}" -eq 0 ]]; then
   echo "[inno] SKIP: install Inno Setup 6 (iscc in PATH) or Docker, then re-run:" >&2
   echo "       bash scripts/release/windows/build_installer.sh ${VERSION}" >&2
+  if [[ "${HACKME_REQUIRE_WINDOWS_INSTALLER:-0}" == "1" ]]; then
+    exit 1
+  fi
   exit 0
 fi
 

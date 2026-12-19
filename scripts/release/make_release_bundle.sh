@@ -546,7 +546,10 @@ fi
 )
 
 if [[ -f "${ROOT_DIR}/scripts/release/windows/build_installer.sh" ]]; then
-  bash "${ROOT_DIR}/scripts/release/windows/build_installer.sh" "${VERSION}" || true
+  if ! bash "${ROOT_DIR}/scripts/release/windows/build_installer.sh" "${VERSION}"; then
+    echo "[release] Windows installer build failed" >&2
+    exit 1
+  fi
 fi
 for win_launcher in Install-HackMe.ps1 HackMe-Install.cmd; do
   if [[ -f "${ROOT_DIR}/scripts/release/windows/${win_launcher}" ]]; then
@@ -572,6 +575,9 @@ done
   done
   if [[ -f "HackMe-Setup-${VERSION}.exe" ]]; then
     : # already logged
+  elif command -v iscc >/dev/null 2>&1 || command -v docker >/dev/null 2>&1 || [[ "${HACKME_REQUIRE_WINDOWS_INSTALLER:-0}" == "1" ]]; then
+    echo "[release] HackMe-Setup-${VERSION}.exe missing; ZIP is not a substitute for the installer" >&2
+    exit 1
   else
     echo "[release] WARN: HackMe-Setup-${VERSION}.exe not built (install iscc or use Docker for Inno Setup)" >&2
   fi

@@ -1,6 +1,6 @@
 # Escrow reservation migration
 
-Status: **activation height passed**. Hub and witness set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`, and the live tip is already past that height. New Dig/Hunt/security-audit creates refuse the legacy prebook. The first live local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187, registered on the coordinator only after launch, and replayed on the witness. A later pool Dig open that omitted `dig_package` was included at block 645303, launched on the coordinator, replayed on the witness, and closed. Two older hunts remain on legacy escrow until they become idle. This is not a claim that escrow v2 is complete.
+Status: **activation height passed**. Hub and witness set `HACKME_ESCROW_OPEN_V2_ACTIVATION_HEIGHT=645000`, and the live tip is already past that height. New Dig/Hunt/security-audit creates refuse the legacy prebook. The first live local Dig open was included at block 645138 and replayed on the witness. A live pool Dig open was included at block 645187, registered on the coordinator only after launch, and replayed on the witness. A later pool Dig open that omitted `dig_package` was included at block 645303, launched on the coordinator, replayed on the witness, and closed. A 2026-12-19 read-only check at tip 647994 found the previously noted older Hunt escrow rows closed; the only open escrow was the running Hunt `hunt-bootstrap-mxml-20261219t141156z`. This is not a claim that escrow v2 is complete.
 
 The sections below keep the original increment history. Later gated sections describe the producer, HTTP, dispatch and live operator height.
 
@@ -394,10 +394,13 @@ landed at block 645140 on both hub and witness. A later live pool Dig open was
 included at block 645187, registered on the coordinator only after launch, and
 replayed on the witness. A later pool Dig open that omitted `dig_package` was
 included at block 645303, launched on the coordinator, replayed on the witness,
-and closed. Two older hunts remain `hold_until_idle`. A binary that
-cannot replay `fuzz_escrow_open_v2` is not a safe rollback. Escrow v2 is not
-complete: the legacy hunt rows are still open. Pool miner long-payout shipped
-later as its own patch and does not close this stage.
+and closed. A 2026-12-19 read-only check at tip 647994 found no remaining
+`hold_until_idle` Hunt escrow: the two previously noted older Hunt rows were
+completed and closed, and the only open escrow was the running Hunt
+`hunt-bootstrap-mxml-20261219t141156z`. A binary that cannot replay
+`fuzz_escrow_open_v2` is not a safe rollback. Escrow v2 is not complete:
+replay/recovery harness gaps and the unacked cancelled dispatch remain. Pool
+miner long-payout shipped later as its own patch and does not close this stage.
 
 ## Activation gates outside the escrow kind itself
 

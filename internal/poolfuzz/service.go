@@ -1394,7 +1394,7 @@ func (s *Service) filterIDsWithPendingWork(ctx context.Context, ids []string) []
 			ph[j] = "?"
 		}
 		q := `SELECT DISTINCT campaign_id FROM fuzz_work_items
-		       WHERE status='pending' AND campaign_id IN (` + strings.Join(ph, ",") + `)`
+		       WHERE status='pending' AND COALESCE(last_error,'') <> 'lease_churn_held' AND campaign_id IN (` + strings.Join(ph, ",") + `)`
 		rows, err := s.DB.QueryContext(ctx, q, args...)
 		if err != nil {
 			return ids
@@ -1501,7 +1501,12 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 		}
 	}
 	leaseSec := leaseSecondsForConfig(cfg)
-	res, err := s.DB.ExecContext(ctx, `
+	// RETURNING the updated row. Looking up "latest leased id for this worker"
+	// handed back a different shard whenever the same worker already held a lease
+	// touched in the same second, and the real lease then sat until reclaim.
+	var itemID int64
+	var inputN uint64
+	err = s.DB.QueryRowContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET status='leased', lease_owner=?, lease_until=?, updated_at=?,
 		       hunt_proven_seeds=0, hunt_proven_edges=0, hunt_proven_crashes=0,
@@ -1509,24 +1514,16 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 		 WHERE id = (
 		   SELECT id FROM fuzz_work_items
 		    WHERE campaign_id=? AND status='pending'
-		    ORDER BY id ASC LIMIT 1
+		      AND COALESCE(last_error,'') <> 'lease_churn_held'
+		    ORDER BY updated_at ASC, id ASC LIMIT 1
 		 )
-		   AND campaign_id=? AND status='pending'`,
-		workerID, now+leaseSec, now, campaignID, campaignID)
-	if err != nil {
-		return out, false, err
-	}
-	aff, _ := res.RowsAffected()
-	if aff == 0 {
+		   AND campaign_id=? AND status='pending'
+		   AND COALESCE(last_error,'') <> 'lease_churn_held'
+		 RETURNING id, input_n`,
+		workerID, now+leaseSec, now, campaignID, campaignID).Scan(&itemID, &inputN)
+	if err == sql.ErrNoRows {
 		return out, false, nil
 	}
-	var itemID int64
-	var inputN uint64
-	err = s.DB.QueryRowContext(ctx, `
-		SELECT id, input_n FROM fuzz_work_items
-		 WHERE campaign_id=? AND status='leased' AND lease_owner=?
-		 ORDER BY updated_at DESC, id DESC LIMIT 1`,
-		campaignID, workerID).Scan(&itemID, &inputN)
 	if err != nil {
 		return out, false, err
 	}

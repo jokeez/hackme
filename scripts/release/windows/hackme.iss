@@ -5,6 +5,10 @@
   #define MyAppVersion "0.1.0-dev"
 #endif
 
+#ifndef MyAppVersionInfo
+  #define MyAppVersionInfo "0.1.0.0"
+#endif
+
 #ifndef MyAppPublisher
   #define MyAppPublisher "HackMe Network"
 #endif
@@ -51,8 +55,8 @@ InfoBeforeFile=INSTALLER_WELCOME.txt
 InfoAfterFile=INSTALLER_AFTER.txt
 MinVersion=10.0
 ArchitecturesInstallIn64BitMode=x64compatible
-VersionInfoVersion=1.0.0.0
-VersionInfoProductVersion=1.0.0.0
+VersionInfoVersion={#MyAppVersionInfo}
+VersionInfoProductVersion={#MyAppVersionInfo}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Miner & B2B Orders installer
 VersionInfoProductName={#MyAppName}

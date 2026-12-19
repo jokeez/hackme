@@ -416,6 +416,16 @@ func TestHuntLocalRunRefusesV2BeforeLaunch(t *testing.T) {
 	if got := run(); got.Code == http.StatusConflict {
 		t.Fatalf("launched hunt still pending_locked: %s", got.Body.String())
 	}
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET status='cancelled' WHERE id='pending-hunt-launch'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(); got.Code != http.StatusConflict {
+		t.Fatalf("cancelled hunt run status %d body %s", got.Code, got.Body.String())
+	}
+	var campStatus string
+	if err := db.QueryRow(`SELECT status FROM fuzz_campaigns WHERE id='pending-hunt-launch'`).Scan(&campStatus); err != nil || campStatus != "cancelled" {
+		t.Fatalf("cancelled hunt was written back to %q %v", campStatus, err)
+	}
 }
 
 func TestEscrowV2LaunchIncompleteFailsClosedOnLookupError(t *testing.T) {

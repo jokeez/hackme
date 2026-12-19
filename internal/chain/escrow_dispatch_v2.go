@@ -114,7 +114,7 @@ func (s *Service) ackEscrowDispatchV2(ctx context.Context, operationID, ackToken
 		if token != ackToken || ackedAt <= 0 {
 			return "", errEscrowDispatchAck
 		}
-		if err := verifyEscrowDispatchUnlocked(ctx, tx, campaign); err != nil {
+		if err := verifyEscrowDispatchSettled(ctx, tx, campaign); err != nil {
 			return "", err
 		}
 		return "dispatched", tx.Commit()
@@ -129,6 +129,15 @@ func (s *Service) ackEscrowDispatchV2(ctx context.Context, operationID, ackToken
 			return "", err
 		}
 		return "", errEscrowIntentConflict
+	}
+	var campStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM fuzz_campaigns WHERE id=?`, campaign).Scan(&campStatus); err != nil {
+		return "", err
+	}
+	// A campaign cancelled or completed before ACK must not be flipped back to
+	// planned. Record the acknowledgement so the pending outbox can drain.
+	if campStatus == "cancelled" || campStatus == "completed" {
+		return "dispatched", tx.Commit()
 	}
 	camp, err := tx.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='planned' WHERE id=? AND status=?`, campaign, escrowCampaignAwaitingLaunch)
 	if err != nil {
@@ -186,4 +195,17 @@ func verifyEscrowDispatchUnlocked(ctx context.Context, tx *sql.Tx, campaign stri
 		return errEscrowIntentConflict
 	}
 	return nil
+}
+
+func verifyEscrowDispatchSettled(ctx context.Context, tx *sql.Tx, campaign string) error {
+	var status string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM fuzz_campaigns WHERE id=?`, campaign).Scan(&status); err != nil {
+		return err
+	}
+	switch status {
+	case "planned", "cancelled", "completed":
+		return nil
+	default:
+		return errEscrowIntentConflict
+	}
 }
