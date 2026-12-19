@@ -104,7 +104,49 @@ func clockTargetOK(want, max float64) error {
 	return nil
 }
 
+func nvidiaTuneHelperPath() string {
+	if p := strings.TrimSpace(os.Getenv("HACKME_NVIDIA_TUNE_HELPER")); p != "" {
+		return p
+	}
+	return "/usr/local/libexec/hackme-nvidia-tune"
+}
+
+func nvidiaSMIPermissionDenied(detail string) bool {
+	lower := strings.ToLower(detail)
+	return strings.Contains(lower, "permission") || strings.Contains(lower, "not permitted")
+}
+
 func runNvidiaSMI(args ...string) (string, error) {
+	out, err := runNvidiaSMIDirect(args...)
+	if err == nil || os.Geteuid() == 0 || !nvidiaSMIPermissionDenied(out+" "+nvidiaTuneErrText(err)) {
+		return out, err
+	}
+	helper := nvidiaTuneHelperPath()
+	if _, statErr := os.Stat(helper); statErr != nil {
+		return out, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sudo", append([]string{"-n", helper}, args...)...)
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+	helperErr := cmd.Run()
+	detail := strings.TrimSpace(buf.String())
+	if detail == "" {
+		detail = out
+	}
+	return detail, helperErr
+}
+
+func nvidiaTuneErrText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func runNvidiaSMIDirect(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "nvidia-smi", args...)
@@ -301,7 +343,7 @@ func applyAMDClocks(index int, coreMHz, memMHz float64, reset bool) (string, err
 func clockPermissionHint(detail string) (code, hint string) {
 	lower := strings.ToLower(detail)
 	if strings.Contains(lower, "permission") || strings.Contains(lower, "not permitted") || os.Geteuid() != 0 {
-		return "insufficient_permissions", "Clock changes need root on the rig. HackMe OS runs the node as root so Hardware tune can apply them directly."
+		return "insufficient_permissions", "Clock changes need root. HackMe OS runs the node as root. A regular Linux install uses /usr/local/libexec/hackme-nvidia-tune."
 	}
 	return "gpu_clock_error", "Driver rejected the clock request. Stay within the reported max and reset clocks if the GPU becomes unstable."
 }

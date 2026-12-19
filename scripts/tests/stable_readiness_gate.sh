@@ -122,6 +122,14 @@ check_file_has "$ROOT/scripts/release/linux/install_hackme.sh" \
   'hackme_update_ed25519\.pub\.pem' \
   "linux installer places update verify key beside the updater"
 
+check_file_has "$ROOT/scripts/release/linux/install_hackme.sh" \
+  'hackme-nvidia-tune' \
+  "linux installer places the NVIDIA tune helper for Hardware tune"
+
+check_file_has "$ROOT/scripts/release/linux/hackme-node.service.template" \
+  'NoNewPrivileges=false' \
+  "desktop node service can raise the NVIDIA tune helper"
+
 # --- Product blockers when claiming stable ---
 if is_stable_version; then
   echo "[stable-readiness] claiming stable — evaluating product blockers"

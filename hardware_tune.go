@@ -675,12 +675,9 @@ func (a *app) handleHardwareTune(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		cmd := exec.Command("nvidia-smi", "-i", strconv.Itoa(body.GPUIndex), "-pl", strconv.Itoa(targetW))
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &out
-		if err := cmd.Run(); err != nil {
-			detail := strings.TrimSpace(out.String())
+		detail, err := runNvidiaSMI("-i", strconv.Itoa(body.GPUIndex), "-pl", strconv.Itoa(targetW))
+		if err != nil {
+			detail = strings.TrimSpace(detail)
 			log.Printf("hardware tune: nvidia-smi -pl: %v: %s", err, logsafe.ID(detail))
 			code := "nvidia_smi_error"
 			hint := "Windows: run elevated if -pl is rejected; confirm driver supports power limits."
@@ -706,7 +703,7 @@ func (a *app) handleHardwareTune(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		resp := map[string]any{
 			"ok":                      true,
-			"message":                 strings.TrimSpace(out.String()),
+			"message":                 strings.TrimSpace(detail),
 			"requested_power_limit_w": targetW,
 			"applied_power_limit_w":   appliedLimitW,
 			"note":                    "Power limit affects draw/hashrate under load; idle may look unchanged.",
