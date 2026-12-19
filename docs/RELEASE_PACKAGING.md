@@ -8,6 +8,8 @@ This guide prepares polished distributables:
 - optional Windows Authenticode signing
 - nightly repeatable release pipeline
 
+macOS is not a supported release platform. There is no `.app`, `.dmg`, `.pkg`, signing, or notarization path in this tree.
+
 ## 1) Build release bundles
 
 ```bash
@@ -21,7 +23,7 @@ Artifacts:
 - `dist/release_1.0.0/hackme_1.0.0_linux.tar.gz`
 - `dist/release_1.0.0/SHA256SUMS.txt`
 
-## 2) Windows installer (admin install)
+## 2) Windows installer (per-user install)
 
 The release includes `hackme.iss` template in the windows payload.
 
@@ -31,7 +33,7 @@ Build installer on Windows:
 iscc /DMyAppVersion=1.0.0 /DMyAppPublisher="HackMe Labs" dist\release_1.0.0\windows\hackme.iss
 ```
 
-`PrivilegesRequired=admin` is enabled in installer setup.
+`PrivilegesRequired=lowest` is the installer default: per-user install under `%LOCALAPPDATA%\HackMe`, no admin elevation.
 
 ### Optional: embed EXE icon/version/manifest
 

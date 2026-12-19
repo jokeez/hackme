@@ -16,7 +16,7 @@ What an audit customer should receive after a campaign completes.
 | **Triage vs label** | Where the severity label and the triage class disagree, both are shown and the report states that **the triage class is the verdict**. |
 | **1-click repro** | Crash-class issues include `repro{input_sha256,input_hex,command,ready}` (gap flagged if incomplete). |
 | **Target fingerprint** | `target_fingerprint.wasm_sha256` / `binary_sha256` so the artifact cannot be swapped post-pay. |
-| **Baseline diff** | `baseline_diff` when `config.base_campaign_id` is set; otherwise clear stub. |
+| **Baseline diff** | `baseline_diff.available=true` only when `config.base_campaign_id` is set. Otherwise the report returns `stub=true` and `available=false`. |
 | **Progress pulse** | `GET …/pulse` — ETA + crash vs coverage-noise counts. |
 | **Executive CSV** | `GET …/report.csv` with same token. |
 | **Proof of Fuzz** (opt-in) | `wizard --public-proof` → `/proof/{id}` + badge (crash-gate only; secrets redacted). |
