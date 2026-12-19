@@ -28,6 +28,11 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 	if code := escrowV2TermsCode(b.Open); code != "" {
 		return out, errors.New("chain: " + code)
 	}
+	slim, _, err := splitEscrowPendingCorpus(work.Config)
+	if err != nil {
+		return out, err
+	}
+	work.Config = slim
 	configRaw, configHash, err := work.seal()
 	if err != nil {
 		return out, err

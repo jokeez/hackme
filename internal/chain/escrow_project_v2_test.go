@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"hackme/api/escrowv2"
@@ -312,5 +313,64 @@ func TestEscrowPendingConfigMismatchFailsClosed(t *testing.T) {
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM local_fuzz_escrow_pending_configs WHERE operation_id=?`, b.OperationID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("config rows=%d %v", n, err)
+	}
+}
+
+func TestEscrowProjectRestoresHuntCorpusOmittedFromSeal(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "proj-hunt-corpus.db", owner)
+	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	campaign := "hunt-corpus-camp"
+	corpus := `["` + strings.Repeat("ab", 40000) + `"]`
+	cfg := `{"harness":"unit","seed_byte_corpus":` + corpus + `}`
+	if len(cfg) <= escrowPendingConfigMaxBytes {
+		t.Fatalf("fixture corpus is only %d bytes", len(cfg))
+	}
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,owner_ref,config_json,created_at) VALUES(?,?,?,?,?,?,1)`,
+		campaign, "hunt", escrowCampaignPendingEscrow, "hunt-corpus", owner, cfg); err != nil {
+		t.Fatal(err)
+	}
+	work := escrowPendingWorkV2{
+		CampaignType: "hunt",
+		Title:        "hunt-corpus",
+		TargetRef:    "jsmn",
+		Config:       json.RawMessage(cfg),
+	}
+	b := escrowv2.Body{OperationID: "hunt-corpus-op", Open: escrowV2TermsFromLegacy(reservationTestBody(campaign, owner))}
+	if _, err := svc.admitEscrowPendingV2(ctx, owner, b, work); err != nil {
+		t.Fatalf("admit oversized hunt corpus: %v", err)
+	}
+	var sealed string
+	if err := db.QueryRow(`SELECT config_json FROM local_fuzz_escrow_pending_configs WHERE operation_id=?`, b.OperationID).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(sealed, "seed_byte_corpus") {
+		t.Fatal("sealed pending config still contains seed_byte_corpus")
+	}
+	if _, err := svc.queueEscrowPendingV2(ctx, owner, b.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.selectEscrowPendingV2(ctx, b.OperationID, "block-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := runEscrowV2Kernel(t, svc, 5, b); got.Outcome != "accepted" {
+		t.Fatalf("include: %+v", got)
+	}
+	if state, err := svc.reconcileEscrowPendingV2(ctx, b.OperationID); err != nil || state != "accepted_pending_projection" {
+		t.Fatalf("reconcile: %s %v", state, err)
+	}
+	if state, err := svc.projectEscrowAcceptedV2(ctx, b.OperationID); err != nil || state != "projected" {
+		t.Fatalf("project: %s %v", state, err)
+	}
+	var projected string
+	if err := db.QueryRow(`SELECT config_json FROM fuzz_campaigns WHERE id=?`, campaign).Scan(&projected); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(projected, "seed_byte_corpus") || !strings.Contains(projected, strings.Repeat("ab", 16)) {
+		t.Fatalf("projection dropped hunt corpus: %s", projected[:min(len(projected), 180)])
+	}
+	if again, err := svc.projectEscrowAcceptedV2(ctx, b.OperationID); err != nil || again != "projected" {
+		t.Fatalf("idempotent project: %s %v", again, err)
 	}
 }

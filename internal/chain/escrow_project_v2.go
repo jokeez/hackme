@@ -131,6 +131,17 @@ func (s *Service) projectEscrowAcceptedV2(ctx context.Context, operationID strin
 		}
 	}
 	campaignConfig := string(work.Config)
+	if existErr == nil {
+		var priorCfg string
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(config_json,'') FROM fuzz_campaigns WHERE id=?`, campaign).Scan(&priorCfg); err != nil {
+			return "", err
+		}
+		restored, rerr := restoreEscrowPendingCorpus(work.Config, priorCfg)
+		if rerr != nil {
+			return "", rerr
+		}
+		campaignConfig = string(restored)
+	}
 	reportHash := escrowV2ReportTokenHashFromConfig(work.Config)
 	if errors.Is(existErr, sql.ErrNoRows) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO fuzz_campaigns(id,campaign_type,status,title,description,owner_ref,task_id,target_ref,budget_runs,budget_seconds,config_json,summary_json,report_token_hash,report_token_issued_at,created_at,started_at,completed_at)
@@ -194,7 +205,7 @@ func verifyEscrowProjectedRelease(ctx context.Context, tx *sql.Tx, operationID, 
 	if err := json.Unmarshal([]byte(storedCfg), &storedWork); err != nil {
 		return err
 	}
-	if status != escrowCampaignAwaitingLaunch || cfg != string(storedWork.Config) || storedHash != configHash {
+	if status != escrowCampaignAwaitingLaunch || !escrowProjectedConfigMatches(cfg, string(storedWork.Config)) || storedHash != configHash {
 		return errEscrowPendingProjection
 	}
 	if strings.TrimSpace(ownerRef) == "" || (!escrowV2PendingOwnerCompatible(ownerRef, owner, selfFunded, escrowV2TxWallet(ctx, tx)) && strings.TrimSpace(ownerRef) != owner) {
