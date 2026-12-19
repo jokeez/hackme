@@ -94,6 +94,9 @@ func fetchCorpusSnapshotOnce(ctx context.Context, cl *http.Client, base, token s
 	defer res.Body.Close()
 	raw, err := readCorpusSnapshotHTTPBody(res.Body)
 	if err != nil {
+		if res.StatusCode != http.StatusOK {
+			return nil, "", fmt.Errorf("HTTP %d %s", res.StatusCode, err)
+		}
 		return nil, "", err
 	}
 	var wrap struct {
