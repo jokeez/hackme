@@ -1720,6 +1720,29 @@ func (m *workManager) allowClaimPeer(workerID, ipKey string, now int64) (bool, s
 	return true, ""
 }
 
+// allowReleasePeer keeps ban checks on lease release and does not consume the
+// claim rate bucket. A worker that just claimed must still be able to drop an
+// extra Hunt lease; charging release against the claim IP limit left those
+// leases stuck until reclaim.
+func (m *workManager) allowReleasePeer(workerID, ipKey string, now int64) (bool, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pruneAbuseStateLocked(now)
+	if m.isHardPermabannedLocked(workerID, ipKey) {
+		return false, "worker_permabanned"
+	}
+	if s := m.abuse[workerID]; s.BannedUntil > now {
+		return false, "worker_temporarily_banned"
+	}
+	if ipKey == "" {
+		return true, ""
+	}
+	if ip := m.ipAbuse[ipKey]; ip.BannedUntil > now {
+		return false, "worker_temporarily_banned"
+	}
+	return true, ""
+}
+
 func (m *workManager) allowSubmit(workerID, ipKey string, now int64) (bool, string) {
 	// Legacy combined gate (tests / callers that still want both). Production submit
 	// handlers use allowSubmitPeer + chargeSubmitWorker so a forgeable declared

@@ -364,6 +364,32 @@ func TestWorkManagerClaimRateLimit(t *testing.T) {
 	}
 }
 
+func TestAllowReleasePeerIgnoresClaimRate(t *testing.T) {
+	wm := &workManager{
+		claimPerMin: 1,
+		abuse:       make(map[string]workerAbuseState),
+		ipAbuse:     make(map[string]workerAbuseState),
+	}
+	now := int64(1_700_000_000)
+	limited := false
+	for i := 0; i < 32; i++ {
+		ok, reason := wm.allowClaimPeer("w-rel", "203.0.113.9", now)
+		if !ok {
+			if reason != "claim_rate_limited" {
+				t.Fatalf("claim peer reason=%q", reason)
+			}
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("claim peer never rate-limited")
+	}
+	if ok, reason := wm.allowReleasePeer("w-rel", "203.0.113.9", now); !ok {
+		t.Fatalf("release blocked by claim rate: %s", reason)
+	}
+}
+
 func TestWorkManagerBanAfterBadSubmits(t *testing.T) {
 	wm := &workManager{
 		defaultBatch:    1000,

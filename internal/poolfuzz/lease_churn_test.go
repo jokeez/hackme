@@ -180,6 +180,109 @@ func TestLeaseSecondsForConfigCoverageEngineHas2xWall(t *testing.T) {
 	}
 }
 
+func TestLeaseChurnRequeuesWhileCampaignStillHasWork(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "co.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	now := time.Now().Unix()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "detector",
+		"wasm_check_hex":   "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
+	}, "property")
+	id := "camp-churn-requeue"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "property", Title: "churn-requeue", Status: "running",
+		BudgetRuns: 8, BudgetSeconds: 86400, Config: cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.ExecContext(ctx, `UPDATE fuzz_campaigns SET started_at=? WHERE id=?`, now-60, id)
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='done', result_ok=1, attempts=1, updated_at=?
+		 WHERE campaign_id=? AND id=(SELECT MIN(id) FROM fuzz_work_items WHERE campaign_id=?)`,
+		now, id, id)
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='leased', attempts=8, lease_owner='lost-worker', lease_until=?, updated_at=?
+		 WHERE campaign_id=? AND id=(SELECT MIN(id) FROM fuzz_work_items WHERE campaign_id=? AND status!='done')`,
+		now+30, now, id, id)
+
+	n, err := svc.ForceCompleteLeaseChurnItems(ctx, now, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("requeued=%d want 1", n)
+	}
+	var st, owner, lastErr, campSt string
+	var attempts, doneN int
+	_ = db.QueryRowContext(ctx,
+		`SELECT status, attempts, lease_owner, last_error FROM fuzz_work_items
+		 WHERE campaign_id=? AND last_error='lease_churn_requeued'`,
+		id).Scan(&st, &attempts, &owner, &lastErr)
+	if st != "pending" || attempts != 0 || owner != "" || lastErr != "lease_churn_requeued" {
+		t.Fatalf("status=%s attempts=%d owner=%q err=%q", st, attempts, owner, lastErr)
+	}
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status='done'`, id).Scan(&doneN)
+	if doneN != 1 {
+		t.Fatalf("done=%d want 1; churn must not fill the budget", doneN)
+	}
+	_ = db.QueryRowContext(ctx, `SELECT status FROM fuzz_campaigns WHERE id=?`, id).Scan(&campSt)
+	if campSt != "running" {
+		t.Fatalf("campaign status=%s want running", campSt)
+	}
+}
+
+func TestLeaseChurnLeavesReplayPending(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "co.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	now := time.Now().Unix()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "detector",
+		"wasm_check_hex":   "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
+	}, "property")
+	id := "camp-churn-replay"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "property", Title: "churn-replay", Status: "running",
+		BudgetRuns: 8, BudgetSeconds: 86400, Config: cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.ExecContext(ctx, `UPDATE fuzz_campaigns SET started_at=? WHERE id=?`, now-60, id)
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='replay_pending', attempts=8, updated_at=?
+		 WHERE campaign_id=? AND id=(SELECT MIN(id) FROM fuzz_work_items WHERE campaign_id=?)`,
+		now, id, id)
+	n, err := svc.ForceCompleteLeaseChurnItems(ctx, now, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("touched=%d want 0; replay_pending stays with the prover", n)
+	}
+	var st string
+	if err := db.QueryRowContext(ctx,
+		`SELECT status FROM fuzz_work_items WHERE campaign_id=? AND id=(SELECT MIN(id) FROM fuzz_work_items WHERE campaign_id=?)`,
+		id, id).Scan(&st); err != nil {
+		t.Fatal(err)
+	}
+	if st != "replay_pending" {
+		t.Fatalf("status=%s want replay_pending", st)
+	}
+}
+
 func TestForceCompleteLeaseChurnItemsProvenEdgesOK(t *testing.T) {
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "co.db"))

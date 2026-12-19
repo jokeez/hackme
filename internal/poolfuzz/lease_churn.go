@@ -45,10 +45,13 @@ func stalledNearDoneSec() int64 {
 	return n
 }
 
-// ForceCompleteLeaseChurnItems marks work items that exceeded reclaim churn as done
-// so budget-based campaigns can finalize. result_ok=1 when Hunt already proved crashes
-// or showmap edges on the shard (honest "work happened"); otherwise result_ok=0 with
-// lease_churn_exhausted.
+// ForceCompleteLeaseChurnItems handles work items that exceeded reclaim churn.
+// While a campaign still has real work left, the shard goes back to pending so
+// another worker can run it. Marking those shards done used to fill Hunt
+// budget_runs with empty lease_churn_exhausted rows and stop the search.
+// Force-complete stays for the near-done tail and for a campaign whose time
+// budget is about to end. result_ok=1 when Hunt already proved crashes or
+// showmap edges on the shard; otherwise result_ok=0 with lease_churn_exhausted.
 func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, limit int) (int, error) {
 	if s == nil || s.DB == nil {
 		return 0, nil
@@ -78,12 +81,12 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 		campID  string
 		crashes int
 		edges   int
+		status  string
 	}
 	var hits []hit
 	for rows.Next() {
 		var h hit
-		var status string
-		if err := rows.Scan(&h.itemID, &h.campID, &h.crashes, &h.edges, &status); err != nil {
+		if err := rows.Scan(&h.itemID, &h.campID, &h.crashes, &h.edges, &h.status); err != nil {
 			return 0, err
 		}
 		hits = append(hits, h)
@@ -92,7 +95,28 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 		return 0, err
 	}
 	n := 0
+	finalize := map[string]bool{}
 	for _, h := range hits {
+		mayFinish, seen := finalize[h.campID]
+		if !seen {
+			var err error
+			mayFinish, err = s.campaignLeaseChurnMayFinalize(ctx, h.campID, now)
+			if err != nil {
+				return n, err
+			}
+			finalize[h.campID] = mayFinish
+		}
+		if !mayFinish {
+			// A replay still owns crash evidence. Leave it for the prover.
+			if h.status == "replay_pending" {
+				continue
+			}
+			if err := s.requeueLeaseChurnItem(ctx, h.campID, h.itemID, now); err != nil {
+				return n, err
+			}
+			n++
+			continue
+		}
 		crashes := h.crashes
 		if crashes <= 0 && peekLeaseProven(h.campID, h.itemID).CrashesOK > 0 {
 			crashes = peekLeaseProven(h.campID, h.itemID).CrashesOK
@@ -104,6 +128,41 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 		n++
 	}
 	return n, nil
+}
+
+// campaignLeaseChurnMayFinalize is true only when unfinished shards are the
+// near-done tail, or the campaign time budget is inside the stall window.
+func (s *Service) campaignLeaseChurnMayFinalize(ctx context.Context, campaignID string, now int64) (bool, error) {
+	var unfinished int
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status IN ('pending','leased','replay_pending')`,
+		campaignID).Scan(&unfinished); err != nil {
+		return false, err
+	}
+	if unfinished <= 2 {
+		return true, nil
+	}
+	var budgetSeconds int
+	var startedAt int64
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COALESCE(budget_seconds,0), COALESCE(started_at,0) FROM fuzz_campaigns WHERE id=?`,
+		campaignID).Scan(&budgetSeconds, &startedAt); err != nil {
+		return false, err
+	}
+	if budgetSeconds > 0 && startedAt > 0 && now+stalledNearDoneSec() >= startedAt+int64(budgetSeconds) {
+		return true, nil
+	}
+	return false, nil
+}
+
+func (s *Service) requeueLeaseChurnItem(ctx context.Context, campaignID string, itemID int64, now int64) error {
+	_, err := s.DB.ExecContext(ctx,
+		`UPDATE fuzz_work_items
+		 SET status='pending', attempts=0, lease_owner='', lease_until=0,
+		     last_error='lease_churn_requeued', updated_at=?
+		 WHERE id=? AND campaign_id=? AND status IN ('pending','leased')`,
+		now, itemID, campaignID)
+	return err
 }
 
 // ForceCompleteStalledNearDoneCampaigns completes leftover shards when a campaign is
