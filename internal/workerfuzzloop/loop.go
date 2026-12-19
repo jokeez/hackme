@@ -676,7 +676,10 @@ func ClaimBatch(ctx context.Context, cl *http.Client, base, token, workerID, pub
 		return nil, err
 	}
 	defer res.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	b, err := readCorpusSnapshotHTTPBody(res.Body)
+	if err != nil {
+		return nil, claimHTTPReadError(res.StatusCode, err)
+	}
 	var wrap struct {
 		OK     bool        `json:"ok"`
 		Reason string      `json:"reason,omitempty"`
@@ -724,12 +727,22 @@ func Claim(ctx context.Context, cl *http.Client, base, token, workerID, pubHex, 
 		return out, err
 	}
 	defer res.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	b, err := readCorpusSnapshotHTTPBody(res.Body)
+	if err != nil {
+		return out, claimHTTPReadError(res.StatusCode, err)
+	}
 	_ = json.Unmarshal(b, &out)
 	if res.StatusCode != 200 {
 		return out, fmt.Errorf("HTTP %d %s", res.StatusCode, shortHTTPBody(res.StatusCode, b))
 	}
 	return out, nil
+}
+
+func claimHTTPReadError(status int, err error) error {
+	if status != http.StatusOK {
+		return fmt.Errorf("HTTP %d %s", status, err)
+	}
+	return err
 }
 
 // ReleaseLease returns a leased work item to pending (worker give-up).

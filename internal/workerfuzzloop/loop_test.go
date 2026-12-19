@@ -1,8 +1,10 @@
 package workerfuzzloop
 
 import (
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"hackme/internal/chain"
 )
@@ -46,6 +48,17 @@ func TestTruthyHybridFlags(t *testing.T) {
 	t.Setenv("HACKME_WORKER_HYBRID_FUZZ_MODE", "")
 	if HybridFuzzMode() != "inline" {
 		t.Fatalf("default mode=%s", HybridFuzzMode())
+	}
+}
+
+func TestClaimHTTPReadErrorKeepsRateLimitStatus(t *testing.T) {
+	err := claimHTTPReadError(429, io.ErrUnexpectedEOF)
+	if d := backoffForErr(err); d < 30*time.Second {
+		t.Fatalf("truncated 429 lost rate-limit backoff: %v err=%v", d, err)
+	}
+	err = claimHTTPReadError(200, io.ErrUnexpectedEOF)
+	if strings.Contains(err.Error(), "429") {
+		t.Fatalf("HTTP 200 read error invented a status: %v", err)
 	}
 }
 

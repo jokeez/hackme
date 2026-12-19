@@ -1,6 +1,7 @@
 package workerfuzzloop
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hackme/internal/fuzzengine"
@@ -362,6 +364,58 @@ func TestFetchCorpusSnapshotDoesNotRetryAuth(t *testing.T) {
 	_, _, err = FetchCorpusSnapshot(context.Background(), srv2.Client(), srv2.URL, "tok", "w", "c", 3)
 	if err == nil || n != 1 {
 		t.Fatalf("403 snapshot retried: attempts=%d err=%v", n, err)
+	}
+}
+
+func TestFetchCorpusSnapshotReadsPastOldFourMiBCap(t *testing.T) {
+	// Live Hunt snapshots crossed 4 MiB. The old reader truncated them, treated
+	// HTTP 200 as a failure, and released the lease without running the shard.
+	hexPad := strings.Repeat("ab", (4<<20)/2+32)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "corpus_snapshot_sha256": "abc",
+			"corpus_seeds": []map[string]any{{"input_bytes_hex": hexPad}},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	seeds, sha, err := FetchCorpusSnapshot(context.Background(), srv.Client(), srv.URL, "tok", "w", "c", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sha != "abc" || len(seeds) != 1 {
+		t.Fatalf("sha=%q seeds=%d", sha, len(seeds))
+	}
+	got, _ := seeds[0]["input_bytes_hex"].(string)
+	if got != hexPad {
+		t.Fatalf("seed hex len=%d want %d", len(got), len(hexPad))
+	}
+}
+
+func TestFetchCorpusSnapshotRejectsOversizedBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"corpus_seeds":[`))
+		chunk := bytes.Repeat([]byte("a"), 1<<20)
+		for written := 0; written <= fuzzengine.MaxCorpusSnapshotHTTPBytes; written += len(chunk) {
+			_, _ = w.Write(chunk)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	_, _, err := FetchCorpusSnapshot(context.Background(), srv.Client(), srv.URL, "tok", "w", "c", 3)
+	if err == nil || !strings.Contains(err.Error(), "corpus snapshot exceeds") {
+		t.Fatalf("oversized snapshot accepted: %v", err)
+	}
+}
+
+func TestFetchCorpusSnapshotRejectsTruncatedJSON(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"corpus_seeds":[{"input_bytes_hex":"61"}`))
+	}))
+	t.Cleanup(srv.Close)
+	_, _, err := FetchCorpusSnapshot(context.Background(), srv.Client(), srv.URL, "tok", "w", "c", 3)
+	if err == nil || !strings.Contains(err.Error(), "corpus snapshot json") {
+		t.Fatalf("truncated snapshot accepted: %v", err)
 	}
 }
 
