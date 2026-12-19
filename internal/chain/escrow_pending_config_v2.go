@@ -56,6 +56,66 @@ func (w escrowPendingWorkV2) validate() error {
 	return nil
 }
 
+// splitEscrowPendingCorpus removes seed_byte_corpus from the sealed work config.
+// Hunt create merges ranked libFuzzer seeds into the campaign row, and those hex
+// seeds routinely exceed the 64KiB pending-config cap. The corpus stays on the
+// campaign row and is restored after projection; it is not part of the sealed
+// admission bytes.
+func splitEscrowPendingCorpus(raw []byte) (slim []byte, corpus json.RawMessage, err error) {
+	if len(raw) == 0 {
+		return raw, nil, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, nil, errEscrowPendingConfig
+	}
+	corpus = obj["seed_byte_corpus"]
+	if len(corpus) == 0 {
+		return raw, nil, nil
+	}
+	delete(obj, "seed_byte_corpus")
+	slim, err = json.Marshal(obj)
+	if err != nil {
+		return nil, nil, errEscrowPendingConfig
+	}
+	return slim, corpus, nil
+}
+
+func restoreEscrowPendingCorpus(sealed []byte, prior string) ([]byte, error) {
+	if strings.TrimSpace(prior) == "" {
+		return sealed, nil
+	}
+	var priorObj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(prior), &priorObj); err != nil || priorObj == nil {
+		return sealed, nil
+	}
+	corpus := priorObj["seed_byte_corpus"]
+	if len(corpus) == 0 {
+		return sealed, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(sealed, &obj); err != nil || obj == nil {
+		return nil, errEscrowPendingConfig
+	}
+	if existing := obj["seed_byte_corpus"]; len(existing) > 0 {
+		return sealed, nil
+	}
+	obj["seed_byte_corpus"] = corpus
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return nil, errEscrowPendingConfig
+	}
+	return out, nil
+}
+
+func escrowProjectedConfigMatches(campaignCfg, sealed string) bool {
+	if campaignCfg == sealed {
+		return true
+	}
+	restored, err := restoreEscrowPendingCorpus([]byte(sealed), campaignCfg)
+	return err == nil && string(restored) == campaignCfg
+}
+
 func (w escrowPendingWorkV2) seal() (raw []byte, hash string, err error) {
 	if err := w.validate(); err != nil {
 		return nil, "", err

@@ -12,7 +12,9 @@ ExecStart=__INSTALL_DIR__/hackme
 Restart=always
 RestartSec=3
 EnvironmentFile=-__INSTALL_DIR__/.env
-NoNewPrivileges=true
+# Hardware tune calls a root-owned helper through sudo. The helper accepts only
+# power-limit and clock lock/reset operations.
+NoNewPrivileges=false
 LimitNOFILE=65535
 # Binaries/scripts are root-owned; service may write data/logs/.env/.cache (Hunt).
 ProtectSystem=strict

@@ -146,9 +146,18 @@ done
 log "hub cancel"
 "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" \
   || die "cancel failed ($(tail -c 400 "$OUT/cancel.err" 2>/dev/null || true) $(tail -c 400 "$OUT/cancel.json" 2>/dev/null || true))"
-PRE_AFTER=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("spendable_hmc",""))')
-ESC_STATUS=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("status",""))')
-log "prepaid_after_cancel=$PRE_AFTER escrow=$ESC_STATUS"
+# Escrow v2 queues the unpaid-remainder close into the next block. The cancel
+# response can still show escrow open and the budget still held.
+for i in $(seq 1 40); do
+  PRE_AFTER=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("spendable_hmc",""))')
+  ESC_STATUS=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("status",""))')
+  log "prepaid_after_cancel=$PRE_AFTER escrow=$ESC_STATUS"
+  [[ "$ESC_STATUS" == "closed" ]] && break
+  sleep 3
+  "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" \
+    || die "cancel retry failed ($(tail -c 300 "$OUT/cancel.err" 2>/dev/null || true))"
+done
+[[ "$ESC_STATUS" == "closed" ]] || die "escrow still $ESC_STATUS after cancel"
 
 python3 - <<PY >"$OUT/VERDICT.json"
 import json

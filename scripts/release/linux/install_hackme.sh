@@ -149,6 +149,25 @@ elif [[ -f "${PAYLOAD_DIR}/hackme.desktop.template" ]]; then
   mkdir -p /usr/local/share/applications
   sed "s#__INSTALL_DIR__#${INSTALL_DIR}#g" "${PAYLOAD_DIR}/hackme.desktop.template" > /usr/local/share/applications/hackme.desktop
 fi
+# Unprivileged node cannot change NVIDIA clocks. The helper is root-owned and
+# sudoers allows only that binary. HackMe OS already runs the node as root.
+HELPER_SRC=""
+if [[ -f "${PAYLOAD_DIR}/hackme-nvidia-tune.sh" ]]; then
+  HELPER_SRC="${PAYLOAD_DIR}/hackme-nvidia-tune.sh"
+elif [[ -f "$(dirname "$0")/hackme-nvidia-tune.sh" ]]; then
+  HELPER_SRC="$(dirname "$0")/hackme-nvidia-tune.sh"
+fi
+if [[ -n "${HELPER_SRC}" ]]; then
+  install -d -m 0755 /usr/local/libexec
+  install -m 0755 "${HELPER_SRC}" /usr/local/libexec/hackme-nvidia-tune
+  chown root:root /usr/local/libexec/hackme-nvidia-tune
+  printf '%s ALL=(root) NOPASSWD: /usr/local/libexec/hackme-nvidia-tune\n' "${SERVICE_USER}" > /etc/sudoers.d/hackme-nvidia-tune
+  chmod 0440 /etc/sudoers.d/hackme-nvidia-tune
+  if command -v visudo >/dev/null 2>&1; then
+    visudo -cf /etc/sudoers.d/hackme-nvidia-tune >/dev/null
+  fi
+fi
+
 if [[ "${ENABLE_SERVICE}" == "1" ]]; then
   if [[ ! -f "${PAYLOAD_DIR}/hackme-node.service.template" ]]; then
     echo "[install] service template missing in payload" >&2
@@ -204,4 +223,13 @@ if [[ -x "${INSTALL_DIR}/update_hackme_miner.sh" ]]; then
 elif [[ -f "${PAYLOAD_DIR}/update_hackme_miner.sh" ]]; then
   install -m 0755 "${PAYLOAD_DIR}/update_hackme_miner.sh" "${INSTALL_DIR}/update_hackme_miner.sh"
   chown "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}/update_hackme_miner.sh" 2>/dev/null || true
+fi
+# require-mode self-update looks for this key beside the updater. Do not fetch it
+# from the download host: that host is also what serves latest.json.sig.
+if [[ -f "${PAYLOAD_DIR}/hackme_update_ed25519.pub.pem" ]]; then
+  install -m 0644 "${PAYLOAD_DIR}/hackme_update_ed25519.pub.pem" "${INSTALL_DIR}/hackme_update_ed25519.pub.pem"
+  chown "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" 2>/dev/null || true
+elif [[ -f "${INSTALL_DIR}/update_hackme_miner.sh" && ! -s "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" ]]; then
+  echo "[install] FATAL: missing hackme_update_ed25519.pub.pem beside the updater" >&2
+  exit 1
 fi

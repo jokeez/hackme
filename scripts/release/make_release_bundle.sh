@@ -354,6 +354,7 @@ fi
 install -m 0644 "${ROOT_DIR}/scripts/release/keys/hackme_update_ed25519.pub.pem" "${WIN_DIR}/hackme_update_ed25519.pub.pem"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_miner.bat" "${WIN_DIR}/update_hackme_miner.bat"
 cp "${ROOT_DIR}/scripts/release/linux/install_hackme.sh" "${LINUX_DIR}/install_hackme.sh"
+install -m 0755 "${ROOT_DIR}/scripts/release/linux/hackme-nvidia-tune.sh" "${LINUX_DIR}/hackme-nvidia-tune.sh"
 cp "${ROOT_DIR}/scripts/release/linux/setup_hackme_miner.sh" "${LINUX_DIR}/setup_hackme_miner.sh"
 cp "${ROOT_DIR}/scripts/release/linux/start_hackme_miner.sh" "${LINUX_DIR}/start_hackme_miner.sh"
 cp "${ROOT_DIR}/scripts/release/linux/stop_hackme_miner.sh" "${LINUX_DIR}/stop_hackme_miner.sh"

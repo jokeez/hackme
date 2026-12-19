@@ -126,6 +126,39 @@ if command -v 7z >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&1; then
       echo "[verify-iso] FAIL: missing hackme-os-shell.py" >&2
       exit 18
     fi
+    if printf '%s\n' "$SQ_LIST" | grep -E 'opt/hackme/update_hackme_miner\.sh$' >/dev/null \
+      && printf '%s\n' "$SQ_LIST" | grep -E 'opt/hackme/hackme_update_ed25519\.pub\.pem$' >/dev/null; then
+      echo "[verify-iso] PASS updater and hackme_update_ed25519.pub.pem"
+    else
+      echo "[verify-iso] FAIL: ISO missing updater or hackme_update_ed25519.pub.pem" >&2
+      exit 19
+    fi
+    if printf '%s\n' "$SQ_LIST" | grep -E 'dpkg/info/nvidia-dkms-580-open\.' >/dev/null; then
+      echo "[verify-iso] PASS NVIDIA open kernel module package"
+    else
+      echo "[verify-iso] FAIL: ISO still lacks nvidia open modules required by RTX 50" >&2
+      exit 20
+    fi
+    # Leftover dpkg info after remove is not an installed package. Fail only when
+    # the proprietary dkms package is still installed; RTX 50 needs the open module.
+    unsquashfs -n -d "$SQ_TMP/dpkg-status" "$SQ_TMP/casper/filesystem.squashfs" var/lib/dpkg/status >/dev/null
+    if python3 - "$SQ_TMP/dpkg-status/var/lib/dpkg/status" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+key = "Package: nvidia-dkms-580\n"
+i = text.find(key)
+if i < 0:
+    raise SystemExit(0)
+chunk = text[i:].split("\n\n", 1)[0]
+status = next((ln for ln in chunk.splitlines() if ln.startswith("Status:")), "")
+raise SystemExit(1 if "install ok installed" in status else 0)
+PY
+    then
+      echo "[verify-iso] PASS proprietary nvidia-dkms-580 is not installed"
+    else
+      echo "[verify-iso] FAIL: proprietary nvidia-dkms-580 is still installed" >&2
+      exit 21
+    fi
   else
     echo "[verify-iso] FAIL could not extract casper from ISO (7z)" >&2
     exit 10

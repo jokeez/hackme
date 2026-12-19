@@ -51,16 +51,30 @@ apt-get install -y --no-install-recommends \
   python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
   linux-headers-generic
 
-echo "[chroot] NVIDIA driver for direct Hardware tune clocks"
+echo "[chroot] NVIDIA open driver for direct Hardware tune clocks"
+# Proprietary nvidia-driver-580 builds nvidia.ko that RTX 50 / Blackwell will not load.
+# The open kernel modules are required there and also cover Turing and newer.
 apt-get update -y
-apt-cache policy nvidia-driver-580 | head -20
+apt-cache policy nvidia-driver-580-open | head -20
 KVER="$(basename "$(ls -1d /lib/modules/* 2>/dev/null | sort -V | tail -1)")"
 if [[ -n "$KVER" ]]; then
   apt-get install -y --no-install-recommends "linux-headers-${KVER}" || true
 fi
-apt-get install -y --no-install-recommends nvidia-driver-580
+apt-get install -y --no-install-recommends nvidia-driver-580-open
+# Conflict removal can leave proprietary config-files. Purge them so the live
+# image does not keep nvidia-dkms-580 beside the open modules RTX 50 needs.
+apt-get purge -y nvidia-driver-580 nvidia-dkms-580 nvidia-kernel-source-580 2>/dev/null || true
 command -v nvidia-smi >/dev/null
-echo "[chroot] nvidia-driver-580 installed (${KVER:-unknown kernel})"
+dpkg-query -W -f='${Status}\n' nvidia-dkms-580-open | grep -q 'install ok installed'
+if dpkg-query -W -f='${Status}\n' nvidia-dkms-580 2>/dev/null | grep -q 'install ok installed'; then
+  echo "[chroot] FAIL: proprietary nvidia-dkms-580 is installed; RTX 50 needs the open modules" >&2
+  exit 1
+fi
+if dpkg-query -W -f='${Status}\n' nvidia-dkms-580 2>/dev/null | grep -q 'config-files'; then
+  echo "[chroot] FAIL: proprietary nvidia-dkms-580 config remains; purge it before shipping the ISO" >&2
+  exit 1
+fi
+echo "[chroot] nvidia-driver-580-open installed (${KVER:-unknown kernel})"
 
 echo "[chroot] HackMe WebKit shell"
 python3 -c 'import gi; gi.require_version("Gtk","3.0"); gi.require_version("WebKit2","4.1"); from gi.repository import Gtk, WebKit2'
@@ -100,6 +114,21 @@ if [[ -d /tmp/payload ]]; then
     install -m 0755 /tmp/payload/scripts/ops/install_hunt_engines.sh /opt/hackme/install_hunt_engines.sh
     install -m 0755 /tmp/payload/scripts/ops/install_hunt_engines.sh /opt/hackme/scripts/ops/install_hunt_engines.sh
   fi
+  # L1 updater and its verify key must sit together. The updater defaults to
+  # require and will not fetch the key from the same host that serves the signature.
+  if [[ -f /tmp/payload/update_hackme_miner.sh ]]; then
+    install -m 0755 /tmp/payload/update_hackme_miner.sh /opt/hackme/update_hackme_miner.sh
+  fi
+  if [[ -f /tmp/payload/update_hackme_os_binaries.sh ]]; then
+    install -m 0755 /tmp/payload/update_hackme_os_binaries.sh /opt/hackme/update_hackme_os_binaries.sh
+  fi
+  if [[ -f /tmp/payload/hackme_update_ed25519.pub.pem ]]; then
+    install -m 0644 /tmp/payload/hackme_update_ed25519.pub.pem /opt/hackme/hackme_update_ed25519.pub.pem
+  fi
+fi
+if [[ ! -s /opt/hackme/update_hackme_miner.sh || ! -s /opt/hackme/hackme_update_ed25519.pub.pem ]]; then
+  echo "[chroot] FAIL: ISO payload must ship update_hackme_miner.sh and hackme_update_ed25519.pub.pem" >&2
+  exit 1
 fi
 if [[ -d /tmp/iso-scripts ]]; then
   cp -a /tmp/iso-scripts/. /opt/hackme/scripts/release/iso/
