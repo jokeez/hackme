@@ -98,10 +98,16 @@ print(n(j) or n(j.get("campaign") or {}) or n(j.get("progress") or {}) or n(j.ge
 done
 
 "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" || die "cancel"
-PRE_AFTER=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("spendable_hmc",""))')
-ESC=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("status",""))')
-RUNS=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("runs_done",0))')
-log "prepaid_after=$PRE_AFTER escrow=$ESC runs_done=$RUNS"
+for i in $(seq 1 40); do
+  PRE_AFTER=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("spendable_hmc",""))')
+  ESC=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("status",""))')
+  RUNS=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("runs_done",0))')
+  log "prepaid_after=$PRE_AFTER escrow=$ESC runs_done=$RUNS"
+  [[ "$ESC" == "closed" ]] && break
+  sleep 3
+  "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" || die "cancel retry"
+done
+[[ "$ESC" == "closed" ]] || die "escrow still $ESC after cancel"
 
 # Reject local-path hunt (negative control)
 python3 - <<'PY' >"$OUT/neg_local_path.json" 2>"$OUT/neg_local_path.err" || true

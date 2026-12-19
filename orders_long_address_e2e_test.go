@@ -115,6 +115,68 @@ func TestOrdersPoolFundConfirmLongFromAndOwnerRef(t *testing.T) {
 	}
 }
 
+func TestOrdersPoolPrepaidRejectsPrefixOnlyLongOwnerRef(t *testing.T) {
+	t.Setenv("HACKME_POOL_ORDERS_PUBLISH_TOKEN", "pool-publish-long-token")
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := chain.New(db)
+	ctx := context.Background()
+	signer, err := nodecrypto.LoadOrCreate(filepath.Join(dir, "signer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.InitGenesis(ctx, signer.Address()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO orders_prepaid(address,balance_units,updated_at) VALUES(?,?,1)`, signer.Address(), 15*chain.UnitsPerHMC); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{chain: svc, db: db, signer: signer}
+	long := signer.LongAddress()
+	pub, sig, nonce, ts, err := a.signOrdersPoolOwnerProofV2(long, http.MethodGet, "/api/orders/pool/prepaid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/orders/pool/prepaid", nil)
+	req.Header.Set("X-Hackme-Admin-Token", "pool-publish-long-token")
+	req.Header.Set("X-Hackme-Orders-Owner-Ref", long)
+	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
+	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
+	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	req.Header.Set(ordersPoolOwnerNonceHeader, nonce)
+	rec := httptest.NewRecorder()
+	a.handleOrdersPoolAPI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("long prepaid: %d %s", rec.Code, rec.Body.String())
+	}
+
+	flip := "0"
+	if long[len(long)-1] == '0' {
+		flip = "1"
+	}
+	near := long[:len(long)-1] + flip
+	pub2, sig2, nonce2, ts2, err := a.signOrdersPoolOwnerProofV2(near, http.MethodGet, "/api/orders/pool/prepaid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqBad := httptest.NewRequest(http.MethodGet, "/api/orders/pool/prepaid", nil)
+	reqBad.Header.Set("X-Hackme-Admin-Token", "pool-publish-long-token")
+	reqBad.Header.Set("X-Hackme-Orders-Owner-Ref", near)
+	reqBad.Header.Set("X-Hackme-Orders-Owner-PubKey", pub2)
+	reqBad.Header.Set("X-Hackme-Orders-Owner-Sig", sig2)
+	reqBad.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts2, 10))
+	reqBad.Header.Set(ordersPoolOwnerNonceHeader, nonce2)
+	recBad := httptest.NewRecorder()
+	a.handleOrdersPoolAPI(recBad, reqBad)
+	if recBad.Code != http.StatusUnauthorized {
+		t.Fatalf("prefix-only prepaid Owner-Ref: want 401, got %d %s", recBad.Code, recBad.Body.String())
+	}
+}
+
 func TestOrdersPoolEscrowClaimAndRefundLongAddress(t *testing.T) {
 	f := newPoolEscrowFixture(t)
 	ctx := context.Background()

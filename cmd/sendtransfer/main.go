@@ -28,6 +28,7 @@ func main() {
 	base := flag.String("base", "https://hackme.tech", "chain node base URL")
 	dataDir := flag.String("data-dir", "", "directory with node_ed25519.seed")
 	memo := flag.String("memo", "transfer", "memo")
+	fromLong := flag.Bool("from-long", false, "spend the Economics v2 long account of this key (HMC- + 64 hex)")
 	flag.Parse()
 
 	if *to == "" || *amountHMC <= 0 {
@@ -48,6 +49,9 @@ func main() {
 		os.Exit(1)
 	}
 	from := signer.Address()
+	if *fromLong {
+		from = signer.LongAddress()
+	}
 	nonce, err := fetchNonce(strings.TrimRight(*base, "/"), from)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "nonce:", err)

@@ -43,6 +43,12 @@ func main() {
 		fatal("signer: %v", err)
 	}
 	owner := chain.OrdersPrepaidNormalizeAddr(signer.Address())
+	// Long Owner-Ref is accepted and full-hash bound; prepaid still keys the short form.
+	if ref := strings.TrimSpace(os.Getenv("HACKME_ORDERS_OWNER_REF")); ref != "" {
+		owner = ref
+	} else if strings.EqualFold(strings.TrimSpace(os.Getenv("HACKME_ORDERS_OWNER_FORM")), "long") {
+		owner = signer.LongAddress()
+	}
 	tok := poolsync.OrdersPublishToken()
 	if tok == "" {
 		fatal("publish token env missing")

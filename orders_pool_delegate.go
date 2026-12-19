@@ -185,6 +185,15 @@ func (a *app) verifyOrdersPoolDigProof(w http.ResponseWriter, r *http.Request, o
 	pub, sig, ts := ordersPoolOwnerProofFromRequest(r)
 	nonce := ordersPoolOwnerNonceFromRequest(r)
 	v2 := nonce != ""
+	// Caller passes the prepaid key, which already collapsed a long Owner-Ref to
+	// the short form. Bind the raw header to the full pubkey hash before that
+	// collapse, or a prefix-only long ref can read and spend this ledger.
+	rawRef := strings.TrimSpace(r.Header.Get("X-Hackme-Orders-Owner-Ref"))
+	if chain.IsLongAddress(rawRef) && !chain.PubKeyOwnsAddress(pub, rawRef) {
+		writeAPIError(w, http.StatusUnauthorized, "owner_proof_required",
+			"owner proof pubkey does not match X-Hackme-Orders-Owner-Ref", nil)
+		return "", false
+	}
 	if !v2 && ordersOwnerProofRequireV2() {
 		writeAPIError(w, http.StatusUnauthorized, "owner_proof_required",
 			"owner proof v2 required (missing "+ordersPoolOwnerNonceHeader+")", nil)
