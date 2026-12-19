@@ -57,7 +57,10 @@ built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 prepaid_hub_secret_shipped=0
 EOF
 
-# Isolated XDG so we do not touch the user's live desktop on :8080
+# Isolated XDG so we do not touch the user's live desktop on :8080.
+# A leftover HACKME_DATA_DIR from an earlier E2E would make start_hackme_orders
+# reuse that wallet and top up the wrong customer.
+unset HACKME_DATA_DIR
 export XDG_CONFIG_HOME="$OUT/xdg-config"
 export XDG_DATA_HOME="$OUT/xdg-data"
 mkdir -p "$XDG_CONFIG_HOME/hackme" "$XDG_DATA_HOME/hackme"
@@ -217,13 +220,26 @@ for fund_try in 1 2 3; do
     FUND_OK=1
     break
   fi
-  # curl 52 empty reply / 56 reset: Orders may still be settling after topup
+  # curl 52 empty reply / 56 reset: the transfer may already be on chain.
   log "fund POST try=$fund_try failed: $(tr -d '\n' <"$OUT/fund.err" | tail -c 160)"
   sleep 3
 done
-[[ "$FUND_OK" == "1" ]] || die "fund POST failed"
-TX=$(python3 -c 'import json; j=json.load(open("'"$OUT/fund.json"'")); print(j.get("tx_hash") or (j.get("transfer") or {}).get("tx_hash") or "")')
-[[ -n "$TX" ]] || die "fund missing tx_hash body=$(head -c 300 "$OUT/fund.json")"
+TX=""
+if [[ "$FUND_OK" == "1" ]]; then
+  TX=$(python3 -c 'import json; j=json.load(open("'"$OUT/fund.json"'")); print(j.get("tx_hash") or (j.get("transfer") or {}).get("tx_hash") or "")')
+fi
+if [[ -z "$TX" ]]; then
+  # A dropped Fund response can still have included orders_fund_v1. Recover that
+  # hash from the customer account instead of sending a second 15 HMC.
+  TX=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "${HACKME_E2E_SSH:-hackme-vps}" \
+    "sudo sqlite3 /opt/hackme/data/hackme.db \"SELECT tx_hash FROM tx_history WHERE from_address='$OWNER' AND json_extract(tx_json,'$.memo')='orders_fund_v1:$OWNER' ORDER BY block_index DESC LIMIT 1;\"" \
+    2>/dev/null | tr -d '\r' || true)
+  if [[ -n "$TX" ]]; then
+    log "recovered fund tx $TX after dropped Fund response"
+    printf '{"ok":false,"recovered":true,"tx_hash":"%s"}\n' "$TX" >"$OUT/fund.json"
+  fi
+fi
+[[ -n "$TX" ]] || die "fund missing tx_hash body=$(head -c 300 "$OUT/fund.json" 2>/dev/null || true)"
 echo "$TX" >"$OUT/fund_tx_hash.txt"
 for i in $(seq 1 50); do
   st=$(curl -fsS --max-time 10 "$CHAIN/api/tx/$TX" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)
@@ -338,7 +354,8 @@ curl "${CANCEL_ARGS[@]}" -d '{"status":"cancelled"}' \
 # Authoritative refund/escrow from customer pool client (same owner as Dig).
 "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel_hub.json" 2>"$OUT/cancel_hub.err" \
   || die "hub cancel via pool client failed ($(tail -c 400 "$OUT/cancel_hub.err" 2>/dev/null || true) $(tail -c 400 "$OUT/cancel_hub.json" 2>/dev/null || true))"
-PRE_AFTER=$(python3 -c 'import json
+for i in $(seq 1 40); do
+  PRE_AFTER=$(python3 -c 'import json
 for p in ("'"$OUT/cancel_hub.json"'","'"$OUT/cancel_local.json"'"):
   try:
     j=json.load(open(p))
@@ -347,7 +364,7 @@ for p in ("'"$OUT/cancel_hub.json"'","'"$OUT/cancel_local.json"'"):
   except Exception: pass
 print("")
 ')
-ESC=$(python3 -c 'import json
+  ESC=$(python3 -c 'import json
 for p in ("'"$OUT/cancel_hub.json"'","'"$OUT/cancel_local.json"'"):
   try:
     j=json.load(open(p)); e=j.get("escrow") or {}
@@ -355,7 +372,13 @@ for p in ("'"$OUT/cancel_hub.json"'","'"$OUT/cancel_local.json"'"):
   except Exception: pass
 print("")
 ')
-log "prepaid_after_cancel=$PRE_AFTER escrow=$ESC"
+  log "prepaid_after_cancel=$PRE_AFTER escrow=$ESC"
+  [[ "$ESC" == "closed" ]] && break
+  sleep 3
+  "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel_hub.json" 2>"$OUT/cancel_hub.err" \
+    || die "hub cancel retry failed"
+done
+[[ "$ESC" == "closed" ]] || die "escrow still $ESC after cancel"
 
 # Report: local path must proxy hub; also probe hub directly with report token.
 REPORT_HDR=()
