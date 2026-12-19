@@ -123,7 +123,12 @@ func (a *app) dispatchEscrowV2Once(ctx context.Context) {
 func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
 	if a.escrowV2CampaignTerminal(ctx, row.CampaignID) {
 		a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, "cancelled")
-		return nil
+		// Ack without relaunching. Returning early left the outbox pending forever
+		// because ACK used to require the campaign still be awaiting launch.
+		if _, err := a.chain.AckEscrowDispatchV2(ctx, row.OperationID, row.DispatchKey); err != nil {
+			return err
+		}
+		return a.chain.MarkEscrowDispatchLaunchedV2(ctx, row.OperationID)
 	}
 	escrow, work, cfg, err := a.escrowV2DispatchPayload(ctx, row)
 	if err != nil {
