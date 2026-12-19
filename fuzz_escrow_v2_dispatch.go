@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -120,15 +121,29 @@ func (a *app) dispatchEscrowV2Once(ctx context.Context) {
 	}
 }
 
-func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
-	if a.escrowV2CampaignTerminal(ctx, row.CampaignID) {
-		a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, "cancelled")
-		// Ack without relaunching. Returning early left the outbox pending forever
-		// because ACK used to require the campaign still be awaiting launch.
-		if _, err := a.chain.AckEscrowDispatchV2(ctx, row.OperationID, row.DispatchKey); err != nil {
+// finishTerminalEscrowDispatchV2 closes escrow for a cancelled or completed
+// campaign, then acknowledges the dispatch. The outbox stays pending while the
+// close has not landed, so the next poll can retry. The campaign is not relaunched.
+func (a *app) finishTerminalEscrowDispatchV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
+	a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, "cancelled")
+	if a.chain != nil {
+		esc, err := a.chain.GetFuzzEscrow(ctx, row.CampaignID)
+		if err != nil && !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
 			return err
 		}
-		return a.chain.MarkEscrowDispatchLaunchedV2(ctx, row.OperationID)
+		if err == nil && esc != nil && esc.Status != "closed" {
+			return fmt.Errorf("terminal dispatch %s waiting for escrow close", row.CampaignID)
+		}
+	}
+	if _, err := a.chain.AckEscrowDispatchV2(ctx, row.OperationID, row.DispatchKey); err != nil {
+		return err
+	}
+	return a.chain.MarkEscrowDispatchLaunchedV2(ctx, row.OperationID)
+}
+
+func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
+	if a.escrowV2CampaignTerminal(ctx, row.CampaignID) {
+		return a.finishTerminalEscrowDispatchV2(ctx, row)
 	}
 	escrow, work, cfg, err := a.escrowV2DispatchPayload(ctx, row)
 	if err != nil {
@@ -173,8 +188,7 @@ func (a *app) dispatchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchP
 
 func (a *app) launchOneEscrowV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
 	if a.escrowV2CampaignTerminal(ctx, row.CampaignID) {
-		a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, "cancelled")
-		return a.chain.MarkEscrowDispatchLaunchedV2(ctx, row.OperationID)
+		return a.finishTerminalEscrowDispatchV2(ctx, row)
 	}
 	escrow, work, cfg, err := a.escrowV2DispatchPayload(ctx, row)
 	if err != nil {

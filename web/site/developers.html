@@ -202,7 +202,7 @@ hackme-fuzzing hunt create --package hunt_lite …</code></pre>
         <li>Install node from <a href="./downloads.html">Downloads</a> — start dashboard at <code>127.0.0.1:8080</code>.</li>
         <li>Top up <strong>Wallet → on-chain HMC</strong> on <code>#wallet</code> (starter spendable = 0). Dig/Hunt <strong>Start</strong> Funds Orders (hub prepaid) then registers on the public pool when Pool distributed is on.</li>
         <li>Download <strong>both</strong> <code>hackme-fuzzing</code> and <code>hackme-fuzzing-build</code> into the same folder.</li>
-        <li>Use the developer token from install for orders. Paid Dig/Hunt create needs the local <strong>admin</strong> token (`HACKME_ADMIN_TOKEN`).</li>
+        <li>Use the developer token from install for orders. Paid Dig/Hunt create needs the local <strong>admin</strong> token. The CLI does not load <code>.env.orders.windows</code> by itself: set <code>HACKME_ADMIN_TOKEN</code> in that shell, or set <code>HACKME_ORDERS_ENV_FILE</code> to the Orders env file.</li>
         <li><strong>Recommended:</strong> <code>hackme-fuzzing wizard --pack secrets --package audit</code> — or <code>--wasm guard.wasm</code>.</li>
         <li>Open <code>report_url</code> / <code>gate_url</code> on <code>http://127.0.0.1:8080</code> · wire gate into CI.</li>
       </ol>

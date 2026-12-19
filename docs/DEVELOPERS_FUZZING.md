@@ -31,6 +31,7 @@ hackme-fuzzing register --base http://127.0.0.1:8080 --save
 
 ```bash
 export HACKME_ADMIN_TOKEN=…   # paid Dig/Hunt create requires the local admin token
+# Windows Orders: the CLI does not read .env.orders.windows unless HACKME_ORDERS_ENV_FILE points at it.
 hackme-fuzzing wizard --pack secrets --package audit --title "Secrets scan"
 hackme-fuzzing wizard --pack filter_utf8 --package audit --title "FluxTap-class filter preflight"
 hackme-fuzzing wizard --wasm ./guard.wasm --package deep --public-proof

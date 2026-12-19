@@ -283,6 +283,57 @@ func TestLeaseChurnLeavesReplayPending(t *testing.T) {
 	}
 }
 
+func TestLeaseChurnPagesPastReplayPending(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "co.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	now := time.Now().Unix()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "detector",
+		"wasm_check_hex":   "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
+	}, "property")
+	id := "camp-churn-page"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "property", Title: "churn-page", Status: "running",
+		BudgetRuns: 8, BudgetSeconds: 86400, Config: cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.ExecContext(ctx, `UPDATE fuzz_campaigns SET started_at=? WHERE id=?`, now-60, id)
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='replay_pending', attempts=8, updated_at=?
+		 WHERE campaign_id=? AND id IN (SELECT id FROM fuzz_work_items WHERE campaign_id=? ORDER BY id ASC LIMIT 3)`,
+		now-30, id, id)
+	var leasedID int64
+	if err := db.QueryRowContext(ctx,
+		`SELECT id FROM fuzz_work_items WHERE campaign_id=? AND status='pending' ORDER BY id ASC LIMIT 1`, id).Scan(&leasedID); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='leased', attempts=8, lease_owner='lost', lease_until=?, updated_at=? WHERE id=?`,
+		now+30, now, leasedID)
+	n, err := svc.ForceCompleteLeaseChurnItems(ctx, now, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("requeued=%d want 1; replay prefix must not hide the leased shard", n)
+	}
+	var st string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM fuzz_work_items WHERE id=?`, leasedID).Scan(&st); err != nil {
+		t.Fatal(err)
+	}
+	if st != "pending" {
+		t.Fatalf("leased shard status=%s want pending", st)
+	}
+}
+
 func TestForceCompleteLeaseChurnItemsProvenEdgesOK(t *testing.T) {
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "co.db"))

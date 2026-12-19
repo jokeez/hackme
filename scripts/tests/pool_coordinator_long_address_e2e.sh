@@ -184,13 +184,17 @@ printf '%s' "$REG" >"$OUT/campaign.json"
 # prepaid key only after the full long Owner-Ref proof. Dispatch identity stays
 # off the customer campaign response, so this operator gate reads it on the hub
 # and requires the coordinator key to equal the hub outbox key for this campaign.
-python3 - <<'PY' "$OUT/dig.json" "$OUT/campaign.json"
+if ! python3 - <<'PY' "$OUT/dig.json" "$OUT/campaign.json"
 import json,sys
 for path in sys.argv[1:]:
     raw=open(path, encoding="utf-8", errors="replace").read()
     if "escrow_v2_dispatch_key" in raw:
         raise SystemExit(f"customer response leaked dispatch key: {path}")
 PY
+then
+  "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" || true
+  die "customer response leaked escrow_v2_dispatch_key"
+fi
 LONG_OWNER_REF=$(python3 -c 'import json; j=json.load(open("'"$OUT/dig.json"'")); c=j.get("campaign") or {}; print(c.get("owner_ref") or j.get("owner_ref") or "")')
 [[ "$LONG_OWNER_REF" == "$SHORT" ]] || {
   "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" || true

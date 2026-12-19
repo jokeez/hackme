@@ -63,19 +63,6 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 		limit = 50
 	}
 	maxAtt := maxLeaseChurnAttempts()
-	rows, err := s.DB.QueryContext(ctx,
-		`SELECT w.id, w.campaign_id, COALESCE(w.hunt_proven_crashes,0), COALESCE(w.hunt_proven_edges,0), COALESCE(w.status,'')
-		 FROM fuzz_work_items w
-		 JOIN fuzz_campaigns c ON c.id=w.campaign_id
-		 WHERE c.status IN ('planned','running')
-		   AND w.status IN ('pending','leased','replay_pending')
-		   AND w.attempts >= ?
-		 ORDER BY w.updated_at ASC
-		 LIMIT ?`, maxAtt, limit)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
 	type hit struct {
 		itemID  int64
 		campID  string
@@ -83,16 +70,60 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 		edges   int
 		status  string
 	}
+	// Page past replay_pending rows that this tick must leave alone. A prefix of
+	// those rows used to fill the whole limit and hide later churned shards.
 	var hits []hit
-	for rows.Next() {
-		var h hit
-		if err := rows.Scan(&h.itemID, &h.campID, &h.crashes, &h.edges, &h.status); err != nil {
+	var afterUpdated int64
+	var afterID int64
+	scanned := 0
+	for len(hits) < limit && scanned < limit*8 {
+		rows, err := s.DB.QueryContext(ctx,
+			`SELECT w.id, w.campaign_id, COALESCE(w.hunt_proven_crashes,0), COALESCE(w.hunt_proven_edges,0), COALESCE(w.status,''), w.updated_at
+			 FROM fuzz_work_items w
+			 JOIN fuzz_campaigns c ON c.id=w.campaign_id
+			 WHERE c.status IN ('planned','running')
+			   AND w.status IN ('pending','leased','replay_pending')
+			   AND w.attempts >= ?
+			   AND (w.updated_at > ? OR (w.updated_at = ? AND w.id > ?))
+			 ORDER BY w.updated_at ASC, w.id ASC
+			 LIMIT ?`, maxAtt, afterUpdated, afterUpdated, afterID, limit)
+		if err != nil {
 			return 0, err
 		}
-		hits = append(hits, h)
-	}
-	if err := rows.Err(); err != nil {
-		return 0, err
+		batch := 0
+		for rows.Next() {
+			var h hit
+			var updated int64
+			if err := rows.Scan(&h.itemID, &h.campID, &h.crashes, &h.edges, &h.status, &updated); err != nil {
+				rows.Close()
+				return 0, err
+			}
+			batch++
+			scanned++
+			afterUpdated, afterID = updated, h.itemID
+			if h.status == "replay_pending" {
+				mayFinish, ferr := s.campaignLeaseChurnMayFinalize(ctx, h.campID, now)
+				if ferr != nil {
+					rows.Close()
+					return 0, ferr
+				}
+				if !mayFinish {
+					continue
+				}
+			}
+			hits = append(hits, h)
+			if len(hits) >= limit {
+				break
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		rows.Close()
+		if batch < limit {
+			break
+		}
 	}
 	n := 0
 	finalize := map[string]bool{}
