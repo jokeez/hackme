@@ -110,6 +110,18 @@ else
   pass "installer requires workerpoh-opencl.exe"
 fi
 
+check_file_has "$ROOT/scripts/release/iso/chroot-install.sh" \
+  'nvidia-driver-580-open' \
+  "ISO installs NVIDIA open kernel modules for RTX 50"
+
+check_file_has "$ROOT/scripts/release/make_release_bundle.sh" \
+  'hackme_update_ed25519\.pub\.pem' \
+  "release bundle ships update verify key"
+
+check_file_has "$ROOT/scripts/release/linux/install_hackme.sh" \
+  'hackme_update_ed25519\.pub\.pem' \
+  "linux installer places update verify key beside the updater"
+
 # --- Product blockers when claiming stable ---
 if is_stable_version; then
   echo "[stable-readiness] claiming stable — evaluating product blockers"
