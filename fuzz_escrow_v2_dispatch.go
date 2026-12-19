@@ -123,15 +123,33 @@ func (a *app) dispatchEscrowV2Once(ctx context.Context) {
 
 // finishTerminalEscrowDispatchV2 closes escrow for a cancelled or completed
 // campaign, then acknowledges the dispatch. The outbox stays pending while the
-// close has not landed, so the next poll can retry. The campaign is not relaunched.
+// close has not landed or been queued, so the next poll can retry. A 404 close
+// exception still requires a pending, unacked dispatch, so ACK waits for that
+// close. The campaign is not relaunched.
 func (a *app) finishTerminalEscrowDispatchV2(ctx context.Context, row chain.EscrowDispatchPendingV2) error {
-	a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, "cancelled")
-	if a.chain != nil {
-		esc, err := a.chain.GetFuzzEscrow(ctx, row.CampaignID)
-		if err != nil && !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
-			return err
+	if a.chain == nil {
+		return fmt.Errorf("terminal dispatch %s: chain unavailable", row.CampaignID)
+	}
+	closeStatus := "cancelled"
+	if a.db != nil {
+		var status string
+		if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, row.CampaignID).Scan(&status); err == nil {
+			if strings.EqualFold(strings.TrimSpace(status), "completed") {
+				closeStatus = "completed"
+			}
 		}
-		if err == nil && esc != nil && esc.Status != "closed" {
+	}
+	a.tryCloseFuzzEscrowForStatus(ctx, row.CampaignID, closeStatus)
+	esc, err := a.chain.GetFuzzEscrow(ctx, row.CampaignID)
+	if err != nil && !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
+		return err
+	}
+	if err == nil && esc != nil && !strings.EqualFold(strings.TrimSpace(esc.Status), "closed") {
+		queued, qerr := a.chain.FuzzEscrowCloseQueued(ctx, row.CampaignID)
+		if qerr != nil {
+			return qerr
+		}
+		if !queued {
 			return fmt.Errorf("terminal dispatch %s waiting for escrow close", row.CampaignID)
 		}
 	}

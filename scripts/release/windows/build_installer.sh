@@ -63,6 +63,9 @@ fi
 if [[ "${built}" -eq 0 ]]; then
   echo "[inno] SKIP: install Inno Setup 6 (iscc in PATH) or Docker, then re-run:" >&2
   echo "       bash scripts/release/windows/build_installer.sh ${VERSION}" >&2
+  if [[ "${HACKME_REQUIRE_WINDOWS_INSTALLER:-0}" == "1" ]]; then
+    exit 1
+  fi
   exit 0
 fi
 

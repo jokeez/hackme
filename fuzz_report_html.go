@@ -180,7 +180,7 @@ func renderFuzzReportHTML(report map[string]any) string {
 		}
 		fpBlock = `<p>` + strings.Join(parts, " · ") + `</p>`
 	}
-	baseBlock := `<p class="muted">` + html.EscapeString(toString(baseline["note"])) + `</p>`
+	baseBlock := `<p>Baseline comparison: stub. ` + html.EscapeString(toString(baseline["note"])) + `</p>`
 	if baseline["available"] == true {
 		cd, _ := baseline["coverage_delta"].(map[string]any)
 		baseBlock = fmt.Sprintf(

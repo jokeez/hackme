@@ -423,9 +423,20 @@ func (a *app) handleHuntCampaignRunLocal(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	st := strings.ToLower(strings.TrimSpace(c.Status))
+	if st == "cancelled" || st == "completed" {
+		writeAPIError(w, http.StatusConflict, "campaign_terminal", "hunt cannot run after the campaign is cancelled or completed", nil)
+		return
+	}
 	if st == escrowV2CampaignPending || st == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
 		writeAPIError(w, http.StatusConflict, "pending_locked", "hunt cannot run before the v2 escrow is included and launched", nil)
 		return
+	}
+	if a.escrowV2OpenRequired(r.Context()) && c.BudgetRuns > 0 && a.chain != nil {
+		esc, err := a.chain.GetFuzzEscrow(r.Context(), campaignID)
+		if err != nil || esc == nil || !strings.EqualFold(strings.TrimSpace(esc.Status), "open") {
+			writeAPIError(w, http.StatusConflict, "escrow_not_open", "hunt cannot run without an open escrow", nil)
+			return
+		}
 	}
 	cfg := c.Config
 	if cfg == nil {
@@ -463,7 +474,7 @@ func (a *app) handleHuntCampaignRunLocal(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	_, _ = a.db.ExecContext(r.Context(),
-		`UPDATE fuzz_campaigns SET status='running', started_at=CASE WHEN started_at=0 THEN ? ELSE started_at END, summary_json=? WHERE id=?`,
+		`UPDATE fuzz_campaigns SET status='running', started_at=CASE WHEN started_at=0 THEN ? ELSE started_at END, summary_json=? WHERE id=? AND status IN ('planned','running')`,
 		time.Now().Unix(), marshalMapJSON(map[string]any{
 			"hunt_local_run": true,
 			"verdict":        rep.Verdict,

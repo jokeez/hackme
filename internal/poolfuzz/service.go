@@ -1394,7 +1394,7 @@ func (s *Service) filterIDsWithPendingWork(ctx context.Context, ids []string) []
 			ph[j] = "?"
 		}
 		q := `SELECT DISTINCT campaign_id FROM fuzz_work_items
-		       WHERE status='pending' AND campaign_id IN (` + strings.Join(ph, ",") + `)`
+		       WHERE status='pending' AND COALESCE(last_error,'') <> 'lease_churn_held' AND campaign_id IN (` + strings.Join(ph, ",") + `)`
 		rows, err := s.DB.QueryContext(ctx, q, args...)
 		if err != nil {
 			return ids
@@ -1514,9 +1514,11 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 		 WHERE id = (
 		   SELECT id FROM fuzz_work_items
 		    WHERE campaign_id=? AND status='pending'
+		      AND COALESCE(last_error,'') <> 'lease_churn_held'
 		    ORDER BY updated_at ASC, id ASC LIMIT 1
 		 )
 		   AND campaign_id=? AND status='pending'
+		   AND COALESCE(last_error,'') <> 'lease_churn_held'
 		 RETURNING id, input_n`,
 		workerID, now+leaseSec, now, campaignID, campaignID).Scan(&itemID, &inputN)
 	if err == sql.ErrNoRows {

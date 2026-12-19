@@ -178,6 +178,9 @@ func migrateFuzzOnly(db *sql.DB) error {
 	if err := migrateFuzzWorkHuntProven(db); err != nil {
 		return err
 	}
+	if err := migrateFuzzWorkLeaseChurnRequeues(db); err != nil {
+		return err
+	}
 	if err := migrateLocalFuzzEscrowReservations(db); err != nil {
 		return err
 	}
@@ -286,6 +289,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := migrateFuzzWorkHuntProven(db); err != nil {
+		return err
+	}
+	if err := migrateFuzzWorkLeaseChurnRequeues(db); err != nil {
 		return err
 	}
 	if err := migrateLocalFuzzEscrowReservations(db); err != nil {
@@ -1165,6 +1171,16 @@ func migrateFuzzWorkHuntProven(db *sql.DB) error {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 			return err
 		}
+	}
+	return nil
+}
+
+// migrateFuzzWorkLeaseChurnRequeues counts how often a shard was returned to the
+// queue after lease churn. attempts resets on that handoff; this counter does not.
+func migrateFuzzWorkLeaseChurnRequeues(db *sql.DB) error {
+	_, err := db.Exec(`ALTER TABLE fuzz_work_items ADD COLUMN lease_churn_requeues INTEGER NOT NULL DEFAULT 0`)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
 	}
 	return nil
 }

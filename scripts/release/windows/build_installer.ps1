@@ -24,6 +24,7 @@ if (-not (Test-Path $DistExe)) {
 }
 
 Set-Location $Root
-Write-Host "[inno] iscc /DMyAppVersion=$Version $Iss"
-& iscc "/DMyAppVersion=$Version" $Iss
+$VersionInfo = if ($Version -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { throw "cannot derive numeric version metadata from $Version" }
+Write-Host "[inno] iscc /DMyAppVersion=$Version /DMyAppVersionInfo=$VersionInfo $Iss"
+& iscc "/DMyAppVersion=$Version" "/DMyAppVersionInfo=$VersionInfo" $Iss
 Write-Host "[inno] done. Output is under dist\release_$Version\windows\ (HackMe-Setup-$Version.exe) or Inno OutputDir if customized."

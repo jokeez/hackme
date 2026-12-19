@@ -30,7 +30,7 @@ The release includes `hackme.iss` template in the windows payload.
 Build installer on Windows:
 
 ```powershell
-iscc /DMyAppVersion=1.0.0 /DMyAppPublisher="HackMe Labs" dist\release_1.0.0\windows\hackme.iss
+iscc /DMyAppVersion=1.0.0 /DMyAppVersionInfo=1.0.0.0 /DMyAppPublisher="HackMe Labs" dist\release_1.0.0\windows\hackme.iss
 ```
 
 `PrivilegesRequired=lowest` is the installer default: per-user install under `%LOCALAPPDATA%\HackMe`, no admin elevation.

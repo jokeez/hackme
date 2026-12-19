@@ -523,3 +523,129 @@ func TestForceCompleteKeepsReplayRowCarryingTrap(t *testing.T) {
 		})
 	}
 }
+
+func TestLeaseChurnRequeueDoesNotClearNewerLease(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "co.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	now := time.Now().Unix()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "detector",
+		"wasm_check_hex":   "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
+	}, "property")
+	id := "camp-churn-fence"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "property", Title: "churn-fence", Status: "running",
+		BudgetRuns: 8, BudgetSeconds: 86400, Config: cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.ExecContext(ctx, `UPDATE fuzz_campaigns SET started_at=? WHERE id=?`, now-60, id)
+	var itemID int64
+	if err := db.QueryRowContext(ctx,
+		`SELECT id FROM fuzz_work_items WHERE campaign_id=? ORDER BY id ASC LIMIT 1`, id).Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='leased', attempts=8, lease_owner='old', lease_until=?, updated_at=? WHERE id=?`,
+		now+30, now, itemID)
+	hits, err := svc.listLeaseChurnHits(ctx, 8, 10, false)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("hits=%d err=%v", len(hits), err)
+	}
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='leased', attempts=0, lease_owner='new', lease_until=?, last_error='', updated_at=? WHERE id=?`,
+		now+60, now+1, itemID)
+	changed, err := svc.requeueOrHoldLeaseChurnItem(ctx, hits[0], 8, now+2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("stale requeue cleared a newer lease")
+	}
+	var owner, status string
+	if err := db.QueryRowContext(ctx, `SELECT lease_owner, status FROM fuzz_work_items WHERE id=?`, itemID).Scan(&owner, &status); err != nil {
+		t.Fatal(err)
+	}
+	if owner != "new" || status != "leased" {
+		t.Fatalf("owner=%q status=%s", owner, status)
+	}
+}
+
+func TestLeaseChurnHoldsAfterRequeueCap(t *testing.T) {
+	t.Setenv("HACKME_POOL_LEASE_CHURN_MAX_ATTEMPTS", "2")
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "co.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	now := time.Now().Unix()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "detector",
+		"wasm_check_hex":   "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
+	}, "property")
+	id := "camp-churn-hold"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "property", Title: "churn-hold", Status: "running",
+		BudgetRuns: 8, BudgetSeconds: 86400, Config: cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.ExecContext(ctx, `UPDATE fuzz_campaigns SET started_at=? WHERE id=?`, now-60, id)
+	var itemID int64
+	if err := db.QueryRowContext(ctx,
+		`SELECT id FROM fuzz_work_items WHERE campaign_id=? ORDER BY id ASC LIMIT 1`, id).Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 2; round++ {
+		_, _ = db.ExecContext(ctx,
+			`UPDATE fuzz_work_items SET status='leased', attempts=2, lease_owner='lost', lease_until=?, updated_at=? WHERE id=?`,
+			now+30, now+int64(round), itemID)
+		n, err := svc.ForceCompleteLeaseChurnItems(ctx, now+int64(round), 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Fatalf("round %d requeued=%d", round, n)
+		}
+	}
+	_, _ = db.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET status='leased', attempts=2, lease_owner='lost', lease_until=?, updated_at=? WHERE id=?`,
+		now+30, now+3, itemID)
+	n, err := svc.ForceCompleteLeaseChurnItems(ctx, now+3, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("hold touched=%d want 1", n)
+	}
+	var status, lastErr string
+	var doneN int
+	if err := db.QueryRowContext(ctx, `SELECT status, last_error FROM fuzz_work_items WHERE id=?`, itemID).Scan(&status, &lastErr); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" || lastErr != "lease_churn_held" {
+		t.Fatalf("status=%s err=%q", status, lastErr)
+	}
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status='done'`, id).Scan(&doneN)
+	if doneN != 0 {
+		t.Fatalf("held shard counted as done: %d", doneN)
+	}
+	claimed, ok, err := svc.Claim(ctx, "worker-hold", now+4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok && claimed.ItemID == itemID {
+		t.Fatal("held shard was claimed again")
+	}
+}
