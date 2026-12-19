@@ -179,11 +179,95 @@ done
 REG=$(curl -fsS --max-time 15 -H "X-Hackme-Report-Token: $REPORT_TOK" \
   "${HUB}/api/fuzz/campaigns/${CID}" 2>/dev/null || true)
 printf '%s' "$REG" >"$OUT/campaign.json"
-POOL_REG=$(python3 -c 'import json; d=json.load(open("'"$OUT/campaign.json"'")); print(d.get("pool_register_status") or (d.get("campaign") or {}).get("summary",{}).get("pool_register_status") or "")' 2>/dev/null || true)
-log "pool_register_status=$POOL_REG hub_pool=$HUB_POOL"
-if [[ "$POOL_REG" != "ok" && "$HUB_POOL" != "True" && "$HUB_POOL" != "true" ]]; then
-  die "campaign was not registered on the pool coordinator"
+# Live pool.live or runs_done proves work started. It does not prove the
+# coordinator stored this customer's owner. Hub campaign owner_ref is the short
+# prepaid key only after the full long Owner-Ref proof. Dispatch identity stays
+# off the customer campaign response, so this operator gate reads it on the hub
+# and requires the coordinator key to equal the hub outbox key for this campaign.
+python3 - <<'PY' "$OUT/dig.json" "$OUT/campaign.json"
+import json,sys
+for path in sys.argv[1:]:
+    raw=open(path, encoding="utf-8", errors="replace").read()
+    if "escrow_v2_dispatch_key" in raw:
+        raise SystemExit(f"customer response leaked dispatch key: {path}")
+PY
+LONG_OWNER_REF=$(python3 -c 'import json; j=json.load(open("'"$OUT/dig.json"'")); c=j.get("campaign") or {}; print(c.get("owner_ref") or j.get("owner_ref") or "")')
+[[ "$LONG_OWNER_REF" == "$SHORT" ]] || {
+  "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" || true
+  die "dig campaign owner_ref $LONG_OWNER_REF want short prepaid key $SHORT"
+}
+[[ "$CID" =~ ^[A-Za-z0-9._:-]+$ ]] || die "campaign id is not a safe identifier"
+HUB_SSH="${HACKME_E2E_HUB_SSH:-hackme-vps}"
+POOL_REG=""
+BIND_DEADLINE=$((SECONDS + 90))
+while (( SECONDS < BIND_DEADLINE )); do
+  POOL_REG=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$HUB_SSH" \
+    "CID='$CID' SHORT='$SHORT' python3 -" <<'PY'
+import hashlib, json, os, re, sqlite3, sys
+cid = os.environ["CID"]
+short = os.environ["SHORT"]
+if not re.fullmatch(r"[A-Za-z0-9._:-]+", cid) or not re.fullmatch(r"HMC-[0-9a-f]{16}", short):
+    sys.exit(2)
+hub = sqlite3.connect("/opt/hackme/data/hackme.db")
+coord = sqlite3.connect("/opt/hackme/data/coordinator_fuzz.db")
+wit = sqlite3.connect("/opt/hackme-follower/data/hackme.db")
+hub_row = hub.execute("SELECT owner_ref, COALESCE(config_json,'') FROM fuzz_campaigns WHERE id=?", (cid,)).fetchone()
+coord_row = coord.execute("SELECT owner_ref, COALESCE(config_json,'') FROM fuzz_campaigns WHERE id=?", (cid,)).fetchone()
+outbox = hub.execute("SELECT operation_id, campaign_id, dispatch_key, body_hash, status FROM local_fuzz_escrow_dispatch_outbox WHERE campaign_id=?", (cid,)).fetchone()
+receipt = hub.execute("SELECT operation_id, body_hash, outcome, block_index, COUNT(*) FROM fuzz_escrow_open_receipts WHERE campaign_id=? AND outcome='accepted'", (cid,)).fetchone()
+escrow = hub.execute("SELECT status, payer_address, debit_address FROM fuzz_campaign_escrow WHERE campaign_id=?", (cid,)).fetchone()
+if not hub_row or not coord_row or not outbox or not receipt or not escrow:
+    sys.exit(3)
+cfg = json.loads(coord_row[1] or "{}")
+dispatch = str(cfg.get("escrow_v2_dispatch_key") or "")
+op = str(cfg.get("escrow_v2_operation_id") or "")
+body = str(cfg.get("escrow_v2_body_hash") or "")
+want = hashlib.sha256(("local_fuzz_escrow_dispatch_v1\x1f" + outbox[0] + "\x1f" + cid + "\x1f" + outbox[3]).encode()).hexdigest()
+wit_receipt = wit.execute("SELECT outcome, block_index, body_hash FROM fuzz_escrow_open_receipts WHERE operation_id=?", (receipt[0],)).fetchone()
+accepted_n = hub.execute("SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE campaign_id=? AND outcome='accepted'", (cid,)).fetchone()[0]
+ok = (
+    hub_row[0] == short
+    and coord_row[0] == short
+    and str(cfg.get("owner_ref") or "") == short
+    and "escrow_v2_dispatch_key" not in (hub_row[1] or "")
+    and re.fullmatch(r"[0-9a-f]{64}", dispatch) is not None
+    and dispatch == outbox[2] == want
+    and op == outbox[0] == receipt[0]
+    and body == outbox[3] == receipt[1]
+    and outbox[1] == cid
+    and outbox[4] == "acked"
+    and receipt[2] == "accepted"
+    and accepted_n == 1
+    and wit_receipt == ("accepted", receipt[3], receipt[1])
+    and escrow[1] == short
+    and escrow[2] == "HMC-719006d93916ad52"
+)
+print("ok" if ok else "fail")
+print(json.dumps({
+    "campaign_id": cid,
+    "hub_owner": hub_row[0],
+    "coordinator_owner": coord_row[0],
+    "dispatch_acked": outbox[4] == "acked",
+    "dispatch_identity_match": dispatch == outbox[2] == want,
+    "receipt_block": receipt[3],
+    "payer_address": escrow[1],
+    "debit_address": escrow[2],
+}, separators=(",", ":")))
+PY
+  ) || POOL_REG=""
+  BIND_LINE=$(printf '%s\n' "$POOL_REG" | head -n 1)
+  [[ "$BIND_LINE" == "ok" ]] && break
+  sleep 5
+done
+printf '%s\n' "$POOL_REG" >"$OUT/bind_remote.txt"
+BIND_LINE=$(printf '%s\n' "$POOL_REG" | head -n 1)
+log "pool_register_status=$BIND_LINE hub_pool=$HUB_POOL owner_ref=$LONG_OWNER_REF"
+if [[ "$BIND_LINE" != "ok" ]]; then
+  "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" || true
+  die "campaign/owner/dispatch bind failed for $CID"
 fi
+printf '%s\n' "$POOL_REG" | tail -n 1 >"$OUT/bind.json"
+
 
 log "hub cancel with long Owner-Ref"
 "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" \
@@ -198,11 +282,38 @@ for i in $(seq 1 40); do
     || die "cancel retry failed"
 done
 [[ "$ESC_STATUS" == "closed" ]] || die "escrow still $ESC_STATUS after cancel"
+PAYER=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("payer_address") or "")')
+[[ "$PAYER" == "$SHORT" ]] || die "refund destination $PAYER want prepaid owner $SHORT"
+REFUND_BIND=""
+REFUND_DEADLINE=$((SECONDS + 90))
+while (( SECONDS < REFUND_DEADLINE )); do
+  REFUND_BIND=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$HUB_SSH" \
+    "CID='$CID' SHORT='$SHORT' python3 -" <<'PY'
+import os, re, sqlite3, sys
+cid = os.environ["CID"]
+short = os.environ["SHORT"]
+if not re.fullmatch(r"[A-Za-z0-9._:-]+", cid) or not re.fullmatch(r"HMC-[0-9a-f]{16}", short):
+    sys.exit(2)
+hub = sqlite3.connect("/opt/hackme/data/hackme.db")
+wit = sqlite3.connect("/opt/hackme-follower/data/hackme.db")
+row = hub.execute("SELECT status, payer_address, debit_address FROM fuzz_campaign_escrow WHERE campaign_id=?", (cid,)).fetchone()
+wit_row = wit.execute("SELECT status, payer_address, debit_address FROM fuzz_campaign_escrow WHERE campaign_id=?", (cid,)).fetchone()
+ok = row == ("closed", short, "HMC-719006d93916ad52") and wit_row == row
+print("ok" if ok else "fail")
+PY
+  ) || REFUND_BIND=""
+  [[ "$REFUND_BIND" == "ok" ]] && break
+  sleep 3
+done
+[[ "$REFUND_BIND" == "ok" ]] || die "closed escrow refund destination is not prepaid owner $SHORT on hub and witness"
 
 # Same key, short Owner-Ref, must see the same prepaid ledger — not a second balance.
 PRE_SHORT=$(HACKME_ORDERS_OWNER_FORM=short "$OUT/rc20_pool_client" prepaid | python3 -c 'import json,sys; print(json.load(sys.stdin).get("spendable_hmc",""))')
-PRE_LONG=$("$OUT/rc20_pool_client" prepaid | python3 -c 'import json,sys; print(json.load(sys.stdin).get("spendable_hmc",""))')
-log "prepaid short_form=$PRE_SHORT long_form=$PRE_LONG"
+PRE_LONG_JSON=$("$OUT/rc20_pool_client" prepaid)
+PRE_LONG=$(printf '%s' "$PRE_LONG_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("spendable_hmc",""))')
+PRE_OWNER=$(printf '%s' "$PRE_LONG_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("owner_ref",""))')
+[[ "$PRE_OWNER" == "$SHORT" ]] || die "prepaid owner_ref $PRE_OWNER want short prepaid key $SHORT"
+log "prepaid short_form=$PRE_SHORT long_form=$PRE_LONG owner_ref=$PRE_OWNER"
 python3 -c "import sys; a=float('$PRE_SHORT' or 0); b=float('$PRE_LONG' or 0); sys.exit(0 if abs(a-b)<1e-9 else 1)" \
   || die "short and long Owner-Ref saw different prepaid balances"
 
@@ -223,7 +334,9 @@ v={
   "prepaid_after_cancel": "$PRE_AFTER",
   "escrow_status": "$ESC_STATUS",
   "pickup": int("$RUNS" or 0) >= 1,
-  "hub_pool": True,
+  "owner_bound": True,
+  "dispatch_bound": True,
+  "refund_destination": "$PAYER",
   "path": "treasury->long account->DevFee fund->long Owner-Ref confirm->coordinator dig->cancel",
   "forged_long_refused": True,
   "short_balance_unchanged": True,
