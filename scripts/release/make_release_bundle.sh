@@ -208,12 +208,19 @@ assert_bin_markers "${LINUX_DIR}/workerpoh" "share_mod" || exit 1
 echo "[release] bundling CUDA NVRTC libs into linux/lib/"
 mkdir -p "${LINUX_DIR}/lib"
 _nvrtc_src=""
+# Prefer the toolkit that built workerpoh-cuda. A stale .deps copy can be an
+# older 12.x NVRTC than the soname the fresh worker actually links.
 for _nvrtc_src in \
+  "${CUDA_HOME:-}/lib64" \
+  "${CUDA_HOME:-}/targets/x86_64-linux/lib" \
+  "/usr/local/cuda/lib64" \
+  "/usr/local/cuda/targets/x86_64-linux/lib" \
   "${ROOT_DIR}/.deps/cuda-lib" \
   "${ROOT_DIR}/lib" \
   "${ROOT_DIR}/dist/linux-lib-staging" \
   "/tmp/hm-prefix/usr/lib/x86_64-linux-gnu"
 do
+  [[ -n "${_nvrtc_src}" && "${_nvrtc_src}" != "/lib64" && "${_nvrtc_src}" != "/targets/x86_64-linux/lib" ]] || continue
   if [[ -e "${_nvrtc_src}/libnvrtc.so.12" || -e "${_nvrtc_src}/libnvrtc.so" ]]; then
     cp -a "${_nvrtc_src}"/libnvrtc.so* "${LINUX_DIR}/lib/" 2>/dev/null || true
     cp -a "${_nvrtc_src}"/libnvrtc-builtins.so* "${LINUX_DIR}/lib/" 2>/dev/null || true
