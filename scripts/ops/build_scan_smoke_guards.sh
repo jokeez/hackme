@@ -13,6 +13,12 @@ require_cmd() {
   }
 }
 
+# rustup installs rustc in ~/.cargo/bin, which a non-login desk shell may omit.
+if ! command -v rustc >/dev/null 2>&1 && [[ -x "${HOME}/.cargo/bin/rustc" ]]; then
+  PATH="${HOME}/.cargo/bin:${PATH}"
+  export PATH
+fi
+
 require_cmd rustc
 
 build_alias() {

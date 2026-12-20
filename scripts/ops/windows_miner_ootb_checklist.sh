@@ -88,8 +88,26 @@ fi
 if [[ "${SKIP_PUBLIC_STATUS:-0}" == "1" ]]; then
   echo "[win-ootb] SKIP public status (SKIP_PUBLIC_STATUS=1)"
 else
-  curl -fsS --max-time 20 -A 'Mozilla/5.0 (HackMe-win-ootb)' https://hackme.tech/api/status >/dev/null
-  echo "[win-ootb] OK public status"
+  # Apex curl from some networks stalls at Cloudflare. A reachable direct host
+  # still proves the public pool status; it does not mean apex itself answered.
+  status_ok=0
+  status_host=""
+  for status_url in \
+    https://hackme.tech/api/status \
+    https://origin.hackme.tech/api/status \
+    https://dl.hackme.tech/api/status; do
+    if curl -fsS --max-time 12 -A 'Mozilla/5.0 (HackMe-win-ootb)' "$status_url" >/dev/null; then
+      status_ok=1
+      status_host="$status_url"
+      break
+    fi
+  done
+  if [[ "$status_ok" != "1" ]]; then
+    echo "[win-ootb] FAIL public status — apex, origin, and dl did not answer"
+    fail=1
+  else
+    echo "[win-ootb] OK public status via $status_host"
+  fi
 fi
 
 if [[ "$fail" != "0" ]]; then

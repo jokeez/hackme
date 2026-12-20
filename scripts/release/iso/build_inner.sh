@@ -76,7 +76,11 @@ fi
 if [[ -d "$ISO_SCRIPTS" ]]; then
   cp -a "$ISO_SCRIPTS"/. "$CHROOT/tmp/iso-scripts/"
 fi
-if [[ -f /iso-version/CURRENT_ISO_VERSION ]]; then
+# The image version follows this build. The public channel file stays unchanged
+# until that cut is published.
+if [[ -n "${VERSION:-}" ]]; then
+  printf '%s\n' "$VERSION" >"$CHROOT/tmp/iso-scripts/CURRENT_ISO_VERSION"
+elif [[ -f /iso-version/CURRENT_ISO_VERSION ]]; then
   cp -f /iso-version/CURRENT_ISO_VERSION "$CHROOT/tmp/iso-scripts/CURRENT_ISO_VERSION"
 elif [[ -f "$(dirname "$ISO_SCRIPTS")/CURRENT_ISO_VERSION" ]]; then
   cp -f "$(dirname "$ISO_SCRIPTS")/CURRENT_ISO_VERSION" "$CHROOT/tmp/iso-scripts/CURRENT_ISO_VERSION"

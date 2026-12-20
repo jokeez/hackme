@@ -21,6 +21,17 @@ if ! command -v clang >/dev/null 2>&1; then
 fi
 
 export HACKME_REPO_ROOT="$ROOT"
+# A desk shell can inherit the operator hub URL and fleet publish token.
+# This gate is a local node plus a local coordinator. Campaign create must stay
+# on that node, and must not sign with the operator hub secret.
+unset HACKME_ORDERS_HUB_URL HACKME_POOL_HUB_URL HACKME_ORDERS_OWNER_FORM
+unset HACKME_CHAIN_MINTING_HUB HACKME_ORDERS_REQUIRE_HUB_PREPAID_TICKET
+unset HACKME_CANONICAL_CHAIN_URL HACKME_PUBLIC_AUTHORITY_BASE
+PUBLISH_TOKEN="${PUBLISH_TOKEN:-hunt-customer-e2e-publish}"
+HUB_SECRET="${HUB_SECRET:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}"
+export HACKME_ORDERS_PREPAID_ALLOW_ALGEBRAIC_MINT=1
+export HACKME_RIG_PROFILE=""
+export HACKME_RIG_PROFILE_AUTO=0
 CJSON_REPO="${CJSON_REPO:-$ROOT/.cache/oss-cve-clones/cjson}"
 SOURCE_REL="${SOURCE_REL:-fuzzing/cjson_read_fuzzer.c}"
 BUDGET_SHARDS="${BUDGET_SHARDS:-8}"
@@ -75,6 +86,8 @@ log "start coordinator $COORD_BASE"
   export HACKME_COORDINATOR_ALLOW_INSECURE=1
   export HACKME_COORDINATOR_ADMIN_TOKEN="$ADMIN_TOKEN"
   export HACKME_COORDINATOR_WORKER_TOKEN="$WORKER_TOKEN"
+  export HACKME_COORDINATOR_ORDERS_PUBLISH_TOKEN="$PUBLISH_TOKEN"
+  export HACKME_ORDERS_PREPAID_HUB_SECRET="$HUB_SECRET"
   export HACKME_POOL_HYBRID_SIGNER_ENABLED=1
   export HACKME_POOL_HYBRID_SIGNER_STRICT=1
   # Isolated coord DB has no chain hub escrow; break-glass for desk e2e only.
@@ -108,7 +121,12 @@ nohup env \
   HACKME_COORDINATOR_URL="$COORD_BASE" \
   HACKME_COORDINATOR_ADMIN_TOKEN="$ADMIN_TOKEN" \
   HACKME_POOL_COORDINATOR_TOKEN="$ADMIN_TOKEN" \
+  HACKME_POOL_ORDERS_PUBLISH_TOKEN="$PUBLISH_TOKEN" \
+  HACKME_ORDERS_PREPAID_HUB_SECRET="$HUB_SECRET" \
+  HACKME_ORDERS_HUB_URL= \
   HACKME_POOL_SYNC_ASYNC=0 \
+  HACKME_RIG_PROFILE= \
+  HACKME_RIG_PROFILE_AUTO=0 \
   "$NODE_BIN" >>"$OUT/node.log" 2>&1 &
 NODE_PID=$!
 
@@ -175,7 +193,7 @@ echo "$BUILD" | jq -e '.build.companion_sources | map(select(test("cJSON\\.c$"))
 
 CID="hunt-customer-cjson-${STAMP}"
 log "3/4 create Hunt Standard pool campaign $CID (shards=$BUDGET_SHARDS)"
-CREATE="$(curl_retry_fsS -fsS -X POST "${NODE_BASE}/api/hunt/campaigns" \
+CREATE_CODE="$(curl -sS -o "$OUT/create.json" -w '%{http_code}' -X POST "${NODE_BASE}/api/hunt/campaigns" \
   "${admin_hdr[@]}" \
   -d "$(jq -nc \
     --arg id "$CID" \
@@ -194,7 +212,8 @@ CREATE="$(curl_retry_fsS -fsS -X POST "${NODE_BASE}/api/hunt/campaigns" \
       inventory_target: {path: $rel, title: "cJSON read fuzzer", source: "inventory"},
       template_accept: false
     }')")"
-echo "$CREATE" | jq . >"$OUT/create.json"
+CREATE="$(cat "$OUT/create.json")"
+[[ "$CREATE_CODE" == "200" ]] || fail "campaign create HTTP $CREATE_CODE body=$(python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print({k:j.get(k) for k in ("ok","code","error","pool_sync","pool_sync_warning","hub_url")})' "$OUT/create.json")"
 CID="$(echo "$CREATE" | jq -r '.campaign.id // empty')"
 [[ -n "$CID" ]] || fail "missing campaign id"
 REPORT_TOKEN="$(echo "$CREATE" | jq -r '.customer_report_token // empty')"
@@ -213,7 +232,11 @@ for _ in $(seq 1 40); do
 done
 
 WORKERFUZZ_BIN="${WORKERFUZZ_BIN:-$ROOT/bin/workerfuzz-hunt-customer-e2e}"
-log "run workerfuzz (min $MIN_SHARDS_DONE shards)"
+# hunt_standard coverage leases are 360s. The old 180s wall killed the worker
+# before the first shard could submit.
+HUNT_STANDARD_LEASE_SEC="${HUNT_STANDARD_LEASE_SEC:-360}"
+WORKER_WALL_SEC="${WORKER_WALL_SEC:-$((HUNT_STANDARD_LEASE_SEC * MIN_SHARDS_DONE + 120))}"
+log "run workerfuzz (min $MIN_SHARDS_DONE shards, wall ${WORKER_WALL_SEC}s)"
 go build -trimpath -o "$WORKERFUZZ_BIN" ./cmd/workerfuzz
 WORKERFUZZ_TIMEOUT_MS="${WORKERFUZZ_TIMEOUT_MS:-120000}"
 # Desk: nested userns often breaks bwrap — soft-relax like hunt_pool_smoke_gate.
@@ -224,7 +247,7 @@ if [[ -z "${HACKME_MINER_ED25519_SEED_HEX:-}" && -z "${HACKME_MINER_SEED_FILE:-}
   export HACKME_MINER_ED25519_SEED_HEX
 fi
 set +e
-timeout 180s "$WORKERFUZZ_BIN" \
+timeout "${WORKER_WALL_SEC}s" "$WORKERFUZZ_BIN" \
   -coord "$COORD_BASE" \
   -token "$WORKER_TOKEN" \
   -worker "hunt-customer-w1" \
@@ -284,8 +307,8 @@ cfg = camp.get("config") or {}
 summary = camp.get("summary") or {}
 depth = summary.get("hunt_depth") or {}
 iter_ps = depth.get("iterations_per_shard") or cfg.get("iterations_per_shard")
-# hunt_standard depth is 224 iters/shard (see internal/hunt/depth.go).
-assert iter_ps == 224, f"iterations_per_shard={iter_ps}"
+# hunt_standard depth is 288 iters/shard (see internal/hunt/depth.go).
+assert iter_ps == 288, f"iterations_per_shard={iter_ps}"
 assert cfg.get("hunt_source") == "inventory", cfg.get("hunt_source")
 assert cfg.get("hunt_package") == "hunt_standard", cfg.get("hunt_package")
 runs = int((r.get("gate") or {}).get("observed", {}).get("runs_done") or summary.get("runs_done") or 0)
@@ -312,7 +335,7 @@ jq -n \
   --arg node_done "${NODE_DONE:-0}" \
   '{stamp:$stamp, campaign_id:$cid, repo:$repo, source_rel:$source, harness_hash:$harness,
     coordinator_runs_done:($coord_done|tonumber), node_runs_done:($node_done|tonumber),
-    package:"hunt_standard", iterations_per_shard:224, flow:"inventory→build→pool→report"}' \
+    package:"hunt_standard", iterations_per_shard:288, flow:"inventory→build→pool→report"}' \
   >"$OUT/summary.json"
 
 log "PASS → $OUT (coordinator_done=$COORD_DONE node_done=${NODE_DONE:-0})"

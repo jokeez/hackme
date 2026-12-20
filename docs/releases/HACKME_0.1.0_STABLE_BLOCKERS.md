@@ -113,6 +113,25 @@ match. The image predates the 2026-12-19 ISO checks: it has no
 and no installed NVIDIA driver package. `verify_hackme_iso.sh` stops
 on the missing shell. Do not republish rc20 to close that gap.
 
+**Where the candidate stands (2026-12-20 evening).** An unpublished
+`0.1.0` ISO was built to `/tmp/hackme-010-candidate/dist/release_0.1.0/`
+and was not copied over the published rc20 artifacts. Content verify
+passed: no Firefox, WebKit shell, updater plus
+`hackme_update_ed25519.pub.pem`, `nvidia-dkms-580-open` installed,
+proprietary `nvidia-dkms-580` absent. The image version stamp is
+`0.1.0`. A QEMU boot reached `kiosk ui ready`, dashboard HTTP 200,
+`firefox absent`, and `payout form long`. Public channel files still
+say `0.1.0-rc20`.
+
+Isolated customer Hunt on cJSON passed after the desk gate stopped
+inheriting the operator hub URL: 4 standard shards, about 2.3–2.8
+million execs each, 0 ASAN crashes, customer report `clean`. Hunt
+pool smoke and the mixed Dig/Hunt gate passed on this desk with
+bwrap isolation relaxed. The Windows lab host is still unreachable,
+so install → update → rollback → uninstall has not been rehearsed
+on a clean Windows machine. Apex and `www` curl from this
+workstation still stall. Do not tag `0.1.0`.
+
 **Remaining, in this order:**
 
 1. Cut and publish a release built by the fixed bundle script, so the artifact carries

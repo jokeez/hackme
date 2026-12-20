@@ -47,6 +47,9 @@ export HACKME_COORDINATOR_WRITE_TIMEOUT_SEC="${HACKME_COORDINATOR_WRITE_TIMEOUT_
 export HACKME_POOL_HUNT_REPLAY_MAX_PARALLEL="${HACKME_POOL_HUNT_REPLAY_MAX_PARALLEL:-2}"
 export HACKME_POOL_HUNT_REPLAY_ASYNC="${HACKME_POOL_HUNT_REPLAY_ASYNC:-1}"
 export HACKME_POOL_HUNT_REPLAY_WORKERS="${HACKME_POOL_HUNT_REPLAY_WORKERS:-2}"
+# Desk gate: repo prepaid hub secret makes register demand a live hub escrow (409).
+# Algebraic mint is the break-glass for an isolated coordinator DB without a chain ledger.
+export HACKME_ORDERS_PREPAID_ALLOW_ALGEBRAIC_MINT=1
 
 COORD_BIN="${COORD_BIN:-$ROOT/bin/hackme-coordinator-gate}"
 echo "[mixed-gate] build coordinator → $COORD_BIN"
