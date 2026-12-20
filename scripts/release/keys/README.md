@@ -30,8 +30,8 @@ rsync -avz dist/latest.json dist/latest.json.sig hackme-vps:/opt/hackme/dist/
 
 | `HACKME_UPDATE_SIG_MODE` | Behavior |
 |---------------------------|----------|
-| `warn` (default for rc) | Missing/invalid sig → WARN, continue (sha256 still required) |
-| `require` | Missing/invalid sig → fail closed |
+| `warn` | Missing/invalid sig → WARN, continue (sha256 still required). Published rc20 installs still default to this. |
+| `require` (current source default) | Missing/invalid sig → fail closed |
 | `off` | Skip signature check |
 
 Stable gate (`HACKME_CLAIM_STABLE=1`): L1 must verify ed25519 and default to **require** before tagging `0.1.0`.

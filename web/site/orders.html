@@ -133,10 +133,11 @@
     <section id="start" class="panel glass">
       <div class="panel-head"><h2>How to order</h2></div>
       <ol class="list">
-        <li><strong>Install Orders</strong> from <a href="./downloads.html">Downloads</a> (Windows or Linux). It opens a local dashboard on your machine.</li>
-        <li><strong>Top up Wallet</strong> with on-chain HMC (at least 15 HMC), then use <strong>Fund Orders</strong> so the Orders balance can pay Dig/Hunt.</li>
-        <li><strong>Start</strong>: pick Dig or Hunt, keep <em>Pool distributed</em> on, press Start. Create returns the campaign id and report token. Since block <strong>645,000</strong> the campaign stays pending and is not registered on the pool until the escrow open is included and launched.</li>
-        <li><strong>C/C++ Hunt on Linux:</strong> run <code>install_hunt_engines.sh --desktop</code> once from the install folder (clang + sandbox). Hunt engines are Linux-only; Windows runs Dig on the pool.</li>
+        <li><strong>Install Orders</strong> from <a href="./downloads.html">Downloads</a> (Windows per-user Setup, or Linux). It opens a local dashboard on your machine.</li>
+        <li><strong>Pay:</strong> top up Wallet with on-chain HMC (at least 15 HMC), then <strong>Fund Orders</strong>. The developer token opens orders. Paid Dig/Hunt create needs the local admin token.</li>
+        <li><strong>Run:</strong> pick Dig or Hunt, keep <em>Pool distributed</em> on, press Start. Dig is WASM packs. Hunt is coverage-guided and Linux-only. Since block <strong>645,000</strong> the campaign stays pending until the escrow open is included and launched. That activation is not a claim that escrow v2 is complete.</li>
+        <li><strong>Report:</strong> Start returns the campaign id and report token. Read the report on the local node.</li>
+        <li><strong>C/C++ Hunt on Linux:</strong> run <code>install_hunt_engines.sh --desktop</code> once from the install folder (clang + sandbox). Windows runs Dig on the pool.</li>
       </ol>
       <p class="subtle">
         Default Dig/Hunt packages run on the <strong>public pool</strong> (the 6–16 h / ~1 day times above). Uncheck pool only for a local-only lab run.

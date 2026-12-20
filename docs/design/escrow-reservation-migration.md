@@ -397,10 +397,15 @@ included at block 645303, launched on the coordinator, replayed on the witness,
 and closed. A 2026-12-19 read-only check at tip 647994 found no remaining
 `hold_until_idle` Hunt escrow: the two previously noted older Hunt rows were
 completed and closed, and the only open escrow was the running Hunt
-`hunt-bootstrap-mxml-20261219t141156z`. A binary that cannot replay
-`fuzz_escrow_open_v2` is not a safe rollback. Escrow v2 is not complete:
-replay/recovery harness gaps and the unacked cancelled dispatch remain. Pool
-miner long-payout shipped later as its own patch and does not close this stage.
+`hunt-bootstrap-mxml-20261219t141156z`. A 2026-12-20 read-only check at hub tip
+650160 found the previously unacked cancelled dispatch
+`v2-live-pool-recheck-20261218t1803z` acked and launched, with no pending hub
+outbox rows. Hub and follower receipts and open escrow matched; three Hunt
+campaigns were open. The follower does not keep the hub dispatch outbox. A
+binary that cannot replay `fuzz_escrow_open_v2` is not a safe rollback. Escrow
+v2 is not complete: the replay harness still does not drive the registered
+dispatcher, and selected omission still retains reservations. Pool miner
+long-payout shipped later as its own patch and does not close this stage.
 
 ## Activation gates outside the escrow kind itself
 

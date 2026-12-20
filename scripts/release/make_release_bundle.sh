@@ -386,8 +386,9 @@ cp "${ROOT_DIR}/scripts/ops/update_hackme_os_binaries.sh" "${LINUX_DIR}/update_h
 # install dir; it never fetches the key over the network, and it must not - the
 # signature comes from the same server. Published rc20 shipped the updater
 # without the key, so an install had nothing to verify against: harmless while
-# HACKME_UPDATE_SIG_MODE defaults to warn, and fatal the moment it becomes
-# require. Fail the bundle rather than ship that combination again.
+# Current source defaults HACKME_UPDATE_SIG_MODE to require, so a missing key
+# would make every new install fail closed. Fail the bundle rather than ship
+# that combination again. Published rc20 installs still default to warn.
 UPDATE_PUBKEY="${ROOT_DIR}/scripts/release/keys/hackme_update_ed25519.pub.pem"
 if [[ ! -s "${UPDATE_PUBKEY}" ]]; then
   echo "[bundle] FATAL: missing ${UPDATE_PUBKEY} — self-update could not verify its feed" >&2

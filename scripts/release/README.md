@@ -27,7 +27,7 @@ Optional ed25519 feed signature (SEC-STABLE-01) — see `scripts/release/keys/RE
 ```bash
 bash scripts/release/keygen_update_ed25519.sh   # once; private key in .secrets/
 bash scripts/release/sign_latest_json.sh        # → dist/latest.json.sig
-# HACKME_UPDATE_SIG_MODE=warn|require|off (default warn on rc; require for stable)
+# HACKME_UPDATE_SIG_MODE=warn|require|off (current source default require; published rc20 installs still default warn)
 ```
 
 Publish both:

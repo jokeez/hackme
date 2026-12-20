@@ -403,7 +403,7 @@ func (a *app) handleHardwareTuneClocks(w http.ResponseWriter, raw map[string]jso
 	}
 	if err != nil {
 		code, hint := clockPermissionHint(detail + " " + err.Error())
-		log.Printf("hardware tune: GPU %s clocks: %v: %s", logsafe.ID(strconv.Itoa(body.GPUIndex)), err, logsafe.ID(detail))
+		log.Printf("hardware tune: GPU %s clocks: %s: %s", logsafe.ID(strconv.Itoa(body.GPUIndex)), logsafe.Err(err), logsafe.ID(detail))
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
