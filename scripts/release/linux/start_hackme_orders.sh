@@ -43,6 +43,28 @@ DEFAULT_HUB_URL="${HACKME_ORDERS_HUB_URL:-https://hackme.tech}"
 # Honor HACKME_CHAIN_BASE / CANONICAL for TLS-flake tunnels (e.g. ssh -L …:18080).
 DEFAULT_CANONICAL_URL="${HACKME_CANONICAL_CHAIN_URL:-${HACKME_CHAIN_BASE:-https://hackme.tech}}"
 DEFAULT_AUTHORITY_URL="${HACKME_PUBLIC_AUTHORITY_BASE:-$DEFAULT_CANONICAL_URL}"
+# Only rewrite the stock public defaults. An explicit tunnel or operator URL stays.
+if [[ -z "${HACKME_CANONICAL_CHAIN_URL:-}" && -z "${HACKME_CHAIN_BASE:-}" && -z "${HACKME_PUBLIC_AUTHORITY_BASE:-}" && -z "${HACKME_POOL_COORDINATOR_URL:-}" && -z "${HACKME_ORDERS_HUB_URL:-}" ]]; then
+  _orders_picker=""
+  for _cand in \
+    "${INSTALL_DIR}/pick_hackme_public_endpoints.sh" \
+    "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pick_hackme_public_endpoints.sh"; do
+    if [[ -f "$_cand" ]]; then
+      _orders_picker="$_cand"
+      break
+    fi
+  done
+  if [[ -n "$_orders_picker" ]]; then
+    # shellcheck source=pick_hackme_public_endpoints.sh
+    source "$_orders_picker"
+    hackme_pick_public_endpoints "$DEFAULT_CANONICAL_URL" "$DEFAULT_COORD_URL"
+    DEFAULT_CANONICAL_URL="$HACKME_PICK_PUBLIC_BASE"
+    DEFAULT_AUTHORITY_URL="$HACKME_PICK_PUBLIC_BASE"
+    DEFAULT_HUB_URL="$HACKME_PICK_PUBLIC_BASE"
+    DEFAULT_COORD_URL="$HACKME_PICK_COORD_URL"
+  fi
+  unset _orders_picker _cand
+fi
 
 notify() {
   local msg="$1"

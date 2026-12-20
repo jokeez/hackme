@@ -127,15 +127,28 @@ PY
 
 write_default_env() {
   local tok="$1"
+  local public_base="https://hackme.tech"
+  local picker
+  for picker in \
+    "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../release/linux/pick_hackme_public_endpoints.sh" \
+    "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pick_hackme_public_endpoints.sh"; do
+    if [[ -f "$picker" ]]; then
+      # shellcheck source=../release/linux/pick_hackme_public_endpoints.sh
+      source "$picker"
+      hackme_pick_public_endpoints "$public_base" "https://hackme.tech/pool/coordinator"
+      public_base="$HACKME_PICK_PUBLIC_BASE"
+      break
+    fi
+  done
   cat >"$DESKTOP_ENV_FILE" <<EOF
 HACKME_BIND_ADDR=$BIND_ADDR
 HACKME_ADMIN_TOKEN=$tok
 HACKME_REQUIRE_ADMIN_TOKEN=1
 HACKME_DESKTOP_MODE=1
 DESKTOP_PROFILE=worker
-HACKME_PUBLIC_AUTHORITY_BASE=https://hackme.tech
-HACKME_CANONICAL_CHAIN_URL=https://hackme.tech
-HACKME_ORDERS_HUB_URL=https://hackme.tech
+HACKME_PUBLIC_AUTHORITY_BASE=${public_base}
+HACKME_CANONICAL_CHAIN_URL=${public_base}
+HACKME_ORDERS_HUB_URL=${public_base}
 # Pool: add HACKME_POOL_COORDINATOR_TOKEN=... from operator (or .secrets/hackme_coordinator_admin_token in dev tree)
 EOF
   chmod 600 "$DESKTOP_ENV_FILE" || true

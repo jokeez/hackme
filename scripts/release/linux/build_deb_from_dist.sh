@@ -43,6 +43,7 @@ done
 [[ -d "${SRC}/lib" ]] && cp -a "${SRC}/lib" "${PKG}/opt/hackme/lib"
 for f in update_hackme_miner.sh update_hackme_os_binaries.sh start_hackme_miner.sh stop_hackme_miner.sh \
          start_hackme_orders.sh setup_hackme_miner.sh install_hackme.sh install_menu_entry.sh hackme_desktop_launch.sh \
+         pick_hackme_public_endpoints.sh \
          detect_gpu_backend.sh fix_miner_layout.sh \
          RELEASE_QUICKSTART.md README.md \
          hackme-node.service.template hackme.desktop.template hackme-dashboard.desktop.template \
@@ -94,6 +95,8 @@ install -m 0644 "${UPDATE_PUBKEY}" "${PKG}/opt/hackme/hackme_update_ed25519.pub.
   install -m 0755 "${ROOT}/scripts/release/linux/install_menu_entry.sh" "${PKG}/opt/hackme/install_menu_entry.sh"
 [[ -f "${PKG}/opt/hackme/hackme_desktop_launch.sh" ]] || \
   install -m 0755 "${ROOT}/scripts/release/linux/hackme_desktop_launch.sh" "${PKG}/opt/hackme/hackme_desktop_launch.sh"
+[[ -f "${PKG}/opt/hackme/pick_hackme_public_endpoints.sh" ]] || \
+  install -m 0755 "${ROOT}/scripts/release/linux/pick_hackme_public_endpoints.sh" "${PKG}/opt/hackme/pick_hackme_public_endpoints.sh"
 chmod 0755 "${PKG}/opt/hackme/hackme_desktop_launch.sh" 2>/dev/null || true
 # Fail closed: deb without worker_autostart cannot mine.
 if [[ ! -f "${PKG}/opt/hackme/worker_autostart.sh" && ! -f "${PKG}/opt/hackme/scripts/ops/worker_autostart.sh" ]]; then

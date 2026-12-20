@@ -21,6 +21,17 @@ export HACKME_DESKTOP_EXPOSE_ADMIN_TOKEN=1
 export HACKME_ADMIN_TOKEN
 HACKME_ADMIN_TOKEN="$(tr -d '\r\n' <"$TOKEN_FILE")"
 export HACKME_REQUIRE_ADMIN_TOKEN=1
+if [[ -z "${HACKME_CANONICAL_CHAIN_URL:-}" && -z "${HACKME_PUBLIC_AUTHORITY_BASE:-}" ]]; then
+  _iso_picker="${ROOT}/scripts/release/linux/pick_hackme_public_endpoints.sh"
+  if [[ -f "$_iso_picker" ]]; then
+    # shellcheck source=../linux/pick_hackme_public_endpoints.sh
+    source "$_iso_picker"
+    hackme_pick_public_endpoints "https://hackme.tech" "https://hackme.tech/pool/coordinator"
+    export HACKME_CANONICAL_CHAIN_URL="$HACKME_PICK_PUBLIC_BASE"
+    export HACKME_PUBLIC_AUTHORITY_BASE="$HACKME_PICK_PUBLIC_BASE"
+  fi
+  unset _iso_picker
+fi
 export HACKME_CANONICAL_CHAIN_URL="${HACKME_CANONICAL_CHAIN_URL:-https://hackme.tech}"
 export HACKME_PUBLIC_AUTHORITY_BASE="${HACKME_PUBLIC_AUTHORITY_BASE:-https://hackme.tech}"
 

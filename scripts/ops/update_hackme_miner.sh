@@ -226,12 +226,24 @@ sha="$(jq -r '.sha256' <<<"$plat")"
 url="$(jq -r '.url' <<<"$plat")"
 mirror="$(jq -r '.mirror_url // empty' <<<"$plat")"
 [[ -n "$file" && -n "$sha" && -n "$url" ]] || die "linux platform incomplete"
+# Published mirrors still name hackme.tech. If that body stalls, the same path
+# on the direct host is the signed feed this updater already trusts.
+dl_url=""
+dl_mirror=""
+case "$url" in
+  https://hackme.tech/*) dl_url="https://dl.hackme.tech/${url#https://hackme.tech/}" ;;
+  https://www.hackme.tech/*) dl_url="https://dl.hackme.tech/${url#https://www.hackme.tech/}" ;;
+esac
+case "$mirror" in
+  https://hackme.tech/*) dl_mirror="https://dl.hackme.tech/${mirror#https://hackme.tech/}" ;;
+  https://www.hackme.tech/*) dl_mirror="https://dl.hackme.tech/${mirror#https://www.hackme.tech/}" ;;
+esac
 
 # file comes from remote JSON: a bare archive name only (no path), or curl could write anywhere.
 [[ "$file" =~ ^[A-Za-z0-9._+-]+$ && "$file" != .* ]] || die "latest.json: bad file name"
 ARCHIVE="${TMP}/${file}"
 download_ok=0
-for u in "$url" "$mirror"; do
+for u in "$url" "$mirror" "$dl_url" "$dl_mirror"; do
   [[ -n "$u" && "$u" != null ]] || continue
   # Only https from a remote feed; file:// only when the feed itself is a local file (tests).
   if [[ "$u" == file://* && "${HACKME_LATEST_URL:-}" != file://* ]] || [[ "$u" != file://* && "$u" != https://* ]]; then
@@ -245,7 +257,7 @@ for u in "$url" "$mirror"; do
     host="${host%%/*}"
     host="${host%%:*}"
     case "$host" in
-      hackme.tech|www.hackme.tech|github.com|objects.githubusercontent.com|release-assets.githubusercontent.com) ;;
+      hackme.tech|www.hackme.tech|dl.hackme.tech|github.com|objects.githubusercontent.com|release-assets.githubusercontent.com) ;;
       *)
         log "skip non-allowlisted download host: $host"
         continue

@@ -74,6 +74,8 @@ pick_pool_token() {
 
 ensure_env() {
   local admin="" pool=""
+  local public_base="https://hackme.tech"
+  local picker="$INSTALL_DIR/pick_hackme_public_endpoints.sh"
   if [[ -f "$ENV_FILE" ]]; then
     admin="$(grep -E '^HACKME_ADMIN_TOKEN=' "$ENV_FILE" 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r' || true)"
   fi
@@ -85,6 +87,12 @@ ensure_env() {
     fi
   fi
   pool="$(pick_pool_token)"
+  if [[ -f "$picker" ]]; then
+    # shellcheck source=pick_hackme_public_endpoints.sh
+    source "$picker"
+    hackme_pick_public_endpoints "$public_base" "https://hackme.tech/pool/coordinator"
+    public_base="$HACKME_PICK_PUBLIC_BASE"
+  fi
 
   # Always rewrite a clean desktop env into the user config (never into /opt/hackme).
   cat >"$ENV_FILE" <<EOF
@@ -93,8 +101,8 @@ HACKME_ADMIN_TOKEN=${admin}
 HACKME_REQUIRE_ADMIN_TOKEN=1
 HACKME_DESKTOP_MODE=1
 HACKME_INTEGRATOR_SELF_REGISTER=1
-HACKME_PUBLIC_AUTHORITY_BASE=https://hackme.tech
-HACKME_CANONICAL_CHAIN_URL=https://hackme.tech
+HACKME_PUBLIC_AUTHORITY_BASE=${public_base}
+HACKME_CANONICAL_CHAIN_URL=${public_base}
 HACKME_DATA_DIR=${DATA_DIR}
 HACKME_WORKING_DIR=${STATE_DIR}
 HACKME_WORKER_LOCK_DIR=${STATE_DIR}/logs
@@ -184,6 +192,14 @@ start_node() {
   else
     # Best-effort worker start (dashboard stays usable either way).
     local coord="https://hackme.tech/pool/coordinator"
+    if [[ -n "${HACKME_PICK_COORD_URL:-}" ]]; then
+      coord="$HACKME_PICK_COORD_URL"
+    elif [[ -f "$INSTALL_DIR/pick_hackme_public_endpoints.sh" ]]; then
+      # shellcheck source=pick_hackme_public_endpoints.sh
+      source "$INSTALL_DIR/pick_hackme_public_endpoints.sh"
+      hackme_pick_public_endpoints "https://hackme.tech" "$coord"
+      coord="$HACKME_PICK_COORD_URL"
+    fi
     curl -fsS -X POST "$BASE_URL/api/worker/start" \
       -H "Content-Type: application/json" \
       -H "X-Hackme-Admin-Token: ${HACKME_ADMIN_TOKEN}" \

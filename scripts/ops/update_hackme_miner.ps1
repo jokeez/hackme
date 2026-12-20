@@ -36,7 +36,7 @@ function Download-Url([string]$Uri, [string]$OutFile, [int]$TimeoutSec = 60) {
   # Host allowlist: tampered latest.json must not point at an arbitrary host.
   $hostName = ([uri]$Uri).Host.ToLowerInvariant()
   $allowed = @(
-    "hackme.tech", "www.hackme.tech", "github.com",
+    "hackme.tech", "www.hackme.tech", "dl.hackme.tech", "github.com",
     "objects.githubusercontent.com", "release-assets.githubusercontent.com"
   )
   if ($allowed -notcontains $hostName) { throw "non-allowlisted download host: $hostName" }
@@ -49,6 +49,19 @@ function Download-Url([string]$Uri, [string]$OutFile, [int]$TimeoutSec = 60) {
     return
   }
   Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing -TimeoutSec $TimeoutSec
+}
+
+function Get-DirectMirrorUrls([string]$Url, [string]$Mirror) {
+  $out = @()
+  foreach ($u in @($Url, $Mirror)) {
+    if (-not $u) { continue }
+    if ($u -like "https://hackme.tech/*") {
+      $out += ("https://dl.hackme.tech/" + $u.Substring("https://hackme.tech/".Length))
+    } elseif ($u -like "https://www.hackme.tech/*") {
+      $out += ("https://dl.hackme.tech/" + $u.Substring("https://www.hackme.tech/".Length))
+    }
+  }
+  return $out
 }
 
 if (-not $InstallDir) {
@@ -76,8 +89,9 @@ if (-not $PreferZip -and -not (Test-Path -LiteralPath (Join-Path $InstallDir "un
 
 $urls = @()
 if ($LatestUrl) { $urls += $LatestUrl }
-$urls += @(
+  $urls += @(
   "https://hackme.tech/dist/latest.json",
+  "https://dl.hackme.tech/dist/latest.json",
   "https://github.com/jokeez/hackme/releases/latest/download/latest.json"
 )
 
@@ -192,7 +206,7 @@ try {
     Log "Windows Setup self-update: download + run installer (keeps env if you installed via Setup)."
     $arch = Join-Path $tmp $plat.file
     $dlOk = $false
-    foreach ($u in @($plat.url, $plat.mirror_url)) {
+    foreach ($u in @($plat.url, $plat.mirror_url) + @(Get-DirectMirrorUrls $plat.url $plat.mirror_url)) {
       if (-not $u) { continue }
       try {
         Log "download $u"
@@ -223,7 +237,7 @@ try {
   # ZIP path - replace binaries in InstallDir
   $arch = Join-Path $tmp $plat.file
   $dlOk = $false
-  foreach ($u in @($plat.url, $plat.mirror_url)) {
+  foreach ($u in @($plat.url, $plat.mirror_url) + @(Get-DirectMirrorUrls $plat.url $plat.mirror_url)) {
     if (-not $u) { continue }
     try {
       Log "download $u"

@@ -85,6 +85,7 @@ done
 for helper in update_hackme_miner.sh update_hackme_os_binaries.sh start_hackme_miner.sh stop_hackme_miner.sh \
               install_hunt_engines.sh prune_hunt_miner_caches.sh install_from_code_toolchains.sh \
               install_menu_entry.sh setup_hackme_miner.sh hackme_desktop_launch.sh \
+              pick_hackme_public_endpoints.sh \
               detect_gpu_backend.sh fix_miner_layout.sh; do
   if [[ -f "${PAYLOAD_DIR}/${helper}" ]]; then
     install -m 0755 "${PAYLOAD_DIR}/${helper}" "${INSTALL_DIR}/${helper}"

@@ -134,9 +134,38 @@ if ($existingWid -and -not $freshIdentity) {
     $hostWid = "$hostBase-$suf"
 }
 
+function Test-HackmeUrlDone([string]$Uri) {
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curl) {
+        & $curl.Source @("-fsS", "--connect-timeout", "5", "--max-time", "8", "-o", "NUL", $Uri) | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    }
+    try {
+        $resp = Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 8
+        return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 300)
+    } catch {
+        return $false
+    }
+}
+
+$publicBase = "https://hackme.tech"
+$coordUrl = "https://hackme.tech/pool/coordinator"
+if (-not (Test-HackmeUrlDone "$publicBase/api/status?lite=1")) {
+    if (Test-HackmeUrlDone "https://dl.hackme.tech/api/status?lite=1") {
+        $publicBase = "https://dl.hackme.tech"
+        Write-Host "using $publicBase (hackme.tech status did not finish)"
+    }
+}
+if (-not (Test-HackmeUrlDone "$coordUrl/health")) {
+    if (Test-HackmeUrlDone "https://pool-direct.hackme.tech:18443/health") {
+        $coordUrl = "https://pool-direct.hackme.tech:18443"
+        Write-Host "using $coordUrl (public coordinator health did not finish)"
+    }
+}
 
 $lines = @(
-    "HACKME_PUBLIC_AUTHORITY_BASE=https://hackme.tech",
+    "HACKME_PUBLIC_AUTHORITY_BASE=$publicBase",
+    "HACKME_CANONICAL_CHAIN_URL=$publicBase",
     "HACKME_ADMIN_TOKEN=$admin",
     "HACKME_POOL_COORDINATOR_TOKEN=$poolToken",
     "HACKME_REQUIRE_ADMIN_TOKEN=1",
@@ -162,7 +191,7 @@ $lines = @(
     "HACKME_WORKER_HEARTBEAT_GRACE_SEC=120",
     "HACKME_WORKER_LOCK_DIR=$($dir.TrimEnd('\'))\logs",
     "HACKME_FUZZ_SETTLE_PULL=0",
-    "HACKME_POOL_COORDINATOR_URL=https://hackme.tech/pool/coordinator",
+    "HACKME_POOL_COORDINATOR_URL=$coordUrl",
     "HACKME_WORKER_HYBRID_FUZZ=1",
     "HACKME_WORKER_HYBRID_FUZZ_MODE=inline"
 )

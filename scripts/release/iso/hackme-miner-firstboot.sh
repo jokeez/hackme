@@ -41,6 +41,16 @@ if [[ -z "$SEED_HEX" ]]; then
   SEED_HEX="$(openssl rand -hex 32)"
 fi
 
+if [[ -z "${COORD_URL:-}" ]]; then
+  _iso_picker="${ROOT:-/opt/hackme}/scripts/release/linux/pick_hackme_public_endpoints.sh"
+  if [[ -f "$_iso_picker" ]]; then
+    # shellcheck source=../linux/pick_hackme_public_endpoints.sh
+    source "$_iso_picker"
+    hackme_pick_public_endpoints "https://hackme.tech" "https://hackme.tech/pool/coordinator"
+    COORD_URL="$HACKME_PICK_COORD_URL"
+  fi
+  unset _iso_picker
+fi
 COORD_URL="${COORD_URL:-https://hackme.tech/pool/coordinator}"
 POOL_TOKEN=""
 [[ -f "$POOL_TOKEN_FILE" ]] && POOL_TOKEN="$(tr -d '\r\n' <"$POOL_TOKEN_FILE")"

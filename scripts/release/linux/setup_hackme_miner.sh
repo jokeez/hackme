@@ -57,14 +57,25 @@ mkdir -p "$INSTALL_DIR/logs" "$INSTALL_DIR/data"
 chmod 700 "$INSTALL_DIR/data" 2>/dev/null || true
 bash "$INSTALL_DIR/fix_miner_layout.sh" 2>/dev/null || true
 
+PUBLIC_BASE="https://hackme.tech"
+COORD_URL="https://hackme.tech/pool/coordinator"
+PICKER="$INSTALL_DIR/pick_hackme_public_endpoints.sh"
+if [[ -f "$PICKER" ]]; then
+  # shellcheck source=pick_hackme_public_endpoints.sh
+  source "$PICKER"
+  hackme_pick_public_endpoints "$PUBLIC_BASE" "$COORD_URL"
+  PUBLIC_BASE="$HACKME_PICK_PUBLIC_BASE"
+  COORD_URL="$HACKME_PICK_COORD_URL"
+fi
+
 cat >"$ENV_FILE" <<EOF
 HACKME_BIND_ADDR=127.0.0.1:8080
 HACKME_ADMIN_TOKEN=${admin}
 HACKME_REQUIRE_ADMIN_TOKEN=1
 HACKME_DESKTOP_MODE=1
 HACKME_INTEGRATOR_SELF_REGISTER=1
-HACKME_PUBLIC_AUTHORITY_BASE=https://hackme.tech
-HACKME_CANONICAL_CHAIN_URL=https://hackme.tech
+HACKME_PUBLIC_AUTHORITY_BASE=${PUBLIC_BASE}
+HACKME_CANONICAL_CHAIN_URL=${PUBLIC_BASE}
 HACKME_POOL_COORDINATOR_TOKEN=${POOL_TOKEN}
 HACKME_GPU_BACKEND=${GPU_BACKEND}
 # External/systemd workers: set HACKME_WORKER_WATCHDOG=0 and WORKER_AUTOSTART=0 in your unit.
@@ -81,7 +92,7 @@ HACKME_WORKER_HYBRID_FUZZ_MODE=inline
 HACKME_WORKER_SIGN_SUBMITS=1
 # GPU desktop: prefer public coordinator (no hardcoded LAN IP — Vast/fresh installs must work OOTB).
 HACKME_DESKTOP_GPU_POOL=1
-HACKME_POOL_COORDINATOR_URL=https://hackme.tech/pool/coordinator
+HACKME_POOL_COORDINATOR_URL=${COORD_URL}
 HACKME_DATA_DIR=${INSTALL_DIR}/data
 DESKTOP_PROFILE=worker
 EOF
