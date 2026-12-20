@@ -16,14 +16,13 @@ claims to be stable, so this page says plainly what is and is not finished.
 
 ## What is not claimed
 
-- **Self-update signatures.** The L1 feed is signed (`latest.json.sig`, ed25519) and
-  `update_hackme_miner.sh` verifies it, but `HACKME_UPDATE_SIG_MODE` defaults to
-  `warn`: an unsigned or unverifiable feed warns and continues, with SHA256 on the
-  archive still enforced. Pass `HACKME_UPDATE_SIG_MODE=require` to fail closed.
-  This release ships the verification key beside the updater — in the tarball,
-  the ZIP and the `.deb`/`.rpm`/Arch packages — so `require` works everywhere; it
-  does not make `require` the default, and until it does, do not describe HackMe
-  self-update as signed.
+- **Self-update signatures.** This unpublished `0.1.0` tree defaults
+  `HACKME_UPDATE_SIG_MODE` to `require` and the bundle ships
+  `hackme_update_ed25519.pub.pem` beside the updater. The published `0.1.0-rc20`
+  install is different: its updater still defaults to `warn`, and that install
+  has no verification key. Do not describe the live rc20 fleet as fail-closed
+  signed self-update. A cut built from this tree has not been published, and
+  Windows Authenticode is still absent.
 - **Windows Hunt engines.** Dig and PoH work out of the box; Hunt's upstream
   engines are Linux-only and soft-skip on Windows.
 - **Artifact signing beyond apt.** Packages installed **from the signed apt

@@ -80,12 +80,32 @@ real published feed with `HACKME_UPDATE_SIG_MODE=require --dry-run`, and require
 must be refused under `require` — because a gate that only proves the happy path would
 pass just as well with verification silently disabled.
 
+**Where blocker 1 stands (2026-12-20).** The source default is already
+`HACKME_UPDATE_SIG_MODE:-require`, and `HACKME_CLAIM_STABLE=1 bash scripts/tests/stable_readiness_gate.sh`
+for `VERSION=0.1.0` passes structurally. That is not a published cut. The live
+`/opt/hackme` updater still defaults to `warn` and has no
+`hackme_update_ed25519.pub.pem`. The published feed `latest.json` is still
+`0.1.0-rc20`; a shipped-install dry run against an origin copy of that feed
+verified the signature, and `require` refused an install with no key. The
+published rc20 artifact still does not carry the key, Windows setup is unsigned,
+and the Windows lab host is unreachable. Do not tag `0.1.0` on the structural
+gate alone.
+
+Public `curl` from the Russian workstation still stalls on Cloudflare bodies
+above a few KiB, including `https://hackme.tech/apt/install.sh` (2667 of 7865
+bytes). The same files download in full from the origin with TLS verification
+disabled, and from GitHub. `dl.hackme.tech`, `origin.hackme.tech`, and
+`pool-direct.hackme.tech` still have no DNS. The stored Cloudflare API token is
+rejected. The site is not fully available while that curl path fails.
+
 **Remaining, in this order:**
 
 1. Cut and publish a release built by the fixed bundle script, so the artifact carries
-   the key.
+   the key. There is no `rc21`; the next public cut is `0.1.0` only after the
+   operational blockers above are actually closed.
 2. Run `bash scripts/tests/update_sig_require_gate.sh` against that published cut.
-3. Then change the default in `update_hackme_miner.sh` to
-   `SIG_MODE="${HACKME_UPDATE_SIG_MODE:-require}"`, which is the last gate failure.
+3. Confirm an existing rc20 install can move onto the new updater and key without
+   dying in `require` mode.
 
-Do **not** set `HACKME_CLAIM_STABLE=1` or tag `0.1.0` until the gate passes.
+Do **not** tag `0.1.0` until those checks and the Windows install/update/rollback
+rehearsal are done.

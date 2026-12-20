@@ -46,7 +46,7 @@ powershell -ExecutionPolicy Bypass -File scripts\release\windows\build_windows_r
 This uses:
 
 - `scripts/release/windows/versioninfo.json.template`
-- `scripts/release/windows/app.manifest` (`requireAdministrator`)
+- `scripts/release/windows/app.manifest` (`asInvoker`; the per-user installer does not request elevation)
 
 Then rebuild release bundle to include embedded resources.
 
