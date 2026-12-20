@@ -453,11 +453,11 @@ func injectOSSCveBuildStubs(repoRoot, targetID, clonePath string) error {
 		return copyStub(src, filepath.Join(clonePath, "expat", "lib", "expat_config.h"))
 	case "redisx":
 		// RESP parse harness needs Sigmyne/xchange (headers + sources) vendored into the clone.
+		// cloneRepo holds the per-destination lock. A bare .git check races a parallel
+		// xchange clone: git creates .git before include/xjson.h is checked out.
 		xchangeClone := filepath.Join(repoRoot, ".cache", "oss-cve-clones", "xchange")
-		if _, err := os.Stat(filepath.Join(xchangeClone, ".git")); err != nil {
-			if err := cloneRepo(context.Background(), "https://github.com/Sigmyne/xchange", "main", xchangeClone); err != nil {
-				return fmt.Errorf("redisx: ensure xchange clone: %w", err)
-			}
+		if err := cloneRepo(context.Background(), "https://github.com/Sigmyne/xchange", "main", xchangeClone); err != nil {
+			return fmt.Errorf("redisx: ensure xchange clone: %w", err)
 		}
 		depDir := filepath.Join(clonePath, "deps", "xchange")
 		if err := os.MkdirAll(depDir, 0o755); err != nil {
