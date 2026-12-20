@@ -956,7 +956,7 @@
     const href = resolveWindowsDownloadHref();
     setHref("download-win", href);
     const primary = document.getElementById("download-win");
-    if (primary && href && href.endsWith(".exe")) {
+    if (primary && href && href.endsWith(".exe") && !primary.hidden) {
       primary.textContent = "Download HackMe Setup (.exe)";
     }
   }

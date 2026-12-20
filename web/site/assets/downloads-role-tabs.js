@@ -1,27 +1,18 @@
 (function () {
   const tabs = Array.from(document.querySelectorAll("[data-role-tab]"));
-  const panels = Array.from(document.querySelectorAll("[data-role-panel]"));
-  function syncMirrors() {
-    document.querySelectorAll("[data-mirror]").forEach((el) => {
-      const src = document.getElementById(el.getAttribute("data-mirror"));
-      if (src && src.getAttribute("href") && src.getAttribute("href") !== "#") {
-        el.href = src.href;
-      }
-    });
-  }
+  const line = document.getElementById("dl-role-line");
+  const copy = {
+    miner: "Public pool miner. Dig and PoH on the same node.",
+    orders: "B2B Dig/Hunt node. No pool miner. Settings stay in your home directory.",
+  };
   function select(role) {
     tabs.forEach((t) => {
       const on = t.getAttribute("data-role-tab") === role;
       t.classList.toggle("is-active", on);
       t.setAttribute("aria-selected", on ? "true" : "false");
     });
-    panels.forEach((p) => {
-      p.classList.toggle("is-visible", p.getAttribute("data-role-panel") === role);
-    });
-    syncMirrors();
+    if (line) line.textContent = copy[role] || copy.miner;
+    document.dispatchEvent(new CustomEvent("hackme-role", { detail: role }));
   }
   tabs.forEach((t) => t.addEventListener("click", () => select(t.getAttribute("data-role-tab"))));
-  window.addEventListener("load", syncMirrors);
-  setTimeout(syncMirrors, 400);
-  setTimeout(syncMirrors, 1200);
 })();

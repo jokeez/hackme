@@ -104,6 +104,15 @@ The fleet coordinator URL stays `http://132.243.112.100:18083` until a canary
 TLS rollout. The site is not fully available while the `hackme.tech` curl path
 stalls.
 
+Published `HackMe-OS-0.1.0-rc20-amd64.iso` matches `SHA256SUMS-iso.txt`
+on the hub, on GitHub, and in the local `dist/` tree
+(`f4bb1236b42767cba50cf38f26de2396391285fc76bd39ca8e4c22a336665afc`,
+897341440 bytes). Casper layout, xz squashfs, and `filesystem.size`
+match. The image predates the 2026-12-19 ISO checks: it has no
+`hackme-os-shell.py`, no updater or `hackme_update_ed25519.pub.pem`,
+and no installed NVIDIA driver package. `verify_hackme_iso.sh` stops
+on the missing shell. Do not republish rc20 to close that gap.
+
 **Remaining, in this order:**
 
 1. Cut and publish a release built by the fixed bundle script, so the artifact carries
