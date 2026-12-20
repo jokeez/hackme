@@ -132,6 +132,39 @@ so install → update → rollback → uninstall has not been rehearsed
 on a clean Windows machine. Apex and `www` curl from this
 workstation still stall. Do not tag `0.1.0`.
 
+**Where the unpublished candidate and the rc20 key gap stand (2026-12-20 night).**
+The unpublished `HackMe-Setup-0.1.0.exe` under `/tmp/hackme-010-candidate` now
+matches `SHA256SUMS.txt` and `latest.json`
+(`e16e72281bb7742353e9218a652065505186690a90ae236420d692af01c5cd03`,
+15323729 bytes). That tree was not copied over published rc20, and
+`dist/latest.json` still says `0.1.0-rc20`. The candidate binaries still
+predate the later update-verify helper and the key-carry repair.
+
+A published rc20 Linux install, updated by the rc20 updater from a local feed
+of that candidate tarball, kept `data/`, installed the require-mode updater,
+and left the public key under `lib/`. The new updater verified the local
+`latest.json.sig`. Removing the key made `require` fail closed. Published
+rc20 artifacts were not rewritten:
+linux tar `bc11105e444971c22b5c20e4d00e3afb9a01406e2faa031a0aef2309127b9c91`,
+Setup `b6f0283beee87046314ec58b106193f58602c70cca4538e743ffdf4083e0f0da`.
+
+The published rc20 Windows updater copies only binaries. On the Windows lab,
+a side tree from the rc20 zip had no key and no signature check. Replacing
+only `hackme.exe` with a build from this tree and running `--version` wrote
+`hackme_update_ed25519.pub.pem` and replaced the updater. The lab has no
+`openssl.exe`. The repaired updater then verified a local signed feed in
+`require` mode through `hackme.exe -verify-update-sig`. Removing the key
+made that check fail closed. The lab miner on `127.0.0.1:8080` stayed HTTP
+200. This side-tree hop is not a clean-VM Setup rehearsal.
+
+Windows Setup remains unsigned. The lab has no `signtool` and no code-signing
+certificate in the user or machine store. Do not self-sign Authenticode.
+
+The escrow replay harness now drives `AppendPoHBlock` / `ImportPoHBlock` when
+a concrete activation height is set, and a committed height-keyed omission
+releases reservations. A recovery scan still retains a selection that has no
+committed omission proof. This is not a claim that escrow v2 is complete.
+
 **Remaining, in this order:**
 
 1. Cut and publish a release built by the fixed bundle script, so the artifact carries
@@ -142,4 +175,4 @@ workstation still stall. Do not tag `0.1.0`.
    dying in `require` mode.
 
 Do **not** tag `0.1.0` until those checks and the Windows install/update/rollback
-rehearsal are done.
+rehearsal are done. Apex and `www` curl from this workstation still stall.

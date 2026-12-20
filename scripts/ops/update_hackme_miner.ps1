@@ -145,8 +145,17 @@ try {
     }
     $openssl = Get-Command openssl.exe -ErrorAction SilentlyContinue
     if (-not $openssl) { $openssl = Get-Command openssl -ErrorAction SilentlyContinue }
-    if (-not $helper -and -not $openssl) {
-      if ($SigMode -eq "require") { throw "hackme-update-verify or openssl required to verify ed25519 latest.json.sig" }
+    $node = $null
+    foreach ($cand in @(
+      (Join-Path $InstallDir "hackme.exe"),
+      (Join-Path $PSScriptRoot "hackme.exe"),
+      (Join-Path $InstallDir "hackme"),
+      (Join-Path $PSScriptRoot "hackme")
+    )) {
+      if ($cand -and (Test-Path -LiteralPath $cand)) { $node = $cand; break }
+    }
+    if (-not $helper -and -not $openssl -and -not $node) {
+      if ($SigMode -eq "require") { throw "hackme-update-verify, hackme, or openssl required to verify ed25519 latest.json.sig" }
       Log "WARN: no signature verifier - cannot verify ed25519 latest.json.sig"
       return
     }
@@ -178,6 +187,9 @@ try {
     $verified = $false
     if ($helper) {
       & $helper @("-pubkey", $pub, "-in", $JsonPath, "-sig", $sigPath) | Out-Null
+      $verified = ($LASTEXITCODE -eq 0)
+    } elseif ($node) {
+      & $node @("-verify-update-sig", "-pubkey", $pub, "-in", $JsonPath, "-sig", $sigPath) | Out-Null
       $verified = ($LASTEXITCODE -eq 0)
     } else {
       & $openssl.Source @("pkeyutl", "-verify", "-pubin", "-inkey", $pub, "-rawin", "-in", $JsonPath, "-sigfile", $sigPath) 2>$null | Out-Null

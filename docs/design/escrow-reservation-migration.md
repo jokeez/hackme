@@ -336,9 +336,13 @@ the same height/hash.
 
 Coverage: snapshot restore + recover to `dispatch_pending`, selected-without-
 receipt retention (no blind refund/requeue), omission release + status
-reporting without a receipt join, refusal to omit a receipted body. Kind stays
-unregistered; unsupported binary downgrade after a future new-version block is
-still not a safe rollback.
+reporting without a receipt join, refusal to omit a receipted body. The
+replay harness drives `AppendPoHBlock` / `ImportPoHBlock` once a concrete
+activation height is set, and a height-keyed selection omitted from that
+committed block releases reservations. Default activation still leaves the
+kind unregistered. A custom selection key with no committed height still
+retains the hold. A binary that cannot replay `fuzz_escrow_open_v2` is not a
+safe rollback.
 
 ## Gated producer / import / recovery
 
@@ -402,10 +406,12 @@ completed and closed, and the only open escrow was the running Hunt
 `v2-live-pool-recheck-20261218t1803z` acked and launched, with no pending hub
 outbox rows. Hub and follower receipts and open escrow matched; three Hunt
 campaigns were open. The follower does not keep the hub dispatch outbox. A
-binary that cannot replay `fuzz_escrow_open_v2` is not a safe rollback. Escrow
-v2 is not complete: the replay harness still does not drive the registered
-dispatcher, and selected omission still retains reservations. Pool miner
-long-payout shipped later as its own patch and does not close this stage.
+binary that cannot replay `fuzz_escrow_open_v2` is not a safe rollback. The
+replay harness now drives the registered dispatcher through append and import,
+and a committed height-keyed omission releases reservations. A recovery scan
+still retains a selection that has no committed omission proof. This is not a
+claim that escrow v2 is complete. Pool miner long-payout shipped later as its
+own patch and does not close this stage.
 
 ## Activation gates outside the escrow kind itself
 

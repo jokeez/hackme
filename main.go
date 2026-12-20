@@ -387,10 +387,15 @@ func main() {
 	if len(os.Args) > 1 {
 		switch strings.TrimLeft(strings.TrimSpace(os.Args[1]), "-") {
 		case "version", "v":
+			carryUpdateTrust()
 			fmt.Println("HackMe " + Version)
+			return
+		case "verify-update-sig":
+			runVerifyUpdateSig(os.Args[2:])
 			return
 		}
 	}
+	carryUpdateTrust()
 	// -hackme-wasm-validate is handled in sandbox.init (any linked binary).
 	ensureStableWorkingDir()
 	loadHackmeDotEnv()

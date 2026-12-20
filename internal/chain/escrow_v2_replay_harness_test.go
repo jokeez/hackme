@@ -1,12 +1,14 @@
 package chain
 
-// Stage 6 component replay harness for escrow v2. Still inert:
-//   - does not register fuzz_escrow_open_v2 on the live dispatcher
-//   - does not call AppendPoHBlock / ImportPoHBlock with a v2 body
-//   - does not invent settle/close v2 (those kinds do not exist yet)
-//   - selected omission still retains reservations (release-on-omission is later)
+// Stage 6 component replay harness for escrow v2.
+// Default activation still leaves the kind unregistered. With a concrete
+// activation height the harness drives AppendPoHBlock / ImportPoHBlock, and a
+// height-keyed selection omitted from that committed set releases reservations.
+// A custom selection key with no committed height still retains the hold:
+// recoverEscrowLocalV2 must not treat a missing receipt as omission.
+// Settle/close v2 kinds do not exist; those stay on the legacy path.
 //
-// It stitches hub/witness stores, the private open kernel, signed competing
+// It stitches hub/witness stores, the registered dispatcher, signed competing
 // transfers, pending selection without a receipt, and projection/dispatch crash
 // points, comparing escrow/receipt/SUP tables via escrowV2CanonicalSnapshot.
 
@@ -185,8 +187,74 @@ func TestEscrowV2ReplayHarnessSelectedOmittedNoReceipt(t *testing.T) {
 	}
 	defer tx.Rollback()
 	if err := hub.applyCommittedBlockTxs(ctx, tx, blk); err == nil {
-		t.Fatal("registered dispatcher must still hard-fail unknown_kind for v2")
+		t.Fatal("default activation must still hard-fail unknown_kind for v2")
 	}
+}
+
+func TestEscrowV2ReplayHarnessRegisteredDispatcherInclude(t *testing.T) {
+	activateEscrowOpenV2ForTest(t)
+	const owner = "HMC-1111111111111111"
+	hub, hubDB, witness, witnessDB := openEscrowV2HubWitness(t, owner)
+	setAccountUnits(t, hubDB, owner, 20*UnitsPerHMC)
+	setAccountUnits(t, witnessDB, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	body := admitDeliveryTestBody(t, hub, owner, "replay-include-op", "replay-include-camp")
+	if _, err := hub.queueEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	blk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, blk, escrowv2.Kind) {
+		t.Fatal("registered producer omitted queued v2")
+	}
+	if err := witness.ImportPoHBlock(ctx, blk); err != nil {
+		t.Fatalf("witness import: %v", err)
+	}
+	assertEscrowV2CanonEqual(t, hub, witness)
+	var hubReceipts, witnessReceipts int
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE operation_id=? AND outcome='accepted'`, body.OperationID).Scan(&hubReceipts); err != nil || hubReceipts != 1 {
+		t.Fatalf("hub receipt %d %v", hubReceipts, err)
+	}
+	if err := witnessDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_open_receipts WHERE operation_id=? AND outcome='accepted'`, body.OperationID).Scan(&witnessReceipts); err != nil || witnessReceipts != 1 {
+		t.Fatalf("witness receipt %d %v", witnessReceipts, err)
+	}
+}
+
+func TestEscrowV2ReplayHarnessCommittedOmissionReleases(t *testing.T) {
+	activateEscrowOpenV2ForTest(t)
+	const owner = "HMC-1111111111111111"
+	hub, hubDB, witness, witnessDB := openEscrowV2HubWitness(t, owner)
+	setAccountUnits(t, hubDB, owner, 20*UnitsPerHMC)
+	setAccountUnits(t, witnessDB, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	body := admitDeliveryTestBody(t, hub, owner, "replay-commit-omit-op", "replay-commit-omit-camp")
+	if _, err := hub.queueEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hub.selectEscrowPendingV2(ctx, body.OperationID, escrowOpenV2SelectionKey(1)); err != nil {
+		t.Fatal(err)
+	}
+	blk := appendTestPoH(t, witness)
+	if committedSetHasKind(t, blk, escrowv2.Kind) {
+		t.Fatal("witness without pending rows included v2")
+	}
+	if err := hub.ImportPoHBlock(ctx, blk); err != nil {
+		t.Fatalf("hub import omitted block: %v", err)
+	}
+	st, err := hub.EscrowPendingStatusV2(ctx, owner, body.OperationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != "omitted" {
+		t.Fatalf("committed omission status %s", st.State)
+	}
+	if reservationCount(t, hubDB, body.Open.CampaignID) != 0 {
+		t.Fatal("committed omission retained reservations")
+	}
+	var receipts int
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_open_receipts`).Scan(&receipts); err != nil || receipts != 0 {
+		t.Fatalf("omission wrote receipts %d %v", receipts, err)
+	}
+	assertEscrowV2CanonEqual(t, hub, witness)
 }
 
 func TestEscrowV2ReplayHarnessProjectDispatchCrashPoints(t *testing.T) {

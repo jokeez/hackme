@@ -23,6 +23,9 @@ PY
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 go test ./cmd/hackme-update-verify
+go test . -count=1 -run 'TestCarryUpdateTrust|TestVerifyUpdateSigFiles'
+grep -q 'verify-update-sig' "$PS1" || fail "Windows updater cannot verify with hackme.exe"
+grep -q 'carryUpdateTrust' "$ROOT/main.go" || fail "node start does not carry the update key"
 go build -o "$TMP/hackme-update-verify" ./cmd/hackme-update-verify
 
 # Published feed, if reachable, must verify with the committed public key.
