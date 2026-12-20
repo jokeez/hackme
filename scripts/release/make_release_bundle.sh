@@ -403,6 +403,11 @@ if [[ ! -s "${UPDATE_PUBKEY}" ]]; then
   exit 1
 fi
 install -m 0644 "${UPDATE_PUBKEY}" "${LINUX_DIR}/hackme_update_ed25519.pub.pem"
+# Published rc20 self-update copies linux/lib wholesale and does not copy a new
+# top-level pubkey. The same public key in lib/ is what lets that old updater
+# leave a require-mode install able to verify the next feed.
+mkdir -p "${LINUX_DIR}/lib"
+install -m 0644 "${UPDATE_PUBKEY}" "${LINUX_DIR}/lib/hackme_update_ed25519.pub.pem"
 
 chmod +x "${LINUX_DIR}/install_hackme.sh"
 chmod +x "${LINUX_DIR}/setup_hackme_miner.sh"

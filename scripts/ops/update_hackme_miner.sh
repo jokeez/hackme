@@ -107,10 +107,23 @@ resolve_update_pubkey() {
   for cand in \
     "${here}/hackme_update_ed25519.pub.pem" \
     "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" \
+    "${here}/lib/hackme_update_ed25519.pub.pem" \
+    "${INSTALL_DIR}/lib/hackme_update_ed25519.pub.pem" \
     "${here}/../release/keys/hackme_update_ed25519.pub.pem" \
     "${here}/../../scripts/release/keys/hackme_update_ed25519.pub.pem"
   do
-    [[ -f "$cand" ]] && { echo "$cand"; return 0; }
+    if [[ -f "$cand" ]]; then
+      # rc20 leaves the key only under lib/. Promote it beside the updater.
+      if [[ "$cand" == */lib/hackme_update_ed25519.pub.pem && ! -s "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" ]]; then
+        install -m 0644 "$cand" "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" 2>/dev/null || true
+        if [[ -s "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" ]]; then
+          echo "${INSTALL_DIR}/hackme_update_ed25519.pub.pem"
+          return 0
+        fi
+      fi
+      echo "$cand"
+      return 0
+    fi
   done
   return 1
 }
