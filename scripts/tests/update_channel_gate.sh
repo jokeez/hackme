@@ -83,6 +83,7 @@ if grep -q 'old-binary' "$INSTALL/hackme" 2>/dev/null; then
   exit 1
 fi
 [[ -d "$INSTALL/previous" ]] || { echo "[gate] FAIL no previous backup" >&2; exit 1; }
+[[ -x "$INSTALL/hackme-update-verify" ]] || { echo "[gate] FAIL updater did not install hackme-update-verify" >&2; exit 1; }
 
 echo "[gate] idempotent (same version)"
 HACKME_LATEST_URL="file://${TMP}/latest.json" \
@@ -90,6 +91,8 @@ HACKME_LATEST_URL="file://${TMP}/latest.json" \
 
 echo "[gate] bad sha rejected"
 jq '(.platforms[]|select(.id=="linux")|.sha256)="0"*64' "$TMP/latest.json" >"$TMP/latest-bad.json"
+openssl pkeyutl -sign -inkey "${TMP}/test_update.key" -rawin \
+  -in "$TMP/latest-bad.json" -out "$TMP/latest-bad.json.sig"
 # force different local so it attempts download
 echo "version=0.0.0-force" >"$INSTALL/BUILD_INFO.txt"
 set +e

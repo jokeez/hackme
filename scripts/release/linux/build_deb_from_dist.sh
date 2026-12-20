@@ -36,9 +36,13 @@ fi
 PKG="${STAGE}/pkg"
 mkdir -p "${PKG}/opt/hackme/data" "${PKG}/opt/hackme/logs" "${PKG}/usr/share/doc/hackme-node"
 install -m 0755 "${SRC}/hackme" "${PKG}/opt/hackme/hackme"
-for b in workerpoh workerfuzz minersign fleetplan workerpoh-opencl workerpoh-cuda hackme-wasm-check; do
+for b in workerpoh workerfuzz minersign fleetplan workerpoh-opencl workerpoh-cuda hackme-wasm-check hackme-update-verify; do
   [[ -f "${SRC}/${b}" ]] && install -m 0755 "${SRC}/${b}" "${PKG}/opt/hackme/${b}"
 done
+[[ -x "${PKG}/opt/hackme/hackme-update-verify" ]] || {
+  echo "[deb] FATAL: missing hackme-update-verify - require-mode update cannot verify without openssl" >&2
+  exit 1
+}
 [[ -d "${SRC}/bin" ]] && cp -a "${SRC}/bin" "${PKG}/opt/hackme/bin"
 [[ -d "${SRC}/lib" ]] && cp -a "${SRC}/lib" "${PKG}/opt/hackme/lib"
 for f in update_hackme_miner.sh update_hackme_os_binaries.sh start_hackme_miner.sh stop_hackme_miner.sh \

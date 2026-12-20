@@ -210,3 +210,23 @@ clean Windows VM is present. Do not tag `0.1.0`.
 
 Do **not** tag `0.1.0` until those checks and the Windows install/update/rollback
 rehearsal are done. Apex and `www` curl from this workstation still stall.
+
+**Where the updater and omission proof stand (2026-12-20 late).** Current
+source now installs `hackme-update-verify` on Linux update, fresh install, deb,
+and ISO staging. The Linux updater refuses a require-mode payload with no key
+before it replaces binaries, and it rechecks the final HTTPS host after
+redirects. The Windows zip updater copies `hackme-wasm-check.exe` and the
+watchdog, refuses a downgrade, and runs Setup with `/VERYSILENT` and `/DIR`.
+The Windows watchdog starts the worker with `HACKME_POOL_COORDINATOR_URL`
+from `hackme.env`. `releaseEscrowSelectedOmissionV2` releases a hold only when
+the selection key is the height key, that block is stored, and the committed
+set omitted the body. A custom key or a missing block keeps the hold. This is
+still not a claim that escrow v2 is complete: close and settle stay on the
+legacy path.
+
+The unpublished candidate in `/tmp/hackme-010-candidate-0f1c4d64` predates
+these source fixes. Published rc20 artifacts and `dist/latest.json` stayed
+`0.1.0-rc20`. Windows Setup is still unsigned. The Windows lab is reachable
+and is not a clean machine. Apex and `www` curl from this workstation still
+stall with 0 bytes. `dl.hackme.tech` still serves `0.1.0-rc20`. Do not tag
+`0.1.0`.

@@ -30,6 +30,7 @@ set "POOL_TOKEN="
 set "WORKER_ID="
 set "GPU_BACKEND=auto"
 set "WORKER_BATCH=16777216"
+set "COORD_URL="
 
 if not exist "hackme.env" (
   call :log "hackme.env missing - running write_hackme_env.ps1"
@@ -49,6 +50,8 @@ call :trim POOL_TOKEN
 call :trim WORKER_ID
 call :trim GPU_BACKEND
 call :trim WORKER_BATCH
+call :trim COORD_URL
+if "!COORD_URL!"=="" set "COORD_URL=https://hackme.tech/pool/coordinator"
 
 if "!ADMIN_TOKEN!"=="" (
   call :log "ERROR: HACKME_ADMIN_TOKEN empty - repairing hackme.env"
@@ -56,6 +59,8 @@ if "!ADMIN_TOKEN!"=="" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "write_hackme_env.ps1" -InstallDir "%CD%" -RepairOnly -NonInteractive >> "%LOG%" 2>&1
     call :load_env
     call :trim ADMIN_TOKEN
+    call :trim COORD_URL
+    if "!COORD_URL!"=="" set "COORD_URL=https://hackme.tech/pool/coordinator"
   )
 )
 
@@ -115,9 +120,11 @@ curl -fsS -H "X-Hackme-Admin-Token: !ADMIN_TOKEN!" http://127.0.0.1:8080/api/wor
 if "!RUNNING!"=="1" exit /b 0
 tasklist 2>nul | findstr /I "workerpoh.exe workerpoh-opencl.exe workerpoh-cuda.exe" >nul && exit /b 0
 call :log "restarting pool worker !WORKER_ID! backend=!GPU_BACKEND!"
+> "%TEMP%\hackme-watchdog-start.json" echo {"coord_url":"!COORD_URL!","worker_id":"!WORKER_ID!","batch_size":!WORKER_BATCH!,"gpu_backend":"!GPU_BACKEND!"}
 curl -fsS -X POST -H "Content-Type: application/json" -H "X-Hackme-Admin-Token: !ADMIN_TOKEN!" ^
-  -d "{\"coord_url\":\"https://hackme.tech/pool/coordinator\",\"worker_id\":\"!WORKER_ID!\",\"batch_size\":!WORKER_BATCH!,\"gpu_backend\":\"!GPU_BACKEND!\"}" ^
+  --data-binary "@%TEMP%\hackme-watchdog-start.json" ^
   http://127.0.0.1:8080/api/worker/start >> "%LOG%" 2>&1
+del "%TEMP%\hackme-watchdog-start.json" >nul 2>&1
 echo.>> "%LOG%"
 exit /b 0
 
@@ -130,6 +137,7 @@ for /f "usebackq tokens=1,* delims==" %%A in ("hackme.env") do (
     if /I "!_k!"=="WORKER_ID" set "WORKER_ID=%%~B"
     if /I "!_k!"=="HACKME_GPU_BACKEND" set "GPU_BACKEND=%%~B"
     if /I "!_k!"=="HACKME_WORKER_BATCH_SIZE" set "WORKER_BATCH=%%~B"
+    if /I "!_k!"=="HACKME_POOL_COORDINATOR_URL" set "COORD_URL=%%~B"
   )
 )
 exit /b 0

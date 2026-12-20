@@ -34,21 +34,26 @@ function Download-Url([string]$Uri, [string]$OutFile, [int]$TimeoutSec = 60) {
   }
   if ($Uri -notlike "https://*") { throw "non-https download URL refused: $Uri" }
   # Host allowlist: tampered latest.json must not point at an arbitrary host.
-  $hostName = ([uri]$Uri).Host.ToLowerInvariant()
   $allowed = @(
     "hackme.tech", "www.hackme.tech", "dl.hackme.tech", "github.com",
     "objects.githubusercontent.com", "release-assets.githubusercontent.com"
   )
+  $hostName = ([uri]$Uri).Host.ToLowerInvariant()
   if ($allowed -notcontains $hostName) { throw "non-allowlisted download host: $hostName" }
   $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
   if ($curl) {
     # Do not use $args (automatic variable); splat a dedicated array.
-    $curlArgs = @("-fsSL", "--connect-timeout", "20", "--max-time", "$TimeoutSec", "-o", $OutFile, $Uri)
-    & $curl.Source @curlArgs
+    # Recheck the final host: -L follows redirects off the allowlist.
+    $curlArgs = @("-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", "$TimeoutSec", "-o", $OutFile, "-w", "%{url_effective}", $Uri)
+    $effective = & $curl.Source @curlArgs
     if ($LASTEXITCODE -ne 0) { throw "curl exit $LASTEXITCODE" }
+    $finalHost = ([uri]([string]$effective).Trim()).Host.ToLowerInvariant()
+    if ($allowed -notcontains $finalHost) { throw "non-allowlisted redirect host: $finalHost" }
     return
   }
   Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing -TimeoutSec $TimeoutSec
+  $finalHost = ([uri]$Uri).Host.ToLowerInvariant()
+  if ($allowed -notcontains $finalHost) { throw "non-allowlisted download host: $finalHost" }
 }
 
 function Get-DirectMirrorUrls([string]$Url, [string]$Mirror) {
@@ -219,6 +224,47 @@ try {
   $remote = [string]$latest.version
   Log "remote=$remote"
 
+  function Get-HackmeLocalVersion {
+    $exe = Join-Path $InstallDir "hackme.exe"
+    if (Test-Path -LiteralPath $exe) {
+      $line = & $exe --version 2>$null | Select-Object -First 1
+      if ($line -match '([0-9]+\.[0-9]+\.[0-9]+[^ \r\n]*)') { return $Matches[1] }
+    }
+    $info = Join-Path $InstallDir "BUILD_INFO.txt"
+    if (Test-Path -LiteralPath $info) {
+      $verLine = Get-Content -LiteralPath $info | Where-Object { $_ -like "version=*" } | Select-Object -First 1
+      if ($verLine) { return $verLine.Substring(8).Trim() }
+    }
+    return ""
+  }
+  function Compare-HackmeVersion([string]$Left, [string]$Right) {
+    function Split-HackmeVersion([string]$v) {
+      $rc = 1000000
+      if ($v -match '^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-rc([0-9]+))?') {
+        if ($Matches[4]) { $rc = [int]$Matches[4] }
+        return @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3], $rc)
+      }
+      return @(0, 0, 0, 0)
+    }
+    $a = Split-HackmeVersion $Left
+    $b = Split-HackmeVersion $Right
+    for ($i = 0; $i -lt 4; $i++) {
+      if ($a[$i] -lt $b[$i]) { return -1 }
+      if ($a[$i] -gt $b[$i]) { return 1 }
+    }
+    return 0
+  }
+  $local = Get-HackmeLocalVersion
+  Log "local=$local"
+  if ($local -and $local -eq $remote -and -not $Force) {
+    Log "already up to date ($local) - nothing to do"
+    exit 0
+  }
+  if ($local -and -not $Force -and (Compare-HackmeVersion $local $remote) -gt 0) {
+    Log "local $local is newer than latest.json $remote - nothing to do (FORCE=1 to reinstall)"
+    exit 0
+  }
+
   $plat = $null
   if (-not $PreferZip) {
     $plat = $latest.platforms | Where-Object { $_.id -eq "windows_installer" } | Select-Object -First 1
@@ -254,8 +300,17 @@ try {
       Log "DRY-RUN would launch installer: $arch"
       exit 0
     }
-    Log "starting installer (interactive / silent if supported)"
-    $p = Start-Process -FilePath $arch -Wait -PassThru
+    $installRoot = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
+    Get-Process -Name "hackme","workerpoh","workerpoh-opencl","workerfuzz" -ErrorAction SilentlyContinue | ForEach-Object {
+      $path = $null
+      try { $path = $_.Path } catch { $path = $null }
+      if ($path -and ([IO.Path]::GetFullPath($path)).StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+      }
+    }
+    Log "starting installer silent dir=$InstallDir"
+    $setupArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$InstallDir`"")
+    $p = Start-Process -FilePath $arch -ArgumentList $setupArgs -Wait -PassThru
     if ($p -and $p.ExitCode -ne 0) {
       throw "installer exited $($p.ExitCode)"
     }
@@ -296,7 +351,11 @@ try {
 
   $prev = Join-Path $InstallDir ("previous\" + (Get-Date -Format "yyyyMMddTHHmmssZ"))
   New-Item -ItemType Directory -Path $prev -Force | Out-Null
-  foreach ($name in @("hackme.exe", "workerpoh.exe", "workerfuzz.exe", "minersign.exe", "fleetplan.exe")) {
+  foreach ($name in @(
+    "hackme.exe", "workerpoh.exe", "workerpoh-opencl.exe", "workerfuzz.exe", "minersign.exe", "fleetplan.exe",
+    "hackme-update-verify.exe", "hackme-wasm-check.exe", "hackme_update_ed25519.pub.pem",
+    "update_hackme_miner.ps1", "watchdog_pool_worker.bat"
+  )) {
     $src = Join-Path $InstallDir $name
     if (Test-Path $src) { Copy-Item $src $prev -Force }
   }
@@ -314,9 +373,10 @@ try {
 
   foreach ($name in @(
     "hackme.exe", "workerpoh.exe", "workerfuzz.exe", "minersign.exe", "fleetplan.exe", "workerpoh-opencl.exe",
-    "hackme-update-verify.exe", "hackme_update_ed25519.pub.pem",
+    "hackme-update-verify.exe", "hackme-wasm-check.exe", "hackme_update_ed25519.pub.pem",
     "update_hackme_miner.ps1", "update_hackme_miner.bat",
-    "write_hackme_env.ps1", "start_hackme_orders.bat", "start_hackme_miner.bat"
+    "write_hackme_env.ps1", "start_hackme_orders.bat", "start_hackme_miner.bat",
+    "watchdog_pool_worker.bat", "start_hackme_desktop_mode.bat"
   )) {
     $src = Join-Path $payloadDir $name
     if (Test-Path $src) {

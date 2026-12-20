@@ -171,7 +171,7 @@ verify_latest_ed25519_sig() {
     [[ -f "$src" ]] && cp "$src" "$sig" && sig_ok=1
   else
     local sig_url="${base_url}.sig"
-    if curl -fsSL --connect-timeout 10 --max-time 30 -o "$sig" "$sig_url" 2>/dev/null; then
+    if fetch_https "$sig_url" "$sig" 30; then
       sig_ok=1
     fi
   fi
@@ -201,6 +201,29 @@ verify_latest_ed25519_sig() {
   return 0
 }
 
+update_host_allowed() {
+  local host="$1"
+  case "$host" in
+    hackme.tech|www.hackme.tech|dl.hackme.tech|github.com|objects.githubusercontent.com|release-assets.githubusercontent.com) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+https_host() {
+  local u="$1" host
+  host="${u#https://}"
+  host="${host%%/*}"
+  host="${host%%:*}"
+  printf '%s' "$host"
+}
+
+fetch_https() {
+  local url="$1" out="$2" timeout="$3" effective
+  effective="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time "$timeout" -o "$out" -w '%{url_effective}' "$url")" || return 1
+  [[ "$effective" == https://* ]] || return 1
+  update_host_allowed "$(https_host "$effective")" || return 1
+}
+
 fetch_ok=0
 fetched_from=""
 for u in "${LATEST_URLS[@]}"; do
@@ -211,7 +234,7 @@ for u in "${LATEST_URLS[@]}"; do
       fetched_from="$u"
       break
     fi
-  elif curl -fsSL --connect-timeout 8 --max-time 15 -o "$LATEST_FILE" "$u"; then
+  elif [[ "$u" == https://* ]] && update_host_allowed "$(https_host "$u")" && fetch_https "$u" "$LATEST_FILE" 15; then
     fetch_ok=1
     fetched_from="$u"
     break
@@ -304,7 +327,7 @@ for u in "$url" "$mirror" "$dl_url" "$dl_mirror"; do
   log "download $u"
   if [[ "$u" == file://* ]]; then
     cp "${u#file://}" "$ARCHIVE" && download_ok=1 && break
-  elif curl -fL --connect-timeout 20 --max-time 600 -o "$ARCHIVE" "$u"; then
+  elif fetch_https "$u" "$ARCHIVE" 600; then
     download_ok=1
     break
   fi
@@ -364,6 +387,7 @@ replace_list=(
   hackme.desktop.template
   hackme-dashboard.desktop.template
   hackme-update-verify
+  hackme-wasm-check
   hackme_update_ed25519.pub.pem
   RELEASE_QUICKSTART.md
   README.md
@@ -384,6 +408,14 @@ if [[ -d "${INSTALL_DIR}/lib" ]]; then
   cp -a "${INSTALL_DIR}/lib/." "${BACKUP}/lib/" 2>/dev/null || true
 fi
 
+# Refuse a require-mode payload with no key before any binary is replaced.
+if [[ -f "${PAYLOAD}/update_hackme_miner.sh" ]] \
+  && grep -q 'HACKME_UPDATE_SIG_MODE:-require' "${PAYLOAD}/update_hackme_miner.sh" \
+  && [[ ! -f "${PAYLOAD}/hackme_update_ed25519.pub.pem" ]] \
+  && [[ ! -s "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" ]]; then
+  die "release payload is missing hackme_update_ed25519.pub.pem"
+fi
+
 log "installing binaries"
 install -m 0755 "${PAYLOAD}/hackme" "${INSTALL_DIR}/hackme"
 for name in minersign workerpoh workerfuzz workerpoh-opencl workerpoh-cuda fleetplan; do
@@ -401,13 +433,15 @@ if [[ -d "${PAYLOAD}/lib" ]]; then
   mkdir -p "${INSTALL_DIR}/lib"
   cp -a "${PAYLOAD}/lib/." "${INSTALL_DIR}/lib/"
 fi
+if [[ -f "${PAYLOAD}/hackme-update-verify" ]]; then
+  install -m 0755 "${PAYLOAD}/hackme-update-verify" "${INSTALL_DIR}/hackme-update-verify"
+fi
+if [[ -f "${PAYLOAD}/hackme-wasm-check" ]]; then
+  install -m 0755 "${PAYLOAD}/hackme-wasm-check" "${INSTALL_DIR}/hackme-wasm-check"
+fi
 # require-mode updates need the public key beside the updater. rc20 payloads omit it.
 if [[ -f "${PAYLOAD}/hackme_update_ed25519.pub.pem" ]]; then
   install -m 0644 "${PAYLOAD}/hackme_update_ed25519.pub.pem" "${INSTALL_DIR}/hackme_update_ed25519.pub.pem"
-elif [[ -f "${PAYLOAD}/update_hackme_miner.sh" ]] \
-  && grep -q 'HACKME_UPDATE_SIG_MODE:-require' "${PAYLOAD}/update_hackme_miner.sh" \
-  && [[ ! -s "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" ]]; then
-  die "release payload is missing hackme_update_ed25519.pub.pem"
 fi
 # Keep updater script current when shipped in payload
 if [[ -f "${PAYLOAD}/update_hackme_miner.sh" ]]; then

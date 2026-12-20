@@ -28,6 +28,12 @@ grep -q 'verify-update-sig' "$PS1" || fail "Windows updater cannot verify with h
 grep -q 'carryUpdateTrust' "$ROOT/main.go" || fail "node start does not carry the update key"
 grep -q 'verify-update-sig' "$ROOT/scripts/ops/update_hackme_miner.sh" || fail "Linux updater cannot verify with hackme when openssl is absent"
 grep -q 'StartsWith($installRoot' "$PS1" || fail "Windows updater still stops every hackme process on the machine"
+grep -q 'hackme-update-verify' "$ROOT/scripts/ops/update_hackme_miner.sh" || fail "Linux updater does not mention the verify helper"
+grep -q 'install -m 0755 "${PAYLOAD}/hackme-update-verify"' "$ROOT/scripts/ops/update_hackme_miner.sh" || fail "Linux updater never installs hackme-update-verify"
+grep -q 'hackme-wasm-check.exe' "$PS1" || fail "Windows zip updater leaves hackme-wasm-check.exe stale"
+grep -q '/VERYSILENT' "$PS1" || fail "Windows Setup self-update is still interactive"
+grep -q 'Compare-HackmeVersion' "$PS1" || fail "Windows updater has no downgrade check"
+grep -q 'HACKME_POOL_COORDINATOR_URL' "$ROOT/scripts/release/windows/watchdog_pool_worker.bat" || fail "Windows watchdog ignores the configured coordinator URL"
 go build -o "$TMP/hackme-update-verify" ./cmd/hackme-update-verify
 
 # Published feed, if reachable, must verify with the committed public key.

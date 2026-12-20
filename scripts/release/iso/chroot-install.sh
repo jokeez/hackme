@@ -92,6 +92,8 @@ if [[ -d /tmp/payload ]]; then
   install -m 0755 /tmp/payload/workerfuzz /opt/hackme/bin/workerfuzz 2>/dev/null || true
   install -m 0755 /tmp/payload/hackme-wasm-check /opt/hackme/bin/hackme-wasm-check 2>/dev/null || true
   install -m 0755 /tmp/payload/minersign /opt/hackme/bin/minersign 2>/dev/null || true
+  install -m 0755 /tmp/payload/hackme-update-verify /opt/hackme/hackme-update-verify 2>/dev/null || true
+  install -m 0755 /tmp/payload/hackme-update-verify /opt/hackme/bin/hackme-update-verify 2>/dev/null || true
   # Also accept flat bin/ layout from release tarball.
   install -m 0755 /tmp/payload/bin/workerfuzz /opt/hackme/bin/workerfuzz 2>/dev/null || true
   install -m 0755 /tmp/payload/bin/hackme-wasm-check /opt/hackme/bin/hackme-wasm-check 2>/dev/null || true
@@ -128,6 +130,10 @@ if [[ -d /tmp/payload ]]; then
 fi
 if [[ ! -s /opt/hackme/update_hackme_miner.sh || ! -s /opt/hackme/hackme_update_ed25519.pub.pem ]]; then
   echo "[chroot] FAIL: ISO payload must ship update_hackme_miner.sh and hackme_update_ed25519.pub.pem" >&2
+  exit 1
+fi
+if [[ ! -x /opt/hackme/hackme-update-verify ]]; then
+  echo "[chroot] FAIL: ISO payload must ship hackme-update-verify" >&2
   exit 1
 fi
 if [[ -d /tmp/iso-scripts ]]; then

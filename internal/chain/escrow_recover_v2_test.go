@@ -2,12 +2,23 @@ package chain
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	"hackme/internal/store"
 )
+
+func insertCommittedOmitBlock(t *testing.T, db *sql.DB, height uint64) {
+	t.Helper()
+	raw := fmt.Sprintf(`{"index":%d}`, height)
+	if _, err := db.Exec(`INSERT INTO blocks(block_index, hash, prev_hash, json) VALUES (?, ?, ?, ?)`,
+		height, fmt.Sprintf("omit-%d", height), "prev", raw); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestEscrowRecoverLocalAfterSnapshotRestore(t *testing.T) {
 	const owner = "HMC-1111111111111111"
@@ -146,7 +157,8 @@ func TestEscrowSelectedOmissionRelease(t *testing.T) {
 	if _, err := svc.queueEscrowPendingV2(ctx, owner, b.OperationID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.selectEscrowPendingV2(ctx, b.OperationID, "candidate"); err != nil {
+	key := escrowOpenV2SelectionKey(9)
+	if _, err := svc.selectEscrowPendingV2(ctx, b.OperationID, key); err != nil {
 		t.Fatal(err)
 	}
 	before := escrowV2CanonicalSnapshot(t, svc)
@@ -154,10 +166,17 @@ func TestEscrowSelectedOmissionRelease(t *testing.T) {
 	if _, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, "wrong", 9); !errors.Is(err, errEscrowPendingSelected) {
 		t.Fatalf("wrong key: %v", err)
 	}
-	if _, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, "candidate", 0); err == nil {
+	if _, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, key, 0); err == nil {
 		t.Fatal("height 0 accepted")
 	}
-	if state, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, "candidate", 9); err != nil || state != "omitted" {
+	if _, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, key, 9); err == nil {
+		t.Fatal("omission released before the selected height was committed")
+	}
+	if reservationCount(t, db, b.Open.CampaignID) == 0 {
+		t.Fatal("uncommitted omission cleared reservations")
+	}
+	insertCommittedOmitBlock(t, db, 9)
+	if state, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, key, 9); err != nil || state != "omitted" {
 		t.Fatalf("omit: %s %v", state, err)
 	}
 	if reservationCount(t, db, b.Open.CampaignID) != 0 {
@@ -166,10 +185,10 @@ func TestEscrowSelectedOmissionRelease(t *testing.T) {
 	if _, _, ok := deliveryRow(t, db, b.OperationID); ok {
 		t.Fatal("omission left delivery row")
 	}
-	if again, err := New(db).releaseEscrowSelectedOmissionV2(ctx, b.OperationID, "candidate", 9); err != nil || again != "omitted" {
+	if again, err := New(db).releaseEscrowSelectedOmissionV2(ctx, b.OperationID, key, 9); err != nil || again != "omitted" {
 		t.Fatalf("omit replay: %s %v", again, err)
 	}
-	if _, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, "candidate", 10); err == nil {
+	if _, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, key, 10); err == nil {
 		t.Fatal("height rewrite accepted")
 	}
 	if escrowV2CanonicalSnapshot(t, svc) != before {
@@ -188,6 +207,27 @@ func TestEscrowSelectedOmissionRelease(t *testing.T) {
 	state, err := escrowPendingDeliveryState(ctx, tx, b.OperationID, "unqueued")
 	if err != nil || state != "omitted" {
 		t.Fatalf("delivery state: %s %v", state, err)
+	}
+}
+
+func TestEscrowSelectedOmissionRefusesCustomKey(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "omission-custom-key.db", owner)
+	setAccountUnits(t, db, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	b := admitDeliveryTestBody(t, svc, owner, "omit-custom-op", "omit-custom-camp")
+	if _, err := svc.queueEscrowPendingV2(ctx, owner, b.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.selectEscrowPendingV2(ctx, b.OperationID, "candidate"); err != nil {
+		t.Fatal(err)
+	}
+	insertCommittedOmitBlock(t, db, 9)
+	if _, err := svc.releaseEscrowSelectedOmissionV2(ctx, b.OperationID, "candidate", 9); err == nil {
+		t.Fatal("custom selection key released a hold")
+	}
+	if reservationCount(t, db, b.Open.CampaignID) == 0 {
+		t.Fatal("custom key omission cleared reservations")
 	}
 }
 

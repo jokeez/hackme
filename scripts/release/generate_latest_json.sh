@@ -124,23 +124,42 @@ jq -nc \
     notes: $notes
   }' >"$OUT"
 
-# Convenience copy for site CDN root (https://hackme.tech/dist/latest.json)
+# Convenience copy for site CDN root (https://hackme.tech/dist/latest.json).
+# A feed generated outside this tree, including an unpublished /tmp candidate,
+# must not replace the public channel file.
 mkdir -p "${ROOT}/dist"
-cp -f "$OUT" "${ROOT}/dist/latest.json"
+case "$DIST_DIR" in
+  "${ROOT}/dist"|"${ROOT}/dist"/*)
+    cp -f "$OUT" "${ROOT}/dist/latest.json"
+    ;;
+  *)
+    echo "[latest] not mirroring ${DIST_DIR} into ${ROOT}/dist/latest.json"
+    ;;
+esac
 
-# Keep root SHA256SUMS*.txt aligned with this release (avoids stale CDN digests).
-bash "${ROOT}/scripts/release/sync_dist_cdn_sums.sh" >/dev/null || \
-  echo "[latest] WARN: sync_dist_cdn_sums.sh failed" >&2
+# Keep root SHA256SUMS*.txt aligned with the published channel only.
+case "$DIST_DIR" in
+  "${ROOT}/dist"|"${ROOT}/dist"/*)
+    bash "${ROOT}/scripts/release/sync_dist_cdn_sums.sh" >/dev/null || \
+      echo "[latest] WARN: sync_dist_cdn_sums.sh failed" >&2
+    ;;
+esac
 
 # Optional detached ed25519 sig (SEC-STABLE-01). Skip quietly when key absent.
 if [[ -f "${HACKME_UPDATE_SIGN_KEY:-${ROOT}/.secrets/hackme_update_ed25519.pem}" ]]; then
-  bash "${ROOT}/scripts/release/sign_latest_json.sh" "$OUT" || \
-    echo "[latest] WARN: sign_latest_json.sh failed" >&2
+  bash "${ROOT}/scripts/release/sign_latest_json.sh" "$OUT" || {
+    echo "[latest] ERROR: sign_latest_json.sh failed" >&2
+    exit 1
+  }
 elif [[ "${HACKME_UPDATE_REQUIRE_SIGN:-0}" == "1" ]]; then
   echo "[latest] ERROR: HACKME_UPDATE_REQUIRE_SIGN=1 but no signing key" >&2
   exit 1
 fi
 
 echo "[latest] wrote $OUT"
-echo "[latest] also ${ROOT}/dist/latest.json (CDN root hint)"
+case "$DIST_DIR" in
+  "${ROOT}/dist"|"${ROOT}/dist"/*)
+    echo "[latest] also ${ROOT}/dist/latest.json (CDN root hint)"
+    ;;
+esac
 jq -r '"version=\(.version) platforms=\(.platforms|length) linux=\(.platforms[]|select(.id=="linux")|.sha256[0:16])…"' "$OUT"

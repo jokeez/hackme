@@ -6,9 +6,11 @@ package chain
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"hackme/api/escrowv2"
+	"hackme/internal/block"
 )
 
 // recoverEscrowLocalV2 advances every unqueued owner cursor that can move from
@@ -110,9 +112,10 @@ func (s *Service) currentEscrowLocalStateV2(ctx context.Context, operationID str
 }
 
 // releaseEscrowSelectedOmissionV2 is the only path that may release a selected
-// body without a matching receipt. committedHeight and selectionKey must be
-// supplied by the producer/import path that observed the committed set; a
-// restart, missing pool row or recoverEscrowLocalV2 scan must never call this.
+// body without a matching receipt. The selection key must be the height key
+// for committedHeight, that block must already be stored, and the committed
+// set must omit this body. A restart, missing pool row, custom selection key,
+// or recoverEscrowLocalV2 scan must never release the hold.
 func (s *Service) releaseEscrowSelectedOmissionV2(ctx context.Context, operationID, selectionKey string, committedHeight int64) (string, error) {
 	if len(selectionKey) == 0 || len(selectionKey) > 128 || committedHeight <= 0 {
 		return "", errEscrowIntentConflict
@@ -182,6 +185,32 @@ func (s *Service) releaseEscrowSelectedOmissionV2(ctx context.Context, operation
 	}
 	if storedKey != selectionKey {
 		return "", errEscrowPendingSelected
+	}
+	// A custom selection key has no committed height. Only a height key that
+	// matches this committed block, and only when that block omitted the body,
+	// may release the hold. A missing receipt alone is not omission.
+	keyHeight, ok := parseEscrowOpenV2SelectionKey(selectionKey)
+	if !ok || int64(keyHeight) != committedHeight {
+		return "", errEscrowIntentConflict
+	}
+	var blockJSON string
+	err = tx.QueryRowContext(ctx, `SELECT json FROM blocks WHERE block_index=?`, committedHeight).Scan(&blockJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errEscrowIntentConflict
+	}
+	if err != nil {
+		return "", err
+	}
+	var committed block.Block
+	if err := json.Unmarshal([]byte(blockJSON), &committed); err != nil {
+		return "", err
+	}
+	items, err := decodeCommittedSet(&committed)
+	if err != nil {
+		return "", err
+	}
+	if committedSetContains(items, BlockTx{Kind: escrowv2.Kind, Body: json.RawMessage(raw)}) {
+		return "", errEscrowIntentConflict
 	}
 	if err := verifyEscrowPendingResources(ctx, tx, body); err != nil {
 		return "", err
