@@ -224,9 +224,23 @@ set omitted the body. A custom key or a missing block keeps the hold. This is
 still not a claim that escrow v2 is complete: close and settle stay on the
 legacy path.
 
-The unpublished candidate in `/tmp/hackme-010-candidate-0f1c4d64` predates
-these source fixes. Published rc20 artifacts and `dist/latest.json` stayed
-`0.1.0-rc20`. Windows Setup is still unsigned. The Windows lab is reachable
-and is not a clean machine. Apex and `www` curl from this workstation still
-stall with 0 bytes. `dl.hackme.tech` still serves `0.1.0-rc20`. Do not tag
-`0.1.0`.
+An unpublished bundle was then rebuilt from `b84c3bb4` into
+`/tmp/hackme-010-candidate-b84c3bb4`. Setup
+`43a6357ff75e9da5d201ca5120368db75fc0aff07652f4a85831a3d4d7406a37`
+(15586447 bytes, certificate table 0), linux tar
+`01c20f14a65c4b5181a2ae673bc8e53605ea04091ae146df800707f46334fe9a`,
+and windows zip
+`954797866cfd28ebdec848cbfdd9381ef38b2834cc20884378a8fe441129d730`
+match `SHA256SUMS.txt` and the signed `latest.json`. The payload carries the
+new updater. An isolated published rc20 Linux install hopped to that tarball
+with the rc20 updater, kept `data/`, and left `hackme-update-verify`
+uninstalled, because the rc20 updater still does not copy the helper. The
+updater installed by that hop then verified the local feed in `require` mode
+and installed the helper. The same tree rolled back to rc20 and hopped
+forward again. The live Linux miner on `127.0.0.1:8080` stayed HTTP 200.
+Published rc20 artifacts and `dist/latest.json` stayed `0.1.0-rc20`.
+Windows Setup is still unsigned. The Windows lab is reachable and is not a
+clean machine. This pass did not hop the lab, because the published rc20
+Windows updater still stops every HackMe process on the machine. Apex and
+`www` curl from this workstation still stall with 0 bytes. `dl.hackme.tech`
+still serves `0.1.0-rc20`. Do not tag `0.1.0`.
