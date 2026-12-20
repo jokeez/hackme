@@ -13,7 +13,9 @@ VERSION="${VERSION:-0.1.0-dev}"
 ICON_PATH="${ICON_PATH:-scripts/release/windows/hackme.ico}"
 TEMPLATE="${TEMPLATE:-scripts/release/windows/versioninfo.json.template}"
 OUT_SYSO="${OUT_SYSO:-resource_windows_amd64.syso}"
-OUT_JSON="${OUT_JSON:-scripts/release/windows/versioninfo.generated.json}"
+# Keep the generated JSON out of the tracked tree. Rewriting the committed
+# snapshot during the bundle marks later worker builds vcs.modified=true.
+OUT_JSON="${OUT_JSON:-dist/windows-resources/versioninfo.generated.json}"
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -41,11 +43,35 @@ if ! command -v goversioninfo >/dev/null 2>&1; then
 fi
 
 icon_norm="${ICON_PATH//\\//}"
+# Windows numeric version cannot carry "-rcN". Use the dotted prefix, and the
+# rc number as the build field: 0.1.0 -> 0.1.0.0, 0.1.0-rc20 -> 0.1.0.20.
+ver_core="${VERSION%%-*}"
+IFS=. read -r ver_major ver_minor ver_patch ver_build <<<"${ver_core}"
+ver_major="${ver_major:-0}"
+ver_minor="${ver_minor:-0}"
+ver_patch="${ver_patch:-0}"
+ver_build="${ver_build:-0}"
+if [[ "${VERSION}" =~ -rc([0-9]+)$ ]]; then
+  ver_build="${BASH_REMATCH[1]}"
+fi
+mkdir -p "$(dirname "${OUT_JSON}")"
 jq \
   --arg version "${VERSION}" \
   --arg icon "${icon_norm}" \
+  --argjson major "${ver_major}" \
+  --argjson minor "${ver_minor}" \
+  --argjson patch "${ver_patch}" \
+  --argjson build "${ver_build}" \
   '
-  .StringFileInfo.FileVersion=$version
+  .FixedFileInfo.FileVersion.Major=$major
+  | .FixedFileInfo.FileVersion.Minor=$minor
+  | .FixedFileInfo.FileVersion.Patch=$patch
+  | .FixedFileInfo.FileVersion.Build=$build
+  | .FixedFileInfo.ProductVersion.Major=$major
+  | .FixedFileInfo.ProductVersion.Minor=$minor
+  | .FixedFileInfo.ProductVersion.Patch=$patch
+  | .FixedFileInfo.ProductVersion.Build=$build
+  | .StringFileInfo.FileVersion=$version
   | .StringFileInfo.ProductVersion=$version
   | .IconPath=$icon
   ' "${TEMPLATE}" > "${OUT_JSON}"

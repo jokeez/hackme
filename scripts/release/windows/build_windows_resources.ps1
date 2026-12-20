@@ -37,12 +37,26 @@ if (-not (Test-Path $template)) {
     throw "Template not found: $template"
 }
 
-$json = Get-Content $template -Raw
-$json = $json.Replace("__VERSION__", $Version)
-$json = $json.Replace("__ICON_PATH__", $IconPath.Replace("\", "/"))
+$templateJson = Get-Content $template -Raw | ConvertFrom-Json
+$core = ($Version -split "-", 2)[0]
+$parts = @($core.Split("."))
+while ($parts.Count -lt 4) { $parts += "0" }
+$build = [int]$parts[3]
+if ($Version -match "-rc(\d+)$") { $build = [int]$Matches[1] }
+foreach ($slot in @("FileVersion", "ProductVersion")) {
+    $templateJson.FixedFileInfo.$slot.Major = [int]$parts[0]
+    $templateJson.FixedFileInfo.$slot.Minor = [int]$parts[1]
+    $templateJson.FixedFileInfo.$slot.Patch = [int]$parts[2]
+    $templateJson.FixedFileInfo.$slot.Build = $build
+}
+$templateJson.StringFileInfo.FileVersion = $Version
+$templateJson.StringFileInfo.ProductVersion = $Version
+$templateJson.IconPath = $IconPath.Replace("\", "/")
 
-$tmp = Join-Path $scriptRoot "versioninfo.generated.json"
-$json | Set-Content -NoNewline $tmp -Encoding UTF8
+$outDir = Join-Path (Get-Location) "dist\windows-resources"
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$tmp = Join-Path $outDir "versioninfo.generated.json"
+$templateJson | ConvertTo-Json -Depth 8 | Set-Content -NoNewline $tmp -Encoding UTF8
 
 Write-Host "[res] generating resource syso"
 goversioninfo -64 -o "resource_windows_amd64.syso" $tmp
