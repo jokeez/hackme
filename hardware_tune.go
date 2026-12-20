@@ -678,7 +678,7 @@ func (a *app) handleHardwareTune(w http.ResponseWriter, r *http.Request) {
 		detail, err := runNvidiaSMI("-i", strconv.Itoa(body.GPUIndex), "-pl", strconv.Itoa(targetW))
 		if err != nil {
 			detail = strings.TrimSpace(detail)
-			log.Printf("hardware tune: nvidia-smi -pl: %v: %s", err, logsafe.ID(detail))
+			log.Printf("hardware tune: nvidia-smi -pl: %s: %s", logsafe.Err(err), logsafe.ID(detail))
 			code := "nvidia_smi_error"
 			hint := "Windows: run elevated if -pl is rejected; confirm driver supports power limits."
 			lower := strings.ToLower(detail)
