@@ -754,7 +754,10 @@
       <pre class="code-block" style="margin-top:0.95rem;font-size:0.84rem"><code>curl -fsSL https://hackme.tech/apt/install.sh | sudo bash
 # later (fast mirrors, not slow CDN apt fetch):
 curl -fsSL https://hackme.tech/apt/upgrade.sh | sudo bash</code></pre>
-      <p class="subtle">If <code>curl</code> to <code>hackme.tech</code> stops before the script finishes, fetch the published tag instead. That copy downloads the <code>.deb</code> from GitHub Releases. Rerun the same command to upgrade: <code>upgrade.sh</code> downloads <code>install.sh</code> from <code>hackme.tech</code>, so it stalls on the same path. Browser loads of this page can still succeed while the <code>curl</code> body stalls; the public site is not fully available until the <code>curl</code> path finishes.</p>
+      <p class="subtle">If <code>curl</code> to <code>hackme.tech</code> stops before the script finishes, use the direct host. It serves the same signed apt files and release blobs. The public site is not fully available while the <code>hackme.tech</code> <code>curl</code> path stalls. A browser load of this page can still succeed in that case.</p>
+      <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://dl.hackme.tech/apt/install.sh | sudo bash
+curl -fsSL https://dl.hackme.tech/apt/upgrade.sh | sudo bash</code></pre>
+      <p class="subtle">GitHub tag fallback, if the direct host is also unreachable. That copy downloads the <code>.deb</code> from GitHub Releases:</p>
       <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://raw.githubusercontent.com/jokeez/hackme/0.1.0-rc20/web/site/apt/install.sh | sudo bash</code></pre>
       <details class="dev-details" style="margin-top:0.75rem">
         <summary>Manual (keyring + sources)</summary>

@@ -7,6 +7,8 @@
 #
 # Env:
 #   HACKME_APT_BASE            default https://hackme.tech/apt
+#                              If unset and that host stalls, the script uses
+#                              https://dl.hackme.tech/apt (DNS-only, public CA).
 #   HACKME_APT_SKIP_INSTALL=1  only keyring + sources.list
 #   HACKME_APT_DEB_URL         force a single .deb URL
 #   HACKME_ORIGIN_IP           optional operator-only bypass (unset by default —
@@ -19,6 +21,10 @@ if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
   exit 1
 fi
 
+APT_BASE_EXPLICIT=0
+SITE_EXPLICIT=0
+[[ -n "${HACKME_APT_BASE:-}" ]] && APT_BASE_EXPLICIT=1
+[[ -n "${HACKME_SITE:-}" ]] && SITE_EXPLICIT=1
 APT_BASE="${HACKME_APT_BASE:-https://hackme.tech/apt}"
 APT_BASE="${APT_BASE%/}"
 KEYRING_DST=/usr/share/keyrings/hackme-archive-keyring.gpg
@@ -29,6 +35,23 @@ GH_BASE="${HACKME_GH_RELEASE_BASE:-https://github.com/jokeez/hackme/releases/dow
 # HACKME_ORIGIN_IP explicitly for emergency recovery only.
 ORIGIN_IP="${HACKME_ORIGIN_IP:-}"
 SITE="${HACKME_SITE:-https://hackme.tech}"
+SITE="${SITE%/}"
+
+# Cloudflare can stall small apt bodies on some networks. The DNS-only name
+# serves the same signed repo with a public certificate.
+if [[ "$APT_BASE_EXPLICIT" -eq 0 ]]; then
+  if ! curl -fsS --connect-timeout 5 --max-time 8 \
+      "${APT_BASE}/dists/stable/InRelease" -o /dev/null; then
+    if curl -fsS --connect-timeout 5 --max-time 8 \
+        "https://dl.hackme.tech/apt/dists/stable/InRelease" -o /dev/null; then
+      APT_BASE="https://dl.hackme.tech/apt"
+      if [[ "$SITE_EXPLICIT" -eq 0 ]]; then
+        SITE="https://dl.hackme.tech"
+      fi
+      echo "[hackme-apt] ${APT_BASE} (direct mirror; hackme.tech apt metadata did not finish)"
+    fi
+  fi
+fi
 
 export DEBIAN_FRONTEND=noninteractive
 command -v curl >/dev/null || { echo "[hackme-apt] need curl" >&2; exit 2; }

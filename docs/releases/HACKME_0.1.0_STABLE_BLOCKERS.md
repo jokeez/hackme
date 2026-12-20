@@ -91,12 +91,18 @@ published rc20 artifact still does not carry the key, Windows setup is unsigned,
 and the Windows lab host is unreachable. Do not tag `0.1.0` on the structural
 gate alone.
 
-Public `curl` from the Russian workstation still stalls on Cloudflare bodies
-above a few KiB, including `https://hackme.tech/apt/install.sh` (2667 of 7865
-bytes). The same files download in full from the origin with TLS verification
-disabled, and from GitHub. `dl.hackme.tech`, `origin.hackme.tech`, and
-`pool-direct.hackme.tech` still have no DNS. The stored Cloudflare API token is
-rejected. The site is not fully available while that curl path fails.
+Public `curl` from the Russian workstation still stalls on Cloudflare for
+`https://hackme.tech/apt/install.sh` and apt `InRelease` (0 bytes until the
+client timeout). The same workstation downloaded `downloads.html` in full on one
+attempt, and the 97 MiB rc20 `.deb` through Cloudflare on another, so the stall
+is intermittent. `dl.hackme.tech`, `origin.hackme.tech`, and
+`pool-direct.hackme.tech` are DNS-only to `132.243.112.100` and carry a Let's
+Encrypt certificate. From that workstation, verified curl finished
+`install.sh`, `downloads.html`, `latest.json`, the rc20 `.deb`, and
+`https://pool-direct.hackme.tech:18443/health`. Apex and `www` stay proxied.
+The fleet coordinator URL stays `http://132.243.112.100:18083` until a canary
+TLS rollout. The site is not fully available while the `hackme.tech` curl path
+stalls.
 
 **Remaining, in this order:**
 
