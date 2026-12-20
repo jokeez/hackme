@@ -12,6 +12,20 @@ import (
 	"hackme/internal/poolfuzz"
 )
 
+// corpusDeltaDecodeClass names a JSON decode failure without echoing request bytes.
+// encoding/json can put an out-of-range numeric literal into the error text.
+func corpusDeltaDecodeClass(err error) string {
+	var syn *json.SyntaxError
+	if errors.As(err, &syn) {
+		return "syntax"
+	}
+	var typ *json.UnmarshalTypeError
+	if errors.As(err, &typ) {
+		return "type"
+	}
+	return "decode"
+}
+
 // addCorpusDeltaRoute registers POST /api/fuzz/work/corpus_delta (worker-authed, lease-bound).
 func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, allowInsecure bool, wm *workManager, pf *poolfuzz.Service) {
 	if pf == nil {
@@ -53,7 +67,7 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 				http.Error(w, "corpus_delta_too_large", http.StatusRequestEntityTooLarge)
 				return
 			}
-			log.Printf("corpus_delta reject reason=invalid_json content_length=%d err=%v", r.ContentLength, err)
+			log.Printf("corpus_delta reject reason=invalid_json content_length=%d class=%s", r.ContentLength, corpusDeltaDecodeClass(err))
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}

@@ -158,7 +158,7 @@ func MaybeRunResearchSlot(ctx context.Context, run ResearchSlotRun) ResearchSlot
 	if cl == nil {
 		cl = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 	}
-	accepted, findings, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
+	accepted, findings, crashesRejected, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
 		run.Claim.CampaignID, run.Claim.ItemID, ns, deltas, crashes, "libfuzzer", hunt.LibFuzzerVersionHint())
 	if upErr != nil {
 		return ResearchSlotResult{
@@ -166,9 +166,10 @@ func MaybeRunResearchSlot(ctx context.Context, run ResearchSlotRun) ResearchSlot
 			SkippedReason: "upload", Err: upErr.Error(),
 		}
 	}
-	// Same marker as the engine lease: the next snapshot treats these bytes as
-	// already sent, and a later wipe may delete them. Unmarked crashes stay.
-	if len(crashes) > 0 {
+	// Mark sent crashes only when the coordinator rejected none. A rejected
+	// artifact stays unmarked so the next session can retry it. Replay errors
+	// and terminal rejects currently share crashes_rejected.
+	if len(crashes) > 0 && crashesRejected == 0 {
 		_ = hunt.NoteUploadedCrashBytes(corpusDir, crashes)
 	}
 	return ResearchSlotResult{
@@ -355,7 +356,7 @@ func collectResearchDelta(dir string, before map[string]string, maxFiles int) (s
 	return seeds, crashes, nil
 }
 
-func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token, workerID, minerAddr, campaignID string, itemID int64, namespace string, seeds []fuzzengine.PoolCorpusSeed, crashes [][]byte, huntEngine, engineVersion string) (accepted, findings int, err error) {
+func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token, workerID, minerAddr, campaignID string, itemID int64, namespace string, seeds []fuzzengine.PoolCorpusSeed, crashes [][]byte, huntEngine, engineVersion string) (accepted, findings, crashesRejected int, err error) {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	payloadSeeds := make([]map[string]any, 0, len(seeds))
 	for _, s := range seeds {
@@ -386,7 +387,7 @@ func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token
 	}
 	body, err := marshal(payloadSeeds)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	dropped := 0
 	for len(body) > poolfuzz.MaxCorpusDeltaBodyBytes && len(payloadSeeds) > 0 {
@@ -394,11 +395,11 @@ func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token
 		dropped++
 		body, err = marshal(payloadSeeds)
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 	}
 	if len(body) > poolfuzz.MaxCorpusDeltaBodyBytes {
-		return 0, 0, fmt.Errorf("corpus_delta body %d exceeds limit %d", len(body), poolfuzz.MaxCorpusDeltaBodyBytes)
+		return 0, 0, 0, fmt.Errorf("corpus_delta body %d exceeds limit %d", len(body), poolfuzz.MaxCorpusDeltaBodyBytes)
 	}
 	if dropped > 0 {
 		fmt.Fprintf(os.Stderr, "corpus_delta: trimmed seeds kept=%d dropped=%d request_bytes=%d limit=%d campaign=%s item=%d\n",
@@ -406,25 +407,25 @@ func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	var acceptedN, findingsN int
+	var acceptedN, findingsN, rejectedN int
 	err = poolsync.RetryTransient(reqCtx, func() error {
-		n, f, callErr := postCorpusDelta(reqCtx, cl, base, token, body)
+		n, f, rejected, callErr := postCorpusDelta(reqCtx, cl, base, token, body)
 		if callErr != nil {
 			return callErr
 		}
-		acceptedN, findingsN = n, f
+		acceptedN, findingsN, rejectedN = n, f, rejected
 		return nil
 	})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	return acceptedN, findingsN, nil
+	return acceptedN, findingsN, rejectedN, nil
 }
 
-func postCorpusDelta(ctx context.Context, cl *http.Client, base, token string, body []byte) (accepted, findings int, err error) {
+func postCorpusDelta(ctx context.Context, cl *http.Client, base, token string, body []byte) (accepted, findings, crashesRejected int, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/fuzz/work/corpus_delta", bytes.NewReader(body))
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
@@ -432,23 +433,24 @@ func postCorpusDelta(ctx context.Context, cl *http.Client, base, token string, b
 	}
 	res, err := cl.Do(req)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return 0, 0, fmt.Errorf("corpus_delta HTTP %d: %s (request_bytes=%d)", res.StatusCode, strings.TrimSpace(string(raw)), len(body))
+		return 0, 0, 0, fmt.Errorf("corpus_delta HTTP %d: %s (request_bytes=%d)", res.StatusCode, strings.TrimSpace(string(raw)), len(body))
 	}
 	var wrap struct {
-		OK            bool `json:"ok"`
-		SeedsAccepted int  `json:"seeds_accepted"`
-		Findings      int  `json:"findings"`
+		OK              bool `json:"ok"`
+		SeedsAccepted   int  `json:"seeds_accepted"`
+		Findings        int  `json:"findings"`
+		CrashesRejected int  `json:"crashes_rejected"`
 	}
 	if err := json.Unmarshal(raw, &wrap); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	if !wrap.OK {
-		return 0, 0, fmt.Errorf("corpus_delta rejected: %s", strings.TrimSpace(string(raw)))
+		return 0, 0, 0, fmt.Errorf("corpus_delta rejected: %s", strings.TrimSpace(string(raw)))
 	}
-	return wrap.SeedsAccepted, wrap.Findings, nil
+	return wrap.SeedsAccepted, wrap.Findings, wrap.CrashesRejected, nil
 }

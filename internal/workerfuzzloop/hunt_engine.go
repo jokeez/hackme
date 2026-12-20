@@ -201,7 +201,7 @@ func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) 
 		if cl == nil {
 			cl = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 		}
-		_, findings, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
+		_, findings, crashesRejected, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
 			cr.CampaignID, cr.ItemID, ns, deltas, crashes, out.Engine, out.EngineVersion)
 		if upErr != nil {
 			fmt.Fprintf(os.Stderr, "hunt_engine: corpus_delta: campaign=%s item=%d %v\n", cr.CampaignID, cr.ItemID, upErr)
@@ -217,9 +217,9 @@ func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) 
 			}
 			return out
 		}
-		// Mark only crashes this delta sent. The next wipe deletes those and
-		// leaves anything past the upload cap.
-		if len(crashes) > 0 {
+		// Mark crashes this delta sent only when none were rejected. The next
+		// wipe deletes marked files. A rejected crash stays for another try.
+		if len(crashes) > 0 && crashesRejected == 0 {
 			if nerr := hunt.NoteUploadedCrashBytes(corpusDir, crashes); nerr != nil {
 				fmt.Fprintf(os.Stderr, "hunt_engine: note uploaded crashes: %v\n", nerr)
 			}

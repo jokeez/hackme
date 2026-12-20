@@ -195,6 +195,24 @@ func TestCorpusDeltaOversizedBodyRejectedAsTooLarge(t *testing.T) {
 	}
 }
 
+func TestCorpusDeltaDecodeClassOmitsRequestLiteral(t *testing.T) {
+	err := json.Unmarshal([]byte(`{"n":18446744073709551616}`), &struct {
+		N uint64 `json:"n"`
+	}{})
+	if err == nil {
+		t.Fatal("expected type error")
+	}
+	if strings.Contains(err.Error(), "18446744073709551616") && corpusDeltaDecodeClass(err) != "type" {
+		t.Fatalf("class=%s err=%v", corpusDeltaDecodeClass(err), err)
+	}
+	if corpusDeltaDecodeClass(err) != "type" {
+		t.Fatalf("class=%s", corpusDeltaDecodeClass(err))
+	}
+	if strings.Contains(corpusDeltaDecodeClass(err), "18446744073709551616") {
+		t.Fatal("decode class echoed the request literal")
+	}
+}
+
 func TestCorpusDeltaTruncatedJSONStaysBadRequest(t *testing.T) {
 	mux, _, _, _ := corpusDeltaMux(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_delta", bytes.NewReader([]byte(`{"worker_id":"w1"`)))
