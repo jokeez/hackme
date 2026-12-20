@@ -207,6 +207,23 @@ func TestOriginDialTrailingDotHostMatches(t *testing.T) {
 	}
 }
 
+func TestHTTPClientHTTP1NoRedirectForcesHTTP1ALPN(t *testing.T) {
+	cl := HTTPClientHTTP1NoRedirect(5 * time.Second)
+	tr, ok := cl.Transport.(*http.Transport)
+	if !ok || tr == nil {
+		t.Fatal("want *http.Transport")
+	}
+	if tr.ForceAttemptHTTP2 {
+		t.Fatal("must not force HTTP/2")
+	}
+	if tr.TLSClientConfig == nil || len(tr.TLSClientConfig.NextProtos) != 1 || tr.TLSClientConfig.NextProtos[0] != "http/1.1" {
+		t.Fatalf("ALPN NextProtos=%v want [http/1.1]", tr.TLSClientConfig)
+	}
+	if tr.TLSClientConfig.InsecureSkipVerify {
+		t.Fatal("must keep public TLS verification")
+	}
+}
+
 func TestOriginDialTransportForcesHTTP1ALPN(t *testing.T) {
 	t.Cleanup(ResetOriginDialForTest)
 	for _, pin := range []string{"", "132.243.112.100"} {

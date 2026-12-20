@@ -1,4 +1,4 @@
-# HackMe miner self-update (W1) - Windows
+﻿# HackMe miner self-update (W1) - Windows
 # Reads latest.json, downloads zip or prefers installer note, verifies SHA256,
 # replaces binaries, never overwrites hackme.env / data / logs.
 #
@@ -7,7 +7,7 @@
 #   powershell -File update_hackme_miner.ps1 -InstallDir "$env:LOCALAPPDATA\HackMe" -DryRun
 #
 # Env: HACKME_LATEST_URL
-#      HACKME_UPDATE_SIG_MODE = require (default) | warn | off — ed25519 latest.json.sig
+#      HACKME_UPDATE_SIG_MODE = require (default) | warn | off - ed25519 latest.json.sig
 #      HACKME_UPDATE_PUBKEY    = path to hackme_update_ed25519.pub.pem
 
 param(
@@ -114,7 +114,8 @@ try {
   }
   if (-not $ok) { throw "could not fetch latest.json" }
 
-  # SEC-STABLE-01: ed25519 detached sig over latest.json (openssl.exe when present).
+  # SEC-STABLE-01: ed25519 detached sig over latest.json.
+  # Prefer the shipped helper. Stock Windows has no openssl.
   function Resolve-UpdatePubKey {
     if ($env:HACKME_UPDATE_PUBKEY -and (Test-Path -LiteralPath $env:HACKME_UPDATE_PUBKEY)) {
       return $env:HACKME_UPDATE_PUBKEY
@@ -133,17 +134,26 @@ try {
       Log "ed25519 sig verify off (HACKME_UPDATE_SIG_MODE=off)"
       return
     }
+    $helper = $null
+    foreach ($cand in @(
+      (Join-Path $InstallDir "hackme-update-verify.exe"),
+      (Join-Path $PSScriptRoot "hackme-update-verify.exe"),
+      (Join-Path $InstallDir "hackme-update-verify"),
+      (Join-Path $PSScriptRoot "hackme-update-verify")
+    )) {
+      if ($cand -and (Test-Path -LiteralPath $cand)) { $helper = $cand; break }
+    }
     $openssl = Get-Command openssl.exe -ErrorAction SilentlyContinue
     if (-not $openssl) { $openssl = Get-Command openssl -ErrorAction SilentlyContinue }
-    if (-not $openssl) {
-      if ($SigMode -eq "require") { throw "openssl required to verify ed25519 latest.json.sig" }
-      Log "WARN: openssl missing — cannot verify ed25519 latest.json.sig"
+    if (-not $helper -and -not $openssl) {
+      if ($SigMode -eq "require") { throw "hackme-update-verify or openssl required to verify ed25519 latest.json.sig" }
+      Log "WARN: no signature verifier - cannot verify ed25519 latest.json.sig"
       return
     }
     $pub = Resolve-UpdatePubKey
     if (-not $pub) {
       if ($SigMode -eq "require") { throw "ed25519 pubkey missing (ship hackme_update_ed25519.pub.pem)" }
-      Log "WARN: ed25519 pubkey missing — skipping latest.json.sig verify"
+      Log "WARN: ed25519 pubkey missing - skipping latest.json.sig verify"
       return
     }
     $sigPath = Join-Path $tmp "latest.json.sig"
@@ -162,16 +172,23 @@ try {
     }
     if (-not $gotSig -or -not (Test-Path -LiteralPath $sigPath) -or ((Get-Item $sigPath).Length -le 0)) {
       if ($SigMode -eq "require") { throw "latest.json.sig missing (HACKME_UPDATE_SIG_MODE=require)" }
-      Log "WARN: latest.json.sig missing — L1 feed unsigned (sha256 still enforced)"
+      Log "WARN: latest.json.sig missing - L1 feed unsigned (sha256 still enforced)"
       return
     }
-    & $openssl.Source @("pkeyutl", "-verify", "-pubin", "-inkey", $pub, "-rawin", "-in", $JsonPath, "-sigfile", $sigPath) 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    $verified = $false
+    if ($helper) {
+      & $helper @("-pubkey", $pub, "-in", $JsonPath, "-sig", $sigPath) | Out-Null
+      $verified = ($LASTEXITCODE -eq 0)
+    } else {
+      & $openssl.Source @("pkeyutl", "-verify", "-pubin", "-inkey", $pub, "-rawin", "-in", $JsonPath, "-sigfile", $sigPath) 2>$null | Out-Null
+      $verified = ($LASTEXITCODE -eq 0)
+    }
+    if ($verified) {
       Log "ed25519 latest.json.sig ok"
       return
     }
     if ($SigMode -eq "require") { throw "ed25519 latest.json.sig verify failed (fail-closed)" }
-    Log "WARN: ed25519 latest.json.sig verify failed — continuing (HACKME_UPDATE_SIG_MODE=warn)"
+    Log "WARN: ed25519 latest.json.sig verify failed - continuing (HACKME_UPDATE_SIG_MODE=warn)"
   }
   Verify-LatestEd25519Sig -JsonPath $latestFile -BaseUrl $fetchedFrom
 
@@ -274,7 +291,12 @@ try {
 
   Get-Process -Name "hackme","workerpoh","workerfuzz" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-  foreach ($name in @("hackme.exe", "workerpoh.exe", "workerfuzz.exe", "minersign.exe", "fleetplan.exe", "workerpoh-opencl.exe")) {
+  foreach ($name in @(
+    "hackme.exe", "workerpoh.exe", "workerfuzz.exe", "minersign.exe", "fleetplan.exe", "workerpoh-opencl.exe",
+    "hackme-update-verify.exe", "hackme_update_ed25519.pub.pem",
+    "update_hackme_miner.ps1", "update_hackme_miner.bat",
+    "write_hackme_env.ps1", "start_hackme_orders.bat", "start_hackme_miner.bat"
+  )) {
     $src = Join-Path $payloadDir $name
     if (Test-Path $src) {
       Copy-Item $src (Join-Path $InstallDir $name) -Force

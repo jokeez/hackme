@@ -38,6 +38,10 @@ fi
 
 echo "[smoke] checking windows archive content names"
 zipinfo -1 "${WIN_ZIP}" > "${REL_DIR}/SMOKE_WINDOWS_LIST.txt"
+if ! grep -q '^windows/hackme-update-verify\.exe$' "${REL_DIR}/SMOKE_WINDOWS_LIST.txt"; then
+  echo "[smoke] windows/hackme-update-verify.exe missing in zip" >&2
+  exit 1
+fi
 if ! grep -q '^windows/hackme\.exe$' "${REL_DIR}/SMOKE_WINDOWS_LIST.txt"; then
   echo "[smoke] windows/hackme.exe missing in zip" >&2
   exit 1
@@ -71,6 +75,10 @@ echo "[smoke] checking linux archive content names"
 tar -tzf "${LINUX_TGZ}" > "${REL_DIR}/SMOKE_LINUX_LIST.txt"
 if ! grep -q '^linux/hackme$' "${REL_DIR}/SMOKE_LINUX_LIST.txt"; then
   echo "[smoke] linux/hackme missing in tar.gz" >&2
+  exit 1
+fi
+if ! grep -q '^linux/hackme-update-verify$' "${REL_DIR}/SMOKE_LINUX_LIST.txt"; then
+  echo "[smoke] linux/hackme-update-verify missing in tar.gz" >&2
   exit 1
 fi
 if ! grep -q '^linux/install_hackme\.sh$' "${REL_DIR}/SMOKE_LINUX_LIST.txt"; then

@@ -163,6 +163,8 @@ func OriginDialTransport() http.RoundTripper {
 
 // HTTPClientPoolOriginDial is the opt-in client for Orders poolsync and Hunt
 // harness fetch. Unrelated callers must keep using HTTPClientNoRedirect.
+// The origin pin requires a publicly trusted certificate; a self-signed origin
+// certificate is rejected.
 func HTTPClientPoolOriginDial(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:       timeout,

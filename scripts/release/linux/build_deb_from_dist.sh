@@ -140,6 +140,19 @@ fi
 chmod 0644 "${PKG}/usr/share/applications/hackme.desktop" \
            "${PKG}/usr/share/applications/hackme-dashboard.desktop"
 
+# Scoped Orders publish token is the same fleet key the public ZIP already ships.
+# Miner token stays out of the deb; operators place it in ~/.config/hackme/.
+if [[ -f "${SRC}/pool.orders.token" ]]; then
+  _ord_tok="$(tr -d '\r\n' <"${SRC}/pool.orders.token")"
+  if [[ -n "${_ord_tok}" && "${_ord_tok}" != "REPLACE_WITH_ORDERS_PUBLISH_TOKEN" ]]; then
+    install -m 0644 "${SRC}/pool.orders.token" "${PKG}/opt/hackme/pool.orders.token"
+  fi
+  unset _ord_tok
+fi
+if [[ -f "${SRC}/pool.orders.token.example" ]]; then
+  install -m 0644 "${SRC}/pool.orders.token.example" "${PKG}/opt/hackme/pool.orders.token.example"
+fi
+
 # Hard deny secrets in package
 rm -f "${PKG}/opt/hackme/pool.miner.token" \
       "${PKG}/opt/hackme/.env" \

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The Windows updater must verify latest.json.sig without a system openssl,
+# and the shipped PowerShell must stay parseable on Windows PowerShell 5.1.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
+
+fail() { echo "[update-verify] FAIL $*" >&2; exit 1; }
+
+PS1="$ROOT/scripts/ops/update_hackme_miner.ps1"
+python3 - "$PS1" <<'PY' || fail "updater script is not ASCII"
+import sys
+raw = open(sys.argv[1], "rb").read()
+body = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
+bad = [i for i, b in enumerate(body) if b > 127]
+if bad:
+    raise SystemExit(f"non-ascii byte at {bad[0]}")
+if not raw.startswith(b"\xef\xbb\xbf"):
+    raise SystemExit("missing UTF-8 BOM")
+print("updater ascii+bom ok")
+PY
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+go test ./cmd/hackme-update-verify
+go build -o "$TMP/hackme-update-verify" ./cmd/hackme-update-verify
+
+# Published feed, if reachable, must verify with the committed public key.
+if curl -fsSL --max-time 20 -o "$TMP/latest.json" https://dl.hackme.tech/dist/latest.json \
+  && curl -fsSL --max-time 20 -o "$TMP/latest.json.sig" https://dl.hackme.tech/dist/latest.json.sig; then
+  "$TMP/hackme-update-verify" \
+    -pubkey "$ROOT/scripts/release/keys/hackme_update_ed25519.pub.pem" \
+    -in "$TMP/latest.json" \
+    -sig "$TMP/latest.json.sig"
+  # Tamper must fail closed.
+  printf 'x' >> "$TMP/latest.json"
+  if "$TMP/hackme-update-verify" \
+    -pubkey "$ROOT/scripts/release/keys/hackme_update_ed25519.pub.pem" \
+    -in "$TMP/latest.json" \
+    -sig "$TMP/latest.json.sig"; then
+    fail "tampered latest.json verified"
+  fi
+  echo "[update-verify] published feed ok"
+else
+  echo "[update-verify] published feed unreachable; helper unit test still required"
+fi
+
+echo "[update-verify] PASS"

@@ -130,7 +130,9 @@ func (a *app) proxyOrdersPoolHub(w http.ResponseWriter, ctx context.Context, pat
 		return
 	}
 	httpReq.Header = hdr
-	resp, err := netutil.HTTPClientNoRedirect(90 * time.Second).Do(httpReq)
+	// HTTP/1.1 with public TLS. Go HTTP/2 to hackme.tech stalls on some Windows
+	// paths. The origin pin is not used here: origin TLS is not publicly trusted.
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(90 * time.Second).Do(httpReq)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "pool_unavailable",
 			"hub pool unreachable: "+err.Error(), map[string]any{"hub_url": base})
@@ -287,7 +289,7 @@ func (a *app) postHubPoolCampaignAction(ctx context.Context, action, campaignID 
 		return nil, err
 	}
 	httpReq.Header = hdr
-	resp, err := netutil.HTTPClientNoRedirect(90 * time.Second).Do(httpReq)
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(90 * time.Second).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("hub %s unreachable: %w", action, err)
 	}
@@ -344,7 +346,7 @@ func (a *app) fetchHubOrdersPrepaidHMC(ctx context.Context) (float64, error) {
 		return 0, err
 	}
 	httpReq.Header = hdr
-	resp, err := netutil.HTTPClientNoRedirect(12 * time.Second).Do(httpReq)
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(12 * time.Second).Do(httpReq)
 	if err != nil {
 		return 0, err
 	}
@@ -388,7 +390,7 @@ func (a *app) confirmOrdersFundOnHub(ctx context.Context, txHash string, amountU
 		return err
 	}
 	httpReq.Header = hdr
-	resp, err := netutil.HTTPClientNoRedirect(30 * time.Second).Do(httpReq)
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(30 * time.Second).Do(httpReq)
 	if err != nil {
 		return fmt.Errorf("hub fund confirm unreachable: %w", err)
 	}
@@ -468,7 +470,7 @@ func (a *app) maybeProxyHubPoolFuzzGET(w http.ResponseWriter, r *http.Request, c
 	if accept := strings.TrimSpace(r.Header.Get("Accept")); accept != "" {
 		httpReq.Header.Set("Accept", accept)
 	}
-	resp, err := netutil.HTTPClientNoRedirect(45 * time.Second).Do(httpReq)
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(45 * time.Second).Do(httpReq)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "hub_report_unavailable",
 			"hub report unreachable: "+err.Error(), map[string]any{"hub_url": base})

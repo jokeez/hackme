@@ -339,6 +339,8 @@ replace_list=(
   install_menu_entry.sh
   hackme.desktop.template
   hackme-dashboard.desktop.template
+  hackme-update-verify
+  hackme_update_ed25519.pub.pem
   RELEASE_QUICKSTART.md
   README.md
 )

@@ -1166,7 +1166,7 @@ func (a *app) fetchCanonicalAddressState(ctx context.Context, addr string) (bala
 		if err != nil {
 			return 0, 0, false
 		}
-		client := netutil.HTTPClientNoRedirect(time.Duration(httpSec) * time.Second)
+		client := netutil.HTTPClientHTTP1NoRedirect(time.Duration(httpSec) * time.Second)
 		resp, err := client.Do(req)
 		if err != nil || resp == nil {
 			return 0, 0, false

@@ -112,9 +112,17 @@ done
 if [[ -f "${PAYLOAD_DIR}/pool.miner.token" ]]; then
   install -m 0640 "${PAYLOAD_DIR}/pool.miner.token" "${INSTALL_DIR}/pool.miner.token"
 fi
-# Example only — never install a real pool.orders.token from the public bundle.
+# Example plus the scoped publish token when the release bundle shipped one.
+# The prepaid hub secret stays off customer installs.
 if [[ -f "${PAYLOAD_DIR}/pool.orders.token.example" ]]; then
   install -m 0644 "${PAYLOAD_DIR}/pool.orders.token.example" "${INSTALL_DIR}/pool.orders.token.example"
+fi
+if [[ -f "${PAYLOAD_DIR}/pool.orders.token" ]]; then
+  _ord_tok="$(tr -d '\r\n' <"${PAYLOAD_DIR}/pool.orders.token")"
+  if [[ -n "${_ord_tok}" && "${_ord_tok}" != "REPLACE_WITH_ORDERS_PUBLISH_TOKEN" ]]; then
+    install -m 0644 "${PAYLOAD_DIR}/pool.orders.token" "${INSTALL_DIR}/pool.orders.token"
+  fi
+  unset _ord_tok
 fi
 
 if [[ ! -f "${INSTALL_DIR}/.env" ]]; then

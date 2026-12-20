@@ -139,12 +139,15 @@ Source: "..\..\..\dist\release_{#MyAppVersion}\windows\repair_fair_env.bat"; Des
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\fleetplan.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\minersign.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\pool.miner.token"; DestDir: "{app}"; Flags: ignoreversion
-; Never ship live pool.orders.token in public installers (was admin credential).
-; Operators copy pool.orders.token.example → pool.orders.token and paste a scoped publish token.
+; Scoped Orders publish token, same file the portable ZIP already ships.
+; Prepaid hub secret stays off the customer installer.
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\pool.orders.token.example"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\..\dist\release_{#MyAppVersion}\windows\pool.orders.token"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\hackme.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; Public verify key for Check for updates. The private sign key never ships.
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\hackme_update_ed25519.pub.pem"; DestDir: "{app}"; Flags: ignoreversion
+; Stock Windows has no openssl. Require-mode self-update verifies with this helper.
+Source: "..\..\..\dist\release_{#MyAppVersion}\windows\hackme-update-verify.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\detect_gpu.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\write_hackme_env.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\update_hackme_miner.ps1"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

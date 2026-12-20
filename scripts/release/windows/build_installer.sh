@@ -81,3 +81,29 @@ fi
 
 SIZE="$(stat -c%s "${OUT}")"
 echo "[inno] OK: ${OUT} (${SIZE} bytes)"
+
+# A later installer rebuild must not leave SHA256SUMS or latest.json pointing at the previous exe.
+if [[ -f "${DIST_DIR}/SHA256SUMS.txt" ]]; then
+  NEW_SHA="$(sha256sum "${OUT}" | awk '{print $1}')"
+  tmp_sums="$(mktemp)"
+  awk -v name="HackMe-Setup-${VERSION}.exe" -v sha="${NEW_SHA}" '
+    $NF == name { print sha "  " name; next }
+    { print }
+  ' "${DIST_DIR}/SHA256SUMS.txt" > "${tmp_sums}"
+  if ! grep -q "  HackMe-Setup-${VERSION}.exe$" "${tmp_sums}"; then
+    printf '%s  %s\n' "${NEW_SHA}" "HackMe-Setup-${VERSION}.exe" >> "${tmp_sums}"
+  fi
+  mv "${tmp_sums}" "${DIST_DIR}/SHA256SUMS.txt"
+  echo "[inno] refreshed SHA256SUMS.txt for HackMe-Setup-${VERSION}.exe"
+  if [[ -f "${DIST_DIR}/latest.json" ]]; then
+    VERSION="${VERSION}" bash "${ROOT_DIR}/scripts/release/generate_latest_json.sh" "${DIST_DIR}"
+    if [[ -f "${DIST_DIR}/latest.json.sig" ]]; then
+      if [[ -f "${ROOT_DIR}/.secrets/hackme_update_ed25519.pem" || -n "${HACKME_UPDATE_SIGN_KEY:-}" ]]; then
+        bash "${ROOT_DIR}/scripts/release/sign_latest_json.sh" "${DIST_DIR}/latest.json"
+      else
+        echo "[inno] latest.json changed and latest.json.sig exists, but the signing key is missing" >&2
+        exit 1
+      fi
+    fi
+  fi
+fi

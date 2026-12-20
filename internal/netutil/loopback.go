@@ -2,6 +2,7 @@
 package netutil
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,6 +22,35 @@ func DenyAdminTokenRedirect(_ *http.Request, _ []*http.Request) error {
 // For Orders poolsync / Hunt harness CDN bypass, use HTTPClientPoolOriginDial.
 func HTTPClientNoRedirect(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, CheckRedirect: DenyAdminTokenRedirect}
+}
+
+// HTTPClientHTTP1NoRedirect is HTTP/1.1 with normal public TLS verification.
+// Some Windows paths stall on Go HTTP/2 to hackme.tech, while HTTP/1.1 answers.
+// This client does not pin the origin and does not skip certificate checks:
+// the origin currently presents a self-signed certificate.
+func HTTPClientHTTP1NoRedirect(timeout time.Duration) *http.Client {
+	tr := &http.Transport{
+		Proxy:             http.ProxyFromEnvironment,
+		ForceAttemptHTTP2: false,
+		TLSNextProto:      map[string]func(authority string, c *tls.Conn) http.RoundTripper{},
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}},
+	}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		tr = base.Clone()
+		tr.ForceAttemptHTTP2 = false
+		tr.TLSNextProto = map[string]func(authority string, c *tls.Conn) http.RoundTripper{}
+		if tr.TLSClientConfig == nil {
+			tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		} else {
+			tr.TLSClientConfig = tr.TLSClientConfig.Clone()
+		}
+		tr.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	}
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: DenyAdminTokenRedirect,
+		Transport:     tr,
+	}
 }
 
 // IsLoopbackHost reports whether host is a loopback name or address.

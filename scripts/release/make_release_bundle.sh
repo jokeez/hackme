@@ -353,6 +353,15 @@ cp "${ROOT_DIR}/scripts/release/windows/hackme.png" "${WIN_DIR}/hackme.png"
 cp "${ROOT_DIR}/scripts/release/windows/Install-HackMe.ps1" "${WIN_DIR}/Install-HackMe.ps1"
 cp "${ROOT_DIR}/scripts/release/windows/HackMe-Install.cmd" "${WIN_DIR}/HackMe-Install.cmd"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_miner.ps1" "${WIN_DIR}/update_hackme_miner.ps1"
+echo "[release] building hackme-update-verify (ed25519 latest.json.sig, no openssl)"
+GOOS=linux GOARCH="${LINUX_ARCH}" CGO_ENABLED=0 \
+  go build -trimpath -buildvcs=true -ldflags "-s -w" -o "${LINUX_DIR}/hackme-update-verify" ./cmd/hackme-update-verify
+GOOS=windows GOARCH="${WIN_ARCH}" CGO_ENABLED=0 \
+  go build -trimpath -buildvcs=true -ldflags "-s -w" -o "${WIN_DIR}/hackme-update-verify.exe" ./cmd/hackme-update-verify
+if [[ ! -f "${WIN_DIR}/hackme-update-verify.exe" || ! -x "${LINUX_DIR}/hackme-update-verify" ]]; then
+  echo "[release] ERROR: hackme-update-verify missing - Windows require-mode update cannot verify without openssl" >&2
+  exit 1
+fi
 # Same key, same reason, for the Windows updater.
 if [[ ! -s "${ROOT_DIR}/scripts/release/keys/hackme_update_ed25519.pub.pem" ]]; then
   echo "[bundle] FATAL: missing scripts/release/keys/hackme_update_ed25519.pub.pem" >&2

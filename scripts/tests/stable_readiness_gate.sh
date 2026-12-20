@@ -118,6 +118,22 @@ check_file_has "$ROOT/scripts/release/make_release_bundle.sh" \
   'hackme_update_ed25519\.pub\.pem' \
   "release bundle ships update verify key"
 
+check_file_has "$ROOT/scripts/release/make_release_bundle.sh" \
+  'hackme-update-verify' \
+  "release bundle ships hackme-update-verify for Windows without openssl"
+
+check_file_has "$ROOT/scripts/release/windows/hackme.iss" \
+  'hackme-update-verify\.exe' \
+  "Windows installer ships hackme-update-verify.exe"
+
+check_file_has "$ROOT/scripts/release/windows/hackme.iss" \
+  'pool\.orders\.token"' \
+  "Windows installer ships the scoped Orders publish token when the bundle has one"
+
+check_file_has "$ROOT/orders_pool_client.go" \
+  'HTTPClientHTTP1NoRedirect' \
+  "customer Orders hub calls use verified HTTP/1.1"
+
 check_file_has "$ROOT/scripts/release/linux/install_hackme.sh" \
   'hackme_update_ed25519\.pub\.pem' \
   "linux installer places update verify key beside the updater"

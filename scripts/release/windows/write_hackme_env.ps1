@@ -48,9 +48,12 @@ if (-not $admin -or $admin -match '^(REPLACE|YOUR_|CHANGE_ME)') {
     $freshIdentity = $true
 }
 # New wallet/seed under a reused hostname WORKER_ID hits coordinator payout_address_locked (0 GH).
-# Preserve WID on repair; on fresh identity mint a unique suffix.
-$seedPath = Join-Path -Path $dir -ChildPath "data\miner_submit_ed25519_seed.hex"
-if (-not (Test-Path -LiteralPath $seedPath)) { $freshIdentity = $true }
+# Desktop payout identity is data\node_ed25519.seed. miner_submit_ed25519_seed.hex is only the
+# fallback when that node seed is absent. An upgrade that already has either seed must keep WORKER_ID.
+$nodeSeedPath = Join-Path -Path $dir -ChildPath "data\node_ed25519.seed"
+$minerSeedPath = Join-Path -Path $dir -ChildPath "data\miner_submit_ed25519_seed.hex"
+$hasSeed = (Test-Path -LiteralPath $nodeSeedPath) -or (Test-Path -LiteralPath $minerSeedPath)
+if (-not $hasSeed) { $freshIdentity = $true }
 
 
 # Rig profile / batch defaults
@@ -125,7 +128,7 @@ $hostBase = 'worker-' + (($env:COMPUTERNAME).ToLower() -replace '[^a-z0-9-]', '-
 $hostBase = $hostBase.Trim('-')
 if (-not $hostBase -or $hostBase -eq 'worker-') { $hostBase = 'worker-desktop' }
 $hostWid = $hostBase
-if ($existingWid -and -not $freshIdentity) {
+if ($existingWid -and $hasSeed) {
     $hostWid = $existingWid
 } elseif ($freshIdentity -or -not $existingWid) {
     $sb = New-Object byte[] 3
@@ -226,7 +229,7 @@ foreach ($seedName in @("node_ed25519.seed", "miner_submit_ed25519_seed.hex")) {
 }
 
 Write-Host "OK: $envPath"
-Write-Host "Admin token (dashboard): $admin"
+Write-Host "Admin token: stored in hackme.env"
 Write-Host "Pool token: configured ($($poolToken.Length) chars)"
 Write-Host "GPU backend: $GpuBackend$(if ($RigProfile) { " rig $RigProfile" })"
 
