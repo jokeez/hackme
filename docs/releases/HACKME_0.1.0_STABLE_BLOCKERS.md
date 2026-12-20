@@ -244,3 +244,56 @@ clean machine. This pass did not hop the lab, because the published rc20
 Windows updater still stops every HackMe process on the machine. Apex and
 `www` curl from this workstation still stall with 0 bytes. `dl.hackme.tech`
 still serves `0.1.0-rc20`. Do not tag `0.1.0`.
+
+**Where the eight remaining items stand (2026-12-21).** This is not a claim
+that `0.1.0` is ready to tag.
+
+1. Clean Windows install, update, rollback, and uninstall is still open. This
+   machine has only the `hackme-linux-guide` VM, no Windows ISO, and the lab
+   at `192.168.1.159` did not answer. The lab is not a clean machine and was
+   not wiped.
+2. Windows Setup is still unsigned. No HackMe Authenticode certificate and no
+   `signtool` are present. The unrelated Bitcoin, Litecoin, and CMake sample
+   keys are not a HackMe code-signing certificate. Do not self-sign.
+3. The safe first hop from published rc20 is `hop_hackme_from_rc20.sh` and
+   `hop_hackme_from_rc20.ps1`. Those scripts are not on the public rc20
+   channel. An ISO built from `9826b21c` staged the hop script and then
+   omitted it from `/opt/hackme`, because chroot install never copied it.
+   That ISO must not be published. The chroot now installs the hop script and
+   fails closed if it is missing.
+4. Linux and Windows updaters restore a leftover `.hackme-update-in-progress`
+   marker and roll back when a replace stops. The unpublished ISO updater
+   carries that marker.
+5. `fuzz_escrow_close_v2` and `fuzz_escrow_settle_v2` exist as separate kinds
+   with their own receipts. They stay `unknown_kind` until
+   `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` is set. Live close and settle
+   remain on `fuzz_escrow_close_v1` and `fuzz_settle_v1`. Historical replay is
+   unchanged. This is not a claim that escrow v2 is complete.
+6. Long-address checks stayed separate from escrow. Local unit tests passed.
+   Prepaid still collapses a long address to the short form only for the local
+   prepaid key. Live treasury and long-address E2E were not run.
+7. The unpublished candidate was rebuilt from `c287bd90` into
+   `/tmp/hackme-010-candidate-c287bd90`. Setup
+   `9dcaae6d2ef92ccd7641aef520d3c5ab9335d29d168748385d2c44e9920ede24`
+   (15600842 bytes, certificate table 0), linux tar
+   `78576ebb7dde5122f0f9dde013747202ff1b96c25142eb44c4f8421834de92d5`,
+   and windows zip
+   `65c28a4b147672fe7561a956904ea1c998050bb343b513fea9b99e078b396648`
+   match `SHA256SUMS.txt` and the signed `latest.json`. The deb
+   `668153edb3b534edf6fcb25c52d488b4960aee7d4a8f99b909058369d20a4b34`
+   and the ISO
+   `93b96796eac41dc2a463a82933b5d42d7dcb9032a43c0c41dd92ab57f2ac4f5f`
+   both carry `hop_hackme_from_rc20.sh`, `hackme-update-verify`, and the
+   update key. The ISO version stamp is `0.1.0`. These artifacts were not
+   copied over published rc20. `dist/latest.json`, `dl.hackme.tech`, and
+   `origin.hackme.tech` still serve `0.1.0-rc20` commit `01bd3271`. Published
+   rc20 Setup sha256 remains
+   `b6f0283beee87046314ec58b106193f58602c70cca4538e743ffdf4083e0f0da`.
+8. Apex and `www` still resolve to Cloudflare and stay Proxied. From this
+   workstation TCP and TLS complete, HTTP/2 returns 0 bytes, and HTTP/1.1
+   returns 200 and then stalls after about 2.7 KiB of the homepage. A favicon
+   through apex likewise stalls mid-body. `CF-RAY` ends in HKG.
+   `origin.hackme.tech` returned the full 16167-byte homepage. The proxy was
+   left on. Do not claim the site fully available.
+
+Do not tag `0.1.0`.
