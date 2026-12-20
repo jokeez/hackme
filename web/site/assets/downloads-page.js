@@ -94,9 +94,20 @@
     });
   });
 
+  function applyRoleSections() {
+    const miner = role !== "orders";
+    const token = document.getElementById("pool-token");
+    const jump = document.getElementById("dl-jump-token");
+    const note = document.getElementById("dl-linux-token-note");
+    if (token) token.hidden = !miner;
+    if (jump) jump.hidden = !miner;
+    if (note) note.hidden = !miner;
+  }
+
   document.addEventListener("hackme-role", (ev) => {
     role = ev.detail === "orders" ? "orders" : "miner";
     commands();
+    applyRoleSections();
   });
 
   const notes = document.getElementById("dl-notes");
@@ -144,6 +155,65 @@
   }
   if (notes && notesClose) notesClose.addEventListener("click", () => notes.close());
 
+  function detectOS() {
+    const ua = navigator.userAgent || "";
+    const platform = navigator.platform || "";
+    if (/Android/i.test(ua)) return "";
+    if (/Windows/i.test(ua) || /Win/i.test(platform)) return "windows";
+    if (/Mac|iPhone|iPad|iPod/i.test(ua) || /Mac/i.test(platform)) return "mac";
+    if (/Linux|X11/i.test(ua) || /Linux/i.test(platform)) return "linux";
+    return "";
+  }
+
+  function markPrimary(el) {
+    if (!el) return;
+    el.classList.remove("btn-secondary");
+    el.classList.add("btn-primary");
+  }
+
+  function applyDetectedOS() {
+    const os = detectOS();
+    const hint = document.getElementById("dl-os-hint");
+    const note = document.getElementById("dl-os-note");
+    const grid = document.getElementById("hackme-os");
+    document.querySelectorAll("[data-os-card]").forEach((card) => {
+      card.classList.remove("is-yours");
+      const badge = card.querySelector(".dl-yours");
+      if (badge) badge.remove();
+    });
+    ["download-win", "download-linux-deb", "download-iso", "download-linux-docker-tar"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove("btn-primary");
+      el.classList.add("btn-secondary");
+    });
+    if (os === "windows" || os === "linux") {
+      const card = document.querySelector('[data-os-card="' + os + '"]');
+      if (card && grid) {
+        card.classList.add("is-yours");
+        const title = card.querySelector("h2");
+        if (title && !title.querySelector(".dl-yours")) {
+          const badge = document.createElement("span");
+          badge.className = "dl-yours";
+          badge.textContent = "This computer";
+          title.appendChild(badge);
+        }
+        grid.insertBefore(card, grid.firstChild);
+      }
+      markPrimary(document.getElementById(os === "windows" ? "download-win" : "download-linux-deb"));
+      if (hint) {
+        hint.textContent = os === "windows"
+          ? "This computer looks like Windows. The blue button is the Setup installer."
+          : "This computer looks like Linux. The blue button is the .deb package.";
+      }
+    } else if (os === "mac") {
+      if (hint) hint.textContent = "This computer looks like macOS, which is not a supported install platform.";
+      if (note) note.textContent = "macOS is not a supported install platform. Use Windows, Linux, the ISO, or Docker on a supported machine.";
+    } else if (hint) {
+      hint.textContent = "Choose the installer for this computer. ISO and Docker stay available below.";
+    }
+  }
+
   function openDownloadsInNewTab() {
     [
       "download-win", "download-win-zip", "download-win-gh",
@@ -160,9 +230,29 @@
     });
   }
 
+  function openHashTarget() {
+    const id = decodeURIComponent((location.hash || "").slice(1));
+    if (!id) return;
+    const target = document.getElementById(id);
+    if (!target) return;
+    const more = document.getElementById("more");
+    if (more && (target === more || more.contains(target))) more.open = true;
+    const details = target.closest("details");
+    if (details) details.open = true;
+    if (id === "local-node" || id === "fuzzing-client") {
+      const tab = document.querySelector('[data-role-tab="orders"]');
+      if (tab && tab.getAttribute("aria-selected") !== "true") tab.click();
+    }
+    target.scrollIntoView({ block: "start" });
+  }
+
   commands();
+  applyRoleSections();
+  applyDetectedOS();
   syncMirrors();
   openDownloadsInNewTab();
+  openHashTarget();
+  window.addEventListener("hashchange", openHashTarget);
   window.addEventListener("load", () => {
     syncMirrors();
     openDownloadsInNewTab();
