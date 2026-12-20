@@ -353,6 +353,7 @@ cp "${ROOT_DIR}/scripts/release/windows/hackme.png" "${WIN_DIR}/hackme.png"
 cp "${ROOT_DIR}/scripts/release/windows/Install-HackMe.ps1" "${WIN_DIR}/Install-HackMe.ps1"
 cp "${ROOT_DIR}/scripts/release/windows/HackMe-Install.cmd" "${WIN_DIR}/HackMe-Install.cmd"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_miner.ps1" "${WIN_DIR}/update_hackme_miner.ps1"
+cp "${ROOT_DIR}/scripts/ops/hop_hackme_from_rc20.ps1" "${WIN_DIR}/hop_hackme_from_rc20.ps1"
 echo "[release] building hackme-update-verify (ed25519 latest.json.sig, no openssl)"
 GOOS=linux GOARCH="${LINUX_ARCH}" CGO_ENABLED=0 \
   go build -trimpath -buildvcs=true -ldflags "-s -w" -o "${LINUX_DIR}/hackme-update-verify" ./cmd/hackme-update-verify
@@ -396,6 +397,7 @@ cp "${ROOT_DIR}/scripts/ops/install_from_code_toolchains.sh" "${LINUX_DIR}/insta
 cp "${ROOT_DIR}/scripts/ops/install_hunt_engines.sh" "${LINUX_DIR}/install_hunt_engines.sh"
 cp "${ROOT_DIR}/scripts/ops/prune_hunt_miner_caches.sh" "${LINUX_DIR}/prune_hunt_miner_caches.sh"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_miner.sh" "${LINUX_DIR}/update_hackme_miner.sh"
+cp "${ROOT_DIR}/scripts/ops/hop_hackme_from_rc20.sh" "${LINUX_DIR}/hop_hackme_from_rc20.sh"
 cp "${ROOT_DIR}/scripts/ops/update_hackme_os_binaries.sh" "${LINUX_DIR}/update_hackme_os_binaries.sh"
 
 # SEC-STABLE-01: the ed25519 verification key must travel with the updater.
@@ -433,6 +435,7 @@ chmod +x "${LINUX_DIR}/install_from_code_toolchains.sh"
 chmod +x "${LINUX_DIR}/install_hunt_engines.sh"
 chmod +x "${LINUX_DIR}/prune_hunt_miner_caches.sh"
 chmod +x "${LINUX_DIR}/update_hackme_miner.sh"
+chmod +x "${LINUX_DIR}/hop_hackme_from_rc20.sh"
 chmod +x "${LINUX_DIR}/update_hackme_os_binaries.sh"
 chmod +x "${LINUX_DIR}/workerpoh"
 

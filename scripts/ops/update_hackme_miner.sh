@@ -74,6 +74,62 @@ fi
 INSTALL_DIR="$(cd "$INSTALL_DIR" 2>/dev/null && pwd)" || die "install-dir not found: $INSTALL_DIR"
 log "install_dir=$INSTALL_DIR dry_run=$DRY_RUN"
 
+# Binaries / layout to refresh (never .env / data / logs)
+replace_list=(
+  hackme
+  minersign
+  workerpoh
+  workerfuzz
+  workerpoh-opencl
+  workerpoh-cuda
+  fleetplan
+  install_hackme.sh
+  setup_hackme_miner.sh
+  start_hackme_miner.sh
+  stop_hackme_miner.sh
+  update_hackme_miner.sh
+  update_hackme_os_binaries.sh
+  install_hunt_engines.sh
+  prune_hunt_miner_caches.sh
+  install_from_code_toolchains.sh
+  install_menu_entry.sh
+  hackme.desktop.template
+  hackme-dashboard.desktop.template
+  hackme-update-verify
+  hackme-wasm-check
+  hackme_update_ed25519.pub.pem
+  RELEASE_QUICKSTART.md
+  README.md
+)
+
+restore_interrupted_update() {
+  local marker="${INSTALL_DIR}/.hackme-update-in-progress"
+  [[ -f "$marker" ]] || return 0
+  local backup name
+  backup="$(tr -d '\r\n' <"$marker")"
+  if [[ -z "$backup" || ! -d "$backup" ]]; then
+    log "ERROR: interrupted update marker has no backup"
+    return 1
+  fi
+  log "restoring interrupted update from $backup"
+  for name in "${replace_list[@]}"; do
+    if [[ -e "${backup}/${name}" ]]; then
+      cp -a "${backup}/${name}" "${INSTALL_DIR}/${name}"
+    fi
+  done
+  if [[ -d "${backup}/bin" ]]; then
+    mkdir -p "${INSTALL_DIR}/bin"
+    cp -a "${backup}/bin/." "${INSTALL_DIR}/bin/"
+  fi
+  if [[ -d "${backup}/lib" ]]; then
+    mkdir -p "${INSTALL_DIR}/lib"
+    cp -a "${backup}/lib/." "${INSTALL_DIR}/lib/"
+  fi
+  rm -f "$marker"
+  log "interrupted update restored"
+}
+restore_interrupted_update
+
 # Refuse if apt/dpkg owns this prefix (L3 later) — optional soft warn
 if command -v dpkg >/dev/null 2>&1; then
   if dpkg -S "${INSTALL_DIR}/hackme" >/dev/null 2>&1; then
@@ -93,7 +149,7 @@ LATEST_URLS+=(
 )
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+trap 'rc=$?; if [[ $rc -ne 0 ]]; then restore_interrupted_update || true; fi; rm -rf "$TMP"' EXIT
 LATEST_FILE="${TMP}/latest.json"
 
 # Resolve ed25519 pubkey: env → next to this script → install dir → repo keys/
@@ -365,34 +421,6 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP="${PREV}/${stamp}"
 mkdir -p "$BACKUP"
 
-# Binaries / layout to refresh (never .env / data / logs)
-replace_list=(
-  hackme
-  minersign
-  workerpoh
-  workerfuzz
-  workerpoh-opencl
-  workerpoh-cuda
-  fleetplan
-  install_hackme.sh
-  setup_hackme_miner.sh
-  start_hackme_miner.sh
-  stop_hackme_miner.sh
-  update_hackme_miner.sh
-  update_hackme_os_binaries.sh
-  install_hunt_engines.sh
-  prune_hunt_miner_caches.sh
-  install_from_code_toolchains.sh
-  install_menu_entry.sh
-  hackme.desktop.template
-  hackme-dashboard.desktop.template
-  hackme-update-verify
-  hackme-wasm-check
-  hackme_update_ed25519.pub.pem
-  RELEASE_QUICKSTART.md
-  README.md
-)
-
 log "backing up → $BACKUP"
 for name in "${replace_list[@]}"; do
   if [[ -e "${INSTALL_DIR}/${name}" ]]; then
@@ -416,8 +444,12 @@ if [[ -f "${PAYLOAD}/update_hackme_miner.sh" ]] \
   die "release payload is missing hackme_update_ed25519.pub.pem"
 fi
 
+printf '%s\n' "$BACKUP" >"${INSTALL_DIR}/.hackme-update-in-progress"
 log "installing binaries"
 install -m 0755 "${PAYLOAD}/hackme" "${INSTALL_DIR}/hackme"
+if [[ "${HACKME_UPDATE_TEST_FAIL_AFTER_REPLACE:-}" == "1" ]]; then
+  die "test interrupt after replace"
+fi
 for name in minersign workerpoh workerfuzz workerpoh-opencl workerpoh-cuda fleetplan; do
   if [[ -f "${PAYLOAD}/${name}" ]]; then
     install -m 0755 "${PAYLOAD}/${name}" "${INSTALL_DIR}/${name}"
@@ -518,4 +550,5 @@ if [[ "$RESTART" == "1" && -x "${INSTALL_DIR}/start_hackme_miner.sh" ]]; then
   bash "${INSTALL_DIR}/start_hackme_miner.sh" || log "WARN: start returned non-zero"
 fi
 
+rm -f "${INSTALL_DIR}/.hackme-update-in-progress"
 log "OK updated → $remote_ver (backup $BACKUP)"

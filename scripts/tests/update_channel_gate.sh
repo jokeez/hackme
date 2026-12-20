@@ -89,6 +89,23 @@ echo "[gate] idempotent (same version)"
 HACKME_LATEST_URL="file://${TMP}/latest.json" \
   bash "$ROOT/scripts/ops/update_hackme_miner.sh" --install-dir "$INSTALL"
 
+echo "[gate] interrupted update restores the previous binary"
+echo "version=0.0.0-force" >"$INSTALL/BUILD_INFO.txt"
+echo "rollback-stub" >"$INSTALL/hackme"
+chmod +x "$INSTALL/hackme"
+set +e
+HACKME_LATEST_URL="file://${TMP}/latest.json" HACKME_UPDATE_TEST_FAIL_AFTER_REPLACE=1 \
+  bash "$ROOT/scripts/ops/update_hackme_miner.sh" --install-dir "$INSTALL" --force
+fail_rc=$?
+set -e
+[[ "$fail_rc" -ne 0 ]] || { echo "[gate] FAIL expected interrupt" >&2; exit 1; }
+grep -q 'rollback-stub' "$INSTALL/hackme" || { echo "[gate] FAIL interrupt did not restore hackme" >&2; exit 1; }
+[[ ! -f "$INSTALL/.hackme-update-in-progress" ]] || { echo "[gate] FAIL interrupt marker left behind" >&2; exit 1; }
+echo "[gate] PASS interrupt restored previous binary"
+# Put the updated binary back for the remaining checks.
+HACKME_LATEST_URL="file://${TMP}/latest.json" \
+  bash "$ROOT/scripts/ops/update_hackme_miner.sh" --install-dir "$INSTALL" --force
+
 echo "[gate] bad sha rejected"
 jq '(.platforms[]|select(.id=="linux")|.sha256)="0"*64' "$TMP/latest.json" >"$TMP/latest-bad.json"
 openssl pkeyutl -sign -inkey "${TMP}/test_update.key" -rawin \

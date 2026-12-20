@@ -85,6 +85,22 @@ $InstallDir = $InstallDir.Trim().Trim('"').TrimEnd([char]'\', '/')
 $InstallDir = (Resolve-Path -LiteralPath $InstallDir).Path
 Log "install_dir=$InstallDir dry_run=$DryRun"
 
+function Restore-InterruptedUpdate {
+  $marker = Join-Path $InstallDir ".hackme-update-in-progress"
+  if (-not (Test-Path -LiteralPath $marker)) { return }
+  $backup = (Get-Content -LiteralPath $marker -Raw).Trim()
+  if (-not $backup -or -not (Test-Path -LiteralPath $backup)) {
+    throw "interrupted update marker has no backup"
+  }
+  Log "restoring interrupted update from $backup"
+  Get-ChildItem -LiteralPath $backup -File | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $InstallDir $_.Name) -Force
+  }
+  Remove-Item -LiteralPath $marker -Force
+  Log "interrupted update restored"
+}
+Restore-InterruptedUpdate
+
 # Portable zip trees have no Inno uninstaller - update in place via windows_zip.
 # Setup installs get windows_installer (preserves env via Inno).
 if (-not $PreferZip -and -not (Test-Path -LiteralPath (Join-Path $InstallDir "unins000.exe"))) {
@@ -371,6 +387,8 @@ try {
     }
   }
 
+  Set-Content -LiteralPath (Join-Path $InstallDir ".hackme-update-in-progress") -Value $prev -Encoding ASCII
+  try {
   foreach ($name in @(
     "hackme.exe", "workerpoh.exe", "workerfuzz.exe", "minersign.exe", "fleetplan.exe", "workerpoh-opencl.exe",
     "hackme-update-verify.exe", "hackme-wasm-check.exe", "hackme_update_ed25519.pub.pem",
@@ -384,6 +402,9 @@ try {
       Log "installed $name"
     }
   }
+  if ($env:HACKME_UPDATE_TEST_FAIL_AFTER_REPLACE -eq "1") {
+    throw "test interrupt after replace"
+  }
 
   foreach ($keep in @("hackme.env", ".env", "data", "logs", "pool.miner.token")) {
     if (Test-Path (Join-Path $InstallDir $keep)) { Log "preserved: $keep" }
@@ -394,7 +415,12 @@ version=$remote
 updated_utc=$((Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))
 "@ | Set-Content -Path (Join-Path $InstallDir "BUILD_INFO.txt") -Encoding ASCII
 
+  Remove-Item -LiteralPath (Join-Path $InstallDir ".hackme-update-in-progress") -Force -ErrorAction SilentlyContinue
   Log "OK updated -> $remote (backup $prev)"
+  } catch {
+    Restore-InterruptedUpdate
+    throw
+  }
 }
 finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
