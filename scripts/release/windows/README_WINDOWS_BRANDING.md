@@ -4,6 +4,14 @@ Branding assets used by release pipeline:
 
 - `scripts/release/windows/hackme.ico`
 - `scripts/release/windows/hackme.png`
+- `scripts/release/windows/wizard-side.bmp`
+- `scripts/release/windows/wizard-small.bmp`
+
+Regenerate the wizard bitmaps from the product mark:
+
+```bash
+python3 scripts/release/windows/render_wizard_art.py
+```
 
 Automated path (recommended):
 

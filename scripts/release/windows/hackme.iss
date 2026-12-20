@@ -1,5 +1,6 @@
-; HackMe Windows installer (Inno Setup 6+) — Miner | Orders (B2B) profiles.
+﻿; HackMe Windows installer (Inno Setup 6+) — Miner | Orders (B2B) profiles.
 ; Build: VERSION=x.y.z bash scripts/release/make_release_bundle.sh && bash scripts/release/windows/build_installer.sh x.y.z
+; Wizard art: python3 scripts/release/windows/render_wizard_art.py
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0-dev"
@@ -33,67 +34,91 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}/downloads.html
+AppCopyright=Copyright (C) 2026 HackMe contributors
 DefaultDirName={localappdata}\{#MyAppName}
 DefaultGroupName={#MyAppName}
-DisableProgramGroupPage=no
+DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog commandline
+PrivilegesRequiredOverridesAllowed=commandline
 OutputBaseFilename=HackMe-Setup-{#MyAppVersion}
 OutputDir=..\..\..\dist\release_{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-WizardSizePercent=125,110
+WizardSizePercent=150,140
 WizardImageFile=wizard-side.bmp
 WizardSmallImageFile=wizard-small.bmp
 WizardImageStretch=yes
+WizardImageBackColor=$181004
+WizardSmallImageBackColor=$181004
 SetupIconFile={#MyAppIconFile}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
 LicenseFile=LICENSE.txt
-InfoBeforeFile=INSTALLER_WELCOME.txt
 InfoAfterFile=INSTALLER_AFTER.txt
 MinVersion=10.0
 ArchitecturesInstallIn64BitMode=x64compatible
 VersionInfoVersion={#MyAppVersionInfo}
 VersionInfoProductVersion={#MyAppVersionInfo}
 VersionInfoCompany={#MyAppPublisher}
-VersionInfoDescription={#MyAppName} Miner & B2B Orders installer
+VersionInfoDescription={#MyAppName} Miner and B2B Orders installer
 VersionInfoProductName={#MyAppName}
+SetupLogging=yes
+ShowLanguageDialog=no
+AlwaysShowDirOnReadyPage=yes
+DisableWelcomePage=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+WelcomeLabel2=Setup will install the HackMe node on this PC.%n%nChoose Miner for the public pool, or Orders for B2B Dig campaigns. The pool token is already included.
+FinishedLabel=HackMe is installed.%nOpen the Start menu shortcut for the profile you chose.%n%nDashboard: http://127.0.0.1:8080/
+WizardInfoAfter=Before you start
+InfoAfterLabel=These first steps are here if you need them.
+InfoAfterClickLabel=Click Next to finish Setup.
+
 [CustomMessages]
-english.WelcomeLabel2=Welcome to HackMe Setup.%n%nChoose Miner (public pool · Dig + PoH) or Orders (B2B Dig; Hunt coverage = Linux pool) on the next pages. Pool access for miners is preconfigured — no manual token hunt.
-english.FinishedLabel=Setup finished. Use the Start menu shortcuts for your selected profile.
 english.ProfilePageTitle=How will you use HackMe?
-english.ProfilePageSubtitle=One installer — two products. You can open the other profile later from the Start menu.
-english.RbMiner=Miner — public Useful PoW pool
-english.RbMinerHint=GPU/CPU hashing · Mining dashboard · pool token included · watchdog
-english.RbOrders=Orders — B2B Dig campaigns (Hunt = Linux)
-english.RbOrdersHint=Local node · Orders dashboard · hackme-fuzzing CLI · no mining worker
-english.GpuPageTitle=GPU && mining backend
-english.GpuPageSubtitle=Detected graphics hardware. Choose how workerpoh should run (change later in hackme.env).
-english.GpuDetected=Detected:
+english.ProfilePageSubtitle=One installer, two products. You can open the other profile later from the Start menu.
+english.RbMiner=Miner
+english.RbMinerHint=Join the public pool. GPU or CPU hashing, Mining dashboard, and a watchdog.
+english.RbOrders=Orders
+english.RbOrdersHint=Run a local node for B2B Dig campaigns. Hunt coverage stays on the Linux pool.
+english.ProfileNote=Both profiles share one folder. Start menu shortcuts are created for Miner and Orders.
+english.GpuPageTitle=Graphics and mining backend
+english.GpuPageSubtitle=Choose the worker backend for this PC.
+english.GpuDetected=Graphics:
+english.GpuDetectSkipped=No discrete GPU found. Auto stays selected.
 english.GpuTip=Tip:
-english.RbAuto=Auto (recommended — detects CUDA / OpenCL / CPU)
-english.RbCuda=NVIDIA CUDA (GeForce / RTX — OpenCL fallback if CUDA cannot init)
-english.CudaMissingNote=workerpoh-cuda.exe is not in this Windows installer.%n%nNVIDIA on Windows will use OpenCL (workerpoh-opencl.exe).%nLinux tarball and HackMe OS ISO include workerpoh-cuda.%n%nRepair env: repair_fair_env.bat in the install folder.
-english.RbOpenCL=AMD OpenCL (Radeon — RX 580, etc.)
-english.RbCpu=CPU only (no GPU — low hashrate)
+english.GpuTipDefault=Leave Auto selected unless you want to pin a backend.
+english.RbAuto=Auto, recommended
+english.RbAutoHint=Use the best backend this PC can run.
+english.RbCuda=NVIDIA CUDA
+english.RbCudaHint=NVIDIA hashing when the CUDA worker is included.
+english.RbCudaHintOpenCL=This installer uses OpenCL for NVIDIA cards.
+english.RbOpenCL=AMD or Intel OpenCL
+english.RbOpenCLHint=AMD and Intel graphics, and NVIDIA when CUDA is absent.
+english.RbCpu=CPU only
+english.RbCpuHint=Hash on the processor only.
+english.CudaNote=This Windows installer has no CUDA worker. NVIDIA uses OpenCL here. Full CUDA speed is on Linux and HackMe OS.
 english.TaskLaunchMiner=Start HackMe Miner when setup finishes
 english.TaskLaunchOrders=Start HackMe Orders when setup finishes
-english.TaskToolchains=Install Dig toolchains (Zig / TinyGo / Node / Rust) — recommended for Orders
+english.TaskToolchains=Install Dig toolchains (Zig, TinyGo, Node, Rust)
+english.TaskDesktop=Create a desktop shortcut
+english.TaskAutostart=Start the miner when Windows starts
 english.GroupAfter=After install
 english.GroupStartup=Startup
-english.GroupDev=B2B / Dig toolchains
+english.GroupDev=B2B and Dig
+english.RunMiner=Launch HackMe Miner
+english.RunOrders=Launch HackMe Orders
+english.EnvWriteFailed=HackMe could not write hackme.env. Open Configure miner from the Start menu.
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
+Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 Name: "launchminer"; Description: "{cm:TaskLaunchMiner}"; GroupDescription: "{cm:GroupAfter}"; Flags: checkedonce
 Name: "launchorders"; Description: "{cm:TaskLaunchOrders}"; GroupDescription: "{cm:GroupAfter}"; Flags: unchecked
-Name: "autostart"; Description: "Run HackMe Miner when Windows starts (optional)"; GroupDescription: "{cm:GroupStartup}"; Flags: unchecked
+Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:GroupStartup}"; Flags: unchecked
 Name: "toolchains"; Description: "{cm:TaskToolchains}"; GroupDescription: "{cm:GroupDev}"; Flags: unchecked
 
 [Files]
@@ -102,6 +127,7 @@ Source: "..\..\..\dist\release_{#MyAppVersion}\windows\workerpoh.exe"; DestDir: 
 ; OpenCL worker REQUIRED (AMD) — release bundle fails closed if missing; do not skip.
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\workerpoh-opencl.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\workerpoh-cuda.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\..\dist\release_{#MyAppVersion}\windows\workerpoh-cuda.exe"; Flags: dontcopy skipifsourcedoesntexist
 ; Hybrid Dig process-mode + dedicated diggers — REQUIRED (no skipifsourcedoesntexist:
 ; silent omit broke Dig OOTB on Setup while ZIP still had the binary).
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\workerfuzz.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -117,6 +143,8 @@ Source: "..\..\..\dist\release_{#MyAppVersion}\windows\pool.miner.token"; DestDi
 ; Operators copy pool.orders.token.example → pool.orders.token and paste a scoped publish token.
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\pool.orders.token.example"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\hackme.ico"; DestDir: "{app}"; Flags: ignoreversion
+; Public verify key for Check for updates. The private sign key never ships.
+Source: "..\..\..\dist\release_{#MyAppVersion}\windows\hackme_update_ed25519.pub.pem"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\detect_gpu.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\write_hackme_env.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\dist\release_{#MyAppVersion}\windows\update_hackme_miner.ps1"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
@@ -170,8 +198,8 @@ Root: HKCU; Subkey: "Software\{#MyAppPublisher}\{#MyAppName}"; ValueType: string
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "HackMeNode"; ValueData: """{app}\hackme_autostart_boot.bat"""; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\start_hackme_miner.bat"; Description: "Launch {#MyAppName} Miner"; Flags: nowait postinstall skipifsilent; Tasks: launchminer; Check: IsMinerProfile
-Filename: "{app}\start_hackme_orders.bat"; Description: "Launch {#MyAppName} Orders"; Flags: nowait postinstall skipifsilent; Tasks: launchorders; Check: IsOrdersProfile
+Filename: "{app}\start_hackme_miner.bat"; Description: "{cm:RunMiner}"; Flags: nowait postinstall skipifsilent; Tasks: launchminer; Check: IsMinerProfile
+Filename: "{app}\start_hackme_orders.bat"; Description: "{cm:RunOrders}"; Flags: nowait postinstall skipifsilent; Tasks: launchorders; Check: IsOrdersProfile
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"
@@ -181,14 +209,23 @@ Type: dirifempty; Name: "{app}"
 [Code]
 var
   ProfilePage: TWizardPage;
+  FrameMiner, FrameOrders: TPanel;
+  CardMiner, CardOrders: TPanel;
+  AccentMiner, AccentOrders: TPanel;
   RbMiner, RbOrders: TNewRadioButton;
   LblMinerHint, LblOrdersHint, LblProfileNote: TNewStaticText;
   InstallProfile: String;
   GpuPage: TWizardPage;
-  LblDetected, LblTip: TLabel;
-  RbAuto, RbCuda, RbOpenCL, RbCpu: TRadioButton;
+  StatusPanel: TPanel;
+  FrameAuto, FrameCuda, FrameOpenCL, FrameCpu: TPanel;
+  CardAuto, CardCuda, CardOpenCL, CardCpu: TPanel;
+  AccentAuto, AccentCuda, AccentOpenCL, AccentCpu: TPanel;
+  LblDetected, LblTip, LblCudaNote: TNewStaticText;
+  LblAutoHint, LblCudaHint, LblOpenCLHint, LblCpuHint: TNewStaticText;
+  RbAuto, RbCuda, RbOpenCL, RbCpu: TNewRadioButton;
   GpuSummary, GpuTip, GpuBackendChoice: String;
   GpuDetectDone: Boolean;
+  CudaWorkerPresent: Boolean;
 
 function GetGpuBackendChoice(Param: String): String;
 begin
@@ -210,11 +247,6 @@ begin
   Result := (InstallProfile = 'orders');
 end;
 
-function BoolStr(Ok: Boolean): String;
-begin
-  if Ok then Result := '1' else Result := '0';
-end;
-
 function PosFrom(const SubStr, S: String; Start: Integer): Integer;
 var
   T: String;
@@ -224,6 +256,21 @@ begin
   Result := Pos(SubStr, T);
   if Result <> 0 then
     Result := Result + Start - 1;
+end;
+
+function ExtractJsonField(const Json, Key: String): String;
+var
+  P, Q: Integer;
+  Needle: String;
+begin
+  Result := '';
+  Needle := '"' + Key + '":';
+  P := Pos(Needle, Json);
+  if P = 0 then Exit;
+  P := PosFrom('"', Json, P + Length(Needle));
+  if P = 0 then Exit;
+  Q := PosFrom('"', Json, P + 1);
+  if Q > P then Result := Copy(Json, P + 1, Q - P - 1);
 end;
 
 function ExtractJsonFirstTip(const Json: String): String;
@@ -255,19 +302,19 @@ begin
   if Tip <> '' then
     GpuTip := Tip
   else if GpuSummaryLooksNvidia(GpuSummary) then
-    GpuTip := 'NVIDIA on Windows: OpenCL path. HackMe OS / Linux: CUDA for max GH/s.'
+    GpuTip := ExpandConstant('{cm:CudaNote}')
   else
-    GpuTip := 'Pick Auto, NVIDIA CUDA, AMD OpenCL, or CPU-only below.';
+    GpuTip := ExpandConstant('{cm:GpuTipDefault}');
 end;
 
 procedure RunGpuDetect;
 var
-  TmpJson, Ps1, Cmd: String;
+  TmpJson, Ps1, Cmd, Summary: String;
   S: AnsiString;
   ResultCode: Integer;
 begin
-  GpuSummary := '(detecting...)';
-  GpuTip := 'Choose Auto if unsure.';
+  GpuSummary := '';
+  GpuTip := ExpandConstant('{cm:GpuTipDefault}');
   TmpJson := ExpandConstant('{tmp}\hackme_gpu_detect.json');
   Ps1 := ExpandConstant('{tmp}\detect_gpu.ps1');
   if not FileExists(Ps1) then Exit;
@@ -276,20 +323,43 @@ begin
   begin
     if LoadStringFromFile(TmpJson, S) then
     begin
-      GpuSummary := Copy(S, 1, 200);
+      Summary := ExtractJsonField(String(S), 'summary');
+      if Summary <> '' then
+        GpuSummary := Summary
+      else
+        GpuSummary := 'GPU detected';
       ApplyGpuDetectTip(String(S));
-    end
-    else
-      GpuSummary := 'GPU detected';
+    end;
   end;
+  if GpuSummary = '' then
+    GpuSummary := ExpandConstant('{cm:GpuDetectSkipped}');
 end;
 
 procedure RefreshGpuPageText;
 begin
   if Assigned(LblDetected) then
-    LblDetected.Caption := ExpandConstant('{cm:GpuDetected}') + ' ' + GpuSummary;
+  begin
+    if GpuSummary = ExpandConstant('{cm:GpuDetectSkipped}') then
+      LblDetected.Caption := GpuSummary
+    else
+      LblDetected.Caption := ExpandConstant('{cm:GpuDetected}') + ' ' + GpuSummary;
+  end;
   if Assigned(LblTip) then
-    LblTip.Caption := ExpandConstant('{cm:GpuTip}') + ' ' + GpuTip;
+  begin
+    if (GpuTip = '') or (GpuTip = ExpandConstant('{cm:GpuTipDefault}')) then
+      LblTip.Caption := ''
+    else
+      LblTip.Caption := GpuTip;
+  end;
+  if Assigned(LblCudaHint) then
+  begin
+    if CudaWorkerPresent then
+      LblCudaHint.Caption := ExpandConstant('{cm:RbCudaHint}')
+    else
+      LblCudaHint.Caption := ExpandConstant('{cm:RbCudaHintOpenCL}');
+  end;
+  if Assigned(LblCudaNote) then
+    LblCudaNote.Visible := (not CudaWorkerPresent) and GpuSummaryLooksNvidia(GpuSummary);
 end;
 
 procedure SyncProfileChoice;
@@ -300,140 +370,336 @@ begin
     InstallProfile := 'miner';
 end;
 
+procedure PaintChoice(Frame, Fill, Accent: TPanel; Selected: Boolean; AccentColor, FillColor: TColor);
+begin
+  if not Assigned(Frame) then Exit;
+  if Selected then
+  begin
+    Frame.Color := AccentColor;
+    Fill.Color := FillColor;
+    Accent.Color := AccentColor;
+  end
+  else
+  begin
+    Frame.Color := $00D8DEE3;
+    Fill.Color := $00F6F7F8;
+    Accent.Color := $00C5CED4;
+  end;
+end;
+
+procedure PaintProfileCards;
+begin
+  PaintChoice(FrameMiner, CardMiner, AccentMiner, InstallProfile <> 'orders', $00C4A80E, $00F8F4E7);
+  PaintChoice(FrameOrders, CardOrders, AccentOrders, InstallProfile = 'orders', $0078C43A, $00EEF8F1);
+end;
+
 procedure ProfileRadioClick(Sender: TObject);
 begin
+  if Sender = RbMiner then
+    RbOrders.Checked := False
+  else if Sender = RbOrders then
+    RbMiner.Checked := False;
+  if (not RbMiner.Checked) and (not RbOrders.Checked) then
+    RbMiner.Checked := True;
   SyncProfileChoice;
+  PaintProfileCards;
+end;
+
+procedure SelectMinerCard(Sender: TObject);
+begin
+  RbOrders.Checked := False;
+  RbMiner.Checked := True;
+  ProfileRadioClick(RbMiner);
+end;
+
+procedure SelectOrdersCard(Sender: TObject);
+begin
+  RbMiner.Checked := False;
+  RbOrders.Checked := True;
+  ProfileRadioClick(RbOrders);
 end;
 
 procedure ApplyProfileTaskDefaults;
 begin
   SyncProfileChoice;
   if IsOrdersProfile then
-  begin
-    WizardSelectTasks('launchorders,toolchains,!launchminer,!autostart');
-  end
+    WizardSelectTasks('launchorders,toolchains,!launchminer,!autostart')
   else
-  begin
     WizardSelectTasks('launchminer,!launchorders');
-  end;
+end;
+
+procedure PaintGpuCards;
+begin
+  if not Assigned(CardAuto) then Exit;
+  PaintChoice(FrameAuto, CardAuto, AccentAuto, RbAuto.Checked, $00C4A80E, $00F8F4E7);
+  PaintChoice(FrameCuda, CardCuda, AccentCuda, RbCuda.Checked, $00C4A80E, $00F8F4E7);
+  PaintChoice(FrameOpenCL, CardOpenCL, AccentOpenCL, RbOpenCL.Checked, $00C4A80E, $00F8F4E7);
+  PaintChoice(FrameCpu, CardCpu, AccentCpu, RbCpu.Checked, $00C4A80E, $00F8F4E7);
+end;
+
+procedure GpuRadioClick(Sender: TObject);
+begin
+  if Sender <> RbAuto then RbAuto.Checked := False;
+  if Sender <> RbCuda then RbCuda.Checked := False;
+  if Sender <> RbOpenCL then RbOpenCL.Checked := False;
+  if Sender <> RbCpu then RbCpu.Checked := False;
+  if Sender = RbCuda then RbCuda.Checked := True
+  else if Sender = RbOpenCL then RbOpenCL.Checked := True
+  else if Sender = RbCpu then RbCpu.Checked := True
+  else RbAuto.Checked := True;
+  PaintGpuCards;
+end;
+
+procedure SelectGpuAuto(Sender: TObject);
+begin
+  GpuRadioClick(RbAuto);
+end;
+
+procedure SelectGpuCuda(Sender: TObject);
+begin
+  GpuRadioClick(RbCuda);
+end;
+
+procedure SelectGpuOpenCL(Sender: TObject);
+begin
+  GpuRadioClick(RbOpenCL);
+end;
+
+procedure SelectGpuCpu(Sender: TObject);
+begin
+  GpuRadioClick(RbCpu);
+end;
+
+procedure StyleRadio(Btn: TNewRadioButton);
+begin
+  Btn.Font.Name := 'Segoe UI';
+  Btn.Font.Size := 11;
+  Btn.Font.Style := [fsBold];
+  Btn.Font.Color := $00282018;
+end;
+
+procedure StyleHint(Lbl: TNewStaticText);
+begin
+  Lbl.Font.Name := 'Segoe UI';
+  Lbl.Font.Size := 9;
+  Lbl.Font.Color := $00544A3E;
+  Lbl.AutoSize := False;
+  Lbl.WordWrap := True;
+end;
+
+procedure MakeChoiceCard(Page: TWizardPage; var Frame, Fill, Accent: TPanel; Top, Height: Integer);
+var
+  W: Integer;
+begin
+  W := Page.SurfaceWidth;
+  Frame := TPanel.Create(Page);
+  Frame.Parent := Page.Surface;
+  Frame.Left := 0;
+  Frame.Top := Top;
+  Frame.Width := W;
+  Frame.Height := Height;
+  Frame.BevelOuter := bvNone;
+  Frame.ParentBackground := False;
+
+  Fill := TPanel.Create(Page);
+  Fill.Parent := Frame;
+  Fill.Left := 1;
+  Fill.Top := 1;
+  Fill.Width := W - 2;
+  Fill.Height := Height - 2;
+  Fill.BevelOuter := bvNone;
+  Fill.ParentBackground := False;
+
+  Accent := TPanel.Create(Page);
+  Accent.Parent := Fill;
+  Accent.Left := 0;
+  Accent.Top := 0;
+  Accent.Width := 6;
+  Accent.Height := Fill.Height;
+  Accent.BevelOuter := bvNone;
+  Accent.ParentBackground := False;
+end;
+
+procedure PlaceRadio(Page: TWizardPage; ParentPanel: TPanel; var Btn: TNewRadioButton; const Caption: String);
+begin
+  Btn := TNewRadioButton.Create(Page);
+  Btn.Parent := ParentPanel;
+  Btn.Left := 20;
+  Btn.Top := 10;
+  Btn.Width := ParentPanel.Width - 32;
+  Btn.Height := 22;
+  Btn.Caption := Caption;
+  StyleRadio(Btn);
+end;
+
+procedure PlaceHint(Page: TWizardPage; ParentPanel: TPanel; var Lbl: TNewStaticText; const Caption: String);
+begin
+  Lbl := TNewStaticText.Create(Page);
+  Lbl.Parent := ParentPanel;
+  Lbl.Left := 40;
+  Lbl.Top := 34;
+  Lbl.Width := ParentPanel.Width - 54;
+  Lbl.Height := 32;
+  Lbl.Caption := Caption;
+  StyleHint(Lbl);
 end;
 
 procedure InitializeWizard;
 var
-  TopY: Integer;
+  TopY, CardH, Gap: Integer;
 begin
   InstallProfile := 'miner';
   GpuBackendChoice := 'auto';
+  CudaWorkerPresent := False;
+  try
+    ExtractTemporaryFile('workerpoh-cuda.exe');
+    CudaWorkerPresent := True;
+  except
+    CudaWorkerPresent := False;
+  end;
+
+  WizardForm.WelcomeLabel2.Font.Name := 'Segoe UI';
+  WizardForm.FinishedLabel.Font.Name := 'Segoe UI';
 
   ProfilePage := CreateCustomPage(wpWelcome,
     ExpandConstant('{cm:ProfilePageTitle}'),
     ExpandConstant('{cm:ProfilePageSubtitle}'));
 
-  TopY := 8;
-  RbMiner := TNewRadioButton.Create(ProfilePage);
-  RbMiner.Parent := ProfilePage.Surface;
-  RbMiner.Left := 0;
-  RbMiner.Top := TopY;
-  RbMiner.Width := ProfilePage.SurfaceWidth;
-  RbMiner.Height := 22;
-  RbMiner.Caption := ExpandConstant('{cm:RbMiner}');
+  CardH := 88;
+  Gap := 12;
+  TopY := 6;
+
+  MakeChoiceCard(ProfilePage, FrameMiner, CardMiner, AccentMiner, TopY, CardH);
+  PlaceRadio(ProfilePage, CardMiner, RbMiner, ExpandConstant('{cm:RbMiner}'));
   RbMiner.Checked := True;
   RbMiner.OnClick := @ProfileRadioClick;
-  RbMiner.Font.Style := [fsBold];
+  PlaceHint(ProfilePage, CardMiner, LblMinerHint, ExpandConstant('{cm:RbMinerHint}'));
+  FrameMiner.OnClick := @SelectMinerCard;
+  CardMiner.OnClick := @SelectMinerCard;
+  AccentMiner.OnClick := @SelectMinerCard;
+  LblMinerHint.OnClick := @SelectMinerCard;
 
-  LblMinerHint := TNewStaticText.Create(ProfilePage);
-  LblMinerHint.Parent := ProfilePage.Surface;
-  LblMinerHint.Left := 20;
-  LblMinerHint.Top := TopY + 24;
-  LblMinerHint.Width := ProfilePage.SurfaceWidth - 24;
-  LblMinerHint.Height := 36;
-  LblMinerHint.AutoSize := False;
-  LblMinerHint.WordWrap := True;
-  LblMinerHint.Caption := ExpandConstant('{cm:RbMinerHint}');
-  LblMinerHint.Font.Color := clGray;
-
-  TopY := TopY + 72;
-  RbOrders := TNewRadioButton.Create(ProfilePage);
-  RbOrders.Parent := ProfilePage.Surface;
-  RbOrders.Left := 0;
-  RbOrders.Top := TopY;
-  RbOrders.Width := ProfilePage.SurfaceWidth;
-  RbOrders.Height := 22;
-  RbOrders.Caption := ExpandConstant('{cm:RbOrders}');
+  TopY := TopY + CardH + Gap;
+  MakeChoiceCard(ProfilePage, FrameOrders, CardOrders, AccentOrders, TopY, CardH);
+  PlaceRadio(ProfilePage, CardOrders, RbOrders, ExpandConstant('{cm:RbOrders}'));
   RbOrders.OnClick := @ProfileRadioClick;
-  RbOrders.Font.Style := [fsBold];
-
-  LblOrdersHint := TNewStaticText.Create(ProfilePage);
-  LblOrdersHint.Parent := ProfilePage.Surface;
-  LblOrdersHint.Left := 20;
-  LblOrdersHint.Top := TopY + 24;
-  LblOrdersHint.Width := ProfilePage.SurfaceWidth - 24;
-  LblOrdersHint.Height := 48;
-  LblOrdersHint.AutoSize := False;
-  LblOrdersHint.WordWrap := True;
-  LblOrdersHint.Caption := ExpandConstant('{cm:RbOrdersHint}');
-  LblOrdersHint.Font.Color := clGray;
+  PlaceHint(ProfilePage, CardOrders, LblOrdersHint, ExpandConstant('{cm:RbOrdersHint}'));
+  FrameOrders.OnClick := @SelectOrdersCard;
+  CardOrders.OnClick := @SelectOrdersCard;
+  AccentOrders.OnClick := @SelectOrdersCard;
+  LblOrdersHint.OnClick := @SelectOrdersCard;
 
   LblProfileNote := TNewStaticText.Create(ProfilePage);
   LblProfileNote.Parent := ProfilePage.Surface;
-  LblProfileNote.Left := 0;
-  LblProfileNote.Top := TopY + 88;
-  LblProfileNote.Width := ProfilePage.SurfaceWidth;
-  LblProfileNote.Height := 48;
-  LblProfileNote.AutoSize := False;
-  LblProfileNote.WordWrap := True;
-  LblProfileNote.Caption := 'Both profiles share one install folder. Start menu always includes Miner and Orders shortcuts.';
-  LblProfileNote.Font.Color := clGray;
+  LblProfileNote.Left := 2;
+  LblProfileNote.Top := TopY + CardH + 16;
+  LblProfileNote.Width := ProfilePage.SurfaceWidth - 4;
+  LblProfileNote.Height := 44;
+  LblProfileNote.Caption := ExpandConstant('{cm:ProfileNote}');
+  StyleHint(LblProfileNote);
+  LblProfileNote.Font.Size := 9;
+
+  PaintProfileCards;
 
   GpuPage := CreateCustomPage(wpSelectTasks, ExpandConstant('{cm:GpuPageTitle}'), ExpandConstant('{cm:GpuPageSubtitle}'));
 
-  LblDetected := TLabel.Create(GpuPage);
-  LblDetected.Parent := GpuPage.Surface;
-  LblDetected.Left := 0;
-  LblDetected.Top := 0;
-  LblDetected.Width := GpuPage.SurfaceWidth;
+  StatusPanel := TPanel.Create(GpuPage);
+  StatusPanel.Parent := GpuPage.Surface;
+  StatusPanel.Left := 0;
+  StatusPanel.Top := 0;
+  StatusPanel.Width := GpuPage.SurfaceWidth;
+  StatusPanel.Height := 52;
+  StatusPanel.BevelOuter := bvNone;
+  StatusPanel.ParentBackground := False;
+  StatusPanel.Color := $00F4F7F8;
+
+  LblDetected := TNewStaticText.Create(GpuPage);
+  LblDetected.Parent := StatusPanel;
+  LblDetected.Left := 12;
+  LblDetected.Top := 8;
+  LblDetected.Width := StatusPanel.Width - 24;
+  LblDetected.Height := 18;
   LblDetected.AutoSize := False;
   LblDetected.WordWrap := True;
-  LblDetected.Caption := ExpandConstant('{cm:GpuDetected}') + ' ...';
+  LblDetected.Caption := ExpandConstant('{cm:GpuDetected}');
+  LblDetected.Font.Name := 'Segoe UI';
+  LblDetected.Font.Size := 9;
+  LblDetected.Font.Style := [fsBold];
+  LblDetected.Font.Color := $00282018;
 
-  LblTip := TLabel.Create(GpuPage);
-  LblTip.Parent := GpuPage.Surface;
-  LblTip.Left := 0;
-  LblTip.Top := 40;
-  LblTip.Width := GpuPage.SurfaceWidth;
+  LblTip := TNewStaticText.Create(GpuPage);
+  LblTip.Parent := StatusPanel;
+  LblTip.Left := 12;
+  LblTip.Top := 28;
+  LblTip.Width := StatusPanel.Width - 24;
+  LblTip.Height := 18;
   LblTip.AutoSize := False;
   LblTip.WordWrap := True;
-  LblTip.Font.Style := [fsItalic];
+  LblTip.Font.Name := 'Segoe UI';
+  LblTip.Font.Size := 8;
+  LblTip.Font.Color := $00544A3E;
 
-  RbAuto := TRadioButton.Create(GpuPage);
-  RbAuto.Parent := GpuPage.Surface;
-  RbAuto.Left := 0;
-  RbAuto.Top := 90;
-  RbAuto.Width := GpuPage.SurfaceWidth;
-  RbAuto.Caption := ExpandConstant('{cm:RbAuto}');
+  CardH := 58;
+  Gap := 8;
+  TopY := 64;
+
+  MakeChoiceCard(GpuPage, FrameAuto, CardAuto, AccentAuto, TopY, CardH);
+  PlaceRadio(GpuPage, CardAuto, RbAuto, ExpandConstant('{cm:RbAuto}'));
   RbAuto.Checked := True;
+  RbAuto.OnClick := @GpuRadioClick;
+  PlaceHint(GpuPage, CardAuto, LblAutoHint, ExpandConstant('{cm:RbAutoHint}'));
+  FrameAuto.OnClick := @SelectGpuAuto;
+  CardAuto.OnClick := @SelectGpuAuto;
+  AccentAuto.OnClick := @SelectGpuAuto;
+  LblAutoHint.OnClick := @SelectGpuAuto;
 
-  RbCuda := TRadioButton.Create(GpuPage);
-  RbCuda.Parent := GpuPage.Surface;
-  RbCuda.Left := 0;
-  RbCuda.Top := 118;
-  RbCuda.Width := GpuPage.SurfaceWidth;
-  RbCuda.Caption := ExpandConstant('{cm:RbCuda}');
+  TopY := TopY + CardH + Gap;
+  MakeChoiceCard(GpuPage, FrameCuda, CardCuda, AccentCuda, TopY, CardH);
+  PlaceRadio(GpuPage, CardCuda, RbCuda, ExpandConstant('{cm:RbCuda}'));
+  RbCuda.OnClick := @GpuRadioClick;
+  PlaceHint(GpuPage, CardCuda, LblCudaHint, ExpandConstant('{cm:RbCudaHint}'));
+  FrameCuda.OnClick := @SelectGpuCuda;
+  CardCuda.OnClick := @SelectGpuCuda;
+  AccentCuda.OnClick := @SelectGpuCuda;
+  LblCudaHint.OnClick := @SelectGpuCuda;
 
-  RbOpenCL := TRadioButton.Create(GpuPage);
-  RbOpenCL.Parent := GpuPage.Surface;
-  RbOpenCL.Left := 0;
-  RbOpenCL.Top := 146;
-  RbOpenCL.Width := GpuPage.SurfaceWidth;
-  RbOpenCL.Caption := ExpandConstant('{cm:RbOpenCL}');
+  TopY := TopY + CardH + Gap;
+  MakeChoiceCard(GpuPage, FrameOpenCL, CardOpenCL, AccentOpenCL, TopY, CardH);
+  PlaceRadio(GpuPage, CardOpenCL, RbOpenCL, ExpandConstant('{cm:RbOpenCL}'));
+  RbOpenCL.OnClick := @GpuRadioClick;
+  PlaceHint(GpuPage, CardOpenCL, LblOpenCLHint, ExpandConstant('{cm:RbOpenCLHint}'));
+  FrameOpenCL.OnClick := @SelectGpuOpenCL;
+  CardOpenCL.OnClick := @SelectGpuOpenCL;
+  AccentOpenCL.OnClick := @SelectGpuOpenCL;
+  LblOpenCLHint.OnClick := @SelectGpuOpenCL;
 
-  RbCpu := TRadioButton.Create(GpuPage);
-  RbCpu.Parent := GpuPage.Surface;
-  RbCpu.Left := 0;
-  RbCpu.Top := 174;
-  RbCpu.Width := GpuPage.SurfaceWidth;
-  RbCpu.Caption := ExpandConstant('{cm:RbCpu}');
+  TopY := TopY + CardH + Gap;
+  MakeChoiceCard(GpuPage, FrameCpu, CardCpu, AccentCpu, TopY, CardH);
+  PlaceRadio(GpuPage, CardCpu, RbCpu, ExpandConstant('{cm:RbCpu}'));
+  RbCpu.OnClick := @GpuRadioClick;
+  PlaceHint(GpuPage, CardCpu, LblCpuHint, ExpandConstant('{cm:RbCpuHint}'));
+  FrameCpu.OnClick := @SelectGpuCpu;
+  CardCpu.OnClick := @SelectGpuCpu;
+  AccentCpu.OnClick := @SelectGpuCpu;
+  LblCpuHint.OnClick := @SelectGpuCpu;
 
+  PaintGpuCards;
+
+  LblCudaNote := TNewStaticText.Create(GpuPage);
+  LblCudaNote.Parent := GpuPage.Surface;
+  LblCudaNote.Left := 2;
+  LblCudaNote.Top := TopY + CardH + 8;
+  LblCudaNote.Width := GpuPage.SurfaceWidth - 4;
+  LblCudaNote.Height := 36;
+  LblCudaNote.AutoSize := False;
+  LblCudaNote.WordWrap := True;
+  LblCudaNote.Caption := ExpandConstant('{cm:CudaNote}');
+  LblCudaNote.Font.Name := 'Segoe UI';
+  LblCudaNote.Font.Size := 8;
+  LblCudaNote.Font.Color := $00544A3E;
+  LblCudaNote.Visible := False;
+
+  RefreshGpuPageText;
   GpuDetectDone := False;
 end;
 
@@ -463,6 +729,8 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if Assigned(ProfilePage) and (CurPageID = ProfilePage.ID) then
+    PaintProfileCards;
   if Assigned(GpuPage) and (CurPageID = GpuPage.ID) then
   begin
     if not GpuDetectDone then
@@ -472,10 +740,11 @@ begin
         ExtractTemporaryFile('detect_gpu.ps1');
         RunGpuDetect;
       except
-        GpuSummary := '(GPU detect skipped)';
+        GpuSummary := ExpandConstant('{cm:GpuDetectSkipped}');
       end;
     end;
     RefreshGpuPageText;
+    PaintGpuCards;
   end;
 end;
 
@@ -483,7 +752,6 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   AppDir, PsWrite, PsDetect, Cmd: String;
-  ShowCudaNote: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -499,20 +767,16 @@ begin
         Cmd := '-NoProfile -ExecutionPolicy Bypass -File "' + PsDetect + '" -OutFile "' + AppDir + '\gpu_detect.json"';
         Exec('powershell.exe', Cmd, AppDir, SW_HIDE, ewWaitUntilTerminated, ResultCode);
       end;
-      ShowCudaNote := (not FileExists(AppDir + '\workerpoh-cuda.exe')) and
-        (GpuSummaryLooksNvidia(GpuSummary) or (GpuBackendChoice = 'cuda'));
-      if ShowCudaNote then
-        MsgBox(ExpandConstant('{cm:CudaMissingNote}'), mbInformation, MB_OK);
       if FileExists(PsWrite) then
       begin
         Cmd := '-NoProfile -ExecutionPolicy Bypass -File "' + PsWrite + '" -InstallDir "' + AppDir + '" -GpuBackend ' + GpuBackendChoice + ' -NonInteractive';
-        if not Exec('powershell.exe', Cmd, AppDir, SW_SHOW, ewWaitUntilTerminated, ResultCode) then
-          MsgBox('HackMe: could not write hackme.env. Run Configure miner from the Start menu.', mbError, MB_OK);
+        if not Exec('powershell.exe', Cmd, AppDir, SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+          MsgBox(ExpandConstant('{cm:EnvWriteFailed}'), mbError, MB_OK);
       end
       else
       begin
         Cmd := '/c set HACKME_SETUP_NONINTERACTIVE=1&& set HACKME_GPU_BACKEND_CHOICE=' + GpuBackendChoice + '&& call "' + AppDir + '\setup_hackme_miner.bat"';
-        Exec(ExpandConstant('{cmd}'), Cmd, AppDir, SW_SHOW, ewWaitUntilTerminated, ResultCode);
+        Exec(ExpandConstant('{cmd}'), Cmd, AppDir, SW_HIDE, ewWaitUntilTerminated, ResultCode);
       end;
     end;
 

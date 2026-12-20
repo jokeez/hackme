@@ -1,24 +1,17 @@
 HackMe is installed.
-====================
 
-Miner profile
-  • Open "HackMe Miner" — detect GPU → node → pool worker
-  • Keep the Miner window open (watchdog restarts the worker if needed)
-  • Dashboard: http://127.0.0.1:8080/#mining
+Miner
+Open HackMe Miner from the Start menu.
+Dashboard: http://127.0.0.1:8080/#mining
+Keep the Miner window open. The watchdog restarts the worker if it stops.
 
-Orders profile (B2B)
-  • Open "HackMe Orders" — local node for Dig campaigns (WASM byte-checker)
-  • Dashboard: http://127.0.0.1:8080/#orders
-  • CLI in the install folder:
-      hackme-fuzzing.exe wizard --pack secrets --package audit
-  • Keep CLI executables next to hackme.exe (already done by Setup)
+Orders
+Open HackMe Orders from the Start menu.
+Dashboard: http://127.0.0.1:8080/#orders
+Dig runs on this PC. Hunt coverage runs on Linux pool miners.
 
-Tips
-  • Admin token is in hackme.env (Miner) or .env.orders.windows (Orders)
-  • Dig (WASM) runs on this Windows PC (hybrid miner + Orders) — default path.
-  • Hunt (libFuzzer/AFL++ + bwrap) is Linux-only. This Windows installer does not
-    ship Hunt engines. Publish Hunt from Orders so Linux pool miners run coverage,
-    or create Hunt orders on a Linux node.
+Updates
+Open Check for updates from the Start menu.
+The update key is already in the install folder. Your hackme.env is kept.
 
 Site: https://hackme.tech/downloads.html
-Guide: https://hackme.tech/fuzz-guide.html
