@@ -37,18 +37,18 @@ ORIGIN_IP="${HACKME_ORIGIN_IP:-}"
 SITE="${HACKME_SITE:-https://hackme.tech}"
 SITE="${SITE%/}"
 
-# Cloudflare can stall small apt bodies on some networks. The DNS-only name
-# serves the same signed repo with a public certificate.
+# Cloudflare can finish a small InRelease and still stall the next chunked body.
+# Probe latest.json, which has to complete, before keeping hackme.tech.
 if [[ "$APT_BASE_EXPLICIT" -eq 0 ]]; then
   if ! curl -fsS --connect-timeout 5 --max-time 8 \
-      "${APT_BASE}/dists/stable/InRelease" -o /dev/null; then
+      "${SITE}/dist/latest.json" -o /dev/null; then
     if curl -fsS --connect-timeout 5 --max-time 8 \
-        "https://dl.hackme.tech/apt/dists/stable/InRelease" -o /dev/null; then
+        "https://dl.hackme.tech/dist/latest.json" -o /dev/null; then
       APT_BASE="https://dl.hackme.tech/apt"
       if [[ "$SITE_EXPLICIT" -eq 0 ]]; then
         SITE="https://dl.hackme.tech"
       fi
-      echo "[hackme-apt] ${APT_BASE} (direct mirror; hackme.tech apt metadata did not finish)"
+      echo "[hackme-apt] ${APT_BASE} (direct mirror; hackme.tech download did not finish)"
     fi
   fi
 fi

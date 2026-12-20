@@ -88,6 +88,7 @@ if [[ -n "${HACKME_LATEST_URL:-}" ]]; then
 fi
 LATEST_URLS+=(
   "https://hackme.tech/dist/latest.json"
+  "https://dl.hackme.tech/dist/latest.json"
   "https://github.com/jokeez/hackme/releases/latest/download/latest.json"
 )
 
@@ -173,7 +174,7 @@ for u in "${LATEST_URLS[@]}"; do
       fetched_from="$u"
       break
     fi
-  elif curl -fsSL --connect-timeout 15 --max-time 60 -o "$LATEST_FILE" "$u"; then
+  elif curl -fsSL --connect-timeout 8 --max-time 15 -o "$LATEST_FILE" "$u"; then
     fetch_ok=1
     fetched_from="$u"
     break
@@ -348,6 +349,14 @@ fi
 if [[ -d "${PAYLOAD}/lib" ]]; then
   mkdir -p "${INSTALL_DIR}/lib"
   cp -a "${PAYLOAD}/lib/." "${INSTALL_DIR}/lib/"
+fi
+# require-mode updates need the public key beside the updater. rc20 payloads omit it.
+if [[ -f "${PAYLOAD}/hackme_update_ed25519.pub.pem" ]]; then
+  install -m 0644 "${PAYLOAD}/hackme_update_ed25519.pub.pem" "${INSTALL_DIR}/hackme_update_ed25519.pub.pem"
+elif [[ -f "${PAYLOAD}/update_hackme_miner.sh" ]] \
+  && grep -q 'HACKME_UPDATE_SIG_MODE:-require' "${PAYLOAD}/update_hackme_miner.sh" \
+  && [[ ! -s "${INSTALL_DIR}/hackme_update_ed25519.pub.pem" ]]; then
+  die "release payload is missing hackme_update_ed25519.pub.pem"
 fi
 # Keep updater script current when shipped in payload
 if [[ -f "${PAYLOAD}/update_hackme_miner.sh" ]]; then
