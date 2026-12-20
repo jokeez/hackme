@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"strings"
 
@@ -25,7 +27,7 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			http.Error(w, "coordinator authentication required", http.StatusUnauthorized)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxCoordinatorJSONBodyBytes)
+		r.Body = http.MaxBytesReader(w, r.Body, poolfuzz.MaxCorpusDeltaBodyBytes)
 		var req struct {
 			WorkerID      string `json:"worker_id"`
 			CampaignID    string `json:"campaign_id"`
@@ -43,6 +45,15 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			Crashes []string `json:"crashes"` // base64 crash artifacts
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			// Do not log the body: corpus_delta carries seed bytes. Content-Length and
+			// the decode class are enough to separate overflow, truncation, and bad JSON.
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				log.Printf("corpus_delta reject reason=body_too_large content_length=%d limit=%d", r.ContentLength, poolfuzz.MaxCorpusDeltaBodyBytes)
+				http.Error(w, "corpus_delta_too_large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			log.Printf("corpus_delta reject reason=invalid_json content_length=%d err=%v", r.ContentLength, err)
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}

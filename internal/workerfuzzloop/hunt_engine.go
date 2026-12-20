@@ -204,7 +204,7 @@ func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) 
 		_, findings, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
 			cr.CampaignID, cr.ItemID, ns, deltas, crashes, out.Engine, out.EngineVersion)
 		if upErr != nil {
-			fmt.Fprintf(os.Stderr, "hunt_engine: corpus_delta: %v\n", upErr)
+			fmt.Fprintf(os.Stderr, "hunt_engine: corpus_delta: campaign=%s item=%d %v\n", cr.CampaignID, cr.ItemID, upErr)
 			// Any corpus_delta failure after wall spent: SoftSkip — otherwise CLEAN
 			// submit pays run_floor without corpus/crash evidence (and findings stall).
 			errText := strings.ToLower(upErr.Error())

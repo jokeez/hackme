@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/poolfuzz"
 )
 
 func TestResearchSlotDefaultOn(t *testing.T) {
@@ -284,6 +286,48 @@ func TestUploadCorpusDeltaDroppedConnectionStopsAfterOneRetry(t *testing.T) {
 		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t")
 	if err == nil || acc != 0 || findings != 0 || n != 2 {
 		t.Fatalf("dropped connection retried more than once: acc=%d findings=%d attempts=%d err=%v", acc, findings, n, err)
+	}
+}
+
+func TestUploadCorpusDeltaTrimsBodyToCoordinatorLimit(t *testing.T) {
+	var got int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got = len(raw)
+		if got > poolfuzz.MaxCorpusDeltaBodyBytes {
+			http.Error(w, "corpus_delta_too_large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"seeds_accepted":1,"findings":0}`))
+	}))
+	t.Cleanup(srv.Close)
+	seeds := make([]fuzzengine.PoolCorpusSeed, 0, 48)
+	for i := 0; i < 48; i++ {
+		seeds = append(seeds, fuzzengine.PoolCorpusSeed{Input: uint64(i + 1), InputBytes: bytes.Repeat([]byte{byte(i + 1)}, 60000), Energy: 2})
+	}
+	acc, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "camp", 7, "research:jsmn",
+		seeds, nil, "libfuzzer", "t")
+	if err != nil || acc != 1 {
+		t.Fatalf("trimmed upload failed: acc=%d err=%v", acc, err)
+	}
+	if got == 0 || got > poolfuzz.MaxCorpusDeltaBodyBytes {
+		t.Fatalf("uploaded body %d exceeds limit %d", got, poolfuzz.MaxCorpusDeltaBodyBytes)
+	}
+}
+
+func TestUploadCorpusDeltaErrorIncludesRequestBytes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+	_, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t")
+	if err == nil || !strings.Contains(err.Error(), "request_bytes=") {
+		t.Fatalf("delta error must include request size, err=%v", err)
+	}
+	if strings.Contains(err.Error(), "unit") {
+		t.Fatalf("delta error must not include seed bytes: %v", err)
 	}
 }
 

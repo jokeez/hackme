@@ -371,19 +371,38 @@ func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token
 	for _, c := range crashes {
 		crashB64 = append(crashB64, base64.StdEncoding.EncodeToString(c))
 	}
-	body, err := json.Marshal(map[string]any{
-		"worker_id":      workerID,
-		"campaign_id":    campaignID,
-		"item_id":        itemID,
-		"namespace":      namespace,
-		"miner_address":  minerAddr,
-		"hunt_engine":    strings.TrimSpace(huntEngine),
-		"engine_version": strings.TrimSpace(engineVersion),
-		"seeds":          payloadSeeds,
-		"crashes":        crashB64,
-	})
+	marshal := func(seeds []map[string]any) ([]byte, error) {
+		return json.Marshal(map[string]any{
+			"worker_id":      workerID,
+			"campaign_id":    campaignID,
+			"item_id":        itemID,
+			"namespace":      namespace,
+			"miner_address":  minerAddr,
+			"hunt_engine":    strings.TrimSpace(huntEngine),
+			"engine_version": strings.TrimSpace(engineVersion),
+			"seeds":          seeds,
+			"crashes":        crashB64,
+		})
+	}
+	body, err := marshal(payloadSeeds)
 	if err != nil {
 		return 0, 0, err
+	}
+	dropped := 0
+	for len(body) > poolfuzz.MaxCorpusDeltaBodyBytes && len(payloadSeeds) > 0 {
+		payloadSeeds = payloadSeeds[:len(payloadSeeds)-1]
+		dropped++
+		body, err = marshal(payloadSeeds)
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	if len(body) > poolfuzz.MaxCorpusDeltaBodyBytes {
+		return 0, 0, fmt.Errorf("corpus_delta body %d exceeds limit %d", len(body), poolfuzz.MaxCorpusDeltaBodyBytes)
+	}
+	if dropped > 0 {
+		fmt.Fprintf(os.Stderr, "corpus_delta: trimmed seeds kept=%d dropped=%d request_bytes=%d limit=%d campaign=%s item=%d\n",
+			len(payloadSeeds), dropped, len(body), poolfuzz.MaxCorpusDeltaBodyBytes, campaignID, itemID)
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -418,7 +437,7 @@ func postCorpusDelta(ctx context.Context, cl *http.Client, base, token string, b
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return 0, 0, fmt.Errorf("corpus_delta HTTP %d: %s", res.StatusCode, strings.TrimSpace(string(raw)))
+		return 0, 0, fmt.Errorf("corpus_delta HTTP %d: %s (request_bytes=%d)", res.StatusCode, strings.TrimSpace(string(raw)), len(body))
 	}
 	var wrap struct {
 		OK            bool `json:"ok"`
