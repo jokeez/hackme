@@ -43,39 +43,46 @@
     releaseChannelNote: RELEASE_VER.replace(/^0\.1\.0-/, "") + " channel — Economics v2 at block 550,000 (≈ Nov 15) · longer wallets · miner/Orders packages (deb/rpm/Arch/Docker) · Dig/Hunt · soft-launch Exchange desk; installers " + PUBLISHED_ARTIFACT_VER,
     publishedArtifactVer: PUBLISHED_ARTIFACT_VER,
     releaseBase: `/dist/release_${PUBLISHED_ARTIFACT_VER}`,
-    // Primary downloads: GitHub Releases (Cloudflare /dist often stalls or truncates large files).
-    // Mirrors under /dist/ remain for origin IP / grey-cloud bypass.
+    // Primary downloads: DNS-only dl.hackme.tech. Apex /dist and GitHub stay as the same bytes.
+    // Cloudflare can stall large or small bodies on some networks; the direct host does not.
+    directRelease: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}`,
     ghRelease: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}`,
-    windowsInstaller: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/HackMe-Setup-${PUBLISHED_ARTIFACT_VER}.exe`,
+    windowsInstaller: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/HackMe-Setup-${PUBLISHED_ARTIFACT_VER}.exe`,
+    windowsInstallerGh: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/HackMe-Setup-${PUBLISHED_ARTIFACT_VER}.exe`,
     windowsInstallerMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/HackMe-Setup-${PUBLISHED_ARTIFACT_VER}.exe?v=20260724`,
-    windowsBundle: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_windows.zip`,
+    windowsBundle: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_windows.zip`,
+    windowsBundleGh: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_windows.zip`,
     windowsBundleMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_windows.zip`,
-    windowsBundleLegacy: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_windows.zip`,
+    windowsBundleLegacy: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_windows.zip`,
     windowsBundleLegacyMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_windows.zip`,
-    linuxBundle: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_linux.tar.gz`,
+    linuxBundle: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_linux.tar.gz`,
+    linuxBundleGh: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_linux.tar.gz`,
     linuxBundleMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme_${PUBLISHED_ARTIFACT_VER}_linux.tar.gz`,
-    linuxDeb: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme-node_${PUBLISHED_ARTIFACT_VER}_amd64.deb`,
+    linuxDeb: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-node_${PUBLISHED_ARTIFACT_VER}_amd64.deb`,
     linuxDebMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-node_${PUBLISHED_ARTIFACT_VER}_amd64.deb`,
-    linuxRpm: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme-node-${PUBLISHED_ARTIFACT_VER}.x86_64.rpm`,
+    linuxRpm: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-node-${PUBLISHED_ARTIFACT_VER}.x86_64.rpm`,
     linuxRpmMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-node-${PUBLISHED_ARTIFACT_VER}.x86_64.rpm`,
-    linuxArch: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme-node-${PUBLISHED_ARTIFACT_VER}-x86_64.pkg.tar.zst`,
+    linuxArch: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-node-${PUBLISHED_ARTIFACT_VER}-x86_64.pkg.tar.zst`,
     linuxArchMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-node-${PUBLISHED_ARTIFACT_VER}-x86_64.pkg.tar.zst`,
-    hackmeOSIso: `https://github.com/jokeez/hackme/releases/download/${ISO_CHANNEL}/HackMe-OS-${ISO_CHANNEL}-amd64.iso`,
+    hackmeOSIso: `https://dl.hackme.tech/dist/release_${ISO_CHANNEL}/HackMe-OS-${ISO_CHANNEL}-amd64.iso`,
+    hackmeOSIsoGh: `https://github.com/jokeez/hackme/releases/download/${ISO_CHANNEL}/HackMe-OS-${ISO_CHANNEL}-amd64.iso`,
     hackmeOSIsoMirror: `/dist/release_${ISO_CHANNEL}/HackMe-OS-${ISO_CHANNEL}-amd64.iso`,
     hackmeOSIsoLegacy: `/dist/release_${ISO_CHANNEL}/HackMe-Miner-${ISO_CHANNEL}-amd64.iso`,
-    hackmeOSSha: `https://github.com/jokeez/hackme/releases/download/${ISO_CHANNEL}/SHA256SUMS-iso.txt`,
+    hackmeOSSha: `https://dl.hackme.tech/dist/release_${ISO_CHANNEL}/SHA256SUMS-iso.txt`,
+    hackmeOSShaGh: `https://github.com/jokeez/hackme/releases/download/${ISO_CHANNEL}/SHA256SUMS-iso.txt`,
     hackmeOSShaMirror: `/dist/release_${ISO_CHANNEL}/SHA256SUMS-iso.txt`,
     isoChannel: ISO_CHANNEL,
-    fuzzingLinux: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-${PUBLISHED_ARTIFACT_VER}-linux-amd64`,
-    fuzzingWindows: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-${PUBLISHED_ARTIFACT_VER}-windows-amd64.exe`,
-    fuzzingBuildLinux: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-build-${PUBLISHED_ARTIFACT_VER}-linux-amd64`,
-    fuzzingBuildWindows: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-build-${PUBLISHED_ARTIFACT_VER}-windows-amd64.exe`,
-    shaSums: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/SHA256SUMS.txt`,
+    fuzzingLinux: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-${PUBLISHED_ARTIFACT_VER}-linux-amd64`,
+    fuzzingWindows: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-${PUBLISHED_ARTIFACT_VER}-windows-amd64.exe`,
+    fuzzingBuildLinux: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-build-${PUBLISHED_ARTIFACT_VER}-linux-amd64`,
+    fuzzingBuildWindows: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/hackme-fuzzing-build-${PUBLISHED_ARTIFACT_VER}-windows-amd64.exe`,
+    shaSums: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/SHA256SUMS.txt`,
+    shaSumsGh: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/SHA256SUMS.txt`,
     shaSumsMirror: `/dist/release_${PUBLISHED_ARTIFACT_VER}/SHA256SUMS.txt`,
-    latestJson: `/dist/latest.json`,
+    latestJson: `https://dl.hackme.tech/dist/latest.json`,
     latestJsonGh: `https://github.com/jokeez/hackme/releases/latest/download/latest.json`,
-    manifest: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/RELEASE_MANIFEST.json`,
-    buildInfo: `https://github.com/jokeez/hackme/releases/download/${PUBLISHED_ARTIFACT_VER}/BUILD_INFO.txt`,
+    manifest: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/RELEASE_MANIFEST.json`,
+    buildInfo: `https://dl.hackme.tech/dist/release_${PUBLISHED_ARTIFACT_VER}/BUILD_INFO.txt`,
   };
 
   function setHref(id, href) {
@@ -209,17 +216,22 @@
     setHref("download-win", CONFIG.windowsInstaller || CONFIG.windowsBundle);
     // "Portable ZIP" should point to the actually published asset.
     setHref("download-win-zip", CONFIG.windowsBundleLegacy || CONFIG.windowsBundle);
+    setHref("download-win-gh", CONFIG.windowsInstallerGh);
     setHref("download-linux", CONFIG.linuxBundle);
     setHref("download-linux-deb", CONFIG.linuxDeb);
     setHref("download-linux-rpm", CONFIG.linuxRpm);
     setHref("download-linux-arch", CONFIG.linuxArch);
+    setHref("download-linux-gh", CONFIG.linuxBundleGh);
+    setHref("download-linux-docker-tar", CONFIG.linuxBundle);
     setHref("download-fuzzing-linux", CONFIG.fuzzingLinux);
     setHref("download-fuzzing-win", CONFIG.fuzzingWindows);
     setHref("download-fuzzing-build-linux", CONFIG.fuzzingBuildLinux);
     setHref("download-fuzzing-build-win", CONFIG.fuzzingBuildWindows);
     setHref("download-sha", CONFIG.shaSums);
+    setHref("download-sha-gh", CONFIG.shaSumsGh);
     setHref("download-iso-sha", CONFIG.hackmeOSSha);
     setHref("download-iso-sha-card", CONFIG.hackmeOSSha);
+    setHref("download-iso-gh", CONFIG.hackmeOSIsoGh);
     setHref("download-manifest", CONFIG.manifest);
     setHref("download-buildinfo", CONFIG.buildInfo);
     setHref("download-latest-json", CONFIG.latestJson || CONFIG.latestJsonGh);
@@ -253,7 +265,7 @@
           isoBtn.target = "_blank";
           isoBtn.rel = "noreferrer";
         }
-        if (isoStat) isoStat.textContent = "ISO available — verify SHA256SUMS-iso.txt before flashing.";
+        if (isoStat) isoStat.textContent = "Verify SHA256SUMS-iso.txt, then flash the ISO to the whole USB disk.";
       } else {
         isoBtn.href = "#hackme-os";
         if (isoStat) {

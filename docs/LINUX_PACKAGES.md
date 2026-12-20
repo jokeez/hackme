@@ -22,7 +22,7 @@ There is no image on a public registry yet: build it locally from the published 
 git clone --depth 1 https://github.com/jokeez/hackme && cd hackme
 VER=0.1.0-rc20; mkdir -p dist/release_$VER
 for f in hackme_${VER}_linux.tar.gz SHA256SUMS.txt; do
-  curl -fL -o dist/release_$VER/$f https://github.com/jokeez/hackme/releases/download/$VER/$f
+  curl -fL -o dist/release_$VER/$f https://dl.hackme.tech/dist/release_$VER/$f
 done
 VERSION=$VER bash scripts/release/docker/build_miner_image.sh      # → localhost/hackme-miner:$VER
 
@@ -30,6 +30,8 @@ docker run -d --name hackme --restart unless-stopped --stop-timeout 60 \
   --network host --gpus all \
   -v hackme-state:/state localhost/hackme-miner:<ver>
 ```
+
+The same tarball and checksums are on GitHub Releases if the direct host is unreachable.
 
 The `localhost/` name is deliberate: if the image is missing, Docker fails instead of pulling an
 unrelated `hackme/miner` from Docker Hub. Do not run HackMe images from any registry we have not
@@ -42,7 +44,7 @@ announced.
 - **`/state` holds the wallet key** (`data/node_ed25519.seed`), the chain DB, `.env` and logs.
   Back the volume up — losing it loses the wallet:
   `docker run --rm -v hackme-state:/s -v "$PWD":/b debian tar -czf /b/hackme-state.tgz -C /s .`
-- Upgrade: `docker pull` the new tag, `docker stop -t 60 hackme && docker rm hackme`, run again with the same volume (`rm -f` kills the node without flushing).
+- Upgrade: rebuild `localhost/hackme-miner:<new-ver>` from the new tarball, then `docker stop -t 60 hackme && docker rm hackme` and run again with the same volume (`rm -f` kills the node without flushing). There is no public image to `docker pull`.
 - Hunt (ASAN/bwrap) needs unprivileged user namespaces, which Docker blocks by default: in the
   container the worker runs Dig + PoH and soft-skips Hunt.
 

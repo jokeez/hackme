@@ -3,7 +3,7 @@
 #
 # Run (Linux, NVIDIA via nvidia-container-toolkit; drop --gpus for CPU only):
 #   docker run -d --name hackme --restart unless-stopped --network host --gpus all \
-#     -v hackme-state:/state hackme/miner:<version>
+#     -v hackme-state:/state localhost/hackme-miner:<version>
 #   Dashboard: http://127.0.0.1:8080  (host network keeps the node on loopback, like a native install)
 #
 # /state holds the wallet key (data/node_ed25519.seed), chain DB, .env and logs. Back it up:

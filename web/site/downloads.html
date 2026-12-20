@@ -143,11 +143,94 @@
       font-size: 0.92rem;
       line-height: 1.45;
     }
-    .dl-split-wrap {
-      display: flex;
-      justify-content: center;
+    .dl-branches {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.85rem;
       margin-top: 1.15rem;
     }
+    @media (max-width: 820px) {
+      .dl-branches { grid-template-columns: 1fr; }
+    }
+    .dl-branch {
+      min-width: 0;
+      padding: 1rem 1rem 0.95rem;
+      border-radius: 0.95rem;
+      border: 1px solid rgba(77, 228, 255, 0.18);
+      background: rgba(5, 10, 18, 0.62);
+    }
+    .dl-branch h2 {
+      margin: 0 0 0.7rem;
+      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-size: 1.05rem;
+      color: #fff;
+    }
+    .dl-branch .btn { width: 100%; margin-top: 0; }
+    .dl-formats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 0.55rem;
+    }
+    .dl-formats a,
+    .dl-formats button {
+      border: 1px solid rgba(77, 228, 255, 0.28);
+      border-radius: 999px;
+      padding: 0.32rem 0.7rem;
+      background: rgba(5, 10, 18, 0.55);
+      color: #e8f4ff;
+      font: inherit;
+      font-size: 0.8rem;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .dl-branch-sha {
+      display: inline-block;
+      margin-top: 0.7rem;
+      color: var(--dl-cyan);
+      font-size: 0.84rem;
+    }
+    .dl-branch-note {
+      margin: 0.65rem 0 0;
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.4;
+    }
+    .dl-branch-note code { color: var(--dl-mint); font-size: 0.78rem; }
+    .dl-os-note {
+      margin: 0.85rem 0 0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .dl-cmd {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 0.5rem;
+      margin-top: 0.55rem;
+      text-align: left;
+    }
+    .dl-cmd code {
+      display: block;
+      color: var(--dl-mint);
+      font-size: 0.78rem;
+      line-height: 1.4;
+      overflow-x: auto;
+      overflow-wrap: normal;
+      word-break: normal;
+      white-space: pre;
+    }
+    .dl-extra {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem 0.8rem;
+      align-items: center;
+      margin-top: 0.85rem;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .dl-extra a { color: var(--dl-cyan); }
     .dl-split {
       position: relative;
       display: inline-flex;
@@ -213,19 +296,6 @@
       text-align: center;
     }
     .dl-file-hint a { color: var(--dl-cyan); }
-    .dl-cmd {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.5rem;
-      margin-top: 0.55rem;
-    }
-    .dl-cmd code {
-      color: var(--dl-mint);
-      font-size: 0.82rem;
-      text-align: left;
-      overflow-wrap: anywhere;
-    }
     .dl-copy {
       flex: none;
       border: 1px solid rgba(77, 228, 255, 0.35);
@@ -763,38 +833,72 @@
         </div>
         <p class="dl-role-line" id="dl-role-line">Public pool miner. Dig and PoH on the same node.</p>
 
-        <div class="dl-split-wrap" id="hackme-os">
-          <div class="dl-split">
-            <a id="dl-split-main" class="dl-split-main" href="#">Download for Linux (.deb)</a>
-            <button type="button" class="dl-split-toggle" id="dl-split-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="Other download formats">▼</button>
-            <ul class="dl-split-menu" id="dl-split-menu" role="menu" hidden>
-              <li role="none"><button type="button" role="menuitem" data-artifact="win">Windows Setup (.exe)</button></li>
-              <li role="none"><button type="button" role="menuitem" data-artifact="win-zip">Portable ZIP</button></li>
-              <li role="none"><button type="button" role="menuitem" data-artifact="deb">.deb</button></li>
-              <li role="none"><button type="button" role="menuitem" data-artifact="rpm">.rpm</button></li>
-              <li role="none"><button type="button" role="menuitem" data-artifact="arch">Arch</button></li>
-              <li role="none"><button type="button" role="menuitem" data-artifact="tar">Tarball</button></li>
-              <li role="none"><button type="button" role="menuitem" data-artifact="iso">Bootable ISO</button></li>
-              <li role="none"><button type="button" role="menuitem" data-artifact="docker">Build Docker locally</button></li>
-            </ul>
-          </div>
+        <div class="dl-branches" id="hackme-os">
+          <article class="dl-branch">
+            <h2>Windows</h2>
+            <a id="download-win" class="btn btn-primary" href="#">Download Setup (.exe)</a>
+            <div class="dl-formats">
+              <a id="download-win-zip" href="#">Portable ZIP</a>
+              <a id="download-win-gh" href="#">GitHub</a>
+            </div>
+            <a class="dl-branch-sha" id="download-sha-win" href="#">SHA256SUMS</a>
+            <p class="dl-branch-note">Setup is unsigned. Verify SHA256SUMS before you run it.</p>
+            <div class="dl-cmd">
+              <code id="dl-win-cmd">cd /d "%LOCALAPPDATA%\HackMe" &amp;&amp; start_hackme_miner.bat</code>
+              <button type="button" class="dl-copy" data-copy="dl-win-cmd">Copy</button>
+            </div>
+          </article>
+          <article class="dl-branch">
+            <h2>Linux</h2>
+            <a id="download-linux-deb" class="btn btn-primary" href="#" data-linux-pkg="deb">Download .deb</a>
+            <div class="dl-formats">
+              <a id="download-linux-rpm" href="#" data-linux-pkg="rpm">.rpm</a>
+              <a id="download-linux-arch" href="#" data-linux-pkg="arch">Arch</a>
+              <a id="download-linux" href="#" data-linux-pkg="tar">Tarball</a>
+              <a id="download-linux-gh" href="#">GitHub</a>
+            </div>
+            <a class="dl-branch-sha" id="download-sha-linux" href="#">SHA256SUMS</a>
+            <div class="dl-cmd">
+              <code id="dl-linux-cmd">sudo apt install ./hackme-node_0.1.0-rc20_amd64.deb &amp;&amp; bash /opt/hackme/start_hackme_miner.sh</code>
+              <button type="button" class="dl-copy" data-copy="dl-linux-cmd">Copy</button>
+            </div>
+          </article>
+          <article class="dl-branch">
+            <h2>HackMe OS</h2>
+            <a id="download-iso" class="btn btn-primary" href="#">Download ISO</a>
+            <div class="dl-formats">
+              <a id="download-iso-gh" href="#">GitHub</a>
+            </div>
+            <a class="dl-branch-sha" id="download-iso-sha" href="#">SHA256SUMS (ISO)</a>
+            <div class="dl-cmd">
+              <code id="dl-iso-cmd">sha256sum -c SHA256SUMS-iso.txt</code>
+              <button type="button" class="dl-copy" data-copy="dl-iso-cmd">Copy</button>
+            </div>
+            <p class="dl-branch-note" id="download-iso-status">Verify SHA256SUMS-iso.txt, then flash the ISO to the whole USB disk.</p>
+          </article>
+          <article class="dl-branch">
+            <h2>Docker</h2>
+            <a id="download-linux-docker-tar" class="btn btn-primary" href="#">Download Linux tarball</a>
+            <div class="dl-formats">
+              <a href="https://github.com/jokeez/hackme/blob/main/docs/LINUX_PACKAGES.md#docker-miner" target="_blank" rel="noreferrer">Build steps</a>
+            </div>
+            <p class="dl-branch-note">No public image. Build <code>localhost/hackme-miner:0.1.0-rc20</code> from the tarball. Volume <code>/state</code> holds the wallet key.</p>
+            <div class="dl-cmd">
+              <code id="dl-docker-build">git clone --depth 1 https://github.com/jokeez/hackme &amp;&amp; cd hackme
+VER=0.1.0-rc20; mkdir -p "dist/release_$VER"
+curl -fL -o "dist/release_$VER/hackme_${VER}_linux.tar.gz" "https://dl.hackme.tech/dist/release_$VER/hackme_${VER}_linux.tar.gz"
+curl -fL -o "dist/release_$VER/SHA256SUMS.txt" "https://dl.hackme.tech/dist/release_$VER/SHA256SUMS.txt"
+VERSION=$VER bash scripts/release/docker/build_miner_image.sh</code>
+              <button type="button" class="dl-copy" data-copy="dl-docker-build">Copy</button>
+            </div>
+            <div class="dl-cmd">
+              <code id="dl-docker-cmd">docker run -d --name hackme --restart unless-stopped --stop-timeout 60 --network host --gpus all -v hackme-state:/state localhost/hackme-miner:0.1.0-rc20</code>
+              <button type="button" class="dl-copy" data-copy="dl-docker-cmd">Copy</button>
+            </div>
+            <p class="dl-branch-note" id="dl-docker-note">Miner dashboard: http://127.0.0.1:8080. Drop --gpus all for CPU-only.</p>
+          </article>
         </div>
-        <div class="dl-file-hint" id="dl-file-hint">
-          <a id="dl-file-sha" href="#">SHA256SUMS</a>
-          <div class="dl-cmd">
-            <code id="dl-file-cmd">sudo apt install ./hackme-node_0.1.0-rc20_amd64.deb</code>
-            <button type="button" class="dl-copy" id="dl-file-copy">Copy</button>
-          </div>
-        </div>
-        <a id="download-win" hidden href="#">Windows Setup</a>
-        <a id="download-win-zip" hidden href="#">Portable ZIP</a>
-        <a id="download-linux-deb" hidden href="#">.deb</a>
-        <a id="download-linux-rpm" hidden href="#">.rpm</a>
-        <a id="download-linux-arch" hidden href="#">Arch</a>
-        <a id="download-linux" hidden href="#">Tarball</a>
-        <a id="download-iso" hidden href="#">ISO</a>
-        <a id="download-iso-sha" hidden href="#">SHA256SUMS ISO</a>
-        <p id="download-iso-status" hidden>ISO available</p>
+        <p class="dl-os-note">macOS is not a supported install platform. Files above are served from dl.hackme.tech; GitHub Releases keep the same bytes.</p>
       </div>
     </section>
 
@@ -814,19 +918,18 @@
         <h2>Signed apt · <code>hackme-node</code></h2>
         <p class="subtle">Install under <code>/opt/hackme</code>. Keeps your <code>.env</code>. Branded app menu included. <code>install.sh</code> also drops the public pool token for your user.</p>
       </div>
-      <pre class="code-block" style="margin-top:0.95rem;font-size:0.84rem"><code>curl -fsSL https://hackme.tech/apt/install.sh | sudo bash
-# later (fast mirrors, not slow CDN apt fetch):
-curl -fsSL https://hackme.tech/apt/upgrade.sh | sudo bash</code></pre>
-      <p class="subtle">If <code>curl</code> to <code>hackme.tech</code> stops before the script finishes, use the direct host. It serves the same signed apt files and release blobs. The public site is not fully available while the <code>hackme.tech</code> <code>curl</code> path stalls. A browser load of this page can still succeed in that case.</p>
-      <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://dl.hackme.tech/apt/install.sh | sudo bash
+      <pre class="code-block" style="margin-top:0.95rem;font-size:0.84rem"><code>curl -fsSL https://dl.hackme.tech/apt/install.sh | sudo bash
 curl -fsSL https://dl.hackme.tech/apt/upgrade.sh | sudo bash</code></pre>
+      <p class="subtle">The direct host serves the same signed apt files and release blobs. <code>https://hackme.tech/apt/install.sh</code> is the same script. The public site is not fully available while the <code>hackme.tech</code> <code>curl</code> path stalls. A browser load of this page can still succeed in that case.</p>
+      <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://hackme.tech/apt/install.sh | sudo bash
+curl -fsSL https://hackme.tech/apt/upgrade.sh | sudo bash</code></pre>
       <p class="subtle">GitHub tag fallback, if the direct host is also unreachable. That copy downloads the <code>.deb</code> from GitHub Releases:</p>
       <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://raw.githubusercontent.com/jokeez/hackme/0.1.0-rc20/web/site/apt/install.sh | sudo bash</code></pre>
       <details class="dev-details" style="margin-top:0.75rem">
         <summary>Manual (keyring + sources)</summary>
-        <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://hackme.tech/apt/hackme-archive-keyring.gpg \
+        <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://dl.hackme.tech/apt/hackme-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/hackme-archive-keyring.gpg >/dev/null
-echo 'deb [signed-by=/usr/share/keyrings/hackme-archive-keyring.gpg] https://hackme.tech/apt stable main' \
+echo 'deb [signed-by=/usr/share/keyrings/hackme-archive-keyring.gpg] https://dl.hackme.tech/apt stable main' \
   | sudo tee /etc/apt/sources.list.d/hackme.list
 sudo apt update &amp;&amp; sudo apt install hackme-node
 # then enable public pool mining → #pool-token</code></pre>
@@ -850,7 +953,7 @@ sudo apt update &amp;&amp; sudo apt install hackme-node
           Without this file the node starts, but mining shows <code>coordinator_token_required</code>.
           This file is the <strong>public shared join token</strong> for the open pool (anyone may mine with it).
           It is <strong>not</strong> an admin/operator secret — admin APIs reject it. Same value:
-          <a href="https://hackme.tech/dist/pool.miner.token"><code>/dist/pool.miner.token</code></a>.
+          <a href="https://dl.hackme.tech/dist/pool.miner.token"><code>/dist/pool.miner.token</code></a>.
         </p>
       </div>
 
@@ -869,7 +972,7 @@ sudo apt update &amp;&amp; sudo apt install hackme-node
 
       <pre class="code-block" style="margin-top:1rem;font-size:0.84rem"><code>mkdir -p ~/.config/hackme
 curl -fsSL -o ~/.config/hackme/pool.miner.token \
-  https://hackme.tech/dist/pool.miner.token
+  https://dl.hackme.tech/dist/pool.miner.token
 chmod 600 ~/.config/hackme/pool.miner.token
 
 # restart
@@ -1083,7 +1186,7 @@ chmod +x hackme-fuzzing-0.1.0-rc20-linux-amd64 hackme-fuzzing-build-0.1.0-rc20-l
     <section class="dl-section">
       <div class="panel-head">
         <h2>Verify before you run</h2>
-        <p class="subtle">Same bytes on GitHub Releases and CDN. Never trust Telegram DMs.</p>
+        <p class="subtle">Same bytes on dl.hackme.tech and GitHub Releases. Never trust Telegram DMs. <a id="download-sha-gh" href="#">GitHub SHA256SUMS</a></p>
       </div>
       <div class="dl-verify-grid">
         <a id="download-sha" href="#"><h4>SHA256SUMS</h4><p>Windows + Linux + packages</p></a>
@@ -1114,8 +1217,8 @@ chmod +x hackme-fuzzing-0.1.0-rc20-linux-amd64 hackme-fuzzing-build-0.1.0-rc20-l
 
   <script src="./assets/site-shell.js?v=20261123ffw"></script>
   <script src="./assets/disclosure-ticker.js?v=20261123ffw"></script>
-  <script src="./assets/app.js?v=20261117rc20"></script>
-  <script src="./assets/downloads-role-tabs.js?v=20261220dl3"></script>
-  <script src="./assets/downloads-page.js?v=20261220dl4"></script>
+  <script src="./assets/app.js?v=20261220dl8"></script>
+  <script src="./assets/downloads-role-tabs.js?v=20261220dl5"></script>
+  <script src="./assets/downloads-page.js?v=20261220dl8"></script>
 </body>
 </html>
