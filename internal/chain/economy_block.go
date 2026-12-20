@@ -113,7 +113,7 @@ func blockTxApplyRank(bt BlockTx) int {
 	switch bt.Kind {
 	case BlockTxFuzzEscrowOpen, escrowOpenV2Kind, BlockTxOrderCreate, BlockTxHmsMarketPay, BlockTxFuzzEscrowReopen:
 		return 0
-	case BlockTxFuzzEscrowClose:
+	case BlockTxFuzzEscrowClose, escrowCloseV2Kind:
 		return 2
 	case BlockTxFuzzSettle:
 		if fuzzSettleKindCloses(bt.Body) {

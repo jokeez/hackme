@@ -124,6 +124,11 @@ if [[ -d /tmp/payload ]]; then
   if [[ -f /tmp/payload/update_hackme_os_binaries.sh ]]; then
     install -m 0755 /tmp/payload/update_hackme_os_binaries.sh /opt/hackme/update_hackme_os_binaries.sh
   fi
+  # Published rc20's installed updater does not verify signatures and stops
+  # foreign miners. The first hop off rc20 must be this script, not that updater.
+  if [[ -f /tmp/payload/hop_hackme_from_rc20.sh ]]; then
+    install -m 0755 /tmp/payload/hop_hackme_from_rc20.sh /opt/hackme/hop_hackme_from_rc20.sh
+  fi
   if [[ -f /tmp/payload/hackme_update_ed25519.pub.pem ]]; then
     install -m 0644 /tmp/payload/hackme_update_ed25519.pub.pem /opt/hackme/hackme_update_ed25519.pub.pem
   fi
@@ -134,6 +139,10 @@ if [[ ! -s /opt/hackme/update_hackme_miner.sh || ! -s /opt/hackme/hackme_update_
 fi
 if [[ ! -x /opt/hackme/hackme-update-verify ]]; then
   echo "[chroot] FAIL: ISO payload must ship hackme-update-verify" >&2
+  exit 1
+fi
+if [[ ! -x /opt/hackme/hop_hackme_from_rc20.sh ]]; then
+  echo "[chroot] FAIL: ISO payload must ship hop_hackme_from_rc20.sh" >&2
   exit 1
 fi
 if [[ -d /tmp/iso-scripts ]]; then

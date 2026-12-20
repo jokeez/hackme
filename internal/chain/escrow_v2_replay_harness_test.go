@@ -6,7 +6,8 @@ package chain
 // height-keyed selection omitted from that committed set releases reservations.
 // A custom selection key with no committed height still retains the hold:
 // recoverEscrowLocalV2 must not treat a missing receipt as omission.
-// Settle/close v2 kinds do not exist; those stay on the legacy path.
+// Close and settle v2 kernels exist and stay unregistered until their own
+// activation height. Live close and settle remain on the legacy path.
 //
 // It stitches hub/witness stores, the registered dispatcher, signed competing
 // transfers, pending selection without a receipt, and projection/dispatch crash

@@ -448,6 +448,16 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 			return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
 		}
 		return s.applyFuzzEscrowOpenV2Committed(ctx, tx, blockIndex, blockTime, bt)
+	case escrowSettleV2Kind:
+		if !EscrowCloseV2ActiveForIndex(blockIndex) {
+			return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
+		}
+		return s.applyFuzzEscrowSettleV2Committed(ctx, tx, blockIndex, blockTime, bt)
+	case escrowCloseV2Kind:
+		if !EscrowCloseV2ActiveForIndex(blockIndex) {
+			return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
+		}
+		return s.applyFuzzEscrowCloseV2Committed(ctx, tx, blockIndex, blockTime, bt)
 	default:
 		return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
 	}

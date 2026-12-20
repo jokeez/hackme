@@ -300,6 +300,9 @@ func migrate(db *sql.DB) error {
 	if err := migrateFuzzEscrowOpenReceipts(db); err != nil {
 		return err
 	}
+	if err := migrateFuzzEscrowCloseReceipts(db); err != nil {
+		return err
+	}
 	if err := migrateEscrowPendingOwners(db); err != nil {
 		return err
 	}
