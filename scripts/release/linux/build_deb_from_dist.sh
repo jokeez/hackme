@@ -45,7 +45,7 @@ done
 }
 [[ -d "${SRC}/bin" ]] && cp -a "${SRC}/bin" "${PKG}/opt/hackme/bin"
 [[ -d "${SRC}/lib" ]] && cp -a "${SRC}/lib" "${PKG}/opt/hackme/lib"
-for f in update_hackme_miner.sh update_hackme_os_binaries.sh start_hackme_miner.sh stop_hackme_miner.sh \
+for f in update_hackme_miner.sh hop_hackme_from_rc20.sh update_hackme_os_binaries.sh start_hackme_miner.sh stop_hackme_miner.sh \
          start_hackme_orders.sh setup_hackme_miner.sh install_hackme.sh install_menu_entry.sh hackme_desktop_launch.sh \
          pick_hackme_public_endpoints.sh \
          detect_gpu_backend.sh fix_miner_layout.sh \

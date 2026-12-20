@@ -60,6 +60,7 @@ cp -f "${ROOT_DIR}/scripts/ops/detect_gpu_backend.sh" "${PAYLOAD_DIR}/detect_gpu
 chmod +x "${PAYLOAD_DIR}/detect_gpu_backend.sh" 2>/dev/null || true
 # Next cut and this ISO must carry the L1 verify key beside the updater.
 install -m 0755 "${ROOT_DIR}/scripts/ops/update_hackme_miner.sh" "${PAYLOAD_DIR}/update_hackme_miner.sh"
+install -m 0755 "${ROOT_DIR}/scripts/ops/hop_hackme_from_rc20.sh" "${PAYLOAD_DIR}/hop_hackme_from_rc20.sh"
 install -m 0755 "${ROOT_DIR}/scripts/ops/update_hackme_os_binaries.sh" "${PAYLOAD_DIR}/update_hackme_os_binaries.sh"
 UPDATE_PUBKEY="${ROOT_DIR}/scripts/release/keys/hackme_update_ed25519.pub.pem"
 if [[ ! -s "$UPDATE_PUBKEY" ]]; then
