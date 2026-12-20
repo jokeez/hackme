@@ -135,11 +135,27 @@ verify_latest_ed25519_sig() {
     log "ed25519 sig verify off (HACKME_UPDATE_SIG_MODE=off)"
     return 0
   fi
-  if ! command -v openssl >/dev/null 2>&1; then
+  # rc20 self-update replaces this script and copies linux/lib, but it does not
+  # install hackme-update-verify. The new binary can still verify the feed.
+  local helper="" node="" script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for cand in \
+    "${INSTALL_DIR}/hackme-update-verify" \
+    "${script_dir}/hackme-update-verify"
+  do
+    if [[ -x "$cand" ]]; then helper="$cand"; break; fi
+  done
+  for cand in \
+    "${INSTALL_DIR}/hackme" \
+    "${script_dir}/hackme"
+  do
+    if [[ -x "$cand" ]]; then node="$cand"; break; fi
+  done
+  if [[ -z "$helper" && -z "$node" ]] && ! command -v openssl >/dev/null 2>&1; then
     if [[ "$SIG_MODE" == "require" ]]; then
-      die "openssl required to verify ed25519 latest.json.sig"
+      die "hackme-update-verify, hackme, or openssl required to verify ed25519 latest.json.sig"
     fi
-    log "WARN: openssl missing — cannot verify ed25519 latest.json.sig"
+    log "WARN: no signature verifier — cannot verify ed25519 latest.json.sig"
     return 0
   fi
   if ! pub="$(resolve_update_pubkey)"; then
@@ -166,7 +182,15 @@ verify_latest_ed25519_sig() {
     log "WARN: latest.json.sig missing — L1 feed unsigned (sha256 still enforced)"
     return 0
   fi
-  if openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$json" -sigfile "$sig" >/dev/null 2>&1; then
+  local verified=0
+  if [[ -n "$helper" ]] && "$helper" -pubkey "$pub" -in "$json" -sig "$sig" >/dev/null 2>&1; then
+    verified=1
+  elif [[ -n "$node" ]] && "$node" -verify-update-sig -pubkey "$pub" -in "$json" -sig "$sig" >/dev/null 2>&1; then
+    verified=1
+  elif command -v openssl >/dev/null 2>&1 && openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$json" -sigfile "$sig" >/dev/null 2>&1; then
+    verified=1
+  fi
+  if [[ "$verified" == "1" ]]; then
     log "ed25519 latest.json.sig ok"
     return 0
   fi

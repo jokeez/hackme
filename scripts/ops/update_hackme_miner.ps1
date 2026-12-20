@@ -301,7 +301,16 @@ try {
     if (Test-Path $src) { Copy-Item $src $prev -Force }
   }
 
-  Get-Process -Name "hackme","workerpoh","workerfuzz" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  # Stop only processes whose executable lives in this install. A side-by-side
+  # update must not kill the miner already listening on this machine.
+  $installRoot = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
+  Get-Process -Name "hackme","workerpoh","workerpoh-opencl","workerfuzz" -ErrorAction SilentlyContinue | ForEach-Object {
+    $path = $null
+    try { $path = $_.Path } catch { $path = $null }
+    if ($path -and ([IO.Path]::GetFullPath($path)).StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) {
+      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+    }
+  }
 
   foreach ($name in @(
     "hackme.exe", "workerpoh.exe", "workerfuzz.exe", "minersign.exe", "fleetplan.exe", "workerpoh-opencl.exe",

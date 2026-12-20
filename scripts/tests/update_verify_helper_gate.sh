@@ -26,6 +26,8 @@ go test ./cmd/hackme-update-verify
 go test . -count=1 -run 'TestCarryUpdateTrust|TestVerifyUpdateSigFiles'
 grep -q 'verify-update-sig' "$PS1" || fail "Windows updater cannot verify with hackme.exe"
 grep -q 'carryUpdateTrust' "$ROOT/main.go" || fail "node start does not carry the update key"
+grep -q 'verify-update-sig' "$ROOT/scripts/ops/update_hackme_miner.sh" || fail "Linux updater cannot verify with hackme when openssl is absent"
+grep -q 'StartsWith($installRoot' "$PS1" || fail "Windows updater still stops every hackme process on the machine"
 go build -o "$TMP/hackme-update-verify" ./cmd/hackme-update-verify
 
 # Published feed, if reachable, must verify with the committed public key.

@@ -165,6 +165,40 @@ a concrete activation height is set, and a committed height-keyed omission
 releases reservations. A recovery scan still retains a selection that has no
 committed omission proof. This is not a claim that escrow v2 is complete.
 
+**Where the `39a71f41` candidate hop stands (2026-12-20 night).** An unpublished
+bundle was built in `/tmp/hackme-010-src` from `39a71f41` and copied to
+`/tmp/hackme-010-candidate-39a71f41`. Setup
+`0a1837a3f7a36d34eba7ff3cb2073b782b0d668c1822c133a5edd6d7cd6c8e64`
+(15584283 bytes), linux tar
+`d20a7ef3bad531e0bece453af96aa9292b42993f1964f54d46f6757fc0f66f21`,
+and windows zip
+`48d68f8e726f76fa30e9b83557c6f435e1aa309c8afe931f7e166d91658f7fff`
+match `SHA256SUMS.txt` and the signed `latest.json`. The payload carries
+`hackme-update-verify` and the update key. Setup remains unsigned. This ISO
+was not rebuilt in that pass. `dist/latest.json` and the published rc20
+hashes stayed unchanged. `dl.hackme.tech` and `origin.hackme.tech` still
+serve `0.1.0-rc20`. Apex and `www` curl still stall with 0 bytes.
+
+A published rc20 Linux install hopped to that tarball, kept `data/`, verified
+the next feed in `require` mode, refused a missing key, rolled back to rc20,
+and hopped forward again. The live Linux miner on `127.0.0.1:8080` stayed
+HTTP 200. The rc20 Linux updater does not install `hackme-update-verify`;
+that hop verified with openssl.
+
+On the Windows lab, a side tree from the published rc20 zip hopped to the
+fresh zip. The rc20 updater copied only binaries. The new `hackme.exe`
+`--version` wrote the key and replaced the updater. `require` then verified
+through `hackme.exe` because the lab has no openssl and the rc20 updater did
+not copy the helper. The same rc20 updater stops every `hackme` process on
+the machine, so that side hop stopped the live lab miner. The miner was
+started again on `127.0.0.1:8080` and returned HTTP 200, and the OpenCL
+worker was started again. A later source fix stops only processes whose
+executable lives in the install directory. Silent Setup into
+`C:\Users\Public\hackme-setup-39a` installed `0.1.0` with the key and helper,
+then uninstall removed `hackme.exe`. The live miner stayed HTTP 200. This is
+not a clean-machine install, update, rollback, and uninstall rehearsal. No
+clean Windows VM is present. Do not tag `0.1.0`.
+
 **Remaining, in this order:**
 
 1. Cut and publish a release built by the fixed bundle script, so the artifact carries
