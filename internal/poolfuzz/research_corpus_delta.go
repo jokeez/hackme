@@ -18,6 +18,10 @@ const (
 	ResearchNamespacePrefix = "research:"
 	maxResearchDeltaSeeds   = 256
 	maxResearchDeltaCrashes = 16
+	// MaxCorpusDeltaBodyBytes is the coordinator JSON limit for corpus_delta.
+	// A larger body is rejected before the lease is checked, and the worker must
+	// trim the upload instead of releasing a finished Hunt shard.
+	MaxCorpusDeltaBodyBytes = 2 << 20
 	maxResearchSeedBytes    = 65536
 )
 

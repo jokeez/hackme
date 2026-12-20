@@ -62,7 +62,7 @@ func TestCollectEngineDeltaCorpusEdgesUploadedOnce(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "seeds_accepted": 3, "findings": 0})
 	}))
 	t.Cleanup(srv.Close)
-	acc, findings, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:fixture",
+	acc, findings, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:fixture",
 		seeds, nil, "libfuzzer", "t")
 	if err != nil || acc != 3 || findings != 0 {
 		t.Fatalf("upload acc=%d findings=%d err=%v", acc, findings, err)

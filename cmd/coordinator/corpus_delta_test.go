@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,6 +175,56 @@ func TestCorpusDeltaRejectsPackNamespaceInject(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code == http.StatusOK {
 		t.Fatal("pack namespace inject must fail")
+	}
+}
+
+func TestCorpusDeltaOversizedBodyRejectedAsTooLarge(t *testing.T) {
+	mux, _, _, _ := corpusDeltaMux(t)
+	body := append([]byte(`{"worker_id":"w1","pad":"`), bytes.Repeat([]byte("a"), poolfuzz.MaxCorpusDeltaBodyBytes)...)
+	body = append(body, '"', '}')
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_delta", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "worker-tok")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized corpus_delta want 413, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "corpus_delta_too_large") {
+		t.Fatalf("body=%s", rec.Body.String())
+	}
+}
+
+func TestCorpusDeltaDecodeClassOmitsRequestLiteral(t *testing.T) {
+	err := json.Unmarshal([]byte(`{"n":18446744073709551616}`), &struct {
+		N uint64 `json:"n"`
+	}{})
+	if err == nil {
+		t.Fatal("expected type error")
+	}
+	if strings.Contains(err.Error(), "18446744073709551616") && corpusDeltaDecodeClass(err) != "type" {
+		t.Fatalf("class=%s err=%v", corpusDeltaDecodeClass(err), err)
+	}
+	if corpusDeltaDecodeClass(err) != "type" {
+		t.Fatalf("class=%s", corpusDeltaDecodeClass(err))
+	}
+	if strings.Contains(corpusDeltaDecodeClass(err), "18446744073709551616") {
+		t.Fatal("decode class echoed the request literal")
+	}
+}
+
+func TestCorpusDeltaTruncatedJSONStaysBadRequest(t *testing.T) {
+	mux, _, _, _ := corpusDeltaMux(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_delta", bytes.NewReader([]byte(`{"worker_id":"w1"`)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "worker-tok")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("truncated corpus_delta want 400, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "invalid json") {
+		t.Fatalf("body=%s", rec.Body.String())
 	}
 }
 
