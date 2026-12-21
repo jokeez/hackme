@@ -421,3 +421,16 @@ Prepaid stayed 46 / `215212828601`. Open Hunts were 47/4000, 347/4000, and
 436/4000. This source is still uncommitted and not deployed. Live
 close/settle stays v1. Do not tag `0.1.0`.
 
+**Where the Hunt honesty deploy stands (2026-12-21 evening).**
+Hub, coordinator, and follower are `0.1.0-rc20` / `fe1775cd8a18`, schema 30,
+tip 653351, with the close/settle height unset on both node processes. Open-v2
+height stays set. Prepaid stayed 46 / `215212828601`. Close-v2 and settle-v2
+receipts stayed 0. The three tenant Hunt escrows stayed open. Coordinator
+runs were 47/4000, 348/4000, and 436/4000; the stall tracker recorded the
+current coordinator edge peak and did not complete those campaigns. A live
+mpack Hunt report now carries the run-honesty card: CLEAN means no crash in
+this budget, isolate and execs stay `not recorded`, sanitizer is
+`asan+ubsan+lsan`, and leftover budget is recorded. `latest.json` stayed
+`0.1.0-rc20` commit `01bd3271`. Nightly backup still uses `VACUUM INTO` with
+`MIN_FREE_MB=4000`. Live close/settle stays v1. Do not tag `0.1.0`.
+
