@@ -105,10 +105,28 @@ fi
 [[ "$verified" == "1" ]] || die "ed25519 latest.json.sig verify failed"
 log "ed25519 latest.json.sig ok"
 
-command -v jq >/dev/null || die "jq required"
-file="$(jq -r '.platforms[] | select(.id=="linux") | .file' "$LATEST")"
-sha="$(jq -r '.platforms[] | select(.id=="linux") | .sha256' "$LATEST")"
-url="$(jq -r '.platforms[] | select(.id=="linux") | .url' "$LATEST")"
+if ! command -v jq >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+  die "jq or python3 required"
+fi
+linux_field() {
+  local field="$1"
+  if command -v jq >/dev/null 2>&1; then
+    jq -r --arg field "$field" '.platforms[] | select(.id=="linux") | .[$field] // empty' "$LATEST"
+    return
+  fi
+  python3 - "$LATEST" "$field" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+for plat in doc.get("platforms") or []:
+    if plat.get("id") == "linux":
+        val = plat.get(sys.argv[2])
+        print("" if val is None else val)
+        break
+PY
+}
+file="$(linux_field file)"
+sha="$(linux_field sha256)"
+url="$(linux_field url)"
 [[ "$file" =~ ^[A-Za-z0-9._+-]+$ && "$file" != .* ]] || die "bad file name"
 ARCHIVE="${TMP}/${file}"
 if [[ "$url" == file://* && "${HACKME_LATEST_URL:-}" == file://* ]]; then

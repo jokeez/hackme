@@ -153,7 +153,7 @@ esac
 # Keep root SHA256SUMS*.txt aligned with the published channel only.
 case "$DIST_DIR" in
   "${ROOT}/dist"|"${ROOT}/dist"/*)
-    bash "${ROOT}/scripts/release/sync_dist_cdn_sums.sh" >/dev/null || \
+    VERSION="$VERSION" DIST_DIR="$DIST_DIR" bash "${ROOT}/scripts/release/sync_dist_cdn_sums.sh" >/dev/null || \
       echo "[latest] WARN: sync_dist_cdn_sums.sh failed" >&2
     ;;
 esac

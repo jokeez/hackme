@@ -14,6 +14,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
+mkdir -p "${ROOT_DIR}/bin"
 
 # Dirty-tree / origin/main gate (rc19 shipped vcs.modified binaries). Throwaway: ALLOW_DIRTY_RELEASE=1.
 bash "${ROOT_DIR}/scripts/release/assert_clean_release_tree.sh"
