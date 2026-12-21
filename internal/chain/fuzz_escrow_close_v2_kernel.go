@@ -153,7 +153,13 @@ func (s *Service) applyEscrowTerminalV2(
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO fuzz_escrow_settle_receipts(operation_id,event_id,campaign_id,body_hash,outcome,block_index,block_time) VALUES(?,?,?,?,?,?,?)`, operationID, eventID, campaignID, out.BodyHash, out.Outcome, height, blockTime)
 		} else {
-			_, err = tx.ExecContext(ctx, `INSERT INTO fuzz_escrow_close_receipts(operation_id,campaign_id,body_hash,outcome,block_index,block_time) VALUES(?,?,?,?,?,?)`, operationID, campaignID, out.BodyHash, out.Outcome, height, blockTime)
+			refundUnits := uint64(0)
+			payer := ""
+			if body, decErr := escrowclosev2.DecodeCanonical(raw); decErr == nil {
+				refundUnits = body.RefundUnits
+				payer = body.PayerAddress
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO fuzz_escrow_close_receipts(operation_id,campaign_id,body_hash,outcome,block_index,block_time,refund_units,payer_address) VALUES(?,?,?,?,?,?,?,?)`, operationID, campaignID, out.BodyHash, out.Outcome, height, blockTime, refundUnits, payer)
 		}
 		if err != nil {
 			return out, err
@@ -202,11 +208,11 @@ func (s *Service) bookFuzzEscrowSettleV2(ctx context.Context, tx *sql.Tx, blockT
 	if code, err := s.requireAcceptedEscrowOpenV2(ctx, tx, body.CampaignID); code != "" || err != nil {
 		return code, err
 	}
-	var acceptedEvent int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_escrow_settle_receipts WHERE event_id=? AND outcome='accepted'`, body.EventID).Scan(&acceptedEvent); err != nil {
+	paid, err := s.settleEventAlreadyPaidTx(ctx, tx, body.EventID)
+	if err != nil {
 		return "", err
 	}
-	if acceptedEvent > 0 {
+	if paid {
 		return "event_conflict", nil
 	}
 	row, code, err := s.loadEscrowV2Ledger(ctx, tx, body.CampaignID)
@@ -237,6 +243,9 @@ func (s *Service) bookFuzzEscrowSettleV2(ctx context.Context, tx *sql.Tx, blockT
 		_, err = tx.ExecContext(ctx, `UPDATE fuzz_campaign_escrow SET crash_bonus_paid_units=? WHERE campaign_id=?`, pay, body.CampaignID)
 	}
 	if err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO fuzz_settle_applied(event_id,campaign_id,kind,applied_at) VALUES(?,?,?,?)`, body.EventID, body.CampaignID, body.SettleKind, blockTime); err != nil {
 		return "", err
 	}
 	return "accepted", nil

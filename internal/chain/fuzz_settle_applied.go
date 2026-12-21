@@ -72,5 +72,10 @@ func (s *Service) HasFuzzSettleApplied(ctx context.Context, eventID string) (boo
 	}
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM fuzz_settle_applied WHERE event_id=?`, eventID).Scan(&n)
+	if err != nil || n > 0 {
+		return n > 0, err
+	}
+	// A v2 settle records the pay on its receipt, not on fuzz_settle_applied.
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM fuzz_escrow_settle_receipts WHERE event_id=? AND outcome='accepted'`, eventID).Scan(&n)
 	return n > 0, err
 }

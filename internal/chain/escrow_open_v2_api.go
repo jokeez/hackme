@@ -367,17 +367,19 @@ func (s *Service) FuzzEscrowCloseQueued(ctx context.Context, campaignID string) 
 	if campaignID == "" {
 		return false, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT body_json FROM economy_pool WHERE kind=? AND status='pending'`, BlockTxFuzzEscrowClose)
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, body_json FROM economy_pool WHERE kind IN (?, ?) AND status='pending'`, BlockTxFuzzEscrowClose, escrowCloseV2Kind)
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var kind, raw string
+		if err := rows.Scan(&kind, &raw); err != nil {
 			return false, err
 		}
-		var body FuzzEscrowCloseBody
+		var body struct {
+			CampaignID string `json:"campaign_id"`
+		}
 		if json.Unmarshal([]byte(raw), &body) != nil {
 			continue
 		}

@@ -87,6 +87,20 @@ func identifier(s string, max int) bool {
 	return true
 }
 
+// eventIdentifier accepts the live settle key `outbox:<campaign>:<id>`.
+// Operation and campaign ids stay on the stricter identifier charset.
+func eventIdentifier(s string, max int) bool {
+	if len(s) == 0 || len(s) > max {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == ':') {
+			return false
+		}
+	}
+	return true
+}
+
 func address(s string) bool {
 	if !strings.HasPrefix(s, "HMC-") {
 		return false
@@ -107,7 +121,7 @@ func address(s string) bool {
 // settle kinds; those refunds use fuzz_escrow_close_v2.
 func (b Body) ValidateTerms() error {
 	bad := func() error { return errors.New("escrowsettlev2: invalid terms") }
-	if !identifier(b.OperationID, 128) || !identifier(b.EventID, 128) || !identifier(b.CampaignID, 256) || !address(b.MinerAddress) {
+	if !identifier(b.OperationID, 128) || !eventIdentifier(b.EventID, 192) || !identifier(b.CampaignID, 256) || !address(b.MinerAddress) {
 		return bad()
 	}
 	if b.PayUnits == 0 || b.PayUnits > math.MaxInt64 || b.FeeUnits > math.MaxInt64 {

@@ -57,6 +57,15 @@ func (s *Service) QueueFuzzSettleForBlock(ctx context.Context, eventID, kind, ca
 		out.Applied = true
 		return out, nil
 	}
+	if s.escrowCloseV2ProducerActive(ctx) {
+		queued, handled, err := s.queueEscrowTerminalV2(ctx, body)
+		if err != nil {
+			return out, err
+		}
+		if handled {
+			return queued, nil
+		}
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return out, err
@@ -138,11 +147,11 @@ func (s *Service) applyFuzzSettleV1(ctx context.Context, tx *sql.Tx, blockIndex 
 	}
 	body = normalized
 	body.PayUnits, body.FloorBPS = payUnits, floorBPS
-	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM fuzz_settle_applied WHERE event_id=?`, body.EventID).Scan(&n); err != nil {
+	paid, err := s.settleEventAlreadyPaidTx(ctx, tx, body.EventID)
+	if err != nil {
 		return false, "", err
 	}
-	if n > 0 {
+	if paid {
 		return false, "idempotent_replay", nil
 	}
 	var payErr error

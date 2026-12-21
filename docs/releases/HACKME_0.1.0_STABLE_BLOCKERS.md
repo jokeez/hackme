@@ -321,3 +321,26 @@ It is not an origin outage, and it is not a reason to grey-cloud apex or
 `www`. Do not claim the site fully available from this workstation. Do not
 tag `0.1.0`.
 
+**Where the gated close/settle producer stands (2026-12-21).** Source now
+queues `fuzz_escrow_close_v2` and `fuzz_escrow_settle_v2` only when the next
+block is at or above `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` and the
+campaign has an accepted open-v2 receipt. With that height unset, cancel and
+settle still queue the v1 kinds. Tenant prepaid is restored by a local
+projection after a close-v2 receipt, not by the close kernel. v1 and v2
+settle share one paid-event gate. An `amount_mismatch` reject is requoted
+and queued again. At or above a future close/settle height, v1 close and
+settle are refused for a campaign that has an open-v2 receipt; below that
+height those v1 bodies still replay. The live hub and follower are still
+`0.1.0-rc20` commit `ca4c0a1f8315`, tip 653169, three open tenant Hunt
+escrows, prepaid sum `215212828601`, and neither process sets the
+close/settle height. This producer is not deployed, the kinds stay
+unregistered, and this is not a claim that escrow v2 is complete. Reopen is
+still `fuzz_escrow_reopen_v1`. Do not set the activation height on the live
+hub. Do not tag `0.1.0`.
+
+The origin nightly SQLite backup `hackme-db-backup.service` failed on
+2026-12-20 with result `timeout` after the chain snapshot started. That
+backup gap is still open. Apex and `exchange.hackme.tech` HTML still stall
+from this workstation. Origin fetched the full apex homepage. The Windows
+lab at `192.168.1.118` and `192.168.1.159` did not answer.
+

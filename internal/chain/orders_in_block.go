@@ -424,6 +424,9 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 		if err := json.Unmarshal(bt.Body, &body); err != nil {
 			return false, "malformed_body", nil
 		}
+		if reject, err := s.rejectLegacyEscrowTerminalV1(ctx, tx, blockIndex, body.CampaignID); reject != "" || err != nil {
+			return false, reject, err
+		}
 		return s.applyFuzzSettleV1(ctx, tx, blockIndex, body)
 	case BlockTxFuzzEscrowOpen:
 		var body FuzzEscrowOpenBody
@@ -435,6 +438,11 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 		var body FuzzEscrowCloseBody
 		if err := json.Unmarshal(bt.Body, &body); err != nil {
 			return false, "malformed_body", nil
+		}
+		if !body.UndoUnstartedFee {
+			if reject, err := s.rejectLegacyEscrowTerminalV1(ctx, tx, blockIndex, body.CampaignID); reject != "" || err != nil {
+				return false, reject, err
+			}
 		}
 		return s.applyFuzzEscrowCloseV1(ctx, tx, body)
 	case BlockTxFuzzEscrowReopen:

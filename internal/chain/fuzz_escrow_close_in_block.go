@@ -40,6 +40,17 @@ func (s *Service) queueFuzzEscrowCloseTx(ctx context.Context, tx *sql.Tx, campai
 		return err
 	}
 	body.UndoUnstartedFee = undoUnstarted
+	// Undo still reverses the v1 fee path. A v2 campaign with an accepted open
+	// receipt cannot take this undo, and a missing receipt stays on v1.
+	if !undoUnstarted && s.escrowCloseV2ProducerActive(ctx) {
+		v2, ok, err := s.fuzzEscrowCloseV2BodyTx(ctx, tx, campaignID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			return insertEscrowCloseV2Tx(ctx, tx, v2)
+		}
+	}
 	return insertEconomyPoolTx(ctx, tx, BlockTxFuzzEscrowClose, body, body.DebitAddress)
 }
 

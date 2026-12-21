@@ -1,6 +1,6 @@
 # Escrow close/settle v2 — not activated
 
-Status: **kernels landed, kinds unregistered**. `fuzz_escrow_open_v2` is live from height 645000. Close and settle still use `fuzz_escrow_close_v1` and `fuzz_settle_v1`. `fuzz_escrow_close_v2` and `fuzz_escrow_settle_v2` stay `unknown_kind` until `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` is set on hub and witness. This document does not activate those kinds, does not change historical replay, and does not claim escrow v2 is complete.
+Status: **kernels landed, gated producer landed, kinds unregistered**. `fuzz_escrow_open_v2` is live from height 645000. Close and settle still use `fuzz_escrow_close_v1` and `fuzz_settle_v1`. `fuzz_escrow_close_v2` and `fuzz_escrow_settle_v2` stay `unknown_kind` until `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` is set on hub and witness. While that height is unset, the producer keeps queueing the v1 kinds. This document does not activate those kinds, does not change historical replay, and does not claim escrow v2 is complete.
 
 ## Why a separate kind
 
@@ -12,13 +12,24 @@ Long and short addresses stay distinct on-chain accounts. A close that names the
 
 A campaign without an accepted `fuzz_escrow_open_v2` receipt is `not_v2_escrow`. Legacy rows stay on the v1 path.
 
+## Producer gate
+
+The source producer emits close and settle v2 only when the next block is at or above `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` and the campaign has an accepted `fuzz_escrow_open_v2` receipt. Legacy campaigns stay on v1. Undo of an unstarted create stays on `fuzz_escrow_close_v1`, because that path still reverses the fee. The live hub process does not set the close/settle height.
+
+A settle v2 body may carry the live event key `outbox:<campaign>:<id>`, including a 120-character campaign id. The close body names the stored debit and payer exactly. A long debit is not rewritten to the legacy 16-hex account. The producer holds a v2 close while any settle for that campaign is still pending, then refreshes the refund from the ledger before the close ships. Settles selected in the same block are requoted in selection order, so a later body names the remainder after the earlier quote. An `amount_mismatch` reject is not the end of that payout: the next queue rebuilds the quote and inserts the settle again.
+
+The close kernel credits only the stored debit account. After an accepted close receipt, a separate local projection restores `orders_prepaid` only when this node already recorded that tenant claim as debited on the matching open. The projection credits the stored prepaid key. It does not merge a long on-chain account into a short account, and it does not invent a prepaid balance on a node that never held the claim.
+
+v1 settle and v2 settle share one paid-event gate. A pay recorded by either path stops the other path from paying the same `event_id` again. At or above the close/settle activation height, a v1 close or v1 settle for a campaign with an accepted open-v2 receipt is `v2_escrow`. Below that height, and while the height is unset, historical v1 closes of those campaigns still replay. Undo of an unstarted create stays on `fuzz_escrow_close_v1`. Reopen stays `fuzz_escrow_reopen_v1`.
+
 ## Still required before any activation
 
-- Hub and witness run the same rules, and the producer emits these kinds only after that rehearsal.
+- Hub and witness run the same rules, including a binary that contains this producer, and the live hub stays on the current rc20 binary until that rehearsal.
 - Live campaigns opened by v2 still close and settle on the legacy path until that cutover.
 - Same-block open, settle, and close, plus omission of a selected close, stay covered by the replay harness.
 - Deterministic rejection rolls back account and escrow effects before the receipt.
 - Duplicate close or settle does not pay twice.
+- Reopen after a premature close is still `fuzz_escrow_reopen_v1` and still normalizes the prepaid payer.
 
 ## Out of scope for this boundary
 

@@ -230,6 +230,10 @@ func (s *Service) economyTier(ctx context.Context) ([]BlockTx, error) {
 	if err != nil {
 		return nil, err
 	}
+	econ, err = s.refreshEscrowCloseV2ProducerTier(ctx, econ)
+	if err != nil {
+		return nil, err
+	}
 	kept, err := s.filterOversizedEconomyTxs(ctx, orderBlockTxs(econ))
 	if err != nil {
 		return nil, err
