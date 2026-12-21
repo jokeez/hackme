@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -290,7 +291,33 @@ func Run(ctx context.Context, cfg Config, st *Stats) error {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 	}
-	base := strings.TrimRight(cfg.CoordURL, "/")
+	base := netutil.ResolveClaimCoordinatorURL(cfg.CoordURL)
+	if base != strings.TrimRight(strings.TrimSpace(cfg.CoordURL), "/") {
+		fmt.Fprintf(os.Stderr, "%s: coordinator %s claim path did not finish; using %s\n", cfg.LogPrefix, strings.TrimRight(strings.TrimSpace(cfg.CoordURL), "/"), base)
+	}
+	var baseMu sync.Mutex
+	claimBase := func() string {
+		baseMu.Lock()
+		defer baseMu.Unlock()
+		return base
+	}
+	noteClaimErr := func(err error) {
+		if err == nil {
+			return
+		}
+		cur := claimBase()
+		next := netutil.FallbackAfterClaimError(cur, err)
+		if next == cur {
+			return
+		}
+		baseMu.Lock()
+		base = next
+		baseMu.Unlock()
+		_ = os.Setenv("HACKME_POOL_COORDINATOR_URL", next)
+		_ = os.Setenv("HACKME_COORDINATOR_URL", next)
+		_ = os.Setenv("COORD_URL", next)
+		fmt.Fprintf(os.Stderr, "%s: coordinator claim failed on %s; using %s\n", cfg.LogPrefix, cur, next)
+	}
 	if base == "" || cfg.Token == "" || cfg.WorkerID == "" {
 		return errors.New("coord URL, token, and worker_id required")
 	}
@@ -332,7 +359,7 @@ func Run(ctx context.Context, cfg Config, st *Stats) error {
 					fmt.Fprintf(os.Stderr, "%s: recovered panic in fuzz cycle: %v\n", cfg.LogPrefix, r)
 				}
 			}()
-			runOne(ctx, cfg, base, st, &pbuf)
+			runOne(ctx, cfg, claimBase(), st, &pbuf, noteClaimErr)
 		}()
 		gap := cfg.MinClaimGap
 		if sched.GapScale > 0 && sched.GapScale < 1 && gap > 0 {
@@ -350,7 +377,7 @@ func Run(ctx context.Context, cfg Config, st *Stats) error {
 	}
 }
 
-func runOne(ctx context.Context, cfg Config, base string, st *Stats, pbuf *prefetchBuf) {
+func runOne(ctx context.Context, cfg Config, base string, st *Stats, pbuf *prefetchBuf, noteClaimErr func(error)) {
 	batchN := cfg.BatchClaim
 	if batchN <= 0 {
 		// Default 2 amortizes claim RTT for Dig; Hunt coverage still processes sequentially.
@@ -363,6 +390,9 @@ func runOne(ctx context.Context, cfg Config, base string, st *Stats, pbuf *prefe
 	if batchN > 1 {
 		items, err := ClaimBatch(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg), batchN)
 		if err != nil {
+			if noteClaimErr != nil {
+				noteClaimErr(err)
+			}
 			sleep := backoffForErr(err)
 			fmt.Fprintf(os.Stderr, "%s: claim_batch: %v (sleep %s)\n", cfg.LogPrefix, err, sleep)
 			select {
@@ -377,6 +407,9 @@ func runOne(ctx context.Context, cfg Config, base string, st *Stats, pbuf *prefe
 	} else {
 		cr, err := Claim(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg))
 		if err != nil {
+			if noteClaimErr != nil {
+				noteClaimErr(err)
+			}
 			sleep := backoffForErr(err)
 			fmt.Fprintf(os.Stderr, "%s: claim: %v (sleep %s)\n", cfg.LogPrefix, err, sleep)
 			select {

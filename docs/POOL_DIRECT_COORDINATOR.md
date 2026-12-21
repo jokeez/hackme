@@ -64,8 +64,15 @@ export HACKME_POOL_ORIGIN_DIAL=132.243.112.100   # dial origin IP, keep Host/SNI
 
 `HACKME_POOL_ORIGIN_DIAL` is honored only by `netutil.HTTPClientPoolOriginDial`
 (Orders poolsync + Hunt harness fetch). Shared `HTTPClientNoRedirect` is unchanged.
-TLS verification stays on (SNI = URL hostname). Do **not** use miner-only `:18083`
+TLS verification stays on (SNI = URL hostname). An empty env does **not** pin
+`hackme.tech` to the origin IP: origin `:443` currently presents a self-signed
+leaf, and stock clients reject it. Do **not** use miner-only `:18083`
 for settle outbox — nginx returns **403** on admin settle routes (see table above).
+
+Public coordinator `/health` can return 200 while `POST /api/fuzz/work/claim_batch`
+stalls on the Cloudflare path. Desktop install and worker start then use
+`https://pool-direct.hackme.tech:18443` when that claim POST does not finish.
+Bulk fleet stays on cleartext `:18083`.
 
 Dedicated Hunt fleets need coordinator env when GHS priority is on, e.g.
 `HACKME_FUZZ_CLAIM_GHS_EXEMPT_PREFIXES=bootstrap-fuzz-,bootstrap-dig-,worker-hunt-`

@@ -250,6 +250,7 @@ depends:
   - bash
   - curl
   - ca-certificates
+  - jq
 contents:
   - src: pkg/opt/hackme
     dst: /opt/hackme

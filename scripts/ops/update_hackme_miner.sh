@@ -55,10 +55,68 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
 }
 require_cmd curl
-require_cmd jq
 require_cmd tar
 require_cmd sha256sum
 require_cmd mktemp
+# Fresh deb/rpm/Arch installs ship curl, not jq. Prefer jq, then python3.
+if ! command -v jq >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+  die "missing command: jq or python3"
+fi
+
+json_get() {
+  local file="$1" query="$2"
+  if command -v jq >/dev/null 2>&1; then
+    jq -r "$query" "$file"
+    return
+  fi
+  python3 - "$file" "$query" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+query = sys.argv[2]
+if query == ".schema // empty":
+    print(doc.get("schema") or "")
+elif query == ".min_updater // 1":
+    print(doc.get("min_updater") if doc.get("min_updater") is not None else 1)
+elif query == ".version":
+    print(doc.get("version") or "")
+else:
+    raise SystemExit("unsupported latest.json query: " + query)
+PY
+}
+
+json_linux_platform() {
+  local file="$1"
+  if command -v jq >/dev/null 2>&1; then
+    jq -c '.platforms[] | select(.id=="linux")' "$file" | head -1
+    return
+  fi
+  python3 - "$file" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+for plat in doc.get("platforms") or []:
+    if plat.get("id") == "linux":
+        print(json.dumps(plat, separators=(",", ":")))
+        break
+PY
+}
+
+json_plat_field() {
+  local plat="$1" field="$2"
+  if command -v jq >/dev/null 2>&1; then
+    if [[ "$field" == "mirror_url" ]]; then
+      jq -r '.mirror_url // empty' <<<"$plat"
+    else
+      jq -r --arg field "$field" '.[$field] // empty' <<<"$plat"
+    fi
+    return
+  fi
+  python3 - "$plat" "$field" <<'PY'
+import json, sys
+plat = json.loads(sys.argv[1])
+val = plat.get(sys.argv[2])
+print("" if val is None else val)
+PY
+}
 
 # Resolve install dir
 if [[ -z "$INSTALL_DIR" ]]; then
@@ -302,13 +360,13 @@ done
 
 verify_latest_ed25519_sig "$LATEST_FILE" "$fetched_from"
 
-schema="$(jq -r '.schema // empty' "$LATEST_FILE")"
+schema="$(json_get "$LATEST_FILE" '.schema // empty')"
 [[ "$schema" == "hackme.release.latest.v1" ]] || die "unsupported latest.json schema: ${schema:-empty}"
-min_up="$(jq -r '.min_updater // 1' "$LATEST_FILE")"
+min_up="$(json_get "$LATEST_FILE" '.min_updater // 1')"
 if [[ "$min_up" =~ ^[0-9]+$ ]] && [[ "$UPDATER_VERSION" -lt "$min_up" ]]; then
   die "updater protocol too old (local=$UPDATER_VERSION need>=$min_up) — re-download update_hackme_miner.sh from the release"
 fi
-remote_ver="$(jq -r '.version' "$LATEST_FILE")"
+remote_ver="$(json_get "$LATEST_FILE" '.version')"
 [[ -n "$remote_ver" && "$remote_ver" != null ]] || die "latest.json missing version"
 
 local_ver=""
@@ -335,12 +393,12 @@ if [[ -n "$local_ver" && "$FORCE" != "1" ]]; then
   fi
 fi
 
-plat="$(jq -c '.platforms[] | select(.id=="linux")' "$LATEST_FILE" | head -1)"
+plat="$(json_linux_platform "$LATEST_FILE")"
 [[ -n "$plat" ]] || die "latest.json has no linux platform"
-file="$(jq -r '.file' <<<"$plat")"
-sha="$(jq -r '.sha256' <<<"$plat")"
-url="$(jq -r '.url' <<<"$plat")"
-mirror="$(jq -r '.mirror_url // empty' <<<"$plat")"
+file="$(json_plat_field "$plat" file)"
+sha="$(json_plat_field "$plat" sha256)"
+url="$(json_plat_field "$plat" url)"
+mirror="$(json_plat_field "$plat" mirror_url)"
 [[ -n "$file" && -n "$sha" && -n "$url" ]] || die "linux platform incomplete"
 # Published mirrors still name hackme.tech. If that body stalls, the same path
 # on the direct host is the signed feed this updater already trusts.

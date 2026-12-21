@@ -151,6 +151,22 @@ function Test-HackmeUrlDone([string]$Uri) {
     }
 }
 
+function Test-HackmeClaimDone([string]$Base) {
+    $uri = ($Base.TrimEnd('/') + "/api/fuzz/work/claim_batch")
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curl) {
+        $code = & $curl.Source @("-sS", "--connect-timeout", "5", "--max-time", "8", "-o", "NUL", "-w", "%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-d", "{\"worker_id\":\"path-probe\"}", $uri)
+        return ($LASTEXITCODE -eq 0 -and $code -match '^[0-9]{3}$' -and $code -ne '000')
+    }
+    try {
+        $resp = Invoke-WebRequest -Uri $uri -Method POST -Body '{"worker_id":"path-probe"}' -ContentType "application/json" -UseBasicParsing -TimeoutSec 8
+        return ($resp.StatusCode -gt 0)
+    } catch {
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -gt 0) { return $true }
+        return $false
+    }
+}
+
 $publicBase = "https://hackme.tech"
 $coordUrl = "https://hackme.tech/pool/coordinator"
 if (-not (Test-HackmeUrlDone "$publicBase/api/status?lite=1")) {
@@ -159,10 +175,10 @@ if (-not (Test-HackmeUrlDone "$publicBase/api/status?lite=1")) {
         Write-Host "using $publicBase (hackme.tech status did not finish)"
     }
 }
-if (-not (Test-HackmeUrlDone "$coordUrl/health")) {
+if (-not (Test-HackmeUrlDone "$coordUrl/health") -or -not (Test-HackmeClaimDone $coordUrl)) {
     if (Test-HackmeUrlDone "https://pool-direct.hackme.tech:18443/health") {
         $coordUrl = "https://pool-direct.hackme.tech:18443"
-        Write-Host "using $coordUrl (public coordinator health did not finish)"
+        Write-Host "using $coordUrl (public coordinator claim path did not finish)"
     }
 }
 

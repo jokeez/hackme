@@ -68,7 +68,10 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "workerfuzz: hybrid signer payout=%s\n", derivedAddr)
 	}
-	base := strings.TrimRight(*coordURL, "/")
+	base := netutil.ResolveClaimCoordinatorURL(*coordURL)
+	if base != strings.TrimRight(*coordURL, "/") {
+		fmt.Fprintf(os.Stderr, "workerfuzz: coordinator %s claim path did not finish; using %s\n", strings.TrimRight(*coordURL, "/"), base)
+	}
 	cl := newWorkerfuzzHTTPClient()
 	fmt.Fprintf(os.Stderr, "workerfuzz: coord=%s worker=%s\n", base, *workerID)
 

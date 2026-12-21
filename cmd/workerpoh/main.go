@@ -1009,6 +1009,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "set COORD_URL or -coord")
 		os.Exit(2)
 	}
+	if resolved := netutil.ResolveClaimCoordinatorURL(*coordURL); resolved != strings.TrimRight(*coordURL, "/") {
+		fmt.Fprintf(os.Stderr, "workerpoh: coordinator %s claim path did not finish; using %s\n", strings.TrimRight(*coordURL, "/"), resolved)
+		*coordURL = resolved
+	}
 	if *token == "" {
 		fmt.Fprintln(os.Stderr, "set COORD_TOKEN, COORD_ADMIN_TOKEN, or -token")
 		os.Exit(2)
@@ -1117,6 +1121,10 @@ func main() {
 		res, err := claimCL.Do(req)
 		if err != nil {
 			hotlog.Stderrf("claim error: %v", err)
+			if next := netutil.FallbackAfterClaimError(*coordURL, err); next != strings.TrimRight(*coordURL, "/") {
+				hotlog.Stderrf("coordinator claim failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
+				*coordURL = next
+			}
 			sleepWorkerBackoff("claim", &netBackoff)
 			continue
 		}

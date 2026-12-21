@@ -15,18 +15,15 @@ import (
 // Origin dial bypasses CDN middleboxes that stall large POST/GET bodies
 // (field: Cloudflare ≈24KiB hang on Hunt harness + settle outbox).
 //
-//	HACKME_POOL_ORIGIN_DIAL=132.243.112.100   // optional; this IP is the default
-//	HACKME_POOL_ORIGIN_DIAL=0                 // stay on DNS / the CDN
+//	HACKME_POOL_ORIGIN_DIAL=132.243.112.100   // optional operator pin
+//	HACKME_POOL_ORIGIN_DIAL=0 or unset        // stay on DNS
 //	HACKME_POOL_ORIGIN_DIAL_HOST=hackme.tech  // optional; default hackme.tech
 //
 // HTTPS/HTTP dials whose hostname equals DIAL_HOST connect to that IP while
 // preserving the original Host / SNI, so the publicly trusted leaf still
-// verifies. A self-signed origin certificate is rejected. The pin is how a
-// miner keeps claiming when the CDN accepts the TCP connection and then stalls.
-
-// defaultPoolOriginIP is the pool machine published in the ops scripts.
-// Dialing it skips the CDN. HACKME_POOL_ORIGIN_DIAL replaces it; 0 turns it off.
-const defaultPoolOriginIP = "132.243.112.100"
+// verifies. A self-signed origin certificate is rejected. Origin :443 currently
+// presents a self-signed leaf, so an empty env must not pin hackme.tech there.
+// Workers that need to leave a stalled CDN use pool-direct instead.
 
 var (
 	originDialOnce      sync.Once
@@ -47,11 +44,8 @@ func originDialDisabled(raw string) bool {
 func loadOriginDial() {
 	originDialOnce.Do(func() {
 		raw := strings.TrimSpace(os.Getenv("HACKME_POOL_ORIGIN_DIAL"))
-		switch {
-		case originDialDisabled(raw):
+		if originDialDisabled(raw) || raw == "" {
 			raw = ""
-		case raw == "":
-			raw = defaultPoolOriginIP
 		}
 		// Pin must be a literal IP — hostnames would reintroduce DNS / CDN path.
 		if ip := net.ParseIP(raw); raw != "" && ip == nil {
@@ -73,7 +67,7 @@ func loadOriginDial() {
 }
 
 // OriginDialConfigured reports whether pool dials to hackme.tech are pinned
-// off the CDN. The default pin counts; HACKME_POOL_ORIGIN_DIAL=0 does not.
+// off the CDN. Only an explicit literal IP enables the pin.
 func OriginDialConfigured() bool {
 	loadOriginDial()
 	return originDialIP != ""

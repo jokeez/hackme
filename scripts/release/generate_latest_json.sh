@@ -85,8 +85,21 @@ add_plat "windows_installer" "$WIN_SETUP" "$WIN_SETUP_SHA" "installer"
 add_plat "windows_zip" "$WIN_ZIP" "$WIN_ZIP_SHA" "zip"
 DEB_FILE="hackme-node_${VERSION}_amd64.deb"
 if [[ -f "${DIST_DIR}/${DEB_FILE}" ]]; then
-  DEB_SHA="$(sha256sum "${DIST_DIR}/${DEB_FILE}" | awk '{print $1}')"
+  DEB_SHA="$(sha_of "$DEB_FILE")"
+  [[ -n "$DEB_SHA" ]] || DEB_SHA="$(sha256sum "${DIST_DIR}/${DEB_FILE}" | awk '{print $1}')"
   add_plat "linux_deb" "$DEB_FILE" "$DEB_SHA" "deb"
+fi
+RPM_FILE="hackme-node-${VERSION}.x86_64.rpm"
+if [[ -f "${DIST_DIR}/${RPM_FILE}" ]]; then
+  RPM_SHA="$(sha_of "$RPM_FILE")"
+  [[ -n "$RPM_SHA" ]] || RPM_SHA="$(sha256sum "${DIST_DIR}/${RPM_FILE}" | awk '{print $1}')"
+  add_plat "linux_rpm" "$RPM_FILE" "$RPM_SHA" "rpm"
+fi
+ARCH_FILE="hackme-node-${VERSION}-x86_64.pkg.tar.zst"
+if [[ -f "${DIST_DIR}/${ARCH_FILE}" ]]; then
+  ARCH_SHA="$(sha_of "$ARCH_FILE")"
+  [[ -n "$ARCH_SHA" ]] || ARCH_SHA="$(sha256sum "${DIST_DIR}/${ARCH_FILE}" | awk '{print $1}')"
+  add_plat "linux_arch" "$ARCH_FILE" "$ARCH_SHA" "pkg.tar.zst"
 fi
 if [[ -n "$ISO_SHA" && -f "${DIST_DIR}/${ISO_FILE}" ]]; then
   sz="$(stat -c%s "${DIST_DIR}/${ISO_FILE}" 2>/dev/null || echo 0)"

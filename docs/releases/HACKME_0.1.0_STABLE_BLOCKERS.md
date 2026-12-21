@@ -434,3 +434,26 @@ this budget, isolate and execs stay `not recorded`, sanitizer is
 `0.1.0-rc20` commit `01bd3271`. Nightly backup still uses `VACUUM INTO` with
 `MIN_FREE_MB=4000`. Live close/settle stays v1. Do not tag `0.1.0`.
 
+**Where the claim path and updater parser stand (2026-12-21 night).**
+Origin `:443` with SNI `hackme.tech` still presents a self-signed leaf.
+The source default that pinned `hackme.tech` to `132.243.112.100` made the
+current worker client fail TLS with `certificate signed by unknown authority`.
+That pin is now opt-in. From this workstation and from the Windows lab,
+`https://hackme.tech/pool/coordinator/health` can return 200 while
+`POST /api/fuzz/work/claim_batch` times out with 0 bytes. The same claim POST
+to `https://pool-direct.hackme.tech:18443` returns 401 immediately. Source
+installers and workers now leave the public front when that claim POST does
+not finish. Desktop GPU pool start rewrites the public front to
+`http://132.243.112.100:18083`, matching the Linux autostart path. Bulk fleet
+stays on that cleartext URL. The Linux updater parses `latest.json` with
+`python3` when `jq` is absent, and the next package depends include `jq`.
+`generate_latest_json.sh` lists rpm and Arch when those files exist. Published
+`0.1.0-rc20` artifacts stay unchanged. The published Windows lab worker was
+left on `0.1.0-rc20` and pointed at pool-direct. Claim timeouts stopped.
+Early claims returned `ghs_priority_defer` until PoH was fresh, then
+`no_fuzz_work` with `hunt_capability_required` while Hunt campaigns were
+pending. PoH submit stayed ok. Hub and follower stayed `0.1.0-rc20` /
+`fe1775cd8a18`, tip 653636, close/settle height unset. This node change is
+not deployed. Close/settle height stays unset. Do not tag `0.1.0`. Apex and
+`www` stay proxied.
+

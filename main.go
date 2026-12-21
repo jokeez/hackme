@@ -2803,6 +2803,21 @@ func (a *app) handleWorkerStart(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	// Desktop GPU pool already leaves the public Cloudflare front on Linux.
+	// Windows starts the worker here, so the same rewrite has to happen in the node.
+	if strings.TrimSpace(os.Getenv("HACKME_DESKTOP_GPU_POOL")) == "1" || strings.TrimSpace(os.Getenv("HACKME_POOL_DIRECT")) == "1" {
+		if netutil.PublicCFCoordinatorURL(coordURL) {
+			direct := strings.TrimRight(strings.TrimSpace(os.Getenv("HACKME_POOL_DIRECT_URL")), "/")
+			if direct == "" {
+				direct = "http://132.243.112.100:18083"
+			}
+			if netutil.SafeHTTPURLForEgressAllowLab(direct) {
+				coordURL = direct
+			}
+		}
+	} else if resolved := netutil.ResolveClaimCoordinatorURL(coordURL); resolved != coordURL {
+		coordURL = resolved
+	}
 	workerID := strings.TrimSpace(req.WorkerID)
 	if workerID == "" {
 		workerID = strings.TrimSpace(os.Getenv("WORKER_ID"))

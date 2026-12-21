@@ -160,8 +160,8 @@ func TestOriginDialConfigured(t *testing.T) {
 	t.Cleanup(ResetOriginDialForTest)
 	t.Setenv("HACKME_POOL_ORIGIN_DIAL", "")
 	ResetOriginDialForTest()
-	if !OriginDialConfigured() || OriginDialIP() != defaultPoolOriginIP {
-		t.Fatalf("empty dial must use the published origin, got %q", OriginDialIP())
+	if OriginDialConfigured() || OriginDialIP() != "" {
+		t.Fatalf("empty dial must stay on DNS, got %q", OriginDialIP())
 	}
 	t.Setenv("HACKME_POOL_ORIGIN_DIAL", "0")
 	ResetOriginDialForTest()
