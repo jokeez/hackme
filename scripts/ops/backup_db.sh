@@ -35,6 +35,12 @@ OUT="$BACKUP_DIR/hackme-db-$STAMP.tar.gz"
 log() { echo "[backup-db] $*"; }
 
 mkdir -p "$BACKUP_DIR"
+case "$BACKUP_DIR$DB_PATHS" in
+  *\'*)
+    log "ABORT: backup paths must not contain a single quote" >&2
+    exit 3
+    ;;
+esac
 
 free_mb="$(df -Pm "$BACKUP_DIR" | awk 'NR==2 {print $4}')"
 need_mb=0
