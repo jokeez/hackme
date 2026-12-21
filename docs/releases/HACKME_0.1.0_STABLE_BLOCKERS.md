@@ -297,3 +297,27 @@ that `0.1.0` is ready to tag.
    left on. Do not claim the site fully available.
 
 Do not tag `0.1.0`.
+
+**Where the c287 hop and the apex path stand (2026-12-21 morning).** An
+isolated published rc20 Linux tree hopped to the unpublished `c287bd90`
+candidate through `hop_hackme_from_rc20.sh`. The feed signature verified, the
+payload hash matched, `data/` stayed, `hackme-update-verify` and the update key
+were installed, and `hackme --version` printed `HackMe 0.1.0`. A second hop
+interrupted after the first binary replace restored the rc20 binary and cleared
+`.hackme-update-in-progress`. The live Linux miner on `127.0.0.1:8080` stayed
+HTTP 200. `dist/latest.json` stayed `0.1.0-rc20`.
+
+The Windows lab still does not answer on `192.168.1.159` or `192.168.1.118`.
+No clean Windows VM and no Authenticode certificate are present.
+
+Apex and `www` still stall from this workstation after about 2.7 KiB, with
+Cloudflare proxy left on. The same proxied URLs, fetched from the origin VPS,
+return the full homepage: apex and `www` 16167 bytes, `exchange.hackme.tech`
+4201 bytes. `https://www.cloudflare.com/` from this workstation returns a full
+body. Origin gzip of the homepage is 4552 bytes and completes on the VPS.
+Cloudflare requests that gzip body and the origin access log records 200.
+The stall is on this workstation's path to the proxied `hackme.tech` zone.
+It is not an origin outage, and it is not a reason to grey-cloud apex or
+`www`. Do not claim the site fully available from this workstation. Do not
+tag `0.1.0`.
+
