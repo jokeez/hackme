@@ -28,7 +28,13 @@ func seedHuntCampaignWithFinding(
 		"check_semantics":        "native_crash",
 		"depth_tier":             "oss_cve",
 		"hunt_package":           "hunt_lite",
+		"hunt_engine":            "libfuzzer",
+		"hunt_sanitizer_profile": "asan+ubsan+lsan",
 		"bounty_requires_native": true,
+		"hunt_trim":              true,
+		"hunt_edge_pay":          "showmap",
+		"harness_hash":           "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"hunt_pin_sha":           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	}
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
@@ -84,6 +90,8 @@ func TestHuntReportE2ENativeCrashFindingToHTML(t *testing.T) {
 	htmlOut := renderFuzzReportHTML(report)
 	for _, want := range []string{
 		"Scope &amp; honesty · Hunt",
+		"What this run actually did",
+		"not a CVE claim and not a proof of security",
 		"native_crash",
 		"heap-buffer-overflow",
 		"FAIL",
@@ -106,6 +114,29 @@ func TestHuntReportE2ENativeCrashFindingToHTML(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "Scope &amp; honesty · Hunt") {
 		t.Fatalf("HTTP html missing hunt scope")
+	}
+	if !strings.Contains(rec.Body.String(), "What this run actually did") {
+		t.Fatalf("HTTP html missing run honesty")
+	}
+	if !strings.Contains(rec.Body.String(), "not a CVE claim and not a proof of security") {
+		t.Fatalf("HTTP html missing CLEAN honesty")
+	}
+	if strings.Contains(rec.Body.String(), "WASM sandbox") {
+		t.Fatalf("Hunt report still describes a WASM sandbox")
+	}
+	if strings.Contains(rec.Body.String(), "pow_gate") {
+		t.Fatalf("Hunt report still labels the run as a WASM pow_gate")
+	}
+	if strings.Contains(rec.Body.String(), "no WASM/binary hash") {
+		t.Fatalf("Hunt report still asks for a WASM fingerprint")
+	}
+	if !strings.Contains(rec.Body.String(), "native Hunt harness") {
+		t.Fatalf("Hunt report missing native harness explanation")
+	}
+	for _, want := range []string{"libfuzzer", "asan+ubsan+lsan", "not recorded", "2 MiB", "still running", "coordinator replay required", "showmap", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("HTTP html missing honesty fact %q", want)
+		}
 	}
 
 	gate := getGate(t, a, camp, token, "max_critical=0&max_high=0")

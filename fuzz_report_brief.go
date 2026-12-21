@@ -119,6 +119,13 @@ func buildFindingBrief(repoRoot string, f fuzzFinding, packID string) *fuzzexpla
 	if f.Detail != nil {
 		mode = strings.TrimSpace(toString(f.Detail["input_mode"]))
 	}
+	native := strings.EqualFold(strings.TrimSpace(f.FindingType), "native_crash")
+	if f.Detail != nil {
+		trap := strings.ToLower(strings.TrimSpace(toString(f.Detail["trap"])))
+		if strings.HasPrefix(trap, "hunt_crash:") || strings.TrimSpace(toString(f.Detail["upstream_target_id"])) != "" {
+			native = true
+		}
+	}
 	e := fuzzexplain.Explain(fuzzexplain.Request{
 		FindingType:       f.FindingType,
 		Severity:          f.Severity,
@@ -131,6 +138,7 @@ func buildFindingBrief(repoRoot string, f fuzzFinding, packID string) *fuzzexpla
 		Semantics:         campaignSemantics(f.Detail),
 		DeclaredSemantics: declaredSemantics(packID),
 		InputMode:         mode,
+		NativeHunt:        native,
 	})
 	return &e
 }

@@ -183,7 +183,8 @@ func TestRenderFuzzReportHTML_HuntScope(t *testing.T) {
 	htmlOut := renderFuzzReportHTML(report)
 	for _, want := range []string{
 		"Scope &amp; honesty · Hunt",
-		"ASAN+UBSan+LSan",
+		"native Hunt shards",
+		"not a CVE claim and not a proof of security",
 		"Sanitizer hygiene",
 		"shift-overflow",
 		"50/50 escrow",

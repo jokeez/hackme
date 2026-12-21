@@ -167,6 +167,11 @@ func renderFuzzReportHTML(report map[string]any) string {
 		)
 	}
 	fpBlock := `<p class="muted">Fingerprint unavailable — no WASM/binary hash in campaign config.</p>`
+	if raw, ok := report["campaign"].(fuzzCampaign); ok && strings.EqualFold(strings.TrimSpace(raw.CampaignType), "hunt") {
+		fpBlock = `<p class="muted">Fingerprint unavailable — no harness hash or pin SHA in campaign config.</p>`
+	} else if m, ok := report["campaign"].(map[string]any); ok && strings.EqualFold(strings.TrimSpace(toString(m["campaign_type"])), "hunt") {
+		fpBlock = `<p class="muted">Fingerprint unavailable — no harness hash or pin SHA in campaign config.</p>`
+	}
 	if toString(fp["available"]) == "true" || fp["available"] == true {
 		parts := []string{}
 		if v := toString(fp["wasm_sha256"]); v != "" {
@@ -174,6 +179,12 @@ func renderFuzzReportHTML(report map[string]any) string {
 		}
 		if v := toString(fp["binary_sha256"]); v != "" {
 			parts = append(parts, "binary sha256 <code>"+html.EscapeString(v)+"</code>")
+		}
+		if v := toString(fp["harness_hash"]); v != "" {
+			parts = append(parts, "harness hash <code>"+html.EscapeString(v)+"</code>")
+		}
+		if v := toString(fp["pin_sha"]); v != "" {
+			parts = append(parts, "pin SHA <code>"+html.EscapeString(v)+"</code>")
 		}
 		if v := toString(fp["source"]); v != "" {
 			parts = append(parts, "source "+html.EscapeString(v))
@@ -592,17 +603,18 @@ Public L1 research (qa-assets corpus) lives at <a href="https://hackme.tech/repo
 	if strings.EqualFold(strings.TrimSpace(campaignType), "hunt") {
 		scopeBlock = `<div class="card scope"><p class="lbl">Scope &amp; honesty · Hunt</p>
 <p>This report covers <strong>native Hunt shards</strong> on your catalog or inventory harness
-(<code>LLVMFuzzerTestOneInput</code>) with profile <strong>ASAN+UBSan+LSan</strong>, verified by coordinator replay on pool workers — not WASM guards.
-<strong>Top issues are crash-first</strong> (<code>native_crash</code> / ASAN memory safety). The <strong>Sanitizer hygiene</strong> appendix lists UBSan/LSan subtypes
+(<code>LLVMFuzzerTestOneInput</code>), verified by coordinator replay on pool workers.
+The run card below records the sanitizer profile, isolate, execs, pin, and harness hash when those facts were stored.
+<strong>Top issues are crash-first</strong> (<code>native_crash</code> / sanitizer memory safety). The <strong>Sanitizer hygiene</strong> appendix lists UBSan/LSan subtypes
 (<code>shift-overflow</code>, <code>null-deref</code>, <code>direct-leak</code>, …) — informational, not bounty-eligible.
-<strong>CLEAN</strong> means no qualifying crash-class finding in the fetched evidence window — not a CVE guarantee.
+<strong>CLEAN</strong> means no qualifying crash-class finding in this budget. It is not a CVE claim and not a proof of security.
 Hunt uses <strong>50/50 escrow</strong> (runs pool + bounty pool). Severity-tier bounty: critical 100% · high 60% of remaining bounty slice.
 Use repro blocks to replay inputs locally before external disclosure.</p></div>`
 	}
 	meta := ""
 	if m, ok := report["fuzz_engine"].(map[string]any); ok {
 		parts := []string{}
-		for _, k := range []string{"semantics", "sandbox", "worker", "check_semantics", "depth_tier", "input_mode", "max_input_bytes", "guard_pack", "version", "power_mut_cap", "dig_mutator_profile", "dig_depth_profile", "corpus_persist_namespace"} {
+		for _, k := range []string{"semantics", "sandbox", "worker", "hunt_engine", "check_semantics", "depth_tier", "input_mode", "max_input_bytes", "guard_pack", "version", "power_mut_cap", "dig_mutator_profile", "dig_depth_profile", "corpus_persist_namespace"} {
 			if v := strings.TrimSpace(toString(m[k])); v != "" {
 				parts = append(parts, k+"="+v)
 			}
@@ -611,7 +623,41 @@ Use repro blocks to replay inputs locally before external disclosure.</p></div>`
 			meta = fmt.Sprintf(`<p class="muted">Engine: %s</p>`, html.EscapeString(strings.Join(parts, " · ")))
 		}
 	}
-	return scopeBlock + meta
+	return scopeBlock + meta + renderRunHonesty(report)
+}
+
+func renderRunHonesty(report map[string]any) string {
+	h, _ := report["run_honesty"].(map[string]any)
+	if h == nil {
+		return ""
+	}
+	row := func(label, key string) string {
+		return fmt.Sprintf(`<div class="stat"><b>%s</b>%s</div>`, html.EscapeString(label), html.EscapeString(toString(h[key])))
+	}
+	return `<div class="card scope"><p class="lbl">What this run actually did</p>` +
+		`<p>` + html.EscapeString(toString(h["clean_means"])) + `</p>` +
+		`<div class="grid">` +
+		row("Runs done", "runs_done") +
+		row("Budget runs", "budget_runs") +
+		row("Runs left", "runs_left") +
+		row("Budget left HMC", "budget_left_hmc") +
+		row("Edges", "coverage_edges") +
+		row("Paths", "coverage_paths") +
+		row("Coverage stalled", "coverage_stalled") +
+		row("Complete reason", "complete_reason") +
+		row("Engine", "engine") +
+		row("Sanitizer", "sanitizer_profile") +
+		row("Isolate / bwrap", "isolate") +
+		row("Execs", "execs") +
+		row("Shards skipped", "shards_skipped") +
+		row("Failed checks", "failed_checks") +
+		row("Harness hash", "harness_hash") +
+		row("Pin SHA", "pin_sha") +
+		row("Crash trim", "crash_trim") +
+		row("Edge pay", "edge_pay") +
+		row("Coordinator replay", "coordinator_replay") +
+		row("corpus_delta limit", "corpus_delta_limit") +
+		`</div></div>`
 }
 
 func renderDigDepthBlock(report map[string]any) string {
@@ -637,17 +683,29 @@ func renderDigDepthBlock(report map[string]any) string {
 	if lfRaw == "" || lfRaw == "0" {
 		lf = "lf_budget=off"
 	}
+	execLine := fmt.Sprintf("replay=%s · %s · %s · seeds_merged=%s",
+		replay, prove, lf, html.EscapeString(toString(m["seeds_merged"])))
+	if toString(m["exec_effective"]) != "" || toString(m["coverage_kind"]) != "" {
+		execLine += fmt.Sprintf(" · exec=%s/%s (cap %s) · coverage=%s",
+			html.EscapeString(toString(m["exec_effective"])),
+			html.EscapeString(toString(m["exec_configured"])),
+			html.EscapeString(toString(m["exec_hub_cap"])),
+			html.EscapeString(toString(m["coverage_kind"])),
+		)
+	}
+	packLine := ""
+	if pack != "" {
+		packLine = " · pack <code>" + pack + "</code>"
+	}
+	profileLine := ""
+	if profile != "" {
+		profileLine = `<p class="muted">` + profile + `</p>`
+	}
 	return fmt.Sprintf(`<div class="card"><p class="lbl">SKU · depth honesty</p>
-<p><strong>%s</strong> · mode <code>%s</code> · pack <code>%s</code></p>
+<p><strong>%s</strong> · mode <code>%s</code>%s</p>
+%s
 <p class="muted">%s</p>
-<p class="muted">replay=%s · %s · %s · seeds_merged=%s · exec=%s/%s (cap %s) · coverage=%s</p>
 <p class="muted">%s</p></div>`,
-		pkg, mode, pack, profile, replay, prove, lf,
-		html.EscapeString(toString(m["seeds_merged"])),
-		html.EscapeString(toString(m["exec_effective"])),
-		html.EscapeString(toString(m["exec_configured"])),
-		html.EscapeString(toString(m["exec_hub_cap"])),
-		html.EscapeString(toString(m["coverage_kind"])),
-		promise,
+		pkg, mode, packLine, profileLine, execLine, promise,
 	)
 }

@@ -18,15 +18,19 @@ import (
 )
 
 type coordinatorPoolCampaign struct {
-	ID            string `json:"id"`
-	Status        string `json:"status"`
-	RunsDone      int    `json:"runs_done"`
-	BudgetRuns    int    `json:"budget_runs"`
-	Findings      int    `json:"findings"`       // crash-class only (honest)
-	FindingsTotal int    `json:"findings_total"` // all rows incl. Dig detector noise
-	FailedChecks  int    `json:"failed_checks"`
-	WorkPending   int    `json:"work_pending"` // shards/items waiting on pool
-	WorkLeased    int    `json:"work_leased"`  // shards/items currently with fleet
+	ID              string `json:"id"`
+	Status          string `json:"status"`
+	RunsDone        int    `json:"runs_done"`
+	BudgetRuns      int    `json:"budget_runs"`
+	Findings        int    `json:"findings"`       // crash-class only (honest)
+	FindingsTotal   int    `json:"findings_total"` // all rows incl. Dig detector noise
+	FailedChecks    int    `json:"failed_checks"`
+	WorkPending     int    `json:"work_pending"` // shards/items waiting on pool
+	WorkLeased      int    `json:"work_leased"`  // shards/items currently with fleet
+	NewEdges        int    `json:"new_edges"`
+	NewPaths        int    `json:"new_paths"`
+	CoverageStalled bool   `json:"coverage_stalled"`
+	CompleteReason  string `json:"complete_reason"`
 }
 
 func (a *app) fetchCoordinatorPoolCampaigns(ctx context.Context) (map[string]coordinatorPoolCampaign, error) {
@@ -453,6 +457,21 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 	}
 	if rc.FailedChecks > intFromAny(summary["failed_checks"]) {
 		summary["failed_checks"] = rc.FailedChecks
+		changed = true
+	}
+	if rc.NewEdges > intFromAny(summary["new_edges"]) {
+		summary["new_edges"] = rc.NewEdges
+		changed = true
+	}
+	if rc.NewPaths > intFromAny(summary["new_paths"]) {
+		summary["new_paths"] = rc.NewPaths
+		changed = true
+	}
+	if rc.CoverageStalled {
+		summary["coverage_stalled"] = true
+		if strings.TrimSpace(rc.CompleteReason) != "" {
+			summary["complete_reason"] = rc.CompleteReason
+		}
 		changed = true
 	}
 	if rc.FindingsTotal > intFromAny(summary["findings_total"]) {

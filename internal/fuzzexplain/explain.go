@@ -92,6 +92,9 @@ type Request struct {
 	// is surfaced rather than resolved silently.
 	DeclaredSemantics Semantics
 
+	// NativeHunt is a coordinator-replayed native harness finding, not a WASM guard.
+	NativeHunt bool
+
 	// InputMode is "bytes" or "u64".
 	InputMode string
 }
@@ -269,19 +272,29 @@ func Explain(r Request) Explanation {
 	if mode == "bytes" {
 		entry = "check_bytes(ptr, len) → i32"
 	}
-	switch {
-	case r.PackTitle != "":
-		e.Ran = fmt.Sprintf("Your guard module %s, entry point %s, in a WASM sandbox.", r.PackTitle, entry)
-	case r.PackID != "":
-		e.Ran = fmt.Sprintf("Your guard module (%s), entry point %s, in a WASM sandbox.", r.PackID, entry)
-	default:
-		e.Ran = fmt.Sprintf("Your guard module, entry point %s, in a WASM sandbox.", entry)
+	if r.NativeHunt {
+		e.Ran = "Your native Hunt harness, entry point LLVMFuzzerTestOneInput, replayed by the coordinator."
+	} else {
+		switch {
+		case r.PackTitle != "":
+			e.Ran = fmt.Sprintf("Your guard module %s, entry point %s, in a WASM sandbox.", r.PackTitle, entry)
+		case r.PackID != "":
+			e.Ran = fmt.Sprintf("Your guard module (%s), entry point %s, in a WASM sandbox.", r.PackID, entry)
+		default:
+			e.Ran = fmt.Sprintf("Your guard module, entry point %s, in a WASM sandbox.", entry)
+		}
 	}
 
 	val := e.inputPhrase()
 
 	ftype := strings.TrimSpace(strings.ToLower(r.FindingType))
 	switch {
+	case r.NativeHunt && (ftype == "native_crash" || strings.Contains(ftype, "crash") || strings.Contains(ftype, "asan")):
+		e.Outcome = "The native harness crashed under the sanitizer replay."
+		e.Meaning = "A native crash is a memory-safety or abort on the pinned harness. A crash in this budget is not a CVE by itself."
+		e.Headline = fmt.Sprintf("Your native harness crashed on %s.", val)
+		e.NextStep = "Reproduce with the command below on the same harness and pin, then triage before any disclosure."
+
 	case ftype == "crash" || strings.HasPrefix(ftype, "crash"):
 		e.Outcome = "The module trapped — it did not return a value."
 		e.Meaning = "A trap is the WASM equivalent of a crash: execution was aborted by the runtime. " +
@@ -340,7 +353,7 @@ func Explain(r Request) Explanation {
 			"This pack declares %s semantics but the campaign ran it as %s, which changes what a finding means. "+
 				"Confirm the campaign setting before acting on this.", r.DeclaredSemantics, r.Semantics))
 	}
-	if e.Invariant == "" {
+	if e.Invariant == "" && !r.NativeHunt {
 		e.Caveats = append(e.Caveats,
 			"The guard's source was not available to this report, so the rule it enforces is not quoted here.")
 	}

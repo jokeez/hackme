@@ -2687,6 +2687,10 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 			nextStatus = "completed"
 			completedAt = now
 		}
+		if nextStatus != "completed" && noteHuntCoverageProgress(cfg, summary, budgetRuns, done, edges, crashClass) {
+			nextStatus = "completed"
+			completedAt = now
+		}
 	}
 	_, err = s.DB.ExecContext(ctx,
 		`UPDATE fuzz_campaigns
@@ -2826,7 +2830,7 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 			marshalSummaryJSON(summary), now, campaignID)
 		completedAt = now
 	}
-	return map[string]any{
+	out := map[string]any{
 		"ok":             true,
 		"id":             campaignID,
 		"title":          title,
@@ -2841,7 +2845,14 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 		"work_pending": workPending,
 		"work_leased":  workLeased,
 		"completed_at": completedAt,
-	}, nil
+		"new_edges":    intFromJSON(summary["new_edges"]),
+		"new_paths":    intFromJSON(summary["new_paths"]),
+	}
+	if stalled, _ := summary["coverage_stalled"].(bool); stalled {
+		out["coverage_stalled"] = true
+		out["complete_reason"] = summary["complete_reason"]
+	}
+	return out, nil
 }
 
 func derivePoolInputs(inputN uint64, cfg map[string]any) (uint64, []byte) {

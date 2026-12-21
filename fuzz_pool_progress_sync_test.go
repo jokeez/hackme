@@ -149,6 +149,60 @@ func TestPoolProgressMirrorWhileSettleLagging(t *testing.T) {
 	}
 }
 
+func TestPoolProgressMirrorCompletesHuntOnCoverageStall(t *testing.T) {
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/fuzz/pool/campaigns/progress" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "id": "pool-stall-camp", "status": "completed",
+			"runs_done": 12, "budget_runs": 64,
+			"findings": 0, "new_edges": 10, "new_paths": 4,
+			"coverage_stalled": true, "complete_reason": "coverage_stalled",
+		})
+	}))
+	defer coord.Close()
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin")
+
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "stall.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	const camp = "pool-stall-camp"
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO fuzz_campaigns
+		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		 VALUES (?, 'hunt', 'running', 'hunt stall', '', '', '', '', 64, 3600, '{"pool_distributed":true,"campaign_type":"hunt"}', '{"runs_done":12}', '', 0, 1, 1, 0)`,
+		camp); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{db: db}
+	if err := a.syncPoolCampaignProgressFromCoordinator(ctx, camp); err != nil {
+		t.Fatal(err)
+	}
+	var status, summaryJSON string
+	if err := db.QueryRowContext(ctx, `SELECT status, summary_json FROM fuzz_campaigns WHERE id=?`, camp).Scan(&status, &summaryJSON); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" {
+		t.Fatalf("status=%s want completed after coverage stall", status)
+	}
+	sum := parseMapJSON(summaryJSON)
+	if intFromAny(sum["runs_done"]) != 12 {
+		t.Fatalf("runs_done=%v want 12 leftover budget", sum["runs_done"])
+	}
+	if sum["coverage_stalled"] != true {
+		t.Fatalf("coverage_stalled=%v", sum["coverage_stalled"])
+	}
+	if toString(sum["complete_reason"]) != "coverage_stalled" {
+		t.Fatalf("complete_reason=%v", sum["complete_reason"])
+	}
+}
+
 func TestPoolProgressMirrorStampsFleetActivityAtZeroRuns(t *testing.T) {
 	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/fuzz/pool/campaigns/progress" {

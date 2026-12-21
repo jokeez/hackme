@@ -760,6 +760,26 @@ func buildTargetFingerprint(cfg map[string]any) map[string]any {
 		}
 		delete(out, "note")
 	}
+	if h := strings.TrimSpace(strings.ToLower(toString(cfg["harness_hash"]))); h != "" {
+		out["available"] = true
+		out["harness_hash"] = h
+		if toString(out["source"]) == "" {
+			out["source"] = "config.harness_hash"
+		}
+		delete(out, "note")
+	}
+	pin := strings.TrimSpace(toString(cfg["hunt_pin_sha"]))
+	if pin == "" {
+		pin = strings.TrimSpace(toString(cfg["pin_sha"]))
+	}
+	if pin != "" {
+		out["available"] = true
+		out["pin_sha"] = pin
+		if toString(out["source"]) == "" {
+			out["source"] = "config.hunt_pin_sha"
+		}
+		delete(out, "note")
+	}
 	return out
 }
 
@@ -878,6 +898,122 @@ func estimatePulseETA(runsDone, budgetRuns int, elapsedSec int64, budgetSeconds 
 	}
 	out["remaining_runs"] = remainingRuns
 	out["runs_per_sec"] = rate
+	return out
+}
+
+func buildRunHonesty(c fuzzCampaign, runsDone, edges, paths int, leftoverHMC float64, leftoverKnown bool) map[string]any {
+	cfg := c.Config
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	sum := c.Summary
+	if sum == nil {
+		sum = map[string]any{}
+	}
+	budget := c.BudgetRuns
+	leftRuns := 0
+	if budget > runsDone {
+		leftRuns = budget - runsDone
+	}
+	engine := strings.TrimSpace(toString(cfg["hunt_engine"]))
+	if engine == "" {
+		engine = strings.TrimSpace(toString(cfg["engine"]))
+	}
+	if engine == "" {
+		engine = "not recorded"
+	}
+	sanitizer := strings.TrimSpace(toString(cfg["hunt_sanitizer_profile"]))
+	if sanitizer == "" {
+		sanitizer = "not recorded"
+	}
+	isolate := "not recorded"
+	if v := strings.TrimSpace(toString(sum["hunt_isolate"])); v != "" {
+		isolate = v
+	} else if v := strings.TrimSpace(toString(cfg["hunt_isolate"])); v != "" {
+		isolate = v
+	}
+	execs := "not recorded"
+	if n := intFromAny(sum["execs"]); n > 0 {
+		execs = fmt.Sprintf("%d", n)
+	} else if n := intFromAny(sum["total_execs"]); n > 0 {
+		execs = fmt.Sprintf("%d", n)
+	}
+	skipped := "not recorded"
+	if _, ok := sum["soft_skips"]; ok {
+		skipped = fmt.Sprintf("%d", intFromAny(sum["soft_skips"]))
+	} else if _, ok := sum["shards_skipped"]; ok {
+		skipped = fmt.Sprintf("%d", intFromAny(sum["shards_skipped"]))
+	}
+	stalled := false
+	if v, ok := sum["coverage_stalled"].(bool); ok {
+		stalled = v
+	}
+	reason := strings.TrimSpace(toString(sum["complete_reason"]))
+	if reason == "" {
+		if strings.EqualFold(strings.TrimSpace(c.Status), "completed") || strings.EqualFold(strings.TrimSpace(c.Status), "cancelled") {
+			reason = "not recorded"
+		} else {
+			reason = "still running"
+		}
+	}
+	harnessHash := strings.TrimSpace(toString(cfg["harness_hash"]))
+	if harnessHash == "" {
+		harnessHash = "not recorded"
+	}
+	pinSHA := strings.TrimSpace(toString(cfg["hunt_pin_sha"]))
+	if pinSHA == "" {
+		pinSHA = strings.TrimSpace(toString(cfg["pin_sha"]))
+	}
+	if pinSHA == "" {
+		pinSHA = "not recorded"
+	}
+	crashTrim := "not recorded"
+	if _, ok := cfg["hunt_trim"]; ok {
+		if truthy(cfg["hunt_trim"]) {
+			crashTrim = "on"
+		} else {
+			crashTrim = "off"
+		}
+	}
+	edgePay := strings.TrimSpace(toString(cfg["hunt_edge_pay"]))
+	if edgePay == "" {
+		edgePay = "not recorded"
+	}
+	replay := "not recorded"
+	if _, ok := cfg["bounty_requires_native"]; ok {
+		if truthy(cfg["bounty_requires_native"]) {
+			replay = "coordinator replay required"
+		} else {
+			replay = "not required"
+		}
+	}
+	out := map[string]any{
+		"clean_means":        "CLEAN means no qualifying crash-class finding in this budget. It is not a CVE claim and not a proof of security.",
+		"runs_done":          runsDone,
+		"budget_runs":        budget,
+		"runs_left":          leftRuns,
+		"coverage_edges":     edges,
+		"coverage_paths":     paths,
+		"coverage_stalled":   stalled,
+		"complete_reason":    reason,
+		"engine":             engine,
+		"sanitizer_profile":  sanitizer,
+		"isolate":            isolate,
+		"execs":              execs,
+		"shards_skipped":     skipped,
+		"harness_hash":       harnessHash,
+		"pin_sha":            pinSHA,
+		"crash_trim":         crashTrim,
+		"edge_pay":           edgePay,
+		"coordinator_replay": replay,
+		"failed_checks":      intFromAny(sum["failed_checks"]),
+		"corpus_delta_limit": "2 MiB",
+	}
+	if leftoverKnown {
+		out["budget_left_hmc"] = leftoverHMC
+	} else {
+		out["budget_left_hmc"] = "not recorded"
+	}
 	return out
 }
 

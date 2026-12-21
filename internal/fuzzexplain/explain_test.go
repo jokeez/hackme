@@ -213,6 +213,27 @@ func TestScalarWinsForUnreadableBytes(t *testing.T) {
 	}
 }
 
+func TestNativeHuntBriefDoesNotDescribeAWasmGuard(t *testing.T) {
+	e := Explain(Request{
+		FindingType: "native_crash",
+		Severity:    "critical",
+		Title:       "Hunt ASAN heap-buffer-overflow on jsmn",
+		NativeHunt:  true,
+		Detail: map[string]any{
+			"trap":               "hunt_crash:heap-buffer-overflow",
+			"upstream_target_id": "jsmn",
+			"input_hex":          "6372617368",
+		},
+	})
+	if !strings.Contains(e.Ran, "native Hunt harness") {
+		t.Fatalf("ran=%q", e.Ran)
+	}
+	joined := e.Ran + " " + e.Outcome + " " + e.Meaning + " " + strings.Join(e.Caveats, " ")
+	if strings.Contains(joined, "WASM sandbox") || strings.Contains(joined, "guard's source") {
+		t.Fatalf("native Hunt brief still talks like a WASM guard: %q", joined)
+	}
+}
+
 func TestTruncationMarkerIsRecorded(t *testing.T) {
 	e := Explain(Request{
 		FindingType: "crash", Severity: "high", Semantics: SemProperty,

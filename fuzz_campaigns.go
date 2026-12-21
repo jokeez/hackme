@@ -2984,17 +2984,17 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 	var humanSummary string
 	var digDepthCard map[string]any
 	if strings.EqualFold(strings.TrimSpace(c.CampaignType), "hunt") {
-		critNote := "no ASAN crash-class"
+		critNote := "no crash-class finding in this budget"
 		if crashCrit > 0 {
-			critNote = fmt.Sprintf("%d critical ASAN", crashCrit)
+			critNote = fmt.Sprintf("%d critical crash-class", crashCrit)
 		} else if crashCount > 0 {
-			critNote = fmt.Sprintf("%d ASAN crash-class", crashCount)
+			critNote = fmt.Sprintf("%d crash-class", crashCount)
 		}
 		humanSummary = fmt.Sprintf("%d shards verified · %s · 50/50 Hunt escrow", runsDone, critNote)
 		if hygieneCount > 0 {
 			humanSummary += fmt.Sprintf(" · %d sanitizer hygiene", hygieneCount)
 		}
-		assuranceNote = "Hunt report: pool-verified ASAN+UBSan+LSan shards on native harness. CLEAN means no qualifying native_crash in sample — not a CVE guarantee, not an OSS-Fuzz replacement. UBSan/LSan rows are informational hygiene."
+		assuranceNote = "Hunt report: coordinator-replayed native harness shards. CLEAN means no qualifying crash-class finding in this budget. It is not a CVE claim and not a proof of security. Sanitizer hygiene rows are informational."
 		digDepthCard = buildHuntSKUCard(c.Config)
 	} else {
 		humanSummary = buildDigHumanSummary(c.Config, runsDone, edges, paths, crashCount, crashCrit)
@@ -3004,10 +3004,14 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 		}
 	}
 	moneySpent := moneySpentFromCampaign(c)
+	leftoverHMC := 0.0
+	leftoverKnown := false
 	if a.chain != nil {
 		if esc, err := a.chain.GetFuzzEscrow(ctx, campaignID); err == nil && esc != nil {
 			// Prefer live escrow spend over config/summary guesses (never budget lock).
 			moneySpent = moneySpentFromEscrow(esc.RunsPaidHMC, esc.BountyPaidHMC, esc.CrashBonusPaidHMC)
+			leftoverHMC = esc.RefundableHMC
+			leftoverKnown = true
 		}
 	}
 	// Default CI thresholds for embedded gate card (same as /gate defaults).
@@ -3039,6 +3043,17 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 	engineMeta := fuzzEngineMetaFromConfig(c.Config)
 	if p, ok := digDepthCard["depth_profile"].(string); ok && strings.TrimSpace(p) != "" {
 		engineMeta["dig_depth_profile"] = strings.TrimSpace(p)
+	}
+	if strings.EqualFold(strings.TrimSpace(c.CampaignType), "hunt") {
+		sem := strings.TrimSpace(toString(c.Config["check_semantics"]))
+		if sem == "" || strings.EqualFold(sem, "pow_gate") {
+			sem = "native_crash"
+		}
+		engineMeta["check_semantics"] = sem
+		engineMeta["sandbox"] = "native_harness"
+		if eng := strings.TrimSpace(toString(c.Config["hunt_engine"])); eng != "" {
+			engineMeta["hunt_engine"] = eng
+		}
 	}
 	sampleN := len(findings)
 	groupedRowsVisible := len(topIssues) + len(sanitizerHygiene) + len(coverageNoise)
@@ -3136,6 +3151,7 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			"human_summary":           humanSummary,
 			"triage_policy":           "crash_first",
 		},
+		"run_honesty":       buildRunHonesty(c, runsDone, edges, paths, leftoverHMC, leftoverKnown),
 		"verdict":           verdict,
 		"top_issues":        topIssues,
 		"sanitizer_hygiene": sanitizerHygiene,
