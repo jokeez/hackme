@@ -23,6 +23,17 @@ WAIT_RUNS_SEC="${WAIT_RUNS_SEC:-240}"
 log() { echo "[pool-long-e2e $(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 die() { log "FAIL: $*"; printf '{"ok":false,"error":%s}\n' "$(printf '%s' "$*" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" >"$OUT/VERDICT.json"; exit 1; }
 
+# Default targets are the live hub and a treasury spend. Isolated local coverage
+# lives in orders_pool_coordinator_long_address_e2e_test.go. A live run needs an
+# explicit operator opt-in.
+case "$HUB $BASE" in
+  *hackme.tech*|*127.0.0.1:18080*|*127.0.0.1:28080*)
+    if [[ "${HACKME_ALLOW_LIVE_POOL_LONG_E2E:-}" != "1" ]]; then
+      die "refusing live hub/treasury long-address E2E"
+    fi
+    ;;
+esac
+
 [[ -r "$PUB_FILE" ]] || die "publish token file missing"
 [[ -r "$TREASURY_SEED" ]] || die "treasury seed missing"
 unset ALLOW_SOFT_PICKUP || true

@@ -56,6 +56,14 @@ Progress:
   still send the short form unless `HACKME_MINER_ADDRESS_FORM=long`. Escrow v2
   kind activation is a separate operator height (`645000` on live hub and
   witness; the live tip is already past it) and is not claimed complete here.
+- **Isolated local coordinator path (2026-12-21):**
+  `orders_pool_coordinator_long_address_e2e_test.go` runs a loopback hub and a
+  temp coordinator. A long Owner-Ref dig registers the campaign, hub and
+  coordinator keep the short prepaid key, escrow payer is that short key and
+  debit is the treasury, a prefix-only long ref is refused, cancel refunds the
+  shared prepaid ledger, and short and long on-chain accounts stay distinct.
+  Open/close v2 heights stay unset. The live treasury script
+  `scripts/tests/pool_coordinator_long_address_e2e.sh` was not run.
 
 ## Why this was a separate gate
 
