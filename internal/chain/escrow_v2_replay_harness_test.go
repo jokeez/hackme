@@ -6,8 +6,9 @@ package chain
 // height-keyed selection omitted from that committed set releases reservations.
 // A custom selection key with no committed height still retains the hold:
 // recoverEscrowLocalV2 must not treat a missing receipt as omission.
-// Close and settle v2 kernels exist and stay unregistered until their own
-// activation height. Live close and settle remain on the legacy path.
+// Close, settle, and reopen v2 kernels exist and stay unregistered until their
+// own activation height. Live close and settle remain on the legacy path.
+// A future height on hub and witness together is a local rehearsal only.
 //
 // It stitches hub/witness stores, the registered dispatcher, signed competing
 // transfers, pending selection without a receipt, and projection/dispatch crash
@@ -19,10 +20,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"hackme/api/escrowv2"
 	"hackme/internal/block"
+	"hackme/internal/store"
 )
 
 func newEscrowV2ReplayPair(t *testing.T, name, owner string) (hub, witness *Service) {
@@ -421,5 +425,103 @@ func TestEscrowV2ReplayHarnessCloseSettleHubWitness(t *testing.T) {
 	var status string
 	if err := hubDB.QueryRow(`SELECT status FROM fuzz_campaign_escrow WHERE campaign_id=?`, body.Open.CampaignID).Scan(&status); err != nil || status != "open" {
 		t.Fatalf("hub reopen status %s %v", status, err)
+	}
+}
+
+func TestEscrowV2ReplayHarnessRollbackUnsafeAfterCloseV2(t *testing.T) {
+	activateEscrowOpenV2ForTest(t)
+	const futureHeight = "3"
+	t.Setenv("HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT", futureHeight)
+	ResetEscrowCloseV2ActivationHeightForTest()
+	t.Cleanup(ResetEscrowCloseV2ActivationHeightForTest)
+	if EscrowCloseV2ActivationHeight() != 3 {
+		t.Fatalf("cutover height %d", EscrowCloseV2ActivationHeight())
+	}
+
+	const owner = "HMC-1111111111111111"
+	const miner = "HMC-2222222222222222"
+	hub, hubDB, witness, witnessDB := openEscrowV2HubWitness(t, owner)
+	setAccountUnits(t, hubDB, owner, 20*UnitsPerHMC)
+	setAccountUnits(t, witnessDB, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	body := admitDeliveryTestBody(t, hub, owner, "cutover-op", "cutover-camp")
+	if _, err := hub.queueEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	openBlk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, openBlk, escrowv2.Kind) {
+		t.Fatal("open v2 missing before the close height")
+	}
+	if err := witness.ImportPoHBlock(ctx, openBlk); err != nil {
+		t.Fatalf("witness open: %v", err)
+	}
+	preBlk := appendTestPoH(t, hub)
+	if committedSetHasKind(t, preBlk, escrowCloseV2Kind) || committedSetHasKind(t, preBlk, escrowSettleV2Kind) {
+		t.Fatal("close/settle v2 shipped before the future height")
+	}
+	if err := witness.ImportPoHBlock(ctx, preBlk); err != nil {
+		t.Fatalf("witness pre-cutover: %v", err)
+	}
+
+	snap := filepath.Join(t.TempDir(), "pre-v2.db")
+	if _, err := witnessDB.Exec(`VACUUM INTO ?`, snap); err != nil {
+		t.Fatal(err)
+	}
+
+	eventID := FuzzSettleEventID(body.Open.CampaignID, 1)
+	if disp, err := hub.QueueFuzzSettleForBlock(ctx, eventID, "run", body.Open.CampaignID, miner, ""); err != nil || !disp.Pending {
+		t.Fatalf("settle queue %+v %v", disp, err)
+	}
+	settleBlk := appendTestPoH(t, hub)
+	if settleBlk.Index != 3 || !committedSetHasKind(t, settleBlk, escrowSettleV2Kind) {
+		t.Fatal("first block at the future height did not settle on v2")
+	}
+	if err := witness.ImportPoHBlock(ctx, settleBlk); err != nil {
+		t.Fatalf("matching witness settle: %v", err)
+	}
+
+	if _, err := hub.CancelFuzzEscrow(ctx, body.Open.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	closeBlk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, closeBlk, escrowCloseV2Kind) {
+		t.Fatal("cutover close stayed on v1")
+	}
+	if committedSetHasKind(t, closeBlk, BlockTxFuzzEscrowClose) {
+		t.Fatal("v1 close shipped beside close v2")
+	}
+	if err := witness.ImportPoHBlock(ctx, closeBlk); err != nil {
+		t.Fatalf("matching witness close: %v", err)
+	}
+	assertEscrowV2CanonEqual(t, hub, witness)
+
+	if _, err := hub.ReopenFuzzEscrowForSettleDrain(ctx, body.Open.CampaignID); err != nil {
+		t.Fatalf("reopen queue: %v", err)
+	}
+	reopenBlk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, reopenBlk, escrowReopenV2Kind) {
+		t.Fatal("cutover reopen stayed on v1")
+	}
+	if err := witness.ImportPoHBlock(ctx, reopenBlk); err != nil {
+		t.Fatalf("matching witness reopen: %v", err)
+	}
+	assertEscrowV2CanonEqual(t, hub, witness)
+
+	// After the first v2 block, a process without the close height cannot follow.
+	t.Setenv("HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT", "")
+	ResetEscrowCloseV2ActivationHeightForTest()
+	freshDB, err := store.Open(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { freshDB.Close() })
+	fresh := New(freshDB)
+	if err := fresh.ImportPoHBlock(ctx, settleBlk); err == nil {
+		t.Fatal("unset close height imported a settle-v2 block")
+	} else if !strings.Contains(err.Error(), "unknown") && !strings.Contains(err.Error(), escrowSettleV2Kind) {
+		t.Fatalf("rollback refusal: %v", err)
+	}
+	if err := fresh.ImportPoHBlock(ctx, closeBlk); err == nil {
+		t.Fatal("unset close height skipped ahead to a close-v2 block")
 	}
 }

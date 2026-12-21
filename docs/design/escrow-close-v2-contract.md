@@ -28,6 +28,7 @@ Reopen after a close-v2 receipt is `fuzz_escrow_reopen_v2` on the same activatio
 
 - Live campaigns opened by v2 still close and settle on the legacy path until that cutover.
 - Same-block open, settle, close, and reopen stay covered by the replay harness on hub and witness.
+- Isolated cutover rehearsal sets a future close/settle height on hub and witness together. Below that height the producer stays on v1. At the height, settle, close, and reopen ship as v2 and the matching witness imports them. After the first v2 block, a follower with the height unset cannot import that block. This rehearsal does not set the live height.
 - Deterministic rejection rolls back account and escrow effects before the receipt.
 - Duplicate close or settle does not pay twice.
 - The hop script is on `dl.hackme.tech/dist/`, and the public rc20 feed still points at a payload whose updater does not verify `latest.json.sig`. A public hop off rc20 waits for the next signed feed.
