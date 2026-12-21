@@ -27,10 +27,10 @@ Reopen after a close-v2 receipt is `fuzz_escrow_reopen_v2` on the same activatio
 ## Still required before any activation
 
 - Live campaigns opened by v2 still close and settle on the legacy path until that cutover.
-- Same-block open, settle, and close stay covered by the replay harness on hub and witness.
+- Same-block open, settle, close, and reopen stay covered by the replay harness on hub and witness.
 - Deterministic rejection rolls back account and escrow effects before the receipt.
 - Duplicate close or settle does not pay twice.
-- The published rc20 channel still has no hop script, so a public first hop is not ready.
+- The hop script is on `dl.hackme.tech/dist/`, and the public rc20 feed still points at a payload whose updater does not verify `latest.json.sig`. A public hop off rc20 waits for the next signed feed.
 
 ## Out of scope for this boundary
 

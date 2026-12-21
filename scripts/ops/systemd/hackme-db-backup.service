@@ -1,0 +1,19 @@
+[Unit]
+Description=HackMe nightly SQLite backup (chain, coordinator, settlement)
+Documentation=https://github.com/jokeez/hackme/blob/main/scripts/ops/backup_db.sh
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+WorkingDirectory=/opt/hackme
+Environment=BACKUP_DIR=/opt/hackme/backups
+Environment=KEEP=7
+Environment=MIN_FREE_MB=4000
+Environment="DB_PATHS=/opt/hackme/data/hackme.db /opt/hackme/data/coordinator.db /opt/hackme/data/coordinator_fuzz.db /opt/hackme/data/worker_settlement.db /opt/hackme/data/worker_settlement_state.db"
+ExecStart=/usr/bin/bash /opt/hackme/scripts/ops/backup_db.sh
+# coordinator_fuzz.db is multi-gigabyte; the previous 1h cap killed the
+# 2026-12-21 run after the chain and coordinator snapshots had finished.
+TimeoutStartSec=14400

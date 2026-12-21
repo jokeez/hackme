@@ -335,15 +335,44 @@ height those v1 bodies still replay. Reopen after a close-v2 receipt is
 stored debit account, and a local projection debits prepaid only when this
 node credited that claim on the close. A v2 campaign closed by v1 still
 reopens through `fuzz_escrow_reopen_v1`. The live hub and follower were
-deployed at `b1918afec243` with the close/settle height unset. Three tenant
+deployed at `911117f75f9f` with the close/settle height unset. Three tenant
 Hunt escrows stayed open and the prepaid sum stayed `215212828601`. The
 kinds stay unregistered, and this is not a claim that escrow v2 is complete.
-`dl.hackme.tech/dist/hop_hackme_from_rc20.sh` is still 404. Do not set the
-activation height on the live hub. Do not tag `0.1.0`.
+Do not set the activation height on the live hub. Do not tag `0.1.0`.
 
-The origin nightly SQLite backup `hackme-db-backup.service` failed on
-2026-12-20 with result `timeout` after the chain snapshot started. That
-backup gap is still open. Apex and `exchange.hackme.tech` HTML still stall
-from this workstation. Origin fetched the full apex homepage. The Windows
-lab at `192.168.1.118` and `192.168.1.159` did not answer.
+**Where the remaining public blockers stand (2026-12-21 afternoon).**
+`https://dl.hackme.tech/dist/hop_hackme_from_rc20.sh`,
+`hop_hackme_from_rc20.ps1`, and `hackme_update_ed25519.pub.pem` now return
+200. `latest.json` stayed `0.1.0-rc20` commit `01bd3271`, sha256
+`8211ab36027eadd6d9cafc28aa25573c3d0e13e46bc3c157c2ed6ee1544356ec`.
+A dry-run of the published hop script against that public feed verified
+`latest.json.sig` and the rc20 linux hash, then refused the hop because the
+published rc20 payload updater does not verify the feed. The isolated rc20
+tree stayed `0.1.0-rc20`. The same published script dry-ran against the
+signed local `c287bd90` feed and would hop. The live miner on
+`127.0.0.1:8080` stayed HTTP 200.
+
+The isolated hub/witness replay harness now covers open, settle, close, and
+reopen v2. Live close/settle/reopen height stayed unset. Local orders
+long-address tests passed. The live treasury pool long-address E2E was not
+run.
+
+Origin disk was 90% with about 9.1G free. The unused copies
+`coordinator_fuzz.db.corrupt-20261204T044601Z` and
+`coordinator_fuzz.db.pre_vacuum.20260925T070453Z` were removed, and old
+canary logs were gzipped. The last good archive
+`hackme-db-20261219T042443Z.tar.gz` stayed. Free space rose to about 14G.
+The nightly backup timeout was raised from 3600s to 14400s. A first retry
+with `sqlite3 .backup` restarted on the live fuzz WAL and was stopped.
+The backup script now snapshots with `VACUUM INTO` and refuses to start
+unless the snapshot set plus the free-space reserve fits. The replacement
+archive `hackme-db-20261221T122838Z.tar.gz` (654M) finished, and every
+database in it passed `quick_check`. Origin disk is 85% with about 14G
+free.
+
+Apex and `www` curl from this workstation still return HTTP 200 and stall
+after about 2.7 KiB. Origin fetched the full 16167-byte homepage for both.
+Cloudflare proxy stayed on. The Windows lab `192.168.1.118` had no route,
+and `192.168.1.159` answered ping while SSH port 22 timed out. No clean
+Windows VM and no Authenticode certificate are present. Do not tag `0.1.0`.
 

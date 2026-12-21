@@ -396,4 +396,30 @@ func TestEscrowV2ReplayHarnessCloseSettleHubWitness(t *testing.T) {
 	if err := witnessDB.QueryRow(`SELECT body_hash FROM fuzz_escrow_close_receipts WHERE outcome='accepted'`).Scan(&witnessHash); err != nil || witnessHash != hubHash {
 		t.Fatalf("close receipt diverged %s %s %v", hubHash, witnessHash, err)
 	}
+
+	if _, err := hub.ReopenFuzzEscrowForSettleDrain(ctx, body.Open.CampaignID); err != nil {
+		t.Fatalf("reopen queue: %v", err)
+	}
+	reopenBlk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, reopenBlk, escrowReopenV2Kind) {
+		t.Fatal("reopen stayed on v1 after close-v2 receipt")
+	}
+	if committedSetHasKind(t, reopenBlk, BlockTxFuzzEscrowReopen) {
+		t.Fatal("v1 reopen shipped beside reopen v2")
+	}
+	if err := witness.ImportPoHBlock(ctx, reopenBlk); err != nil {
+		t.Fatalf("witness reopen: %v", err)
+	}
+	assertEscrowV2CanonEqual(t, hub, witness)
+	var hubReopens, witnessReopens int
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_reopen_receipts WHERE outcome='accepted'`).Scan(&hubReopens); err != nil || hubReopens != 1 {
+		t.Fatalf("hub reopen receipts %d %v", hubReopens, err)
+	}
+	if err := witnessDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_reopen_receipts WHERE outcome='accepted'`).Scan(&witnessReopens); err != nil || witnessReopens != 1 {
+		t.Fatalf("witness reopen receipts %d %v", witnessReopens, err)
+	}
+	var status string
+	if err := hubDB.QueryRow(`SELECT status FROM fuzz_campaign_escrow WHERE campaign_id=?`, body.Open.CampaignID).Scan(&status); err != nil || status != "open" {
+		t.Fatalf("hub reopen status %s %v", status, err)
+	}
 }

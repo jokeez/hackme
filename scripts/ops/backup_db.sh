@@ -14,12 +14,13 @@
 #   KEEP         how many archives to keep (default 7, 0 = keep everything)
 #   MIN_FREE_MB  refuse to start below this much free space in BACKUP_DIR (default 3000)
 #
-# Why `sqlite3 .backup` and not `cp`: this runs against a live chain. `cp` of a
-# database being written to can capture a torn page, and the result looks like a
-# backup right up to the day you need it. The backup API takes a read lock and
-# produces a file SQLite itself considers consistent; each snapshot is then
-# quick_check'ed before it goes into the archive. `cp` of db+wal+shm stays as the
-# fallback for a host without the sqlite3 CLI.
+# Why `VACUUM INTO` and not `cp` or `sqlite3 .backup`: this runs against live
+# WAL databases. `cp` of a database being written to can capture a torn page or
+# miss the WAL. The shell `.backup` command copies 100 pages at a time and
+# restarts whenever another connection writes, so a busy coordinator database
+# can rewrite the snapshot forever without finishing. `VACUUM INTO` reads one
+# consistent snapshot and writes a compacted copy. Each snapshot is then
+# quick_check'ed before it goes into the archive.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,13 +37,22 @@ log() { echo "[backup-db] $*"; }
 mkdir -p "$BACKUP_DIR"
 
 free_mb="$(df -Pm "$BACKUP_DIR" | awk 'NR==2 {print $4}')"
-if [[ -n "$free_mb" ]] && (( free_mb < MIN_FREE_MB )); then
-  log "ABORT: only ${free_mb} MB free in $BACKUP_DIR, need ${MIN_FREE_MB} MB" >&2
-  log "       Prune old archives or lower KEEP rather than letting a backup fill the disk" >&2
+need_mb=0
+for db in $DB_PATHS; do
+  if [[ -f "$db" && -s "$db" ]]; then
+    sz="$(du -Pm "$db" | awk '{print $1}')"
+    need_mb=$((need_mb + sz + 1))
+  fi
+done
+# Snapshots and the archive share this filesystem. Keep MIN_FREE_MB after the
+# uncompressed copies, because the archive is written while those copies exist.
+if [[ -n "$free_mb" ]] && (( free_mb < need_mb + MIN_FREE_MB )); then
+  log "ABORT: only ${free_mb} MB free in $BACKUP_DIR, snapshots need about ${need_mb} MB plus ${MIN_FREE_MB} MB reserve" >&2
+  log "       Prune old archives or leftover database copies rather than letting a backup fill the disk" >&2
   exit 3
 fi
 
-tmp_dir="$(mktemp -d)"
+tmp_dir="$(mktemp -d "$BACKUP_DIR/.incomplete.XXXXXX")"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 have_sqlite=0
@@ -53,7 +63,7 @@ skipped=()
 {
   echo "created_at_utc=$STAMP"
   echo "host=$(hostname)"
-  echo "method=$([[ $have_sqlite == 1 ]] && echo 'sqlite3 .backup + quick_check' || echo 'cp db+wal+shm')"
+  echo "method=$([[ $have_sqlite == 1 ]] && echo 'sqlite3 VACUUM INTO + quick_check' || echo 'missing sqlite3')"
 } >"$tmp_dir/METADATA.txt"
 
 for db in $DB_PATHS; do
@@ -66,24 +76,25 @@ for db in $DB_PATHS; do
     skipped+=("$name (empty)")
     continue
   fi
+  log "snapshot start $name ($(du -h "$db" | cut -f1))"
   if (( have_sqlite )); then
-    if ! sqlite3 "file:$db?mode=ro" ".backup '$tmp_dir/$name'" 2>>"$tmp_dir/errors.txt"; then
-      log "WARN: .backup failed for $name, falling back to cp" >&2
-      cp -f "$db" "$tmp_dir/$name"
-      [[ -f "$db-wal" ]] && cp -f "$db-wal" "$tmp_dir/$name-wal"
-      [[ -f "$db-shm" ]] && cp -f "$db-shm" "$tmp_dir/$name-shm"
-    else
-      check="$(sqlite3 "$tmp_dir/$name" 'PRAGMA quick_check;' 2>&1 | head -1)"
-      if [[ "$check" != "ok" ]]; then
-        log "ABORT: snapshot of $name failed quick_check: $check" >&2
-        exit 4
+    rm -f "$tmp_dir/$name"
+    if ! sqlite3 -cmd ".timeout 60000" "$db" "VACUUM INTO '$tmp_dir/$name';" 2>>"$tmp_dir/errors.txt"; then
+      log "ABORT: VACUUM INTO failed for $name" >&2
+      if [[ -s "$tmp_dir/errors.txt" ]]; then
+        log "       $(tr '\n' ' ' <"$tmp_dir/errors.txt")" >&2
       fi
-      echo "quick_check_$name=ok" >>"$tmp_dir/METADATA.txt"
+      exit 4
     fi
+    check="$(sqlite3 "$tmp_dir/$name" 'PRAGMA quick_check;' 2>&1 | head -1)"
+    if [[ "$check" != "ok" ]]; then
+      log "ABORT: snapshot of $name failed quick_check: $check" >&2
+      exit 4
+    fi
+    echo "quick_check_$name=ok" >>"$tmp_dir/METADATA.txt"
   else
-    cp -f "$db" "$tmp_dir/$name"
-    [[ -f "$db-wal" ]] && cp -f "$db-wal" "$tmp_dir/$name-wal"
-    [[ -f "$db-shm" ]] && cp -f "$db-shm" "$tmp_dir/$name-shm"
+    log "ABORT: sqlite3 is required for a consistent live snapshot" >&2
+    exit 4
   fi
   echo "db=$db" >>"$tmp_dir/METADATA.txt"
   copied=$((copied + 1))

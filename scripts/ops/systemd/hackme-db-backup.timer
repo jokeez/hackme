@@ -1,0 +1,11 @@
+[Unit]
+Description=Take a database backup once a day
+
+[Timer]
+OnCalendar=*-*-* 04:20:00 UTC
+RandomizedDelaySec=20min
+Persistent=true
+Unit=hackme-db-backup.service
+
+[Install]
+WantedBy=timers.target
