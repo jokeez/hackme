@@ -353,9 +353,13 @@ signed local `c287bd90` feed and would hop. The live miner on
 `127.0.0.1:8080` stayed HTTP 200.
 
 The isolated hub/witness replay harness now covers open, settle, close, and
-reopen v2. Live close/settle/reopen height stayed unset. Local orders
-long-address tests passed. The live treasury pool long-address E2E was not
-run.
+reopen v2. A separate cutover rehearsal set a future close/settle height on
+hub and witness together, imported settle/close/reopen v2, and showed that a
+follower with the height unset cannot import the first v2 block. Live
+close/settle/reopen height stayed unset on hub and follower. Isolated local
+pool coordinator long-address dig, prefix-only refusal, cancel, and prepaid
+refund passed with open/close v2 heights unset. The live treasury pool
+long-address E2E was not run.
 
 Origin disk was 90% with about 9.1G free. The unused copies
 `coordinator_fuzz.db.corrupt-20261204T044601Z` and
@@ -370,9 +374,50 @@ archive `hackme-db-20261221T122838Z.tar.gz` (654M) finished, and every
 database in it passed `quick_check`. Origin disk is 85% with about 14G
 free.
 
-Apex and `www` curl from this workstation still return HTTP 200 and stall
-after about 2.7 KiB. Origin fetched the full 16167-byte homepage for both.
-Cloudflare proxy stayed on. The Windows lab `192.168.1.118` had no route,
-and `192.168.1.159` answered ping while SSH port 22 timed out. No clean
-Windows VM and no Authenticode certificate are present. Do not tag `0.1.0`.
+Apex and `www` from this workstation still stall. This evening apex timed
+out with 0 bytes and `www` returned HTTP 200 with 0 bytes. Origin fetched
+the full 16167-byte homepage for both. Cloudflare proxy stayed on. The
+Windows lab `192.168.1.118` had no route, and `192.168.1.159` answered ping
+while SSH port 22 timed out. No clean Windows VM and no Authenticode
+certificate are present. Do not tag `0.1.0`.
+
+**Where Hunt reports and coverage stall stand (2026-12-21 evening).**
+Customer Hunt HTML/JSON now carries a run-honesty card: runs left, edges,
+engine, sanitizer, isolate if recorded, execs if recorded, harness hash, pin,
+and leftover budget when escrow knows it. CLEAN is stated as no crash in this
+budget, not a CVE and not a proof. Coordinator Hunt campaigns complete early
+when coordinator-proven edges and crashes stop growing after warmup; worker
+`edges_touched` is not used. Dig is unchanged. `corpus_delta` stays at 2 MiB.
+This source is not deployed. Live close/settle height stayed unset. The
+Windows lab is reachable again at `192.168.1.159`. It is still the dirty lab:
+no update key beside `C:\HackMe\hackme.exe`, no clang/AFL, and port 8080 was
+not serving when checked. Do not tag `0.1.0`.
+
+**Where the Windows lab and Hunt report stand (2026-12-21 later).**
+Hunt HTML now describes a native harness and a `native_crash` engine. Missing
+execs, isolate, pin, and harness hash stay `not recorded`. CLEAN still means
+no crash in this budget. Hub and follower stayed `0.1.0-rc20` /
+`911117f75f9f`, tip 653328, close/settle height unset on both node
+processes. Prepaid stayed 46 rows / `215212828601`. Three Hunt escrows
+stayed open at 47/4000, 346/4000, and 433/4000. Close-v2 and settle-v2
+receipts stayed 0. The Windows node is serving again on `127.0.0.1:8080`:
+`0.1.0-rc17.4`, schema 18, local tip 0, canonical tip 653322.
+`workerpoh-opencl.exe` is running; `workerfuzz.exe` is on disk and not
+running. The dashboard still labels the channel rc18, offers Hunt, and
+shows the local pool worker at 0 GH/s with claim 401s. There is still no
+update key, no clang/AFL, no clean VM, and no Authenticode. This is not a
+Windows Hunt rehearsal and not a clean install. Do not hop this lab with
+the rc20 updater. Do not tag `0.1.0`.
+
+**Where the isolated gates stand (2026-12-21 later still).**
+Hunt reports now also record crash trim, edge-pay mode, coordinator replay,
+pin SHA, and harness hash when those facts are in campaign config. Hub sync
+marks a Hunt campaign completed when the coordinator reports
+`coverage_stalled` with leftover runs. Isolated escrow replay, including the
+cutover rehearsal, passed. Isolated long-address coordinator E2E passed.
+The live treasury long-address script still refuses. Hub and follower stayed
+`0.1.0-rc20` / `911117f75f9f`, tip 653343, close/settle height unset.
+Prepaid stayed 46 / `215212828601`. Open Hunts were 47/4000, 347/4000, and
+436/4000. This source is still uncommitted and not deployed. Live
+close/settle stays v1. Do not tag `0.1.0`.
 
