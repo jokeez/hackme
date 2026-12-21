@@ -10,10 +10,21 @@ set -euo pipefail
 umask 022
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 export PATH="${PATH}:$(go env GOPATH 2>/dev/null)/bin"
-VERSION="${VERSION:-$(tr -d ' \n\r' <"${ROOT}/scripts/release/CURRENT_VERSION" 2>/dev/null || true)}"
-DIST_DIR="${1:-${ROOT}/dist/release_${VERSION}}"
+DIST_DIR="${1:-}"
+VERSION="${VERSION:-}"
+if [[ -z "$DIST_DIR" ]]; then
+  [[ -n "$VERSION" ]] || VERSION="$(tr -d ' \n\r' <"${ROOT}/scripts/release/CURRENT_VERSION" 2>/dev/null || true)"
+  DIST_DIR="${ROOT}/dist/release_${VERSION}"
+fi
 [[ -d "$DIST_DIR" ]] || { echo "[deb] missing $DIST_DIR" >&2; exit 2; }
-[[ -n "$VERSION" ]] || VERSION="$(basename "$DIST_DIR" | sed 's/^release_//')"
+# A release directory name wins over CURRENT_VERSION. Otherwise an unpublished
+# dist/release_0.1.0 build silently emits rc20 package filenames.
+if [[ "$(basename "$DIST_DIR")" == release_* ]]; then
+  VERSION="$(basename "$DIST_DIR" | sed 's/^release_//')"
+elif [[ -z "$VERSION" ]]; then
+  VERSION="$(tr -d ' \n\r' <"${ROOT}/scripts/release/CURRENT_VERSION" 2>/dev/null || true)"
+fi
+[[ -n "$VERSION" ]] || { echo "[deb] missing VERSION" >&2; exit 2; }
 
 LINUX_TAR="${DIST_DIR}/hackme_${VERSION}_linux.tar.gz"
 LINUX_DIR="${DIST_DIR}/linux"

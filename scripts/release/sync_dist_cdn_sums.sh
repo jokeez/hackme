@@ -50,4 +50,6 @@ printf '%s\n' \
   >"${ROOT}/dist/README.md"
 
 echo "[sync-cdn-sums] ${ROOT}/dist/SHA256SUMS.txt ← release_${VERSION}"
-[[ -f "${ROOT}/dist/SHA256SUMS-iso.txt" ]] && echo "[sync-cdn-sums] ${ROOT}/dist/SHA256SUMS-iso.txt ← release_${VERSION}"
+if [[ -f "${ROOT}/dist/SHA256SUMS-iso.txt" ]]; then
+  echo "[sync-cdn-sums] ${ROOT}/dist/SHA256SUMS-iso.txt ← release_${VERSION}"
+fi
