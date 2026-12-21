@@ -137,6 +137,9 @@ func (s *Service) afterEscrowOpenV2Commit(ctx context.Context, b *block.Block) e
 	if err := s.projectEscrowCloseAcceptedV2(ctx); err != nil {
 		log.Printf("escrow v2 close prepaid projection after block %d: %v", b.Index, err)
 	}
+	if err := s.projectEscrowReopenAcceptedV2(ctx); err != nil {
+		log.Printf("escrow v2 reopen prepaid projection after block %d: %v", b.Index, err)
+	}
 	if err := s.cancelTerminalEscrowV2Campaigns(ctx); err != nil {
 		log.Printf("escrow v2 terminal campaign cancel after block %d: %v", b.Index, err)
 	}
@@ -172,6 +175,12 @@ func (s *Service) RecoverEscrowOpenV2(ctx context.Context) error {
 	}
 	_, recoverErr := s.recoverEscrowLocalV2(ctx)
 	if err := s.projectEscrowCloseAcceptedV2(ctx); err != nil {
+		if recoverErr != nil {
+			return recoverErr
+		}
+		return err
+	}
+	if err := s.projectEscrowReopenAcceptedV2(ctx); err != nil {
 		if recoverErr != nil {
 			return recoverErr
 		}

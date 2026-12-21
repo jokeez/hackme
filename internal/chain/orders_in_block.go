@@ -450,6 +450,9 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 		if err := json.Unmarshal(bt.Body, &body); err != nil {
 			return false, "malformed_body", nil
 		}
+		if reject, err := s.rejectLegacyEscrowReopenV1(ctx, tx, blockIndex, body.CampaignID); reject != "" || err != nil {
+			return false, reject, err
+		}
 		return s.applyFuzzEscrowReopenV1(ctx, tx, body)
 	case escrowOpenV2Kind:
 		if !EscrowOpenV2ActiveForIndex(blockIndex) {
@@ -466,6 +469,11 @@ func (s *Service) applyEconomyBlockTx(ctx context.Context, tx *sql.Tx, blockInde
 			return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
 		}
 		return s.applyFuzzEscrowCloseV2Committed(ctx, tx, blockIndex, blockTime, bt)
+	case escrowReopenV2Kind:
+		if !EscrowCloseV2ActiveForIndex(blockIndex) {
+			return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
+		}
+		return s.applyFuzzEscrowReopenV2Committed(ctx, tx, blockIndex, blockTime, bt)
 	default:
 		return false, "unknown_kind", fmt.Errorf("chain: unknown economy tx kind %q", bt.Kind)
 	}

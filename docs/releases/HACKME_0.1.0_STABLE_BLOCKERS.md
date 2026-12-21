@@ -330,13 +330,16 @@ projection after a close-v2 receipt, not by the close kernel. v1 and v2
 settle share one paid-event gate. An `amount_mismatch` reject is requoted
 and queued again. At or above a future close/settle height, v1 close and
 settle are refused for a campaign that has an open-v2 receipt; below that
-height those v1 bodies still replay. The live hub and follower are still
-`0.1.0-rc20` commit `ca4c0a1f8315`, tip 653169, three open tenant Hunt
-escrows, prepaid sum `215212828601`, and neither process sets the
-close/settle height. This producer is not deployed, the kinds stay
-unregistered, and this is not a claim that escrow v2 is complete. Reopen is
-still `fuzz_escrow_reopen_v1`. Do not set the activation height on the live
-hub. Do not tag `0.1.0`.
+height those v1 bodies still replay. Reopen after a close-v2 receipt is
+`fuzz_escrow_reopen_v2` on that same height: the kernel debits only the
+stored debit account, and a local projection debits prepaid only when this
+node credited that claim on the close. A v2 campaign closed by v1 still
+reopens through `fuzz_escrow_reopen_v1`. The live hub and follower were
+deployed at `b1918afec243` with the close/settle height unset. Three tenant
+Hunt escrows stayed open and the prepaid sum stayed `215212828601`. The
+kinds stay unregistered, and this is not a claim that escrow v2 is complete.
+`dl.hackme.tech/dist/hop_hackme_from_rc20.sh` is still 404. Do not set the
+activation height on the live hub. Do not tag `0.1.0`.
 
 The origin nightly SQLite backup `hackme-db-backup.service` failed on
 2026-12-20 with result `timeout` after the chain snapshot started. That

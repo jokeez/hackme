@@ -20,16 +20,17 @@ A settle v2 body may carry the live event key `outbox:<campaign>:<id>`, includin
 
 The close kernel credits only the stored debit account. After an accepted close receipt, a separate local projection restores `orders_prepaid` only when this node already recorded that tenant claim as debited on the matching open. The projection credits the stored prepaid key. It does not merge a long on-chain account into a short account, and it does not invent a prepaid balance on a node that never held the claim.
 
-v1 settle and v2 settle share one paid-event gate. A pay recorded by either path stops the other path from paying the same `event_id` again. At or above the close/settle activation height, a v1 close or v1 settle for a campaign with an accepted open-v2 receipt is `v2_escrow`. Below that height, and while the height is unset, historical v1 closes of those campaigns still replay. Undo of an unstarted create stays on `fuzz_escrow_close_v1`. Reopen stays `fuzz_escrow_reopen_v1`.
+v1 settle and v2 settle share one paid-event gate. A pay recorded by either path stops the other path from paying the same `event_id` again. At or above the close/settle activation height, a v1 close or v1 settle for a campaign with an accepted open-v2 receipt is `v2_escrow`. Below that height, and while the height is unset, historical v1 closes of those campaigns still replay. Undo of an unstarted create stays on `fuzz_escrow_close_v1`.
+
+Reopen after a close-v2 receipt is `fuzz_escrow_reopen_v2` on the same activation height. The reopen kernel debits only the stored debit account and writes a receipt. A separate local projection debits `orders_prepaid` only when this node already credited that claim on the matching close. A long debit is not rewritten to the legacy 16-hex account. A campaign closed by v1 keeps `fuzz_escrow_reopen_v1`, including a v2-opened campaign closed before activation. At or above the activation height, v1 reopen of a campaign with a close-v2 receipt is `v2_escrow`.
 
 ## Still required before any activation
 
-- Hub and witness run the same rules, including a binary that contains this producer, and the live hub stays on the current rc20 binary until that rehearsal.
 - Live campaigns opened by v2 still close and settle on the legacy path until that cutover.
-- Same-block open, settle, and close, plus omission of a selected close, stay covered by the replay harness.
+- Same-block open, settle, and close stay covered by the replay harness on hub and witness.
 - Deterministic rejection rolls back account and escrow effects before the receipt.
 - Duplicate close or settle does not pay twice.
-- Reopen after a premature close is still `fuzz_escrow_reopen_v1` and still normalizes the prepaid payer.
+- The published rc20 channel still has no hop script, so a public first hop is not ready.
 
 ## Out of scope for this boundary
 

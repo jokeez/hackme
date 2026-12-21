@@ -40,3 +40,18 @@ func (s *Service) rejectLegacyEscrowTerminalV1(ctx context.Context, tx *sql.Tx, 
 	}
 	return "v2_escrow", nil
 }
+
+// rejectLegacyEscrowReopenV1 refuses a v1 reopen after a close-v2 receipt.
+// A v2 campaign closed by v1 before activation has no close-v2 receipt, so
+// that reopen stays on the legacy prepaid debit.
+func (s *Service) rejectLegacyEscrowReopenV1(ctx context.Context, tx *sql.Tx, blockIndex uint64, campaignID string) (string, error) {
+	if !EscrowCloseV2ActiveForIndex(blockIndex) {
+		return "", nil
+	}
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_escrow_close_receipts WHERE campaign_id=? AND outcome='accepted'`, strings.TrimSpace(campaignID)).Scan(&n)
+	if err != nil || n == 0 {
+		return "", err
+	}
+	return "v2_escrow", nil
+}

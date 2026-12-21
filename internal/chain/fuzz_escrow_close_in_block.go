@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"hackme/api/escrowreopenv2"
 )
 
 // FuzzEscrowCloseBody is the committed cancel/finalize refund. The hub may report
@@ -55,6 +57,12 @@ func (s *Service) queueFuzzEscrowCloseTx(ctx context.Context, tx *sql.Tx, campai
 }
 
 func (s *Service) queueFuzzEscrowReopenTx(ctx context.Context, tx *sql.Tx, campaignID string, need uint64) error {
+	if s.escrowCloseV2ProducerActive(ctx) {
+		queued, err := s.queueEscrowReopenV2Tx(ctx, tx, campaignID, need)
+		if err != nil || queued {
+			return err
+		}
+	}
 	debit, payer, err := s.fuzzEscrowMoveTarget(ctx, tx, campaignID)
 	if err != nil {
 		return err
@@ -66,6 +74,46 @@ func (s *Service) queueFuzzEscrowReopenTx(ctx context.Context, tx *sql.Tx, campa
 		PayerAddress: payer,
 	}
 	return insertEconomyPoolTx(ctx, tx, BlockTxFuzzEscrowReopen, body, debit)
+}
+
+func (s *Service) queueEscrowReopenV2Tx(ctx context.Context, tx *sql.Tx, campaignID string, need uint64) (bool, error) {
+	var closes, reopens int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_escrow_close_receipts WHERE campaign_id=? AND outcome='accepted'`, campaignID).Scan(&closes); err != nil {
+		return false, err
+	}
+	if closes == 0 {
+		return false, nil
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_escrow_reopen_receipts WHERE campaign_id=? AND outcome='accepted'`, campaignID).Scan(&reopens); err != nil {
+		return false, err
+	}
+	row, code, err := s.loadEscrowV2Ledger(ctx, tx, campaignID)
+	if err != nil {
+		return false, err
+	}
+	if code != "" {
+		return false, nil
+	}
+	body := escrowreopenv2.Body{
+		OperationID:  escrowReopenV2OperationID(campaignID, reopens+1, need),
+		CampaignID:   campaignID,
+		DebitUnits:   need,
+		DebitAddress: row.debitAddress,
+		PayerAddress: row.payerAddress,
+	}
+	if err := body.ValidateTerms(); err != nil {
+		return false, err
+	}
+	raw, err := body.CanonicalJSON()
+	if err != nil {
+		return false, err
+	}
+	bt := BlockTx{Kind: escrowReopenV2Kind, Body: raw}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
+		 VALUES (?,?,?,?,?, 'pending', '') ON CONFLICT(tx_hash) DO NOTHING`,
+		bt.HashHex(), escrowReopenV2Kind, string(raw), body.DebitAddress, time.Now().Unix())
+	return true, err
 }
 
 func (s *Service) fuzzEscrowCloseBody(ctx context.Context, tx *sql.Tx, campaignID string, runsRefund, bountyRefund uint64) (FuzzEscrowCloseBody, error) {

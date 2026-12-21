@@ -15,6 +15,7 @@ const defaultEscrowCloseV2ActivationHeight uint64 = 1 << 62
 const (
 	escrowCloseV2Kind  = "fuzz_escrow_close_v2"
 	escrowSettleV2Kind = "fuzz_escrow_settle_v2"
+	escrowReopenV2Kind = "fuzz_escrow_reopen_v2"
 )
 
 var (

@@ -36,9 +36,14 @@ func (s *Service) campaignHasAcceptedOpenV2(ctx context.Context, q queryRowConte
 	return n == 1, nil
 }
 
-func escrowCloseV2OperationID(campaignID string, runs, bounty uint64) string {
+func escrowCloseV2OperationID(campaignID string, generation int, runs, bounty uint64) string {
 	sum := sha256.Sum256([]byte(campaignID))
-	return fmt.Sprintf("close-%s-%d-%d", hex.EncodeToString(sum[:8]), runs, bounty)
+	return fmt.Sprintf("close-%s-%d-%d-%d", hex.EncodeToString(sum[:8]), generation, runs, bounty)
+}
+
+func escrowReopenV2OperationID(campaignID string, generation int, need uint64) string {
+	sum := sha256.Sum256([]byte(campaignID))
+	return fmt.Sprintf("reopen-%s-%d-%d", hex.EncodeToString(sum[:8]), generation, need)
 }
 
 func escrowSettleV2OperationID(eventID string, pay, fee uint64) string {
@@ -58,8 +63,12 @@ func (s *Service) fuzzEscrowCloseV2BodyTx(ctx context.Context, tx *sql.Tx, campa
 	if code != "" {
 		return escrowclosev2.Body{}, false, nil
 	}
+	var closes int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_escrow_close_receipts WHERE campaign_id=? AND outcome='accepted'`, campaignID).Scan(&closes); err != nil {
+		return escrowclosev2.Body{}, false, err
+	}
 	body := escrowclosev2.Body{
-		OperationID:       escrowCloseV2OperationID(campaignID, row.runsLeft(), row.bountyLeft()),
+		OperationID:       escrowCloseV2OperationID(campaignID, closes+1, row.runsLeft(), row.bountyLeft()),
 		CampaignID:        campaignID,
 		RunsRefundUnits:   row.runsLeft(),
 		BountyRefundUnits: row.bountyLeft(),

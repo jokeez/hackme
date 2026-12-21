@@ -111,7 +111,7 @@ func (t BlockTx) HashHex() string {
 // on every producer. Apply does not re-sort; both producing nodes must ship this together.
 func blockTxApplyRank(bt BlockTx) int {
 	switch bt.Kind {
-	case BlockTxFuzzEscrowOpen, escrowOpenV2Kind, BlockTxOrderCreate, BlockTxHmsMarketPay, BlockTxFuzzEscrowReopen:
+	case BlockTxFuzzEscrowOpen, escrowOpenV2Kind, BlockTxOrderCreate, BlockTxHmsMarketPay, BlockTxFuzzEscrowReopen, escrowReopenV2Kind:
 		return 0
 	case BlockTxFuzzEscrowClose, escrowCloseV2Kind:
 		return 2

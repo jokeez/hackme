@@ -325,3 +325,75 @@ func TestEscrowV2ReplayHarnessProjectDispatchCrashPoints(t *testing.T) {
 	}
 	assertEscrowV2CanonEqual(t, hub, witness)
 }
+
+func TestEscrowV2ReplayHarnessCloseSettleHubWitness(t *testing.T) {
+	activateEscrowOpenV2ForTest(t)
+	t.Setenv("HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT", "1")
+	ResetEscrowCloseV2ActivationHeightForTest()
+	t.Cleanup(ResetEscrowCloseV2ActivationHeightForTest)
+
+	const owner = "HMC-1111111111111111"
+	const miner = "HMC-2222222222222222"
+	hub, hubDB, witness, witnessDB := openEscrowV2HubWitness(t, owner)
+	setAccountUnits(t, hubDB, owner, 20*UnitsPerHMC)
+	setAccountUnits(t, witnessDB, owner, 20*UnitsPerHMC)
+	ctx := context.Background()
+	body := admitDeliveryTestBody(t, hub, owner, "replay-close-op", "replay-close-camp")
+	if _, err := hub.queueEscrowPendingV2(ctx, owner, body.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	openBlk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, openBlk, escrowv2.Kind) {
+		t.Fatal("open v2 missing")
+	}
+	if err := witness.ImportPoHBlock(ctx, openBlk); err != nil {
+		t.Fatalf("witness open: %v", err)
+	}
+
+	eventID := FuzzSettleEventID(body.Open.CampaignID, 1)
+	if disp, err := hub.QueueFuzzSettleForBlock(ctx, eventID, "run", body.Open.CampaignID, miner, ""); err != nil || !disp.Pending {
+		t.Fatalf("settle queue %+v %v", disp, err)
+	}
+	settleBlk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, settleBlk, escrowSettleV2Kind) {
+		t.Fatal("settle stayed on v1 after close activation")
+	}
+	if err := witness.ImportPoHBlock(ctx, settleBlk); err != nil {
+		t.Fatalf("witness settle: %v", err)
+	}
+
+	if _, err := hub.CancelFuzzEscrow(ctx, body.Open.CampaignID); err != nil {
+		t.Fatal(err)
+	}
+	closeBlk := appendTestPoH(t, hub)
+	if !committedSetHasKind(t, closeBlk, escrowCloseV2Kind) {
+		t.Fatal("close stayed on v1 after close activation")
+	}
+	if committedSetHasKind(t, closeBlk, BlockTxFuzzEscrowClose) {
+		t.Fatal("v1 close shipped beside close v2")
+	}
+	if err := witness.ImportPoHBlock(ctx, closeBlk); err != nil {
+		t.Fatalf("witness close: %v", err)
+	}
+	assertEscrowV2CanonEqual(t, hub, witness)
+	var hubCloses, witnessCloses, hubSettles, witnessSettles int
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_close_receipts WHERE outcome='accepted'`).Scan(&hubCloses); err != nil || hubCloses != 1 {
+		t.Fatalf("hub close receipts %d %v", hubCloses, err)
+	}
+	if err := witnessDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_close_receipts WHERE outcome='accepted'`).Scan(&witnessCloses); err != nil || witnessCloses != 1 {
+		t.Fatalf("witness close receipts %d %v", witnessCloses, err)
+	}
+	if err := hubDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_settle_receipts WHERE outcome='accepted'`).Scan(&hubSettles); err != nil || hubSettles != 1 {
+		t.Fatalf("hub settle receipts %d %v", hubSettles, err)
+	}
+	if err := witnessDB.QueryRow(`SELECT COUNT(*) FROM fuzz_escrow_settle_receipts WHERE outcome='accepted'`).Scan(&witnessSettles); err != nil || witnessSettles != 1 {
+		t.Fatalf("witness settle receipts %d %v", witnessSettles, err)
+	}
+	var hubHash, witnessHash string
+	if err := hubDB.QueryRow(`SELECT body_hash FROM fuzz_escrow_close_receipts WHERE outcome='accepted'`).Scan(&hubHash); err != nil {
+		t.Fatal(err)
+	}
+	if err := witnessDB.QueryRow(`SELECT body_hash FROM fuzz_escrow_close_receipts WHERE outcome='accepted'`).Scan(&witnessHash); err != nil || witnessHash != hubHash {
+		t.Fatalf("close receipt diverged %s %s %v", hubHash, witnessHash, err)
+	}
+}
