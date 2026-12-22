@@ -1,6 +1,7 @@
 package poolfuzz
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -162,4 +163,21 @@ func readCorpusObject(stored []byte) ([]byte, error) {
 
 func isCorpusObjMarker(b []byte) bool {
 	return len(b) > len(corpusObjMarkerPrefix) && strings.HasPrefix(string(b), corpusObjMarkerPrefix)
+}
+
+// corpusContentEqual reports whether two stored corpus values are the same seed.
+// One side may be inline bytes and the other an @obj marker for those bytes.
+func corpusContentEqual(a, b []byte) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	ha, errA := readCorpusObject(a)
+	hb, errB := readCorpusObject(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return bytes.Equal(ha, hb)
 }

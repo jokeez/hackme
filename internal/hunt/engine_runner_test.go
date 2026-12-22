@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -193,6 +194,27 @@ func TestInprocBuildWaitCaps(t *testing.T) {
 	}
 	if got := wallAfterWait(45, 500*time.Millisecond); got != 44 {
 		t.Fatalf("remain after 0.5s = %d", got)
+	}
+}
+
+func TestBuildWaitKeepsLeasePolicy(t *testing.T) {
+	remain := wallAfterWait(180, 800*time.Millisecond)
+	if remain != 179 {
+		t.Fatalf("remain=%d", remain)
+	}
+	argv := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 180, remain, "", false, true), " ")
+	if !strings.Contains(argv, "-max_total_time=179") {
+		t.Fatalf("run time not shortened: %s", argv)
+	}
+	if !strings.Contains(argv, "-detect_leaks=1") || !strings.Contains(argv, "-reload=5") {
+		t.Fatalf("lease policy dropped after wait: %s", argv)
+	}
+	short := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 120, wallAfterWait(120, time.Second), "", false, true), " ")
+	if !strings.Contains(short, "-reload=5") || !strings.Contains(short, "-max_total_time=119") {
+		t.Fatalf("120s lease lost reload: %s", short)
+	}
+	if !persistEmptyLooksBroken(179, 0) || persistEmptyLooksBroken(40, 0) {
+		t.Fatal("empty persist corpus must follow the remaining run, not the original lease")
 	}
 }
 

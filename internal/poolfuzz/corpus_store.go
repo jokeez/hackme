@@ -126,13 +126,21 @@ func (s *Service) seedPoolCorpusFromConfig(ctx context.Context, campaignID strin
 
 type corpusExec interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 func (s *Service) upsertPoolCorpusSeed(ctx context.Context, campaignID string, input uint64, inputBytes []byte, energy, edge, path int, crash bool, now int64) error {
 	if s == nil || s.DB == nil {
 		return fmt.Errorf("poolfuzz: no database")
 	}
-	return upsertPoolCorpusSeedExec(ctx, s.DB, campaignID, input, inputBytes, energy, edge, path, crash, now)
+	return upsertPoolCorpusSeedExec(ctx, s.DB, campaignID, input, inputBytes, inputBytes, energy, edge, path, crash, now)
+}
+
+func (s *Service) upsertPoolCorpusSeedMatch(ctx context.Context, campaignID string, input uint64, inputBytes, matchBytes []byte, energy, edge, path int, crash bool, now int64) error {
+	if s == nil || s.DB == nil {
+		return fmt.Errorf("poolfuzz: no database")
+	}
+	return upsertPoolCorpusSeedExec(ctx, s.DB, campaignID, input, inputBytes, matchBytes, energy, edge, path, crash, now)
 }
 
 // upsertPoolCorpusSeedsBatch writes many pool corpus rows in one transaction
@@ -141,20 +149,47 @@ func (s *Service) upsertPoolCorpusSeedsBatch(ctx context.Context, campaignID str
 	if s == nil || s.DB == nil || len(seeds) == 0 {
 		return nil
 	}
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		last = s.upsertPoolCorpusSeedsBatchOnce(ctx, campaignID, seeds, now)
+		if last == nil {
+			return nil
+		}
+		if !sqliteBusySnapshot(last) {
+			return last
+		}
+	}
+	return last
+}
+
+func (s *Service) upsertPoolCorpusSeedsBatchOnce(ctx context.Context, campaignID string, seeds []fuzzengine.PoolCorpusSeed, now int64) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The SELECT in upsert is now the first statement. Reserve the writer first
+	// so a concurrent commit cannot fail the later read-to-write upgrade.
+	if _, err := tx.ExecContext(ctx, `UPDATE fuzz_pool_corpus SET last_seen_at=last_seen_at WHERE 0`); err != nil {
+		return err
+	}
 	for _, seed := range seeds {
-		if err := upsertPoolCorpusSeedExec(ctx, tx, campaignID, seed.Input, seed.InputBytes, seed.Energy, seed.Edge, seed.Path, seed.Crash, now); err != nil {
+		if err := upsertPoolCorpusSeedExec(ctx, tx, campaignID, seed.Input, seed.InputBytes, seed.InputBytes, seed.Energy, seed.Edge, seed.Path, seed.Crash, now); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID string, input uint64, inputBytes []byte, energy, edge, path int, crash bool, now int64) error {
+func sqliteBusySnapshot(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "busy") || strings.Contains(msg, "locked")
+}
+
+func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID string, input uint64, inputBytes, matchBytes []byte, energy, edge, path int, crash bool, now int64) error {
 	if energy < 1 {
 		energy = 1
 	}
@@ -165,12 +200,27 @@ func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID str
 	if inputBytes == nil {
 		inputBytes = []byte{}
 	}
+	if matchBytes == nil {
+		matchBytes = inputBytes
+	}
 	if len(inputBytes) >= corpusObjMinBytes {
 		if marker, err := writeCorpusObject("seed", sha256Hex(inputBytes), inputBytes); err == nil {
 			inputBytes = marker
 		}
 	}
-	_, err := db.ExecContext(ctx,
+	var stored []byte
+	err := db.QueryRowContext(ctx,
+		`SELECT input_bytes FROM fuzz_pool_corpus WHERE campaign_id=? AND input_u64=?`,
+		campaignID, poolCorpusU64Arg(input)).Scan(&stored)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err == nil && (corpusContentEqual(stored, inputBytes) || corpusContentEqual(stored, matchBytes)) {
+		// Same seed stored inline, as an object marker, or redacted after a
+		// sealed crash. Keep the stored representation so the update matches.
+		inputBytes = stored
+	}
+	_, err = db.ExecContext(ctx,
 		`INSERT INTO fuzz_pool_corpus
 		 (campaign_id, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -199,6 +249,39 @@ func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID str
 		   last_seen_at=excluded.last_seen_at,
 		   exec_count=fuzz_pool_corpus.exec_count+1`,
 		campaignID, poolCorpusU64Arg(input), inputBytes, energy, edge, path, crashInt, now, now)
+	if err != nil {
+		return err
+	}
+	// A sealed crash submits empty store bytes. If another writer filled the row
+	// between the read and this update, the conflict keeps is_crash=0. Mark it
+	// when the stored seed is still the same input.
+	if crash && len(matchBytes) > 0 && len(inputBytes) == 0 {
+		return markSealedCrashIfSameSeed(ctx, db, campaignID, input, matchBytes, now)
+	}
+	return nil
+}
+
+func markSealedCrashIfSameSeed(ctx context.Context, db corpusExec, campaignID string, input uint64, matchBytes []byte, now int64) error {
+	var stored []byte
+	var crash int
+	err := db.QueryRowContext(ctx,
+		`SELECT input_bytes, is_crash FROM fuzz_pool_corpus WHERE campaign_id=? AND input_u64=?`,
+		campaignID, poolCorpusU64Arg(input)).Scan(&stored, &crash)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if crash == 1 {
+		return nil
+	}
+	if len(stored) > 0 && !corpusContentEqual(stored, matchBytes) {
+		return nil
+	}
+	_, err = db.ExecContext(ctx,
+		`UPDATE fuzz_pool_corpus SET is_crash=1, last_seen_at=? WHERE campaign_id=? AND input_u64=? AND is_crash=0`,
+		now, campaignID, poolCorpusU64Arg(input))
 	return err
 }
 
@@ -390,11 +473,13 @@ func (s *Service) observePoolCorpusNovelty(ctx context.Context, campaignID strin
 		inputBytes = fuzzengine.CompactCorpusSeed(inputBytes, fuzzengine.ParseMaxInputBytes(cfg))
 	}
 	// A sealed campaign keeps the crashing bytes only inside the customer box.
-	// The corpus row would otherwise be a second plaintext copy.
+	// The corpus row would otherwise be a second plaintext copy. Identity is
+	// compared before that redaction so the existing seed can still be marked.
+	matchBytes := inputBytes
 	if crash && fuzzreport.Pub(cfg) != nil {
 		inputBytes = nil
 	}
-	if err := s.upsertPoolCorpusSeed(ctx, campaignID, input, inputBytes, energy, edge, path, crash, now); err != nil {
+	if err := s.upsertPoolCorpusSeedMatch(ctx, campaignID, input, inputBytes, matchBytes, energy, edge, path, crash, now); err != nil {
 		return err
 	}
 	if err := s.exportNamespaceCorpus(ctx, cfg, input, inputBytes, energy, edge, path, crash, now); err != nil {
