@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-01",
+  "updated": "2026-12-22",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -11,15 +11,56 @@
     "period": "2026-12",
     "period_label": "December 2026",
     "limit_hmc": 500,
-    "spent_hmc": 55,
-    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10 (55 of 500). The pool-escrow takeover is High, 80 HMC, outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again."
+    "spent_hmc": 90,
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15 (90 of 500). The pool-escrow takeover is High, 80 HMC, and the Forex omitted hunt_engine pay path is High, 50 HMC, both outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again."
   },
   "stats": {
-    "total_paid_hmc": 2670,
-    "researchers": 10,
-    "reports_accepted": 91
+    "total_paid_hmc": 2755,
+    "researchers": 11,
+    "reports_accepted": 94
   },
   "researchers": [
+    {
+      "id": "forex",
+      "name": "Forex",
+      "handle": "Forex",
+      "total_paid_hmc": 85,
+      "findings": [
+        {
+          "title": "Hunt CLEAN submit could omit hunt_engine and take a full PayRun",
+          "severity": "high",
+          "paid_hmc": 50,
+          "date": "2026-12-22",
+          "reported": "2026-12-21",
+          "commit": "e71fbe4e",
+          "txid": "eb9a6393e223799c2ca1bbeabeb726a21bcdcfae8b527fc1c56850757a702c1b",
+          "payout_address": "HMC-1e3f736b4e7e0e7a4d1f314233fbbd66877a1cb135a896b7069f7fa1b7702eb5",
+          "note": "High: a coverage Hunt lease paid the legacy full CLEAN PayRun when the worker omitted hunt_engine or sent byte. The submit signature did not bind the engine. Fixed: the coordinator binds submit and corpus_delta to the claimed coverage engine, rejects a mismatch, and keeps the wall and showmap pay gate. Paid 50 HMC → tx eb9a6393… @655600."
+        },
+        {
+          "title": "Hunt coverage stall counted fingerprint buckets instead of showmap proofs",
+          "severity": "medium",
+          "paid_hmc": 20,
+          "date": "2026-12-22",
+          "reported": "2026-12-21",
+          "commit": "e71fbe4e",
+          "txid": "fd759e0c0d73383c6496211c378bc7f13d59617dfd4e6edb5c32eb8b4a1c4b02",
+          "payout_address": "HMC-1e3f736b4e7e0e7a4d1f314233fbbd66877a1cb135a896b7069f7fa1b7702eb5",
+          "note": "Medium: coverage stall counted kind=edge fingerprint buckets capped at 257, so a Hunt campaign could keep running without new coordinator showmap edges. Fixed: coverage Hunt stall counts proven_edge showmap hashes only, and fingerprint growth no longer resets the stall window. Paid 20 HMC → tx fd759e0c… @655599."
+        },
+        {
+          "title": "Hunt path allowlist rejected Unicode install directories",
+          "severity": "medium",
+          "paid_hmc": 15,
+          "date": "2026-12-22",
+          "reported": "2026-12-21",
+          "commit": "e71fbe4e",
+          "txid": "3d3e05f6fc137e02fadd23721f93c34a3831e2ad9bf968fb8457c0aeff0281bb",
+          "payout_address": "HMC-1e3f736b4e7e0e7a4d1f314233fbbd66877a1cb135a896b7069f7fa1b7702eb5",
+          "note": "Medium: Hunt path checks allowed only ASCII segments, so a normal Unicode profile path could not run the harness. Fixed: letters, digits, and spaces are allowed after Clean; traversal, separators, and shell metacharacters stay rejected. Paid 15 HMC → tx 3d3e05f6… @655601."
+        }
+      ]
+    },
     {
       "id": "az",
       "name": "AZ",
