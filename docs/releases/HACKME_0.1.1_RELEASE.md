@@ -1,6 +1,6 @@
 # HackMe 0.1.1
 
-**Channel:** `0.1.1` · **GitHub:** https://github.com/jokeez/hackme/releases/tag/0.1.1
+**Channel:** `0.1.1` stable · **GitHub:** https://github.com/jokeez/hackme/releases/tag/0.1.1
 
 Patch cut after `0.1.0`. The published `0.1.0` archives stay at their original
 hashes. This cut ships the wallet exchange client that fetches the login

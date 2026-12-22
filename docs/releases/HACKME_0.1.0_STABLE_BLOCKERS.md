@@ -1,3 +1,5 @@
+**Superseded 2026-12-22:** the published channel is now `0.1.1` stable. The notes below are the pre-0.1.0 blocker log and still describe rc20 artifacts as they were.
+
 # HackMe 0.1.0 stable — remaining blockers (post-rc20, no rc21)
 
 **Verdict (2026-11-26):** **Not ready to tag `0.1.0` stable.** There will be no `rc21` — the channel stays on **`0.1.0-rc20`** and the next cut is `0.1.0` itself, once the blockers below clear.

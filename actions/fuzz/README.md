@@ -26,11 +26,10 @@ There is no `v1`-style moving tag. To pick a ref:
 gh api repos/jokeez/hackme/commits/main --jq '.sha'
 ```
 
-Pinning a release tag also works, but check its date first. As of 2026-12-07 the newest
-release is `0.1.0-rc20` (2026-11-17), and `actions/fuzz` plus `cmd/hackme-fuzz-action`
-have changed by about 1700 lines since — including the finished publish guards and gate
-recovery, and a fix for an inverted TLS flag. Prefer a recent default-branch SHA over
-rc20 until a release ships that postdates those.
+Pinning a release tag also works, but check its date first. As of 2026-12-22 the newest
+release is `0.1.1`. `actions/fuzz` plus `cmd/hackme-fuzz-action` can still move on
+`main` after a tag. Prefer a recent default-branch SHA when you need the latest action
+fixes, and verify the tag you pin actually contains the guards you rely on.
 
 Whatever you pin, Dependabot can keep it current: it understands SHA-pinned actions and
 will open PRs to bump them.

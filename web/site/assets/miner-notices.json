@@ -1,20 +1,20 @@
 {
   "version": 1,
-  "updated_unix": 1794305400,
+  "updated_unix": 1797962655,
   "notices": [
     {
-      "id": "rc20-paid-dig-hunt",
+      "id": "stable-0-1-1",
       "severity": "info",
-      "title": "0.1.0-rc20 LIVE — paid pool Dig/Hunt",
-      "body": "Orders Dig/Hunt now settle from hub prepaid escrow with authoritative hub reports. Fund on hackme.tech, then Start from the Orders pack. Upgrade to 0.1.0-rc20; the updater keeps wallet and settings.",
+      "title": "0.1.1 STABLE — wallet exchange login over HTTP/1.1",
+      "body": "0.1.1 is the current stable channel. The desktop wallet fetches the exchange login challenge over HTTP/1.1. Upgrade from 0.1.0 through the signed latest.json feed. A 0.1.0-rc20 install still uses hop_hackme_from_rc20. The updater keeps wallet and settings. Setup has no Authenticode signature; verify SHA256SUMS.",
       "cta_label": "Downloads",
       "cta_href": "/downloads.html"
     },
     {
       "id": "economics-v2-550000",
       "severity": "warn",
-      "title": "Economics v2 live since #550,000 — stay on 0.1.0-rc20+",
-      "body": "Since block 550,000 the block reward is 0.1 HMC, every paid order burns 5%, SUP is minted per block (cap 21,000) and HMC- + 64-hex addresses are valid (your old address keeps working). Nodes older than 0.1.0-rc19 do not know these rules — stay on 0.1.0-rc20+; the updater keeps your wallet and settings.",
+      "title": "Economics v2 live since #550,000 — stay on 0.1.1+",
+      "body": "Since block 550,000 the block reward is 0.1 HMC, every paid order burns 5%, SUP is minted per block (cap 21,000) and HMC- + 64-hex addresses are valid (your old address keeps working). Nodes older than 0.1.0-rc19 do not know these rules — stay on 0.1.1+; the updater keeps your wallet and settings.",
       "cta_label": "Update",
       "cta_href": "/downloads.html"
     },

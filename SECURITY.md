@@ -4,8 +4,10 @@
 
 | Version | Supported |
 |---------|-----------|
-| `0.1.0-rc20` | Yes (current runtime + published installers / ISO; paid pool Dig/Hunt) |
-| `0.1.0-rc19` | Yes (Economics v2 at block 550,000; upgrade to rc20 for paid pool Orders) |
+| `0.1.1` | Yes (current stable runtime + published installers / ISO) |
+| `0.1.0` | Yes (first stable; upgrade to 0.1.1 for wallet HTTP/1.1 exchange login) |
+| `0.1.0-rc20` | Best effort (upgrade to 0.1.1) |
+| `0.1.0-rc19` | Best effort (Economics v2 at block 550,000; upgrade to 0.1.1) |
 | `0.1.0-rc18.x` | Best effort — does not know the v2 rules |
 | `0.1.0-rc17.4` | Best effort (superseded by rc18) |
 | `0.1.0-rc17`–`rc17.3` | Best effort (superseded by rc17.4) |

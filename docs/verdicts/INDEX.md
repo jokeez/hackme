@@ -6,7 +6,9 @@ Factual pass/fail snapshots for releases and research series.
 |----------|-----------------|
 | [HUNT_WATCH_2026SEP_SERIES_VERDICT.md](HUNT_WATCH_2026SEP_SERIES_VERDICT.md) | **Hunt Watch 2026sep** — 12/12 CLOSED · ~192.5M Hunt Standard · public ledger |
 | [OSS_CVE_WATCH_NGHTTP2_SERIES_VERDICT.md](OSS_CVE_WATCH_NGHTTP2_SERIES_VERDICT.md) | **OSS CVE Watch Days 1–14** — nghttp2 series CLEAN · ~14.32B exec |
-| [../releases/HACKME_0.1.0-rc20_RELEASE.md](../releases/HACKME_0.1.0-rc20_RELEASE.md) | **Current channel rc20** — paid pool Dig/Hunt · hub reports · Economics v2 since #550k |
+| [../releases/HACKME_0.1.1_RELEASE.md](../releases/HACKME_0.1.1_RELEASE.md) | **Current channel 0.1.1 stable** — wallet HTTP/1.1 exchange login · paid pool Dig/Hunt · Economics v2 since #550k |
+| [../releases/HACKME_0.1.0_RELEASE.md](../releases/HACKME_0.1.0_RELEASE.md) | First stable cut — 0.1.0 |
+| [../releases/HACKME_0.1.0-rc20_RELEASE.md](../releases/HACKME_0.1.0-rc20_RELEASE.md) | Prior rc20 — paid pool Dig/Hunt · hub reports · Economics v2 since #550k |
 | [../releases/HACKME_0.1.0-rc19_RELEASE.md](../releases/HACKME_0.1.0-rc19_RELEASE.md) | Prior rc19 — Economics v2 @ #550k · Blake3 · share-PPS · Dig/Hunt |
 | [../releases/HACKME_0.1.0-rc18_RELEASE.md](../releases/HACKME_0.1.0-rc18_RELEASE.md) | Prior rc18.x — Blake3 · share-PPS · Dig/Hunt |
 | [../archive/rc/HACKME_RC17.md](../archive/rc/HACKME_RC17.md) | Prior rc17 channel — exchange · SUP · Hunt |
@@ -27,4 +29,4 @@ Public news feed: https://hackme.tech/news.html · `web/site/assets/news.json`
 
 ## Version policy
 
-Win/Linux runtime + published installers: see `scripts/release/CURRENT_VERSION` and [../releases/](../releases/) (channel **0.1.0-rc20**). Older rc19/rc18/rc17 notes remain under [../releases/](../releases/) and [../archive/rc/](../archive/rc/).
+Win/Linux runtime + published installers: see `scripts/release/CURRENT_VERSION` and [../releases/](../releases/) (channel **0.1.1**). Older rc19/rc18/rc17 notes remain under [../releases/](../releases/) and [../archive/rc/](../archive/rc/).

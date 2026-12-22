@@ -17,7 +17,7 @@ HackMe is a mining network where rigs run fuzzing jobs ordered by developers —
 
 <br/>
 
-[![Release](https://img.shields.io/badge/release-0.1.0--rc20_LIVE-00d1ff?style=for-the-badge)](https://hackme.tech/downloads.html)
+[![Release](https://img.shields.io/badge/release-0.1.1_STABLE-00d1ff?style=for-the-badge)](https://hackme.tech/downloads.html)
 [![Pool](https://img.shields.io/badge/pool-LIVE-39ff14?style=for-the-badge)](https://hackme.tech/pool/coordinator/api/pool/stats)
 [![CI](https://github.com/jokeez/hackme/actions/workflows/ci.yml/badge.svg)](https://github.com/jokeez/hackme/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-7fe7ff?style=for-the-badge)](LICENSE)
@@ -62,7 +62,7 @@ Payout follows **accepted work**, not lottery blocks. Model: [NETWORK_MODEL.md](
 
 ---
 
-## Status · 0.1.0-rc20 LIVE
+## Status · 0.1.1 STABLE
 
 | Area | State |
 |------|--------|
@@ -80,7 +80,7 @@ Payout follows **accepted work**, not lottery blocks. Model: [NETWORK_MODEL.md](
 | **Economics v2** | **Live since** block **550,000** (first shipped in 0.1.0-rc19): 0.1 HMC/block · ~4y halvings · 0.002 tail · 5% order burn · SUP 0.002/block (cap 21,000) · `HMC-` + 64-hex addresses — [RFC](docs/RFC_ECONOMICS_V2.md) · [news](https://hackme.tech/news.html#2026-11-06-rc19) |
 | **D1 pool mint** | **Live on hub:** empty PoH finds → `solve-baseline` → settlement float (`LOCAL_POH=0`, `BASELINE_RELAY=on`) — v2 height switch at block 550,000 |
 
-Channel: **0.1.0-rc20** — [docs/releases/HACKME_0.1.0-rc20_RELEASE.md](docs/releases/HACKME_0.1.0-rc20_RELEASE.md) · [docs/INDEX.md](docs/INDEX.md) · news: https://hackme.tech/news.html · Economics v2 live since block 550,000
+Channel: **0.1.1** stable — [docs/releases/HACKME_0.1.1_RELEASE.md](docs/releases/HACKME_0.1.1_RELEASE.md) · [docs/INDEX.md](docs/INDEX.md) · news: https://hackme.tech/news.html · Economics v2 live since block 550,000
 
 **Honesty:** Hunt/Dig **CLEAN ≠ CVE claim**. Customer value is **bugs in their target + report + escrow**, not “we mint CVEs.” Standalone libFuzzer still wins **raw local exec/s**; product Hunt ships the **same engine class on the pool** (prove + escrow + Dig hybrid) — live bench 2026-10-11 in [HUNT_VS_LIBFUZZER.md](docs/HUNT_VS_LIBFUZZER.md). Old byte “~100 vs ~700 exec/s” charts are **not** the fleet default.
 
@@ -123,7 +123,7 @@ Dashboard → **http://127.0.0.1:8080** · [SETUP.md](docs/SETUP.md)
 
 ### HackMe OS
 
-Flash the **rc20** ISO → boot → wallet + mining.
+Flash the **0.1.1** ISO → boot → wallet + mining.
 
 ```bash
 bash scripts/tests/verify_hackme_iso.sh your.iso
@@ -150,7 +150,7 @@ GPU backends: [GPU_MINING_BACKENDS.md](docs/GPU_MINING_BACKENDS.md).
 ```bash
 hackme-fuzzing wizard --pack filter_utf8 --package audit
 hackme-fuzzing hunt … --package hunt_lite   # see docs
-bash scripts/ops/install_hunt_engines.sh --desktop   # clang + AFL++ + bwrap (auto-install on published rc20 installers)
+bash scripts/ops/install_hunt_engines.sh --desktop   # clang + AFL++ + bwrap (auto-install on published 0.1.1 installers)
 ```
 
 | Dig package | ~HMC | Runs (guide) |
@@ -207,7 +207,7 @@ bash scripts/tests/public_site_smoke.sh
 bash scripts/tests/version_consistency_gate.sh
 ```
 
-Release: `VERSION=0.1.0-rc20 bash scripts/release/make_release_bundle.sh` — [scripts/release/README.md](scripts/release/README.md)
+Release: `VERSION=0.1.1 bash scripts/release/make_release_bundle.sh` — [scripts/release/README.md](scripts/release/README.md)
 
 ---
 

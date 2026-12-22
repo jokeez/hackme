@@ -101,7 +101,7 @@ Requires Dig `dig_package` (`scan`/`starter`/`audit`/`pro`/`deep`/`enterprise`) 
 2. `bash scripts/ops/gen_orders_prepaid_hub_secret.sh` — set on **hub / command node only**
    (`HACKME_ORDERS_PREPAID_HUB_SECRET`). Prefer omit from customer Orders
    (`HACKME_ORDERS_PREPAID_LOCAL_SIGN=0` / default under minting hub).
-   **Do not ship** `pool.orders.prepaid_hub.secret` in customer rc20+ bundles (PUB-01).
+   **Do not ship** `pool.orders.prepaid_hub.secret` in customer 0.1.1 bundles (PUB-01).
 3. Hub command node (`HACKME_CHAIN_MINTING_HUB=1`): prepaid hub secret + publish token;
    nginx allowlists `/api/orders/pool/*` and `/api/orders/fund*`; settle URL
    `HACKME_COORDINATOR_ORDERS_URL` → `http://127.0.0.1:18080`. Leave
@@ -109,12 +109,12 @@ Requires Dig `dig_package` (`scan`/`starter`/`audit`/`pro`/`deep`/`enterprise`) 
 4. Customer Orders release: `HACKME_RELEASE_ORDERS_PUBLISH_TOKEN=…`,
    `HACKME_ORDERS_HUB_URL=https://hackme.tech` (Fund confirm + pool Dig/Hunt),
    `HACKME_ORDERS_ALLOW_LOCAL_FALLBACK=0`, `LOCAL_SIGN=0`. No prepaid hub secret in the pack.
-5. Smoke (rc20): customer Fund Orders → hub tenant prepaid → `POST /api/orders/pool/dig`
+5. Smoke: customer Fund Orders → hub tenant prepaid → `POST /api/orders/pool/dig`
    (or local Dig UI with hub URL) → workers claim → settle on hub → cancel refunds prepaid.
 6. **Windows Orders:** `start_hackme_orders.bat` seeds/repairs `HACKME_FUZZ_SETTLE_PULL=1` (miner `hackme.env` may seed `0`). Copy `pool.orders.token.example` → `pool.orders.token` with the scoped publish token. Hunt engines stay Linux-pool-only.
 7. **Do not deploy** until unit tests + this checklist pass
 
-### rc20 customer path (no admin mint)
+### Customer path (no admin mint; shipped in 0.1.0-rc20)
 
 1. Fund Orders (on-chain → DevFee, memo `orders_fund_v1:<addr>`) then hub
    `POST /api/orders/pool/fund/confirm` (publish token + `X-Hackme-Orders-Owner-Ref`;

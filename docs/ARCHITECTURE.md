@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**HackMe Network** · `0.1.0-rc20` (full bundle; paid pool Dig/Hunt; Economics v2 since block 550,000) · [hackme.tech](https://hackme.tech) · [Telegram](https://t.me/hackme_tech)
+**HackMe Network** · `0.1.1` stable (full bundle; paid pool Dig/Hunt; Economics v2 since block 550,000) · [hackme.tech](https://hackme.tech) · [Telegram](https://t.me/hackme_tech)
 
 </div>
 

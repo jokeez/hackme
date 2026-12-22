@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T17:15:00Z",
+  "updated": "2026-12-22T18:05:00Z",
   "interval_ms": 6200,
   "pool_poll_ms": 30000,
   "slides": [
@@ -20,15 +20,15 @@
     },
     {
       "kind": "release",
-      "badge": "0.1.1",
-      "title": "0.1.1 LIVE — wallet exchange login over HTTP/1.1",
-      "detail": "Patch after 0.1.0. Signed latest.json (ed25519). Verify SHA256SUMS. Setup has no Authenticode signature.",
+      "badge": "STABLE",
+      "title": "0.1.1 STABLE — wallet exchange login over HTTP/1.1",
+      "detail": "Current stable channel after 0.1.0. Signed latest.json (ed25519). Verify SHA256SUMS. Setup has no Authenticode signature.",
       "cta": "Downloads",
       "href": "/downloads.html#start",
       "accent": "success",
       "stats": [
         "0.1.1",
-        "HTTP/1.1",
+        "STABLE",
         "signed"
       ]
     },
@@ -106,7 +106,7 @@
       "kind": "product",
       "badge": "HUNT",
       "title": "Coverage Hunt live — libFuzzer fleet · AFL++ Deep",
-      "detail": "Engines on desktop; fleet auto-install · prove/pay on edges · rc20 hub prepaid Dig/Hunt",
+      "detail": "Engines on desktop; fleet auto-install · prove/pay on edges · 0.1.1 hub prepaid Dig/Hunt",
       "cta": "Fuzz guide",
       "href": "/fuzz-guide.html",
       "accent": "neon",

@@ -3,7 +3,7 @@
     {
       "id": "2026-12-22-hackme-0-1-1",
       "date": "2026-12-22",
-      "title": "HackMe 0.1.1 — wallet exchange login over HTTP/1.1",
+      "title": "HackMe 0.1.1 stable — wallet exchange login over HTTP/1.1",
       "featured": true,
       "status": "published",
       "tags": [
@@ -12,7 +12,7 @@
         "wallet",
         "exchange"
       ],
-      "summary": "0.1.1 is the patch after 0.1.0. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.",
+      "summary": "0.1.1 is the current stable channel after 0.1.0. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.",
       "impact": "A 0.1.0 install updates through the signed latest.json feed. Long HMC-+64 and short HMC-+16 remain distinct on-chain accounts. This is not a claim that escrow v2 is complete, and Windows Hunt engines stay Linux-only.",
       "action": "Downloads: https://hackme.tech/downloads.html · notes: https://github.com/jokeez/hackme/blob/main/docs/releases/HACKME_0.1.1_RELEASE.md · feed: https://hackme.tech/dist/latest.json",
       "links": {
@@ -22,18 +22,18 @@
         "news": "https://hackme.tech/news.html#2026-12-22-hackme-0-1-1"
       },
       "telegram": {
-        "headline": "HackMe 0.1.1 LIVE",
-        "body": "Patch after 0.1.0: wallet exchange login uses HTTP/1.1. Verify SHA256SUMS. Setup has no Authenticode signature.\n\nhttps://hackme.tech/downloads.html"
+        "headline": "HackMe 0.1.1 STABLE",
+        "body": "Current stable channel: 0.1.1. Wallet exchange login uses HTTP/1.1. Verify SHA256SUMS. Setup has no Authenticode signature.\n\nhttps://hackme.tech/downloads.html"
       },
       "social": {
-        "lead": "HackMe 0.1.1 ships the wallet HTTP/1.1 exchange login client.",
+        "lead": "HackMe 0.1.1 is the current stable channel and ships the wallet HTTP/1.1 exchange login client.",
         "bullets": [
           "0.1.0 archives keep their published hashes",
           "Long and short HMC addresses stay distinct accounts",
           "Setup has no Authenticode signature",
           "Signed latest.json self-update from 0.1.0"
         ],
-        "body": "**HackMe 0.1.1 LIVE**\n\nWallet exchange login over HTTP/1.1. Verify SHA256SUMS.\n\nhttps://hackme.tech/downloads.html"
+        "body": "**HackMe 0.1.1 STABLE**\n\nCurrent stable channel. Wallet exchange login over HTTP/1.1. Verify SHA256SUMS.\n\nhttps://hackme.tech/downloads.html"
       }
     },
     {
@@ -276,8 +276,8 @@
       "date": "2026-11-17",
       "title": "0.1.0-rc20 — Paid pool Orders · hub escrow Dig/Hunt · authoritative reports",
       "summary": "Orders customers Fund on hackme.tech prepaid, start Dig/Hunt on the public pool, and read reports from the hub (mirrors proxy). Cancel/finalize refund unused escrow to prepaid. Economics v2 unchanged since block 550,000.",
-      "impact": "Install/upgrade to 0.1.0-rc20 for Orders pack + node/dashboard report proxy. Miners keep share-PPS; settlement wallet unchanged.",
-      "action": "Upgrade via Downloads / self-update / apt. Verify SHA256SUMS. Orders: bash start_hackme_orders.sh (Linux) or Orders profile (Windows). https://hackme.tech/downloads.html · Release notes: https://github.com/jokeez/hackme/blob/main/docs/releases/HACKME_0.1.0-rc20_RELEASE.md",
+      "impact": "Historical release. Paid pool Dig/Hunt and hub reports shipped in 0.1.0-rc20. Current channel is 0.1.1. Upgrade via Downloads / self-update / apt. Miners keep share-PPS; settlement wallet unchanged.",
+      "action": "Current channel 0.1.1: https://hackme.tech/downloads.html · rc20 notes: https://github.com/jokeez/hackme/blob/main/docs/releases/HACKME_0.1.0-rc20_RELEASE.md",
       "tags": [
         "announcement",
         "orders",
@@ -294,7 +294,7 @@
           "Orders mirrors hub report / gate / pulse / proof-bundle",
           "Honest prepaid UI when hub is unreachable",
           "Full Win/Linux/deb/rpm/Arch/ISO + fuzzing CLI",
-          "Upgrade to 0.1.0-rc20"
+          "Upgrade to 0.1.1"
         ],
         "body": "**0.1.0-rc20 — paid pool Dig/Hunt**\n\n• Hub prepaid escrow for Orders Dig/Hunt\n• Authoritative hub report proxy\n• Full installer set (Win/Linux/deb/ISO)\n\nDownloads: https://hackme.tech/downloads.html\nGitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc20",
         "headline": "0.1.0-rc20 — paid pool Dig/Hunt LIVE",
@@ -326,7 +326,7 @@
         "sup"
       ],
       "impact": "Nodes older than rc19 do not know the v2 rules. Installers for Windows (Setup/ZIP), Linux tar, deb, rpm, Arch, HackMe OS ISO and a Docker image built from the tarball; a separate HackMe Orders profile for customers (also beside a miner via HACKME_ORDERS_PORT=8081).",
-      "action": "Stay on 0.1.0-rc20 or newer (built-in updater keeps wallet, keys and .env; apt: sudo apt update && sudo apt install hackme-node). Check the dashboard shows 0.1.0-rc20 and note your long address. Downloads: https://hackme.tech/downloads.html · RFC: https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md",
+      "action": "Stay on 0.1.1 or newer (built-in updater keeps wallet, keys and .env; apt: sudo apt update && sudo apt install hackme-node). Check the dashboard shows 0.1.1 and note your long address. Downloads: https://hackme.tech/downloads.html · RFC: https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md",
       "status": "published",
       "featured": false,
       "social": {
@@ -336,7 +336,7 @@
           "5% burn + 5% platform on paid orders",
           "SUP 0.002/block · cap 21,000",
           "HMC- + 64-hex addresses (legacy 16-hex keep working)",
-          "Stay on 0.1.0-rc20+"
+          "Stay on 0.1.1+"
         ],
         "body": "**0.1.0-rc19 — Economics v2 LIVE**\n\nSince block **550,000**:\n• **0.1 HMC**/empty block · ~4y halvings · **0.002** tail\n• Order burn 5% + platform 5%\n• SUP block mint 0.002 · cap **21,000**\n• Long addresses + `chain_id` hackme-mainnet-1\n\nDownloads: https://hackme.tech/downloads.html\nRFC: https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md",
         "headline": "Economics v2 live since #550,000 (rc19)",
@@ -416,7 +416,7 @@
       "id": "2026-10-31-rc18-1-orders-publish",
       "date": "2026-10-31",
       "title": "0.1.0-rc18.1 — Orders publish token · pool Dig/Hunt without admin",
-      "summary": "historical note — current channel is 0.1.0-rc20. Orders bundles ship a scoped pool.orders.token so Dig/Hunt campaigns can register on the public pool without a full coordinator admin key. Caps and rate limits apply; settle-pull is campaign-scoped; PoH attach and cancel stay admin-only. Blake3 share-PPS, CUDA/OpenCL, Win/Linux/deb/ISO, and B2B fuzzing CLI (hackme-fuzzing + hackme-fuzzing-build) continue from rc18.",
+      "summary": "historical note — current channel is 0.1.1. Orders bundles ship a scoped pool.orders.token so Dig/Hunt campaigns can register on the public pool without a full coordinator admin key. Caps and rate limits apply; settle-pull is campaign-scoped; PoH attach and cancel stay admin-only. Blake3 share-PPS, CUDA/OpenCL, Win/Linux/deb/ISO, and B2B fuzzing CLI (hackme-fuzzing + hackme-fuzzing-build) continue from rc18.",
       "impact": "Orders customers: upgrade to 0.1.0-rc18.1 Orders profile (Win Setup → Orders, Linux → bash start_hackme_orders.sh). pool.orders.token loads as HACKME_POOL_ORDERS_PUBLISH_TOKEN — not admin, not miner. Miners: same share-PPS path; no token change. Verify SHA256SUMS before install.",
       "action": "Downloads: https://hackme.tech/downloads.html · Orders: https://hackme.tech/orders.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc18.1 · Docs: https://github.com/jokeez/hackme/blob/main/docs/ORDERS_PUBLISH.md",
       "tags": [
@@ -460,7 +460,7 @@
       },
       "bitcointalk": {
         "title": "[ANN][PoW] HackMe 0.1.0-rc18.1 — Orders publish (scoped pool Dig/Hunt)",
-        "body": "Update — HackMe 0.1.0-rc18.1 is the current channel.\n\nWhat changed for customers:\n• Orders installers can ship a scoped pool.orders.token\n• Dig/Hunt campaigns register on the public pool so diggers pick them up\n• No full coordinator admin in the customer bundle\n• Caps + rate limits; settle-pull is campaign-scoped; cancel/PoH attach stay admin-only\n\nUnchanged for miners:\n• Blake3 @ #485000 · SHARE_STRICT share-PPS · blake3_pow_ghs\n• CUDA / OpenCL workers\n\nDownloads (verify SHA256SUMS):\nhttps://hackme.tech/downloads.html\nGitHub:\nhttps://github.com/jokeez/hackme/releases/tag/0.1.0-rc18.1\nOrders:\nhttps://hackme.tech/orders.html\nDocs:\nhttps://github.com/jokeez/hackme/blob/main/docs/ORDERS_PUBLISH.md\n\nNot financial advice."
+        "body": "Update — Historical note: HackMe 0.1.0-rc18.1 was the current channel at publication. Current channel is 0.1.1.\n\nWhat changed for customers:\n• Orders installers can ship a scoped pool.orders.token\n• Dig/Hunt campaigns register on the public pool so diggers pick them up\n• No full coordinator admin in the customer bundle\n• Caps + rate limits; settle-pull is campaign-scoped; cancel/PoH attach stay admin-only\n\nUnchanged for miners:\n• Blake3 @ #485000 · SHARE_STRICT share-PPS · blake3_pow_ghs\n• CUDA / OpenCL workers\n\nDownloads (verify SHA256SUMS):\nhttps://hackme.tech/downloads.html\nGitHub:\nhttps://github.com/jokeez/hackme/releases/tag/0.1.0-rc18.1\nOrders:\nhttps://hackme.tech/orders.html\nDocs:\nhttps://github.com/jokeez/hackme/blob/main/docs/ORDERS_PUBLISH.md\n\nNot financial advice."
       },
       "links": {
         "downloads": "https://hackme.tech/downloads.html",

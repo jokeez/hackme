@@ -20,7 +20,7 @@ There is no image on a public registry yet: build it locally from the published 
 
 ```bash
 git clone --depth 1 https://github.com/jokeez/hackme && cd hackme
-VER=0.1.0-rc20; mkdir -p dist/release_$VER
+VER=0.1.1; mkdir -p dist/release_$VER
 for f in hackme_${VER}_linux.tar.gz SHA256SUMS.txt; do
   curl -fL -o dist/release_$VER/$f https://dl.hackme.tech/dist/release_$VER/$f
 done
