@@ -392,6 +392,13 @@ func (s *libFuzzerShare) hold(b []byte) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.holdLocked(b)
+}
+
+func (s *libFuzzerShare) holdLocked(b []byte) {
+	if s == nil || len(b) == 0 {
+		return
+	}
 	for _, prev := range s.held {
 		if bytes.Equal(prev, b) {
 			return
@@ -400,12 +407,50 @@ func (s *libFuzzerShare) hold(b []byte) {
 	s.held = append(s.held, append([]byte(nil), b...))
 }
 
+// quarantineMoved holds the share lock across the corpus move and the hold
+// record, so a pull cannot install the same bytes between those two steps.
+func (s *libFuzzerShare) quarantineMoved(corpusDir, quarantineDir string) int {
+	if s == nil {
+		return quarantineCrashedCorpusUnits(corpusDir, quarantineDir, nil)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return quarantineCrashedCorpusUnits(corpusDir, quarantineDir, s.holdLocked)
+}
+
+// installPulled filters held bytes and writes the rest under the same lock
+// quarantine uses. A seed that is not held still lands.
+func (s *libFuzzerShare) installPulled(corpusDir string, seeds [][]byte) (int, error) {
+	if len(seeds) == 0 {
+		return 0, nil
+	}
+	if s != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.stopped {
+			return 0, nil
+		}
+		seeds = s.withoutHeldLocked(seeds)
+	}
+	if len(seeds) == 0 {
+		return 0, nil
+	}
+	return InstallEngineSeedFiles(corpusDir, seeds)
+}
+
 func (s *libFuzzerShare) withoutHeld(seeds [][]byte) [][]byte {
 	if s == nil || len(seeds) == 0 {
 		return seeds
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.withoutHeldLocked(seeds)
+}
+
+func (s *libFuzzerShare) withoutHeldLocked(seeds [][]byte) [][]byte {
+	if s == nil || len(seeds) == 0 {
+		return seeds
+	}
 	if len(s.held) == 0 {
 		return seeds
 	}

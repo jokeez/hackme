@@ -1165,6 +1165,86 @@ func TestPullSkipsQuarantinedBytes(t *testing.T) {
 	if len(got) != 1 || string(got[0]) != "B" {
 		t.Fatalf("pull kept quarantined bytes: %q", got)
 	}
+	corpus := filepath.Join(t.TempDir(), "corpus")
+	if err := os.MkdirAll(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	written, err := s.installPulled(corpus, [][]byte{[]byte("A"), []byte("B")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if written != 1 {
+		t.Fatalf("install wrote %d", written)
+	}
+	if _, err := os.Stat(filepath.Join(corpus, "claim-seed-0.bin")); err == nil {
+		// InstallEngineSeedFiles names files itself; just require B landed and A did not.
+	}
+	foundA, foundB := false, false
+	ents, err := os.ReadDir(corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		b, rerr := os.ReadFile(filepath.Join(corpus, e.Name()))
+		if rerr != nil {
+			continue
+		}
+		if string(b) == "A" {
+			foundA = true
+		}
+		if string(b) == "B" {
+			foundB = true
+		}
+	}
+	if foundA || !foundB {
+		t.Fatalf("install held=%v fresh=%v", foundA, foundB)
+	}
+}
+
+func TestQuarantineRestoreReplacesUnsafeDestination(t *testing.T) {
+	corpus := filepath.Join(t.TempDir(), "corpus")
+	quar := filepath.Join(corpus, ".hunt-run", "quarantine")
+	if err := os.MkdirAll(quar, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.bin")
+	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(quar, "uaf.bin"), []byte("crash-tail"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(corpus, "uaf.bin")); err != nil {
+		t.Fatal(err)
+	}
+	restoreQuarantinedCorpus(corpus, quar)
+	if _, err := os.Lstat(filepath.Join(quar, "uaf.bin")); !os.IsNotExist(err) {
+		t.Fatal("quarantine copy stayed behind a planted symlink")
+	}
+	found := false
+	ents, err := os.ReadDir(corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if e.IsDir() || e.Name() == "uaf.bin" {
+			continue
+		}
+		b, rerr := os.ReadFile(filepath.Join(corpus, e.Name()))
+		if rerr == nil && string(b) == "crash-tail" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("quarantined bytes were not restored under a new name")
+	}
+	got, err := os.ReadFile(outside)
+	if err != nil || string(got) != "outside" {
+		t.Fatalf("restore followed the symlink: %q %v", got, err)
+	}
 }
 
 // A single libFuzzer process with abort_on_error dies on the first ASAN bug
