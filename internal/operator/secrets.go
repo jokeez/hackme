@@ -98,6 +98,57 @@ func ReadCoordinatorWorkerToken() string {
 	return readCoordinatorTokenFile(CoordinatorWorkerTokenPaths())
 }
 
+// ReadPoolMinerToken loads the customer pool.miner.token shipped beside a release
+// binary. That file is not a 0600 operator secret, but a symlink is still refused.
+func ReadPoolMinerToken() string {
+	var paths []string
+	seen := map[string]struct{}{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return
+		}
+		if _, ok := seen[p]; ok {
+			return
+		}
+		seen[p] = struct{}{}
+		paths = append(paths, p)
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		add(filepath.Join(dir, "pool.miner.token"))
+		add(filepath.Join(filepath.Dir(dir), "pool.miner.token"))
+	}
+	if wd, err := os.Getwd(); err == nil {
+		add(filepath.Join(wd, "pool.miner.token"))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		add(filepath.Join(home, ".config", "hackme", "pool.miner.token"))
+	}
+	for _, p := range paths {
+		if tok := readPoolMinerTokenFile(p); tok != "" {
+			return tok
+		}
+	}
+	return ""
+}
+
+func readPoolMinerTokenFile(path string) string {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+	if line == "" || line == "REPLACE_WITH_POOL_TOKEN" {
+		return ""
+	}
+	return line
+}
+
 // OrdersPublishTokenPaths returns candidate paths for the scoped B2B Orders publish token
 // (campaign register + settle-pull only — not admin, not miner pool.miner.token).
 func OrdersPublishTokenPaths() []string {

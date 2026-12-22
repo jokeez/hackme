@@ -60,6 +60,30 @@ func TestReadCoordinatorAdminTokenRejectsWorldReadable(t *testing.T) {
 	}
 }
 
+func TestReadPoolMinerTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pool.miner.token")
+	if err := os.WriteFile(path, []byte("release-pool-token\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPoolMinerTokenFile(path); got != "release-pool-token" {
+		t.Fatalf("shipped token mode 0644 must load, got %q", got)
+	}
+	if err := os.WriteFile(path, []byte("REPLACE_WITH_POOL_TOKEN\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPoolMinerTokenFile(path); got != "" {
+		t.Fatalf("placeholder token must stay empty, got %q", got)
+	}
+	link := filepath.Join(dir, "pool.miner.link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPoolMinerTokenFile(link); got != "" {
+		t.Fatal("symlink token must be refused")
+	}
+}
+
 func TestReadCoordinatorAdminTokenRejectsSymlink(t *testing.T) {
 	dir := t.TempDir()
 	secretDir := filepath.Join(dir, ".secrets")
