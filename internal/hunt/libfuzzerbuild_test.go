@@ -41,14 +41,14 @@ func TestLibFuzzerLiveReloadOmitsFork(t *testing.T) {
 	walls := []int{PoolEngineLeaseSecLite, PoolEngineLeaseSecStandard, PoolEngineLeaseSecHeavy}
 	for _, wall := range walls {
 		for _, stdin := range []bool{false, true} {
-			argv := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", wall, "", stdin, true), " ")
+			argv := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", wall, 0, "", stdin, true), " ")
 			if strings.Contains(argv, "-fork=") || !strings.Contains(argv, "-reload=5") || !strings.Contains(argv, "-rss_limit_mb=2048") {
 				t.Fatalf("wall %d stdin %v live argv: %s", wall, stdin, argv)
 			}
 			if !strings.HasPrefix(argv, "/tmp/c ") {
 				t.Fatalf("corpus dir is not the output corpus: %s", argv)
 			}
-			plain := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", wall, "", stdin, false), " ")
+			plain := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", wall, 0, "", stdin, false), " ")
 			wantFork := libFuzzerSessionForkJobs(wall, stdin)
 			if !strings.Contains(plain, fmt.Sprintf("-fork=%d", wantFork)) || strings.Contains(plain, "-reload=") {
 				t.Fatalf("wall %d stdin %v no-pull argv: %s", wall, stdin, plain)
@@ -57,16 +57,16 @@ func TestLibFuzzerLiveReloadOmitsFork(t *testing.T) {
 	}
 	// An explicit fork override must not put -fork back on a live pull.
 	t.Setenv("HACKME_HUNT_LF_FORK", "4")
-	over := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, true), " ")
+	over := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, 0, "", false, true), " ")
 	if strings.Contains(over, "-fork=") || !strings.Contains(over, "-reload=5") {
 		t.Fatalf("override still forked: %s", over)
 	}
-	kept := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, false), " ")
+	kept := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, 0, "", false, false), " ")
 	if !strings.Contains(kept, "-fork=4") || strings.Contains(kept, "-reload=") {
 		t.Fatalf("no-pull override: %s", kept)
 	}
 	// Below 120s a pull is not started, so fork stays and -reload stays off.
-	short := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 90, "", false, true), " ")
+	short := strings.Join(libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 90, 0, "", false, true), " ")
 	if strings.Contains(short, "-reload=") || !strings.Contains(short, "-fork=4") {
 		t.Fatalf("short pull argv: %s", short)
 	}
@@ -431,8 +431,8 @@ func TestPoolVsLocalInProcessBreakEven(t *testing.T) {
 	wall := PoolEngineLeaseSecHeavy
 	forks := libFuzzerSessionForkJobs(wall, false)
 	localSec := LocalOvernightTimeLimitSec("hunt_heavy")
-	pool := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", wall, "", forks), " ")
-	local := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", localSec, "", 1), " ")
+	pool := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", wall, 0, "", forks), " ")
+	local := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", localSec, 0, "", 1), " ")
 	if !strings.Contains(pool, fmt.Sprintf("-max_total_time=%d", wall)) || !strings.Contains(pool, "-fork=3") || !strings.Contains(pool, "-len_control=0") || !strings.Contains(pool, "-ignore_crashes=1") || !strings.Contains(pool, "-reduce_inputs=0") {
 		t.Fatalf("pool heavy argv=%s", pool)
 	}
@@ -596,8 +596,8 @@ func TestLibFuzzerASANOptionsCrashPath(t *testing.T) {
 }
 
 func TestLibFuzzerSessionArgsDeeperOnLongWall(t *testing.T) {
-	short := libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 90, "", 1)
-	long := libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 180, "/tmp/c/libfuzzer.dict", 2)
+	short := libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 90, 0, "", 1)
+	long := libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 180, 0, "/tmp/c/libfuzzer.dict", 2)
 	joinedShort := strings.Join(short, " ")
 	joinedLong := strings.Join(long, " ")
 	if !strings.Contains(joinedShort, "-mutate_depth=8") || !strings.Contains(joinedShort, "-entropic=1") || !strings.Contains(joinedShort, "-use_value_profile=1") || !strings.Contains(joinedShort, "-len_control=0") || !strings.Contains(joinedShort, "-detect_leaks=0") || !strings.Contains(joinedShort, "-timeout=5") || !strings.Contains(joinedShort, "-ignore_crashes=1") || !strings.Contains(joinedShort, "-reduce_inputs=0") {
@@ -609,19 +609,19 @@ func TestLibFuzzerSessionArgsDeeperOnLongWall(t *testing.T) {
 	if !strings.Contains(joinedLong, "-mutate_depth=16") || !strings.Contains(joinedLong, "-dict=/tmp/c/libfuzzer.dict") || !strings.Contains(joinedLong, "-fork=2") || !strings.Contains(joinedLong, "-rss_limit_mb=1024") || !strings.Contains(joinedLong, "-timeout=10") || !strings.Contains(joinedLong, "-reduce_inputs=0") {
 		t.Fatalf("long args=%v", long)
 	}
-	heavy := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 300, "", 1), " ")
+	heavy := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 300, 0, "", 1), " ")
 	if !strings.Contains(heavy, "-mutate_depth=20") || !strings.Contains(heavy, "-timeout=10") || !strings.Contains(heavy, "-reduce_inputs=0") {
 		t.Fatalf("heavy=%s", heavy)
 	}
-	heavyFork := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 300, "", 3), " ")
+	heavyFork := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 300, 0, "", 3), " ")
 	if !strings.Contains(heavyFork, "-fork=3") || !strings.Contains(heavyFork, "-reduce_inputs=0") || !strings.Contains(heavyFork, "-rss_limit_mb=768") {
 		t.Fatalf("in-process heavy fork=%s", heavyFork)
 	}
-	leaseEdge := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 600, "", 1), " ")
+	leaseEdge := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 600, 0, "", 1), " ")
 	if !strings.Contains(leaseEdge, "-reduce_inputs=0") || !strings.Contains(leaseEdge, "-len_control=0") {
 		t.Fatalf("600s lease=%s", leaseEdge)
 	}
-	overnight := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 3600, "", 1), " ")
+	overnight := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 3600, 0, "", 1), " ")
 	if strings.Contains(overnight, "-len_control=0") || strings.Contains(overnight, "-ignore_crashes=1") || strings.Contains(overnight, "-reduce_inputs=0") || !strings.Contains(overnight, "-timeout=25") {
 		t.Fatalf("overnight should keep length ramp, input reduction, and stop on crash: %s", overnight)
 	}
@@ -660,8 +660,8 @@ func TestLibFuzzerWallAtMost600KeepsLeaseFlags(t *testing.T) {
 		if got := libFuzzerTuneForWall(tc.wall); got != tc.depth {
 			t.Fatalf("wall %d mutate_depth=%d want %d", tc.wall, got, tc.depth)
 		}
-		argv := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", tc.wall, "", libFuzzerSessionForkJobs(tc.wall, false)), " ")
-		stdin := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", tc.wall, "", libFuzzerSessionForkJobs(tc.wall, true)), " ")
+		argv := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", tc.wall, 0, "", libFuzzerSessionForkJobs(tc.wall, false)), " ")
+		stdin := strings.Join(libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", tc.wall, 0, "", libFuzzerSessionForkJobs(tc.wall, true)), " ")
 		for _, flag := range []string{"-len_control=0", "-ignore_crashes=1", "-reduce_inputs=0"} {
 			if tc.leaseFlags && !strings.Contains(argv, flag) {
 				t.Fatalf("wall %d missing %s: %s", tc.wall, flag, argv)
@@ -1060,19 +1060,19 @@ func fmtSeedName(i int) string {
 func TestLibFuzzerRespawnSkipsForkParent(t *testing.T) {
 	// -fork keeps a parent alive across child aborts. Respawn would start a
 	// second wall. Overnight runs do not pass -ignore_crashes, so they stop.
-	forked := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, false)
+	forked := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, 0, "", false, false)
 	if libFuzzerRespawn(forked) {
 		t.Fatalf("fork parent must not respawn: %v", forked)
 	}
-	single := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, "", false, true)
+	single := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 300, 0, "", false, true)
 	if !libFuzzerRespawn(single) {
 		t.Fatalf("reload is one process and dies on the first ASAN abort: %v", single)
 	}
-	short := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 90, "", false, false)
+	short := libFuzzerWallArgs("/tmp/c", "/tmp/c/crash-", 90, 0, "", false, false)
 	if !libFuzzerRespawn(short) {
 		t.Fatalf("a wall under 180s is one process: %v", short)
 	}
-	overnight := libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 700, "", 1)
+	overnight := libFuzzerSessionArgs("/tmp/c", "/tmp/c/crash-", 700, 0, "", 1)
 	if libFuzzerRespawn(overnight) {
 		t.Fatalf("overnight must stop on the first bug: %v", overnight)
 	}

@@ -335,14 +335,14 @@ func runLibFuzzerEngineShard(ctx context.Context, repoRoot, targetID string, wal
 					buildWait = waited
 					remain := wallAfterWait(wall, waited)
 					sess.FuzzerBin = bin
-					sess.WallSec = remain
+					sess.RunSec = remain
 					out.WallSec = remain
 					out.Subprocess = false
 				} else {
 					buildWait = waited
 					if waited > 0 {
 						remain := wallAfterWait(wall, waited)
-						sess.WallSec = remain
+						sess.RunSec = remain
 						out.WallSec = remain
 					}
 					sess.StdinBin = stdinPath

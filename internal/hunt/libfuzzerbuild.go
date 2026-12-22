@@ -282,9 +282,13 @@ func PersistentLibFuzzerCorpusDir(repoRoot, targetID string) string {
 // When StdinBin is set (published inventory ASAN harness), only the generic
 // subprocess LF driver is built — catalog TargetByID is not required.
 type LibFuzzerSessionOpts struct {
-	RepoRoot  string
-	TargetID  string
-	WallSec   int
+	RepoRoot string
+	TargetID string
+	WallSec  int
+	// RunSec is the -max_total_time left after a build wait. Zero means WallSec.
+	// WallSec stays the configured lease so leak detection and live reload keep
+	// the mode that lease asked for.
+	RunSec    int
 	Persist   bool
 	FuzzerBin string // optional in-process LF binary (inventory LLVMFuzzerTestOneInput)
 	StdinBin  string // optional override (inventory / custom)
@@ -332,6 +336,10 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 	wallSec := opts.WallSec
 	if wallSec <= 0 {
 		wallSec = 120
+	}
+	runSec := opts.RunSec
+	if runSec <= 0 {
+		runSec = wallSec
 	}
 	persist := opts.Persist
 
@@ -462,7 +470,7 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 	// libFuzzerWallArgs drops -fork in that case: fork mode never re-reads
 	// corpusDir, so the peer file would sit until the next wall.
 	liveReload := opts.PullSeeds != nil && reloadSec > 0
-	args := libFuzzerWallArgs(corpusDir, filepath.Join(crashDir, "crash-"), wallSec, dictPath, stdinBin != "", liveReload)
+	args := libFuzzerWallArgs(corpusDir, filepath.Join(crashDir, "crash-"), wallSec, runSec, dictPath, stdinBin != "", liveReload)
 	if flag := libFuzzerSeedFlag(opts.RngSeed); flag != "" {
 		args = append(args, flag)
 	}
@@ -506,7 +514,7 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 	sessionLog, isoErr := runLibFuzzerWall(runCtx, libFuzzerWall{
 		Bin: binPath, Args: args, Env: env, CorpusDir: corpusDir,
 		QuarantineDir: quarantineDir, ExtraRo: extraRo, Log: stderrFile,
-		Budget: time.Duration(wallSec) * time.Second,
+		Budget: time.Duration(runSec) * time.Second,
 		Hold:   share.hold,
 	})
 	share.stop()
@@ -1060,9 +1068,12 @@ func libFuzzerTuneForWall(wallSec int) (mutateDepth int) {
 
 // libFuzzerSessionArgs is the argv tail for one Hunt libFuzzer wall.
 // dictPath empty omits -dict=. Flags are LLVM libFuzzer options present since LLVM 9.
-func libFuzzerSessionArgs(corpusDir, crashPrefix string, wallSec int, dictPath string, forkJobs int) []string {
+func libFuzzerSessionArgs(corpusDir, crashPrefix string, wallSec, runSec int, dictPath string, forkJobs int) []string {
 	if wallSec <= 0 {
 		wallSec = 120
+	}
+	if runSec <= 0 {
+		runSec = wallSec
 	}
 	if forkJobs < 1 {
 		forkJobs = 1
@@ -1081,7 +1092,7 @@ func libFuzzerSessionArgs(corpusDir, crashPrefix string, wallSec int, dictPath s
 	}
 	args := []string{
 		corpusDir,
-		"-max_total_time=" + fmt.Sprint(wallSec),
+		"-max_total_time=" + fmt.Sprint(runSec),
 		"-timeout=" + fmt.Sprint(libFuzzerUnitTimeoutSec(wallSec)),
 		"-rss_limit_mb=" + fmt.Sprint(rss),
 		// libFuzzer runs LSan at shutdown unless this is set, even when
@@ -1149,7 +1160,7 @@ func libFuzzerReloadSec(wallSec int) int {
 // RereadOutputCorpus on the first argument (corpusDir) and RunOne executes
 // each new unit. A wall that does not pull keeps its -fork schedule. Below
 // 120s reload stays off, including an explicit HACKME_HUNT_LF_FORK.
-func libFuzzerWallArgs(corpusDir, crashPrefix string, wallSec int, dictPath string, stdinDriver, liveReload bool) []string {
+func libFuzzerWallArgs(corpusDir, crashPrefix string, wallSec, runSec int, dictPath string, stdinDriver, liveReload bool) []string {
 	forkJobs := libFuzzerSessionForkJobs(wallSec, stdinDriver)
 	sec := 0
 	if liveReload {
@@ -1158,7 +1169,10 @@ func libFuzzerWallArgs(corpusDir, crashPrefix string, wallSec int, dictPath stri
 			forkJobs = 1
 		}
 	}
-	args := libFuzzerSessionArgs(corpusDir, crashPrefix, wallSec, dictPath, forkJobs)
+	if runSec <= 0 {
+		runSec = wallSec
+	}
+	args := libFuzzerSessionArgs(corpusDir, crashPrefix, wallSec, runSec, dictPath, forkJobs)
 	if sec > 0 {
 		args = append(args, "-reload="+fmt.Sprint(sec))
 	}
