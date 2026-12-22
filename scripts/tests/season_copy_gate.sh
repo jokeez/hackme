@@ -33,10 +33,18 @@ echo "[season-copy] $SEASON"
 # Everything below is derived from the file, never restated here: a gate that
 # hardcodes the dates has to be edited in lockstep with what it guards, which is
 # the same failure it is meant to catch.
-report="$(python3 "$ROOT/scripts/tests/lib/season_copy_check.py" "$ROOT")" || {
+set +e
+report="$(python3 "$ROOT/scripts/tests/lib/season_copy_check.py" "$ROOT")"
+check_rc=$?
+set -e
+if [[ -z "$report" ]]; then
   fail_msg "season copy check failed to run"
   exit 1
-}
+fi
+if [[ "$check_rc" -ne 0 && "$check_rc" -ne 1 ]]; then
+  fail_msg "season copy check failed to run"
+  exit 1
+fi
 while IFS=$'\t' read -r status label detail; do
   [[ -n "$status" ]] || continue
   check "$label" "$status" "$detail"

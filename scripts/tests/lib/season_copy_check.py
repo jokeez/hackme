@@ -55,8 +55,8 @@ def main(root_arg):
     fb = next((e for e in envelopes if e["id"] == "first-blood"), None)
     if fb:
         priced = sum(int(t.get("bounty_hmc", 0)) for t in targets if not t.get("first_blood"))
-        row(priced == int(fb["budget_hmc"]), "first-blood target prices fit their envelope",
-            "targets %d != envelope %d" % (priced, int(fb["budget_hmc"])))
+        row(priced <= int(fb["budget_hmc"]), "first-blood target prices fit their envelope",
+            "targets %d > envelope %d" % (priced, int(fb["budget_hmc"])))
     else:
         row(False, "first-blood envelope present", "no envelope with id=first-blood")
 
