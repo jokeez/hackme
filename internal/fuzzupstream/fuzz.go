@@ -48,7 +48,7 @@ func RunInputDetailed(ctx context.Context, binPath string, input []byte, opts Ru
 	if _, verr := ValidateBinPath(bin); verr != nil {
 		return false, SanitizerInfo{}, "", verr
 	}
-	if !reAbsBinPath.MatchString(bin) {
+	if !absBinPathAllowed(bin) {
 		return false, SanitizerInfo{}, "", errors.New("fuzzupstream: binary path rejected by allowlist")
 	}
 	if binaryLooksLikeLibFuzzer(bin) {

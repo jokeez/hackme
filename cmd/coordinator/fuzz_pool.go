@@ -1374,6 +1374,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 					ok = false
 					continue
 				}
+				pf.StampClaimedHuntEngine(r.Context(), work.CampaignID, work.ItemID, workerID, work.HuntEngine)
 			}
 			break
 		}
@@ -1514,6 +1515,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 					}
 					continue
 				}
+				pf.StampClaimedHuntEngine(r.Context(), work.CampaignID, work.ItemID, workerID, work.HuntEngine)
 			}
 			wm.bindClaimPayout(workerID, pub, req.MinerAddress)
 			if okCharge, reasonCharge := wm.chargeClaimWorker(workerID, now); !okCharge {
@@ -1815,6 +1817,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				Trap            string `json:"trap"`
 				SegmentExecDone int    `json:"segment_exec_done"`
 				EdgesTouched    *int   `json:"edges_touched"`
+				HuntEngine      string `json:"hunt_engine"`
+				Engine          string `json:"engine"`
+				EngineVersion   string `json:"engine_version"`
 			} `json:"items"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1904,6 +1909,12 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				sub.EdgesTouched = *it.EdgesTouched
 				sub.EdgesTouchedOK = true
 			}
+			eng := strings.TrimSpace(it.HuntEngine)
+			if eng == "" {
+				eng = strings.TrimSpace(it.Engine)
+			}
+			sub.HuntEngine = eng
+			sub.EngineVersion = strings.TrimSpace(it.EngineVersion)
 			out, err := pf.SubmitWithOutcome(r.Context(), sub)
 			if err != nil {
 				row["error"] = err.Error()

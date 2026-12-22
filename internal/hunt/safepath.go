@@ -16,10 +16,10 @@ import (
 // Hex allowlist for cache ids (git URL/ref live in gitutil).
 var (
 	reHexHash = regexp.MustCompile(`^[a-fA-F0-9]{8,128}$`)
-	// Unix absolute paths.
-	reSafeAbsPath = regexp.MustCompile(`^(/[A-Za-z0-9._+-]+)+$`)
+	// Unix absolute paths. Unicode letters stay allowed; slash and control bytes do not.
+	reSafeAbsPath = regexp.MustCompile(`^(/[\p{L}\p{N} ._+-]+)+$`)
 	// Windows absolute paths after ToSlash (C:/Users/...); CodeQL sees FindString barrier.
-	reSafeAbsPathWin = regexp.MustCompile(`(?i)^[A-Z]:(/[A-Za-z0-9._+-]+)+$`)
+	reSafeAbsPathWin = regexp.MustCompile(`(?i)^[A-Z]:(/[\p{L}\p{N} ._+-]+)+$`)
 )
 
 // guardPathSink returns a slash-normalized path only when pathsafe AbsRE matches (CodeQL barrier).

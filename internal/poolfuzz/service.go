@@ -1326,6 +1326,7 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 			if err != nil {
 				return out, false, err
 			}
+			s.stampClaimedHuntEngine(ctx, e.camp, int64(e.id), workerID, work.HuntEngine)
 			return work, true, nil
 		}
 	}
@@ -1541,6 +1542,7 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 			now, itemID, campaignID, workerID)
 		return out, false, err
 	}
+	s.stampClaimedHuntEngine(ctx, campaignID, itemID, workerID, work.HuntEngine)
 	return work, true, nil
 }
 
@@ -1705,6 +1707,11 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 	_ = s.DB.QueryRowContext(ctx, `SELECT config_json FROM fuzz_campaigns WHERE id=?`, req.CampaignID).Scan(&cfgJSON)
 	cfg := parseConfigJSON(cfgJSON)
 	isHunt := IsHuntCampaign(cfg)
+	if isHunt {
+		if err := s.bindHuntSubmitEngine(ctx, cfg, &req); err != nil {
+			return SubmitOutcome{}, err
+		}
+	}
 	// Dig claim ships TrimSeedByteCorpusForWire; trim coordinator cfg before
 	// segment/hygiene prove so byteAnchorBase matches the worker (Qodo/jokeez High).
 	if !isHunt {
@@ -2668,6 +2675,19 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 	crashClass, _ := s.countCrashClassFindings(ctx, campaignID)
 	summary["unique_crashes"] = crashClass
 	summary["crash_count"] = crashClass
+	stallEdges := edges
+	if IsHuntCampaign(cfg) && HuntEngineEnabled() && hunt.IsCoverageEngine(hunt.HuntEngineFromConfig(cfg)) {
+		var proven int
+		_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_coverage_seen WHERE campaign_id=? AND kind='proven_edge'`, campaignID).Scan(&proven)
+		stallEdges = proven
+		summary["coverage_proven_edges"] = proven
+		if jsonString(summary["coverage_stall_metric"]) != "proven_edge" {
+			summary["coverage_stall_metric"] = "proven_edge"
+			summary["coverage_edges_peak"] = proven
+			summary["coverage_gain_runs"] = done
+			summary["coverage_gain_crashes"] = crashClass
+		}
+	}
 	summary["heartbeat_at"] = now
 	summary["pool_workers"] = true
 	if done > 0 {
@@ -2687,7 +2707,7 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 			nextStatus = "completed"
 			completedAt = now
 		}
-		if nextStatus != "completed" && noteHuntCoverageProgress(cfg, summary, budgetRuns, done, edges, crashClass) {
+		if nextStatus != "completed" && noteHuntCoverageProgress(cfg, summary, budgetRuns, done, stallEdges, crashClass) {
 			nextStatus = "completed"
 			completedAt = now
 		}

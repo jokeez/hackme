@@ -196,6 +196,13 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 	if !isHunt && !researchSlotDigAllowed(cfg) {
 		return out, fmt.Errorf("poolfuzz: research corpus_delta requires Hunt (or Dig research_slot_ok)")
 	}
+	if isHunt {
+		bound := SubmitRequest{CampaignID: campaignID, ItemID: req.ItemID, HuntEngine: req.HuntEngine}
+		if err := s.bindHuntSubmitEngine(ctx, cfg, &bound); err != nil {
+			return out, err
+		}
+		req.HuntEngine = bound.HuntEngine
+	}
 	var targetID string
 	if isHunt {
 		targetID = strings.TrimSpace(jsonString(cfg["upstream_target_id"]))

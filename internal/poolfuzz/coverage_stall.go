@@ -7,8 +7,8 @@ import (
 )
 
 // Hunt coverage stall stops a campaign that has stopped finding new coordinator
-// edges. Worker edges_touched is not consulted. Dig campaigns are unchanged.
-// HACKME_HUNT_COVERAGE_STALL=0 disables the stop.
+// showmap edges. Fingerprint buckets and worker edges_touched are not consulted.
+// Dig campaigns are unchanged. HACKME_HUNT_COVERAGE_STALL=0 disables the stop.
 
 func huntCoverageStallEnabled() bool {
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_HUNT_COVERAGE_STALL")))

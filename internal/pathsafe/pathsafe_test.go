@@ -44,6 +44,29 @@ func TestAllowWindowsDriveForm(t *testing.T) {
 	}
 }
 
+func TestAllowUnicodeAndRejectsTraversal(t *testing.T) {
+	root := t.TempDir()
+	okPath := filepath.Join(root, "Иван User", "HackMe")
+	got, ok := Allow(okPath)
+	if !ok {
+		t.Fatalf("unicode profile path rejected: %q", okPath)
+	}
+	if got == "" {
+		t.Fatal("empty allow")
+	}
+	escaped, ok := Allow(filepath.Join(root, "Иван", "..", "..", "etc", "passwd"))
+	if ok && escaped != filepath.ToSlash(filepath.Clean(filepath.Join(root, "..", "etc", "passwd"))) {
+		t.Fatalf("cleaned escape landed at %q", escaped)
+	}
+	slash := "C:/Users/Иван User/AppData/Local/HackMe"
+	if m := AbsRE.FindString(slash); m != slash {
+		t.Fatalf("windows unicode path rejected: %q", slash)
+	}
+	if AbsRE.MatchString("/tmp/evil;rm") {
+		t.Fatal("shell metacharacter must stay rejected")
+	}
+}
+
 func TestBase(t *testing.T) {
 	got, ok := Base("seed-01.bin")
 	if !ok || got != "seed-01.bin" {

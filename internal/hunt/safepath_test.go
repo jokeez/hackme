@@ -24,6 +24,20 @@ func TestSafeJoinUnderRejectsEscape(t *testing.T) {
 	}
 }
 
+func TestSafeJoinUnderAllowsUnicode(t *testing.T) {
+	root := t.TempDir()
+	got, err := SafeJoinUnder(root, "Иван User", "harness")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SafeJoinUnder(root, "..", "etc"); err == nil {
+		t.Fatal("expected escape reject")
+	}
+	if got == "" {
+		t.Fatal("empty join")
+	}
+}
+
 func TestValidateGitURLAndRef(t *testing.T) {
 	t.Setenv("HACKME_ALLOW_PRIVATE_EGRESS", "0")
 	if _, err := ValidateGitURL("https://github.com/foo/bar.git"); err != nil {

@@ -2,6 +2,8 @@ package poolfuzz
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"log"
 	"os"
@@ -499,11 +501,26 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 		if cerr != nil {
 			return provenEdges, cerr
 		}
+		if err := s.recordProvenShowmap(ctx, campaignID, edgeBitmap, now); err != nil {
+			return provenEdges, err
+		}
 		if newEdge {
 			provenEdges++
 		}
 	}
 	return provenEdges, nil
+}
+
+// recordProvenShowmap stores one coordinator showmap under kind proven_edge.
+// The bucket is a hash of the bitmap, not the 257-value fingerprint space.
+func (s *Service) recordProvenShowmap(ctx context.Context, campaignID string, edgeBitmap []byte, now int64) error {
+	if s == nil || s.DB == nil || !fuzzengine.BitmapHasCoverageSignal(edgeBitmap) {
+		return nil
+	}
+	sum := sha256.Sum256(edgeBitmap)
+	bucket := int(binary.BigEndian.Uint32(sum[:4]) & 0x7fffffff)
+	_, err := s.coverageBucketNew(ctx, campaignID, "proven_edge", bucket, now)
+	return err
 }
 
 // huntEngineSeedExec runs one seed through the Hunt ASAN harness (ExecPer=1).

@@ -211,7 +211,7 @@ func RunBatchPersistent(ctx context.Context, binPath string, inputs [][]byte, op
 	if _, verr := ValidateBinPath(bin); verr != nil {
 		return BatchResult{}, verr
 	}
-	if !reAbsBinPath.MatchString(bin) {
+	if !absBinPathAllowed(bin) {
 		return BatchResult{}, errors.New("fuzzupstream: binary path rejected by allowlist")
 	}
 

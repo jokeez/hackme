@@ -10,7 +10,16 @@ import (
 )
 
 // Absolute harness path allowlist — FindString return is a CodeQL command/path barrier.
-var reAbsBinPath = regexp.MustCompile(`^(/[A-Za-z0-9._+-]+)+$`)
+// Unicode profile paths are allowed. The match still rejects separators inside a segment.
+var reAbsBinPath = regexp.MustCompile(`^(/[\p{L}\p{N} ._+-]+)+$`)
+var reAbsBinPathWin = regexp.MustCompile(`(?i)^[A-Z]:(/[\p{L}\p{N} ._+-]+)+$`)
+
+func absBinPathAllowed(abs string) bool {
+	if reAbsBinPath.MatchString(abs) {
+		return true
+	}
+	return reAbsBinPathWin.MatchString(filepath.ToSlash(abs))
+}
 
 // ValidateBinPath ensures an ASAN harness binary path is a cleaned absolute regular file
 // with no path escape / shell metacharacters (CodeQL command-injection barrier).
@@ -19,7 +28,7 @@ func ValidateBinPath(binPath string) (string, error) {
 	if binPath == "" {
 		return "", errors.New("fuzzupstream: empty binary path")
 	}
-	if strings.ContainsAny(binPath, " \t\n\r;|&$`\\\"'") {
+	if strings.ContainsAny(binPath, "\t\n\r;|&$`\\\"'") {
 		return "", errors.New("fuzzupstream: binary path contains forbidden characters")
 	}
 	if !filepath.IsAbs(binPath) {
@@ -32,7 +41,7 @@ func ValidateBinPath(binPath string) (string, error) {
 	if strings.Contains(abs, string(filepath.Separator)+".."+string(filepath.Separator)) || strings.HasSuffix(abs, string(filepath.Separator)+"..") {
 		return "", errors.New("fuzzupstream: binary path escapes")
 	}
-	if !reAbsBinPath.MatchString(abs) {
+	if !absBinPathAllowed(abs) {
 		return "", fmt.Errorf("fuzzupstream: binary path rejected by allowlist")
 	}
 	st, err := os.Stat(abs)

@@ -278,9 +278,60 @@ func huntSubmitExecExpected(cfg map[string]any, req SubmitRequest) int {
 }
 
 // huntEngineSubmitMode is true only when the worker explicitly declared a coverage engine.
+// SubmitWithOutcome binds a coverage lease onto req.HuntEngine before this check.
 func huntEngineSubmitMode(req SubmitRequest) bool {
 	engine := strings.TrimSpace(req.HuntEngine)
 	return HuntEngineEnabled() && engine != "" && hunt.IsCoverageEngine(engine)
+}
+
+// bindHuntSubmitEngine makes the leased claim engine authoritative.
+// A coverage lease cannot drop to byte or omit the engine and take a full CLEAN PayRun.
+func (s *Service) bindHuntSubmitEngine(ctx context.Context, cfg map[string]any, req *SubmitRequest) error {
+	if s == nil || req == nil || !HuntEngineEnabled() || !IsHuntCampaign(cfg) {
+		return nil
+	}
+	stamp := ""
+	if s.DB != nil && req.ItemID > 0 {
+		_ = s.DB.QueryRowContext(ctx,
+			`SELECT COALESCE(hunt_proven_engine,'') FROM fuzz_work_items WHERE id=? AND campaign_id=?`,
+			req.ItemID, req.CampaignID).Scan(&stamp)
+	}
+	stamp = strings.TrimSpace(stamp)
+	campaignEng := hunt.HuntEngineFromConfig(cfg)
+	got := strings.TrimSpace(req.HuntEngine)
+	// A later corpus_delta must not downgrade a coverage lease to byte.
+	// Byte is accepted only when the coordinator stamped that lease as byte fallback.
+	byteLease := hunt.ParseHuntEngine(stamp) == hunt.EngineByte && HuntEngineAllowByteFallbackForConfig(cfg)
+	if hunt.IsCoverageEngine(campaignEng) && !byteLease {
+		if got != "" && hunt.ParseHuntEngine(got) != campaignEng {
+			return fmt.Errorf("poolfuzz: hunt_engine mismatch")
+		}
+		req.HuntEngine = campaignEng
+		return nil
+	}
+	if got != "" && hunt.IsCoverageEngine(got) {
+		return fmt.Errorf("poolfuzz: hunt_engine mismatch")
+	}
+	req.HuntEngine = hunt.EngineByte
+	return nil
+}
+
+func (s *Service) stampClaimedHuntEngine(ctx context.Context, campaignID string, itemID int64, workerID, engine string) {
+	if s == nil || s.DB == nil || itemID <= 0 {
+		return
+	}
+	engine = strings.TrimSpace(engine)
+	if engine == "" {
+		return
+	}
+	_, _ = s.DB.ExecContext(ctx,
+		`UPDATE fuzz_work_items SET hunt_proven_engine=? WHERE id=? AND campaign_id=? AND status='leased' AND lease_owner=?`,
+		engine, itemID, campaignID, strings.TrimSpace(workerID))
+}
+
+// StampClaimedHuntEngine records the engine the coordinator actually handed to the worker.
+func (s *Service) StampClaimedHuntEngine(ctx context.Context, campaignID string, itemID int64, workerID, engine string) {
+	s.stampClaimedHuntEngine(ctx, campaignID, itemID, workerID, engine)
 }
 
 func (s *Service) evalHuntSubmitCheckProgress(ctx context.Context, campaignID string, inputN uint64, cfg map[string]any, req SubmitRequest, expectedB []byte, seeds []fuzzengine.PoolCorpusSeed, onProgress func(int)) (checkResult int32, trap string, pass bool, recordFinding bool, findingB []byte, findingOrigLen int, err error) {

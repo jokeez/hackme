@@ -10,12 +10,17 @@ import (
 	"strings"
 )
 
+// pathSegment is one absolute-path component. Unicode letters and digits are
+// allowed so Hunt can run from a default profile path. Traversal and separators
+// stay rejected because Clean runs before the match and the class has no slash.
+const pathSegment = `[\p{L}\p{N} ._+-]+`
+
 // AbsRE matches absolute paths with only safe segments (Unix and Windows drive form).
 // Callers should guard sinks with AbsRE.MatchString(p) on the path they pass to os.*.
-var AbsRE = regexp.MustCompile(`^([A-Za-z]:)?(/[A-Za-z0-9._+-]+)+$`)
+var AbsRE = regexp.MustCompile(`^([A-Za-z]:)?(/` + pathSegment + `)+$`)
 
 // BaseRE matches a single relative filename (no separators).
-var BaseRE = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
+var BaseRE = regexp.MustCompile(`^` + pathSegment + `$`)
 
 // Allow cleans+Abs a path and returns it only when AbsRE matches (slash-normalized).
 func Allow(p string) (string, bool) {
