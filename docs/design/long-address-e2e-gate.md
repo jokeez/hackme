@@ -1,8 +1,9 @@
 # Long-address end-to-end — activation gate
 
-Status: **not complete.** A 2026-12-18 identity-fix rollout and smoke are
-recorded below. Live treasury long-address E2E was not run. Escrow/orders v2
-kind activation stays a separate stage. Open-v2 height `645000` is live.
+Status: **live treasury orders path passed; shipped wallet login still uses
+Go HTTP/2.** A 2026-12-18 identity-fix rollout and smoke are recorded below.
+Live treasury long-address E2E ran on 2026-12-22. Escrow/orders v2 kind
+activation stays a separate stage. Open-v2 height `645000` is live.
 Close/settle/reopen v2 is live from height `655311`. This gate is not a claim
 that escrow v2 is complete.
 
@@ -63,8 +64,23 @@ Progress:
   coordinator keep the short prepaid key, escrow payer is that short key and
   debit is the treasury, a prefix-only long ref is refused, cancel refunds the
   shared prepaid ledger, and short and long on-chain accounts stay distinct.
-  Open/close v2 heights stay unset. The live treasury script
-  `scripts/tests/pool_coordinator_long_address_e2e.sh` was not run.
+  Open/close v2 heights stay unset.
+- **Live treasury E2E (2026-12-22):**
+  `scripts/tests/pool_coordinator_long_address_e2e.sh` funded a distinct long
+  account from treasury, confirmed with the long Owner-Ref, refused a forged
+  prefix, registered the campaign on the short prepaid key, picked up work,
+  cancelled, and refunded prepaid. Short chain balance stayed 0. Live exchange
+  login with short and long landed on the same legacy-16 session; a forged long
+  was refused; HMC deposit to the long deposit form credited that same balance;
+  a long-login limit sell was placed and cancelled; withdraw to an external long
+  destination completed on-chain. Live Postgres: 299 legacy-16 accounts, 0
+  long-form rows, 0 prefix splits. Desk Connect opened a session and showed both
+  deposit forms. The published `0.1.0` wallet binary still fetches the exchange
+  challenge with Go HTTP/2; from this workstation that fetch stalled and
+  `POST /api/exchange-login/approve` returned `exchange_unreachable`. HTTP/1.1
+  challenge answers. A local HTTP/1.1 wallet build signed the live long
+  challenge and verified to the same legacy-16 session. That wallet client
+  change is not in the `60a2a5e0` artifacts.
 
 ## Why this was a separate gate
 
@@ -92,9 +108,11 @@ Progress:
    the first 16 hex characters.
 5. Fixes in focused PRs, then a coordinated rollout.
 
-The 2026-12-18 rollout and post-deploy smoke are recorded here. They do not
-close the live treasury long-address E2E. Keep the checks above as the
-regression bar if address handling changes again.
+The 2026-12-18 rollout and post-deploy smoke are recorded here. The 2026-12-22
+live treasury run closed the orders and exchange money path. The shipped
+`0.1.0` wallet still needs the HTTP/1.1 exchange client before this gate is
+fully closed. Keep the checks above as the regression bar if address handling
+changes again.
 
 ## Product preference
 

@@ -68,7 +68,7 @@ func (a *app) exchangeSyncEnabled() bool {
 func (s *exchangeSync) httpClient() *http.Client {
 	if s.client == nil {
 		jar, _ := cookiejar.New(nil)
-		c := netutil.HTTPClientNoRedirect(10 * time.Second)
+		c := netutil.HTTPClientHTTP1NoRedirect(10 * time.Second)
 		c.Jar = jar
 		s.client = c
 	}

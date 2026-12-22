@@ -130,7 +130,8 @@ func fetchExchangeChallenge(ctx context.Context, addr string) (exchangeChallenge
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "HackMe-Node/exchange-login")
-	resp, err := netutil.HTTPClientNoRedirect(10 * time.Second).Do(req)
+	// Public exchange HTTPS can stall on Go HTTP/2 from some networks; HTTP/1.1 answers.
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(10 * time.Second).Do(req)
 	if err != nil {
 		return exchangeChallenge{}, err
 	}
