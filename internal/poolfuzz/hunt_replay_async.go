@@ -719,6 +719,13 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 				novelFinding = false
 			}
 		}
+		if novelFinding {
+			var ierr error
+			findingID, findingSeverity, findingType, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
+			if ierr != nil {
+				return ierr
+			}
+		}
 		if hunt.HuntCorpusGuided(p.cfg) {
 			obsU, obsB := p.req.ActualInput, p.req.InputBytes
 			if p.recordFinding && len(p.findingB) > 0 {
@@ -739,13 +746,6 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 			}
 			if err := s.observePoolCorpusNovelty(ctx, p.req.CampaignID, obsU, obsB, p.recordFinding, p.now, true, newEdge, newPath, ftHint); err != nil {
 				return err
-			}
-		}
-		if novelFinding {
-			var ierr error
-			findingID, findingSeverity, findingType, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
-			if ierr != nil {
-				return ierr
 			}
 		}
 		res, err := s.DB.ExecContext(ctx,

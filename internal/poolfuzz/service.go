@@ -2050,6 +2050,15 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 				novelFinding = false
 			}
 		}
+		// Insert before corpus crash writes. A later-exec observe and the anchor
+		// observe both set is_crash, and a failed insert must still retry.
+		if novelFinding {
+			var err error
+			findingID, findingSeverity, findingType, err = s.insertFinding(ctx, submitReq, cfg, sem, hasWasm, now)
+			if err != nil {
+				return err
+			}
+		}
 		var newEdge, newPath bool
 		var covErr error
 		if len(seg.ExecCoverage) > 0 {
@@ -2065,13 +2074,6 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 		anchorFinding := recordFinding && segmentAnchorReceivesFinding(seg)
 		if err := s.observePoolCorpusNovelty(ctx, req.CampaignID, req.ActualInput, req.InputBytes, anchorFinding, now, true, newEdge, newPath, ftHint); err != nil {
 			return err
-		}
-		if novelFinding {
-			var err error
-			findingID, findingSeverity, findingType, err = s.insertFinding(ctx, submitReq, cfg, sem, hasWasm, now)
-			if err != nil {
-				return err
-			}
 		}
 		if wantAnySettle {
 			if novelFinding && huntBountyEligible(cfg, findingSeverity) && s.bountyAllowed(ctx, cfg, findingID) {
