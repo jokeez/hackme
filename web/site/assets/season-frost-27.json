@@ -195,6 +195,14 @@
       "ref": "wren verified UBSAN result, not first blood",
       "hmc": 20,
       "tx": "f35d63de16f706b8c34a08f8c579d55386fb5722b8eba120eaffb806b97d27e0"
+    },
+    {
+      "at": "2026-12-22",
+      "to": "Forex",
+      "envelope": "Dig/Hunt credit",
+      "ref": "50 HMC season credit after a verified result",
+      "hmc": 50,
+      "tx": "c6dfb73bf599f05125981239487e1ea115ac46cabeb4679263f1e662a86ec063"
     }
   ]
 }
