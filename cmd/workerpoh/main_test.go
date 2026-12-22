@@ -234,3 +234,16 @@ func TestScanLeaseGPUStrictKeepsScanningWithoutHit(t *testing.T) {
 		t.Fatalf("found=%v nonce=%d calls=%d", got.found, got.nonce, srch.calls)
 	}
 }
+
+func TestPohHTTPDetailClassifiesNginx403(t *testing.T) {
+	html := []byte("<html><head><title>403 Forbidden</title></head><body>nginx</body></html>")
+	if got := pohHTTPDetail(403, html, ""); got != "403 Forbidden" {
+		t.Fatalf("html detail=%q", got)
+	}
+	if got := pohHTTPDetail(401, []byte("coordinator authentication required"), ""); got != "coordinator authentication required" {
+		t.Fatalf("plain detail=%q", got)
+	}
+	if got := pohHTTPDetail(403, []byte(`{"reason":"claim_pubkey_required"}`), "claim_pubkey_required"); got != "claim_pubkey_required" {
+		t.Fatalf("json reason=%q", got)
+	}
+}

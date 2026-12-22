@@ -77,20 +77,32 @@ func ClaimPathFinishes(base string, timeout time.Duration) bool {
 	}
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 	_ = res.Body.Close()
-	if cloudflareBlocked(res.StatusCode, body) {
+	if claimPathDenied(res.StatusCode, body) {
 		return false
 	}
 	return res.StatusCode > 0
 }
 
-// cloudflareBlocked reports a CDN deny page. That is not a coordinator answer,
-// even though the HTTP status arrived quickly.
-func cloudflareBlocked(status int, body []byte) bool {
+// claimPathDenied reports a CDN or origin HTML deny page. That is not a
+// coordinator answer, even though the HTTP status arrived quickly.
+// Public claim POSTs can return nginx "403 Forbidden" HTML with neither
+// "cloudflare" nor "error code: 10" in the body.
+func claimPathDenied(status int, body []byte) bool {
 	if status != http.StatusForbidden {
 		return false
 	}
-	text := strings.ToLower(string(body))
-	return strings.Contains(text, "error code: 10") || strings.Contains(text, "cloudflare")
+	return claimDenyPage(string(body))
+}
+
+func claimDenyPage(text string) bool {
+	low := strings.ToLower(text)
+	if strings.Contains(low, "error code: 10") || strings.Contains(low, "cloudflare") {
+		return true
+	}
+	if strings.Contains(low, "<html") || strings.Contains(low, "<!doctype") || strings.Contains(low, "<head>") {
+		return true
+	}
+	return strings.Contains(low, "403 forbidden") || strings.Contains(low, "html error page")
 }
 
 func coordinatorHealthFinishes(base string, timeout time.Duration) bool {
@@ -153,8 +165,7 @@ func ClaimErrorShouldFallback(err error) bool {
 				}
 				return true
 			}
-			low := strings.ToLower(msg)
-			return code == 403 && (strings.Contains(low, "error code: 10") || strings.Contains(low, "cloudflare"))
+			return code == 403 && claimDenyPage(msg)
 		}
 		return false
 	}
@@ -203,7 +214,7 @@ func ClaimErrorShouldFallback(err error) bool {
 
 func coordinatorApplicationReject(msg string) bool {
 	low := strings.ToLower(msg)
-	if strings.Contains(low, "cloudflare") || strings.Contains(low, "error code: 10") || strings.Contains(low, "<html") {
+	if claimDenyPage(msg) || strings.Contains(low, "<html") {
 		return false
 	}
 	for _, mark := range []string{"poolfuzz:", "hunt_engine_", "no_fuzz_work", "lease_", "reason"} {

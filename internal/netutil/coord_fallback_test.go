@@ -62,6 +62,15 @@ func TestClaimErrorShouldFallback(t *testing.T) {
 	if !ClaimErrorShouldFallback(errString("HTTP 403 error code: 1010")) {
 		t.Fatal("cloudflare 1010 must fall back")
 	}
+	if !ClaimErrorShouldFallback(errString("HTTP 403 403 Forbidden")) {
+		t.Fatal("nginx 403 Forbidden must fall back")
+	}
+	if !ClaimErrorShouldFallback(errString("HTTP 403 HTML error page")) {
+		t.Fatal("an HTML claim deny page must fall back")
+	}
+	if !ClaimErrorShouldFallback(errString("HTTP 403 <html><head><title>403 Forbidden</title></head></html>")) {
+		t.Fatal("nginx HTML 403 must fall back")
+	}
 	if ClaimErrorShouldFallback(errString("HTTP 500 poolfuzz: hunt_engine_wall_too_short server_wall_ms=4000")) {
 		t.Fatal("a coordinator Hunt reject must stay on the current coordinator")
 	}
@@ -122,6 +131,18 @@ func TestClaimPathFinishesCloudflareBlock(t *testing.T) {
 	defer srv.Close()
 	if ClaimPathFinishes(srv.URL, 2*time.Second) {
 		t.Fatal("cloudflare 1010 counted as a finished claim path")
+	}
+}
+
+func TestClaimPathFinishesNginxHTML403(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<html>\n<head><title>403 Forbidden</title></head>\n<body>\n<center><h1>403 Forbidden</h1></center>\n<hr><center>nginx</center>\n</body>\n</html>\n"))
+	}))
+	defer srv.Close()
+	if ClaimPathFinishes(srv.URL, 2*time.Second) {
+		t.Fatal("nginx HTML 403 counted as a finished claim path")
 	}
 }
 

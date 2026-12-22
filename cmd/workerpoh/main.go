@@ -976,6 +976,30 @@ func sanitizeWorkerHostname(host string) string {
 	return workerid.SanitizeHostname(host)
 }
 
+// pohHTTPDetail keeps claim/submit fallback errors short. HTML deny pages become
+// a title the coordinator URL fallback can classify; JSON reasons stay intact.
+func pohHTTPDetail(status int, body []byte, reason string) string {
+	if r := strings.TrimSpace(reason); r != "" {
+		return r
+	}
+	s := strings.TrimSpace(string(body))
+	if s == "" {
+		return http.StatusText(status)
+	}
+	low := strings.ToLower(s)
+	if strings.Contains(low, "<html") || strings.Contains(low, "<!doctype") || strings.Contains(low, "<head>") {
+		if strings.Contains(low, "403 forbidden") {
+			return "403 Forbidden"
+		}
+		return "HTML error page"
+	}
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\r", " ")
+	if len(s) > 160 {
+		return s[:157] + "..."
+	}
+	return s
+}
+
 func main() {
 	// -hackme-wasm-validate is handled in sandbox.init before flag.Parse.
 	// #1: never let AV/disk stalls on the log fd freeze Search/submit.
@@ -1134,13 +1158,16 @@ func main() {
 		_ = json.Unmarshal(body, &cr)
 		if res.StatusCode != 200 || !cr.OK {
 			reason := strings.TrimSpace(cr.Reason)
+			claimErr := fmt.Errorf("HTTP %d %s", res.StatusCode, pohHTTPDetail(res.StatusCode, body, reason))
+			if next := netutil.FallbackAfterClaimError(*coordURL, claimErr); next != strings.TrimRight(*coordURL, "/") {
+				hotlog.Stderrf("coordinator claim failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
+				*coordURL = next
+				sleepWorkerBackoff("claim", &netBackoff)
+				continue
+			}
 			if res.StatusCode >= 500 || res.StatusCode == 520 || res.StatusCode == 522 {
 				// 520/522 are often Cloudflare/proxy origin timeouts — not coordinator JSON reject reasons.
 				hotlog.Stderrf("claim transport error: http %d (coordinator/proxy timeout or overload; not a pool ban)", res.StatusCode)
-				if next := netutil.FallbackAfterClaimError(*coordURL, fmt.Errorf("HTTP %d", res.StatusCode)); next != strings.TrimRight(*coordURL, "/") {
-					hotlog.Stderrf("coordinator claim failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
-					*coordURL = next
-				}
 				sleepWorkerBackoff("claim", &netBackoff)
 			} else {
 				hotlog.Stderrf("claim rejected: http %d reason=%q", res.StatusCode, reason)
@@ -1321,11 +1348,10 @@ func main() {
 		_ = sres.Body.Close()
 		if sres.StatusCode != 200 {
 			hotlog.Stderrf("submit http: %d %s", sres.StatusCode, string(sbody))
-			if sres.StatusCode >= 500 {
-				if next := netutil.FallbackAfterClaimError(*coordURL, fmt.Errorf("HTTP %d", sres.StatusCode)); next != strings.TrimRight(*coordURL, "/") {
-					hotlog.Stderrf("coordinator submit failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
-					*coordURL = next
-				}
+			submitErr := fmt.Errorf("HTTP %d %s", sres.StatusCode, pohHTTPDetail(sres.StatusCode, sbody, ""))
+			if next := netutil.FallbackAfterClaimError(*coordURL, submitErr); next != strings.TrimRight(*coordURL, "/") {
+				hotlog.Stderrf("coordinator submit failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
+				*coordURL = next
 			}
 			if signHybrid && (strings.Contains(string(sbody), `"reason":"replay"`) || strings.Contains(string(sbody), "duplicate_signed_payload")) {
 				// Shared miner key across rigs: bump local seq so next submit_nonce exceeds coordinator max.
