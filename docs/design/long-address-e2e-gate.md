@@ -1,9 +1,10 @@
 # Long-address end-to-end — activation gate
 
-Status: **closed 2026-12-18** after identity-fix PRs, live compatibility audit,
-and coordinated rollout. Escrow/orders v2 kind activation stays a separate
-stage. Live hub and witness set that operator height to `645000`, and the live
-tip is already past it. This gate is not a claim that escrow v2 is complete.
+Status: **not complete.** A 2026-12-18 identity-fix rollout and smoke are
+recorded below. Live treasury long-address E2E was not run. Escrow/orders v2
+kind activation stays a separate stage. Open-v2 height `645000` is live.
+Close/settle/reopen v2 is live from height `655311`. This gate is not a claim
+that escrow v2 is complete.
 
 Progress:
 
@@ -91,8 +92,9 @@ Progress:
    the first 16 hex characters.
 5. Fixes in focused PRs, then a coordinated rollout.
 
-The 2026-12-18 rollout and post-deploy smoke close this gate. Keep the checks
-above as the regression bar if address handling changes again.
+The 2026-12-18 rollout and post-deploy smoke are recorded here. They do not
+close the live treasury long-address E2E. Keep the checks above as the
+regression bar if address handling changes again.
 
 ## Product preference
 

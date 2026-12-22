@@ -6,7 +6,7 @@
   "per_person_cap_hmc": 600,
   "per_person_credit_hmc": 50,
   "state": "announced",
-  "updated": "2026-12-03",
+  "updated": "2026-12-22",
   "note": "Edited by the operator as the season runs. Pages fall back to their built-in copy if this file is missing, so a bad edit cannot blank a section. Target prices come from our own nightly hunt reports, not from a guess at difficulty.",
   "envelopes": [
     {
@@ -23,8 +23,8 @@
       "name": "First blood",
       "budget_hmc": 1200,
       "paid_hmc": 0,
-      "rate": "200 HMC x 3 held + 75 HMC x 8 untested",
-      "copy": "The first reproducible crash, leak or assert on a target, with an input that reproduces it. One per target. Priced on evidence rather than a flat guess: cfgpack, lz4 and cmp have each taken around 20 million iterations of our own nightly runs without giving up a finding, so they pay 200. The other eight our rotate has never run, so we claim to know nothing about them and they pay 75. libucl is off the list because we already found its one family (ubsan/misaligned-pointer) in November, and paying for it would be paying for something we already have."
+      "rate": "200 HMC x 3 held + 75 HMC x 7 untested",
+      "copy": "The first reproducible crash, leak or assert on a target, with an input that reproduces it. One per target. Priced on evidence rather than a flat guess: cfgpack, lz4 and cmp have each taken around 20 million iterations of our own nightly runs without giving up a finding, so they pay 200. Targets our rotate has never run pay 75, because we claim to know nothing about them. libucl and wren are off the list because we already found a family in house, and paying first blood for those would be paying for something we already have. A verified result on either still counts under Everyone who plays."
     },
     {
       "id": "faster-miner",
@@ -54,7 +54,7 @@
       "id": "floor",
       "name": "Everyone who plays",
       "budget_hmc": 600,
-      "paid_hmc": 0,
+      "paid_hmc": 20,
       "rate": "20 HMC each, up to 30",
       "copy": "One verified result of any kind, up to thirty people: a crash, a harness, a defect report, a clean run with a coverage report. Twice what the security hall pays for a Low or Medium finding, because turning up for a season should beat filing the report you would have filed anyway."
     },
@@ -122,10 +122,9 @@
       "repo": "wren-lang/wren",
       "entry": "wrenInterpret VM",
       "score": 175,
-      "first_blood": null,
-      "bounty_hmc": 75,
-      "tier": "untested",
-      "tier_note": "Our rotate has never run this one, so we claim no evidence either way."
+      "first_blood": "house",
+      "first_blood_note": "Already found in house: ubsan/null-pointer-offset in readRawString, logged 2026-12-16. Not open for first blood — a verified result still counts under Everyone who plays.",
+      "bounty_hmc": 0
     },
     {
       "id": "lz4",
@@ -188,5 +187,14 @@
       "tier_note": "About 20 million iterations of our own nightly runs, no finding yet."
     }
   ],
-  "payouts": []
+  "payouts": [
+    {
+      "at": "2026-12-22",
+      "to": "Forex",
+      "envelope": "Everyone who plays",
+      "ref": "wren verified UBSAN result, not first blood",
+      "hmc": 20,
+      "tx": "f35d63de16f706b8c34a08f8c579d55386fb5722b8eba120eaffb806b97d27e0"
+    }
+  ]
 }

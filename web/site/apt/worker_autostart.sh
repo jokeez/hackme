@@ -133,7 +133,8 @@ coord_looks_remote() {
 coord_is_public_cf() {
   local u
   u="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
-  [[ "$u" == *hackme.tech* ]]
+  # pool-direct.hackme.tech is already the bypass. Do not treat it as the CF front.
+  [[ "$u" == *"://hackme.tech"* || "$u" == *"://www.hackme.tech"* ]]
 }
 
 # Direct origin for GPU fleet (bypass CF). Opt-in: HACKME_POOL_DIRECT=1, or desktop GPU pool

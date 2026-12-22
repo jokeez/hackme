@@ -151,13 +151,16 @@ func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body Fu
 		}
 	}
 	if body.PayerAddress != "" {
+		// Local prepaid ledger key only. Long HMC-+64 and short HMC-+16 stay
+		// distinct on-chain accounts; this collapse is the hub prepaid row.
+		prepaidKey := OrdersPrepaidNormalizeAddr(body.PayerAddress)
 		if requirePrepaid {
 			var balance uint64
-			err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM orders_prepaid WHERE address=?`, body.PayerAddress).Scan(&balance)
+			err := tx.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM orders_prepaid WHERE address=?`, prepaidKey).Scan(&balance)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return false, err
 			}
-			reserved, err := s.reservedOrdersPrepaidUnitsTx(ctx, tx, body.PayerAddress)
+			reserved, err := s.reservedOrdersPrepaidUnitsTx(ctx, tx, prepaidKey)
 			if err != nil {
 				return false, err
 			}
@@ -168,7 +171,7 @@ func (s *Service) applyFuzzEscrowOpenTx(ctx context.Context, tx *sql.Tx, body Fu
 		res, err := tx.ExecContext(ctx,
 			`UPDATE orders_prepaid SET balance_units = balance_units - ?, updated_at = ?
 			 WHERE address = ? AND balance_units >= ?`,
-			body.DebitUnits, body.CreatedAt, body.PayerAddress, body.DebitUnits)
+			body.DebitUnits, body.CreatedAt, prepaidKey, body.DebitUnits)
 		if err != nil {
 			return false, err
 		}

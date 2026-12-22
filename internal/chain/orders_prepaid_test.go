@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hackme/internal/fuzzescrow"
 	"hackme/internal/store"
@@ -213,6 +214,72 @@ func TestOpenCancelEscrowForOwnerViaLongAddress(t *testing.T) {
 	viaLong, err := svc.GetOrdersPrepaidHMC(ctx, long)
 	if err != nil || viaLong != refunded {
 		t.Fatalf("long read after refund: %.4f vs %.4f %v", viaLong, refunded, err)
+	}
+}
+
+func TestApplyFuzzEscrowOpenDebitsNormalizedPrepaidKey(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "prepaid-apply-long.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := New(db)
+	ctx := context.Background()
+	if _, _, err := svc.InitGenesis(ctx, "HMC-prepaidapplynode1"); err != nil {
+		t.Fatal(err)
+	}
+	short := "HMC-99aabbccddeeff00"
+	long := short + strings.Repeat("11", 24)
+	units := HMCToUnits(20)
+	if _, err := svc.CreditOrdersFundForOwner(ctx, long, "ee00112233445566778899aabbccddee", units); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.GetOrdersPrepaidUnits(ctx, short)
+	if err != nil || before < units {
+		t.Fatalf("prepaid before=%d err=%v", before, err)
+	}
+	body := FuzzEscrowOpenBody{
+		CampaignID:      "camp-apply-long",
+		PayerAddress:    long,
+		DebitAddress:    DevFeeAddress,
+		DebitUnits:      units,
+		BudgetUnits:     units,
+		RunsPoolUnits:   units / 5,
+		BountyPoolUnits: units - units/5,
+		BudgetRuns:      1,
+		PerRunUnits:     units / 5,
+		CreatedAt:       time.Now().Unix(),
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	already, err := svc.applyFuzzEscrowOpenTx(ctx, tx, body, true)
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("apply long payer: %v", err)
+	}
+	if already {
+		_ = tx.Rollback()
+		t.Fatal("unexpected already-applied")
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := svc.GetOrdersPrepaidUnits(ctx, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before-units {
+		t.Fatalf("short prepaid after=%d want %d", after, before-units)
+	}
+	var longRows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM orders_prepaid WHERE address=?`, long).Scan(&longRows); err != nil {
+		t.Fatal(err)
+	}
+	if longRows != 0 {
+		t.Fatalf("long prepaid row must not be created, count=%d", longRows)
 	}
 }
 
