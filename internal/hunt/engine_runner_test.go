@@ -213,6 +213,9 @@ func TestBuildWaitKeepsLeasePolicy(t *testing.T) {
 	if !strings.Contains(short, "-reload=5") || !strings.Contains(short, "-max_total_time=119") {
 		t.Fatalf("120s lease lost reload: %s", short)
 	}
+	if !persistEmptyLooksBroken(179, 0) || persistEmptyLooksBroken(40, 0) {
+		t.Fatal("empty persist corpus must follow the remaining run, not the original lease")
+	}
 }
 
 func TestCatalogInprocWaitKeepsGoingWhileSlotHeld(t *testing.T) {

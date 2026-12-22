@@ -395,7 +395,7 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 		}
 	}
 	before, _ := countCorpusFiles(corpusDir)
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(wallSec+30)*time.Second)
+	runCtx, cancel := context.WithTimeout(ctx, time.Duration(runSec+30)*time.Second)
 	defer cancel()
 	// Session artifacts live under corpusDir/.hunt-run (dot-dir skipped by
 	// countCorpusFiles). Dir binds corpusDir only — never the parent
@@ -576,12 +576,12 @@ func RunLibFuzzerSession(ctx context.Context, opts LibFuzzerSessionOpts) (int, e
 	statsPath := filepath.Join(sessionDir, "session_stats.json")
 	_ = writeLibFuzzerSessionStats(corpusDir, statsPath, targetID, wallSec, before, after, sessionLog)
 
-	if persist && after == 0 && wallSec >= 90 {
+	if persist && persistEmptyLooksBroken(runSec, after) {
 		msg := strings.TrimSpace(sessionLog)
 		if len(msg) > 400 {
 			msg = msg[len(msg)-400:]
 		}
-		return 0, fmt.Errorf("hunt: libfuzzer persist: corpus still empty after %ds (broken harness?) %s", wallSec, msg)
+		return 0, fmt.Errorf("hunt: libfuzzer persist: corpus still empty after %ds (broken harness?) %s", runSec, msg)
 	}
 
 	// Persist sessions write to reports/.../corpus; scratch .cache/...-corpus is only a
@@ -1653,6 +1653,10 @@ func buildDedicatedLibFuzzer(ctx context.Context, repoRoot string, t fuzzupstrea
 	}
 	_ = writeLibFuzzerBinKind(outPath, libFuzzerBinKindDedicated)
 	return nil
+}
+
+func persistEmptyLooksBroken(runSec, after int) bool {
+	return after == 0 && runSec >= 90
 }
 
 func leakDetectFlag(wallSec int) string {
