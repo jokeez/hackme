@@ -1,9 +1,10 @@
 # Long-address end-to-end — activation gate
 
-Status: **live treasury orders path passed; shipped wallet login still uses
-Go HTTP/2.** A 2026-12-18 identity-fix rollout and smoke are recorded below.
-Live treasury long-address E2E ran on 2026-12-22. Escrow/orders v2 kind
-activation stays a separate stage. Open-v2 height `645000` is live.
+Status: **live treasury orders path passed; shipped `0.1.1` wallet login
+passed.** A 2026-12-18 identity-fix rollout and smoke are recorded below.
+Live treasury long-address E2E ran on 2026-12-22. The published `0.1.1`
+wallet fetched the live long challenge over HTTP/1.1 and signed it. Escrow/orders
+v2 kind activation stays a separate stage. Open-v2 height `645000` is live.
 Close/settle/reopen v2 is live from height `655311`. This gate is not a claim
 that escrow v2 is complete.
 
@@ -78,9 +79,10 @@ Progress:
   deposit forms. The published `0.1.0` wallet binary still fetches the exchange
   challenge with Go HTTP/2; from this workstation that fetch stalled and
   `POST /api/exchange-login/approve` returned `exchange_unreachable`. HTTP/1.1
-  challenge answers. A local HTTP/1.1 wallet build signed the live long
-  challenge and verified to the same legacy-16 session. That wallet client
-  change is not in the `60a2a5e0` artifacts.
+  challenge answers. `0.1.1` ships that HTTP/1.1 client. The downloaded
+  `hackme_0.1.1_linux.tar.gz` (`74148e7a…`) started as version `0.1.1` commit
+  `f3d6555b7913`, signed the live long challenge, and returned a long-address
+  login fragment. The published `0.1.0` archives keep their original hashes.
 
 ## Why this was a separate gate
 
@@ -110,9 +112,9 @@ Progress:
 
 The 2026-12-18 rollout and post-deploy smoke are recorded here. The 2026-12-22
 live treasury run closed the orders and exchange money path. The shipped
-`0.1.0` wallet still needs the HTTP/1.1 exchange client before this gate is
-fully closed. Keep the checks above as the regression bar if address handling
-changes again.
+`0.1.1` wallet closed the remaining HTTP/1.1 login check. Keep the checks above
+as the regression bar if address handling changes again. This is not a claim
+that escrow v2 is complete.
 
 ## Product preference
 
