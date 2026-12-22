@@ -1,6 +1,21 @@
 {
   "items": [
     {
+      "id": "2026-12-22-hackme-0-1-1",
+      "date": "2026-12-22",
+      "title": "HackMe 0.1.1 — wallet exchange login over HTTP/1.1",
+      "summary": "0.1.1 is the patch after 0.1.0. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.",
+      "impact": "A 0.1.0 install updates through the signed latest.json feed. Long HMC-+64 and short HMC-+16 remain distinct on-chain accounts. This is not a claim that escrow v2 is complete, and Windows Hunt engines stay Linux-only.",
+      "action": "Downloads: https://hackme.tech/downloads.html · notes: https://github.com/jokeez/hackme/blob/main/docs/releases/HACKME_0.1.1_RELEASE.md · feed: https://hackme.tech/dist/latest.json",
+      "tags": [
+        "announcement",
+        "release",
+        "wallet",
+        "exchange"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-12-18-escrow-v2-height-645000",
       "date": "2026-12-18",
       "title": "Dig/Hunt escrow opens switched at block 645,000",
@@ -262,14 +277,6 @@
         "pool"
       ],
       "status": "published"
-    },
-    {
-      "id": "20260925-rc17.2-live",
-      "date": "2026-09-25",
-      "title": "0.1.0-rc17.2 LIVE — Hunt deep-havoc v2.8 · full Win/Linux/ISO bundle",
-      "summary": "Full channel cut: runtime + installers + ISO on 0.1.0-rc17.2. Hunt deep-havoc v2.8 (opt-in), deeper shard budgets, fuzz release/capability harden, workerpoh GPU_CHUNK honor.",
-      "impact": "Historical release note — historical note — current channel is 0.1.0-rc20 (share-PPS). Upgrade via downloads / self-update / apt. Verify SHA256SUMS before install. Legacy Hunt campaigns without havoc_deep_v28 keep prior replay bytes.",
-      "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc17.2"
     }
   ],
   "chunk": 0

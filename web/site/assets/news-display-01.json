@@ -1,6 +1,14 @@
 {
   "items": [
     {
+      "id": "20260925-rc17.2-live",
+      "date": "2026-09-25",
+      "title": "0.1.0-rc17.2 LIVE — Hunt deep-havoc v2.8 · full Win/Linux/ISO bundle",
+      "summary": "Full channel cut: runtime + installers + ISO on 0.1.0-rc17.2. Hunt deep-havoc v2.8 (opt-in), deeper shard budgets, fuzz release/capability harden, workerpoh GPU_CHUNK honor.",
+      "impact": "Historical release note — historical note — current channel is 0.1.0-rc20 (share-PPS). Upgrade via downloads / self-update / apt. Verify SHA256SUMS before install. Legacy Hunt campaigns without havoc_deep_v28 keep prior replay bytes.",
+      "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc17.2"
+    },
+    {
       "id": "2026-09-22-rc17-1-hotpatch",
       "date": "2026-09-22",
       "title": "0.1.0-rc17.2 — worker lifecycle + claim-identity hotpatch",
@@ -260,22 +268,6 @@
         "fuzzing",
         "libheif",
         "day08"
-      ],
-      "status": "published"
-    },
-    {
-      "id": "2026-07-28-oss-cve-watch-libheif-day07-libfuzzer",
-      "date": "2026-07-28",
-      "title": "OSS CVE Watch · libheif Day 7/14 · 228.61M libFuzzer exec · CLEAN",
-      "summary": "libheif Day 7: 27.1h libFuzzer, 228,614,810 exec at ~2,342/s. Corpus 2901, 7243 coverage edges. ASAN=0 — CLEAN.",
-      "impact": "Cumulative Days 1–7: ~1044.32M exec on persistent HEIF/AVIF corpus.",
-      "action": "Day 7: https://hackme.tech/reports/oss-cve-watch-libheif/day07.html",
-      "tags": [
-        "research",
-        "oss-cve",
-        "fuzzing",
-        "libheif",
-        "day07"
       ],
       "status": "published"
     }

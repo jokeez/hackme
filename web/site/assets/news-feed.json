@@ -1,6 +1,42 @@
 {
   "items": [
     {
+      "id": "2026-12-22-hackme-0-1-1",
+      "date": "2026-12-22",
+      "title": "HackMe 0.1.1 — wallet exchange login over HTTP/1.1",
+      "featured": true,
+      "status": "published",
+      "tags": [
+        "announcement",
+        "release",
+        "wallet",
+        "exchange"
+      ],
+      "summary": "0.1.1 is the patch after 0.1.0. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.",
+      "impact": "A 0.1.0 install updates through the signed latest.json feed. Long HMC-+64 and short HMC-+16 remain distinct on-chain accounts. This is not a claim that escrow v2 is complete, and Windows Hunt engines stay Linux-only.",
+      "action": "Downloads: https://hackme.tech/downloads.html · notes: https://github.com/jokeez/hackme/blob/main/docs/releases/HACKME_0.1.1_RELEASE.md · feed: https://hackme.tech/dist/latest.json",
+      "links": {
+        "downloads": "https://hackme.tech/downloads.html",
+        "notes": "https://github.com/jokeez/hackme/blob/main/docs/releases/HACKME_0.1.1_RELEASE.md",
+        "github": "https://github.com/jokeez/hackme/releases/tag/0.1.1",
+        "news": "https://hackme.tech/news.html#2026-12-22-hackme-0-1-1"
+      },
+      "telegram": {
+        "headline": "HackMe 0.1.1 LIVE",
+        "body": "Patch after 0.1.0: wallet exchange login uses HTTP/1.1. Verify SHA256SUMS. Setup has no Authenticode signature.\n\nhttps://hackme.tech/downloads.html"
+      },
+      "social": {
+        "lead": "HackMe 0.1.1 ships the wallet HTTP/1.1 exchange login client.",
+        "bullets": [
+          "0.1.0 archives keep their published hashes",
+          "Long and short HMC addresses stay distinct accounts",
+          "Setup has no Authenticode signature",
+          "Signed latest.json self-update from 0.1.0"
+        ],
+        "body": "**HackMe 0.1.1 LIVE**\n\nWallet exchange login over HTTP/1.1. Verify SHA256SUMS.\n\nhttps://hackme.tech/downloads.html"
+      }
+    },
+    {
       "id": "2026-12-18-escrow-v2-height-645000",
       "date": "2026-12-18",
       "title": "Dig/Hunt escrow opens switched at block 645,000",
@@ -482,36 +518,6 @@
         "rfc": "https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md",
         "economics": "https://hackme.tech/economics-model.html",
         "news": "https://hackme.tech/news.html#2026-10-30-economics-v2-soft-announce"
-      }
-    },
-    {
-      "id": "2026-10-26-rc18-live",
-      "date": "2026-10-26",
-      "title": "0.1.0-rc18 — Blake3 share-PPS LIVE · CUDA/OpenCL · ISO channel",
-      "summary": "0.1.0-rc18 introduced SHARE_STRICT share-PPS: verified Blake3 share_nonces (work % (M/1024) == 0) pay. Pool hashrate kind is blake3_pow_ghs (shares/wall). NVIDIA CUDA and AMD OpenCL Blake3 miners are supported (see BLAKE3_GPU_MATRIX). Dig/Hunt remain useful-work lanes; Hunt needs Linux+bwrap. Legacy soft-mode copy is retired. Superseded by 0.1.0-rc18.1 (Orders publish).",
-      "impact": "Historical release note — historical note — current channel is 0.1.0-rc20. Upgrade via Downloads / self-update / apt. Verify SHA256SUMS before install.",
-      "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc18.1 · Economics: https://hackme.tech/economics-model.html",
-      "tags": [
-        "release",
-        "rc18",
-        "blake3",
-        "pps",
-        "shares",
-        "cuda",
-        "opencl"
-      ],
-      "status": "published",
-      "featured": false,
-      "social": {
-        "lead": "0.1.0-rc18 channel · share-PPS · blake3_pow_ghs.",
-        "bullets": [
-          "SHARE_STRICT PPS",
-          "Verified shares M/1024",
-          "CUDA + OpenCL Blake3"
-        ],
-        "body": "**HackMe 0.1.0-rc18**\n\n• Blake3 @ **#485000** LIVE\n• Pool: **share-PPS** (verified shares)\n• GH/s = **blake3_pow_ghs**\n• NVIDIA CUDA · AMD OpenCL\n\nhttps://hackme.tech/downloads.html",
-        "headline": "0.1.0-rc18 — share-PPS LIVE",
-        "github": "https://github.com/jokeez/hackme/releases/tag/0.1.0-rc18"
       }
     }
   ],

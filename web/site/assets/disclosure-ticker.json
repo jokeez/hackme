@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-05T17:00:00Z",
+  "updated": "2026-12-22T17:15:00Z",
   "interval_ms": 6200,
   "pool_poll_ms": 30000,
   "slides": [
@@ -20,15 +20,15 @@
     },
     {
       "kind": "release",
-      "badge": "RC20",
-      "title": "0.1.0-rc20 LIVE — paid pool Dig/Hunt · hub escrow",
-      "detail": "Paid Dig/Hunt on hub prepaid · authoritative reports · signed latest.json (ed25519) · verify SHA256SUMS. Installers: 0.1.0-rc20.",
+      "badge": "0.1.1",
+      "title": "0.1.1 LIVE — wallet exchange login over HTTP/1.1",
+      "detail": "Patch after 0.1.0. Signed latest.json (ed25519). Verify SHA256SUMS. Setup has no Authenticode signature.",
       "cta": "Downloads",
       "href": "/downloads.html#start",
       "accent": "success",
       "stats": [
-        "rc20",
-        "Dig/Hunt",
+        "0.1.1",
+        "HTTP/1.1",
         "signed"
       ]
     },
@@ -49,7 +49,7 @@
     {
       "kind": "release",
       "badge": "ECONOMICS V2",
-      "title": "Economics v2 live since #550,000 — stay on 0.1.0-rc20+",
+      "title": "Economics v2 live since #550,000 — stay on 0.1.0+",
       "detail": "Live: block reward 0.1 HMC · 5% order burn · SUP 0.002/block (cap 21,000) · HMC- + 64-hex addresses (old ones keep working). Verify SHA256.",
       "cta": "Downloads",
       "href": "/downloads.html#start",
@@ -57,7 +57,7 @@
       "stats": [
         "LIVE",
         "0.1 HMC",
-        "rc20"
+        "0.1.1"
       ]
     },
     {

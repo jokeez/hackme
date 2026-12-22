@@ -1,6 +1,22 @@
 {
   "items": [
     {
+      "id": "2026-07-28-oss-cve-watch-libheif-day07-libfuzzer",
+      "date": "2026-07-28",
+      "title": "OSS CVE Watch · libheif Day 7/14 · 228.61M libFuzzer exec · CLEAN",
+      "summary": "libheif Day 7: 27.1h libFuzzer, 228,614,810 exec at ~2,342/s. Corpus 2901, 7243 coverage edges. ASAN=0 — CLEAN.",
+      "impact": "Cumulative Days 1–7: ~1044.32M exec on persistent HEIF/AVIF corpus.",
+      "action": "Day 7: https://hackme.tech/reports/oss-cve-watch-libheif/day07.html",
+      "tags": [
+        "research",
+        "oss-cve",
+        "fuzzing",
+        "libheif",
+        "day07"
+      ],
+      "status": "published"
+    },
+    {
       "id": "2026-07-27-oss-cve-watch-libheif-day06-libfuzzer",
       "date": "2026-07-27",
       "title": "OSS CVE Watch · libheif Day 6/14 · 194.43M libFuzzer exec · CLEAN",
@@ -254,21 +270,6 @@
         "pool",
         "privacy",
         "site"
-      ],
-      "status": "published"
-    },
-    {
-      "id": "2026-07-15-oss-cve-watch-day08-nghttp2-libfuzzer",
-      "date": "2026-07-15",
-      "title": "OSS CVE Watch Day 8/14 · nghttp2 · 1.02B libFuzzer exec · CLEAN",
-      "summary": "Eighth day on nghttp2: 8h libFuzzer depth session, 1,015,266,765 executions at ~35.3k exec/s. Corpus 418 inputs (326KB), 467 coverage edges. Zero ASAN heap crashes — eighth honest CLEAN day.",
-      "impact": "Cumulative ~7.71B libFuzzer executions across Days 2–8 on the same persistent corpus. Coverage still plateaued at 467 edges. Day 8 HTML live on the public ledger.",
-      "action": "Day 8 report: https://hackme.tech/reports/oss-cve-watch/day08.html · Series hub: https://hackme.tech/reports/oss-cve-watch/",
-      "tags": [
-        "research",
-        "oss-cve",
-        "fuzzing",
-        "nghttp2"
       ],
       "status": "published"
     }
