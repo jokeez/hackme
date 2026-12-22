@@ -111,6 +111,37 @@ func TestUploadedCrashMarkerStaysOutsideCorpus(t *testing.T) {
 	}
 }
 
+func TestLegacyUploadedCrashReceiptMigratesOnce(t *testing.T) {
+	corpus := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(corpus, ".hunt-run"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte("legacy-sent")
+	sum := sha256.Sum256(body)
+	hexSum := hex.EncodeToString(sum[:])
+	legacy := filepath.Join(corpus, ".hunt-run", "uploaded-crash-hashes")
+	if err := os.WriteFile(legacy, []byte(hexSum+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadUploadedCrashHashes(corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got[hexSum]; !ok {
+		t.Fatal("legacy receipt was not migrated")
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatal("legacy receipt stayed inside the corpus")
+	}
+	forged := sha256.Sum256([]byte("forged-again"))
+	if err := os.WriteFile(legacy, []byte(hex.EncodeToString(forged[:])+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := UploadedCrashHashes(corpus)[hex.EncodeToString(forged[:])]; ok {
+		t.Fatal("later in-corpus receipt was trusted")
+	}
+}
+
 func TestResetHuntSessionCrashDirReloadsEmptyReceipt(t *testing.T) {
 	corpus := t.TempDir()
 	crashDir := filepath.Join(corpus, ".hunt-run", "crashes")

@@ -885,11 +885,64 @@ func UploadedCrashHashes(corpusDir string) map[string]struct{} {
 	return out
 }
 
+func legacyUploadedCrashMarkerPath(corpusDir string) string {
+	corpusDir = strings.TrimSpace(corpusDir)
+	if corpusDir == "" {
+		return ""
+	}
+	return filepath.Join(corpusDir, ".hunt-run", "uploaded-crash-hashes")
+}
+
+func migrateLegacyUploadedCrashHashes(corpusDir string) error {
+	path := uploadedCrashMarkerPath(corpusDir)
+	legacy := legacyUploadedCrashMarkerPath(corpusDir)
+	if path == "" || legacy == "" {
+		return nil
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	st, err := os.Lstat(legacy)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		_ = os.Remove(legacy)
+		return nil
+	}
+	out := map[string]struct{}{}
+	if st.Size() > 0 {
+		b, rerr := ReadRegularCorpusFileUnder(corpusDir, legacy, 1<<20)
+		if rerr != nil {
+			return rerr
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if validCrashHash(line) {
+				out[line] = struct{}{}
+			}
+		}
+	}
+	if err := saveUploadedCrashHashes(corpusDir, out); err != nil {
+		return err
+	}
+	_ = os.Remove(legacy)
+	return nil
+}
+
 func loadUploadedCrashHashes(corpusDir string) (map[string]struct{}, error) {
 	out := map[string]struct{}{}
 	path := uploadedCrashMarkerPath(corpusDir)
 	if path == "" {
 		return out, nil
+	}
+	if err := migrateLegacyUploadedCrashHashes(corpusDir); err != nil {
+		return nil, err
 	}
 	st, err := os.Lstat(path)
 	if err != nil {
