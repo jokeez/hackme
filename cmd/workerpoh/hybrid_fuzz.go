@@ -92,11 +92,11 @@ func runHybridFuzzInline(ctx context.Context, st *hybridFuzzState, coordURL, tok
 	// Values >100 disable boost (see DigBoostFloorPct contract) — do not clamp.
 	httpTimeout := hybridDigHTTPTimeout()
 	cfg := workerfuzzloop.Config{
-		CoordURL:             coordURL,
-		Token:                token,
-		WorkerID:             workerID,
-		MinerAddr:            addr,
-		TimeoutMS:            timeoutMS,
+		CoordURL:  coordURL,
+		Token:     token,
+		WorkerID:  workerID,
+		MinerAddr: addr,
+		TimeoutMS: timeoutMS,
 		// Hybrid claim/submit must use the same HTTP/1.1 pool client as PoH.
 		// The default no-redirect client speaks HTTP/2, and that Cloudflare path
 		// can stall a claim POST even after the HTTP/1.1 probe finished.

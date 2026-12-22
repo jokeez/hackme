@@ -21,6 +21,7 @@ func TestReport26DecisionKeepsCleanShardAfterInjectionAttempt(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required for real harness replay")
 	}
+	t.Setenv("HACKME_HUNT_COVERAGE_ENGINE", "0")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY", "1")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY_ASYNC", "1")
 

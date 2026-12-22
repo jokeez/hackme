@@ -12,6 +12,8 @@ import (
 )
 
 func TestHuntGuidedClaimFreezesCorpusSnapshot(t *testing.T) {
+	// CI sets the coverage engine on. This case submits a legacy L1 Hunt shard.
+	t.Setenv("HACKME_HUNT_COVERAGE_ENGINE", "0")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY", "0")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY_ASYNC", "0")
 	dir := t.TempDir()

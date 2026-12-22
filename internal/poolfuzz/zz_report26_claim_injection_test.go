@@ -18,6 +18,7 @@ import (
 
 func setupR26(t *testing.T) (*Service, string, ClaimedWork, func()) {
 	t.Helper()
+	t.Setenv("HACKME_HUNT_COVERAGE_ENGINE", "0")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY", "1")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY_ASYNC", "1")
 
