@@ -1137,6 +1137,10 @@ func main() {
 			if res.StatusCode >= 500 || res.StatusCode == 520 || res.StatusCode == 522 {
 				// 520/522 are often Cloudflare/proxy origin timeouts — not coordinator JSON reject reasons.
 				hotlog.Stderrf("claim transport error: http %d (coordinator/proxy timeout or overload; not a pool ban)", res.StatusCode)
+				if next := netutil.FallbackAfterClaimError(*coordURL, fmt.Errorf("HTTP %d", res.StatusCode)); next != strings.TrimRight(*coordURL, "/") {
+					hotlog.Stderrf("coordinator claim failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
+					*coordURL = next
+				}
 				sleepWorkerBackoff("claim", &netBackoff)
 			} else {
 				hotlog.Stderrf("claim rejected: http %d reason=%q", res.StatusCode, reason)
@@ -1306,6 +1310,10 @@ func main() {
 		sres, err := submitCL.Do(sreq)
 		if err != nil {
 			hotlog.Stderrf("submit error: %v", err)
+			if next := netutil.FallbackAfterClaimError(*coordURL, err); next != strings.TrimRight(*coordURL, "/") {
+				hotlog.Stderrf("coordinator submit failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
+				*coordURL = next
+			}
 			sleepWorkerBackoff("submit", &netBackoff)
 			continue
 		}
@@ -1313,6 +1321,12 @@ func main() {
 		_ = sres.Body.Close()
 		if sres.StatusCode != 200 {
 			hotlog.Stderrf("submit http: %d %s", sres.StatusCode, string(sbody))
+			if sres.StatusCode >= 500 {
+				if next := netutil.FallbackAfterClaimError(*coordURL, fmt.Errorf("HTTP %d", sres.StatusCode)); next != strings.TrimRight(*coordURL, "/") {
+					hotlog.Stderrf("coordinator submit failed on %s; using %s", strings.TrimRight(*coordURL, "/"), next)
+					*coordURL = next
+				}
+			}
 			if signHybrid && (strings.Contains(string(sbody), `"reason":"replay"`) || strings.Contains(string(sbody), "duplicate_signed_payload")) {
 				// Shared miner key across rigs: bump local seq so next submit_nonce exceeds coordinator max.
 				_ = os.WriteFile(nonceFile, []byte(strconv.FormatUint(uint64(time.Now().Unix())*1000, 10)), 0o644)

@@ -3,6 +3,9 @@ package netutil
 import (
 	"bytes"
 	"crypto/tls"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -72,8 +75,22 @@ func ClaimPathFinishes(base string, timeout time.Duration) bool {
 	if err != nil {
 		return false
 	}
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 	_ = res.Body.Close()
+	if cloudflareBlocked(res.StatusCode, body) {
+		return false
+	}
 	return res.StatusCode > 0
+}
+
+// cloudflareBlocked reports a CDN deny page. That is not a coordinator answer,
+// even though the HTTP status arrived quickly.
+func cloudflareBlocked(status int, body []byte) bool {
+	if status != http.StatusForbidden {
+		return false
+	}
+	text := strings.ToLower(string(body))
+	return strings.Contains(text, "error code: 10") || strings.Contains(text, "cloudflare")
 }
 
 func coordinatorHealthFinishes(base string, timeout time.Duration) bool {
@@ -110,11 +127,98 @@ func ResolveClaimCoordinatorURL(raw string) string {
 	return raw
 }
 
+// ClaimErrorShouldFallback reports a stalled or gateway-failed claim. A finished
+// coordinator answer stays on the current URL: 401, no_fuzz_work, and
+// hunt_capability_required are not transport failures.
+func ClaimErrorShouldFallback(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.TrimSpace(err.Error())
+	if strings.HasPrefix(msg, "HTTP ") {
+		fields := strings.Fields(msg)
+		if len(fields) >= 2 {
+			code := 0
+			for _, ch := range fields[1] {
+				if ch < '0' || ch > '9' {
+					return false
+				}
+				code = code*10 + int(ch-'0')
+			}
+			if code >= 500 {
+				// A coordinator application reject can be HTTP 500. That is not a
+				// stalled gateway. 502/503/504 and Cloudflare 52x still fall back.
+				if code == 500 && coordinatorApplicationReject(msg) {
+					return false
+				}
+				return true
+			}
+			low := strings.ToLower(msg)
+			return code == 403 && (strings.Contains(low, "error code: 10") || strings.Contains(low, "cloudflare"))
+		}
+		return false
+	}
+	lower := strings.ToLower(msg)
+	for _, stay := range []string{
+		"no_fuzz_work",
+		"hunt_capability_required",
+		"hunt_engine_soft_skip",
+		"ghs_priority_defer",
+		"unauthorized",
+		"coordinator authentication required",
+		"worker_version",
+		"banned",
+	} {
+		if strings.Contains(lower, stay) {
+			return false
+		}
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return true
+	}
+	for _, transport := range []string{
+		"timeout",
+		"deadline exceeded",
+		"connection refused",
+		"connection reset",
+		"broken pipe",
+		"network is unreachable",
+		"no such host",
+		"tls:",
+		"unexpected eof",
+		"i/o timeout",
+		"server closed",
+	} {
+		if strings.Contains(lower, transport) {
+			return true
+		}
+	}
+	return false
+}
+
+func coordinatorApplicationReject(msg string) bool {
+	low := strings.ToLower(msg)
+	if strings.Contains(low, "cloudflare") || strings.Contains(low, "error code: 10") || strings.Contains(low, "<html") {
+		return false
+	}
+	for _, mark := range []string{"poolfuzz:", "hunt_engine_", "no_fuzz_work", "lease_", "reason"} {
+		if strings.Contains(low, mark) {
+			return true
+		}
+	}
+	return false
+}
+
 // FallbackAfterClaimError moves a public Cloudflare coordinator to pool-direct
 // after a transport failure. HTTP rejects are not transport failures.
 func FallbackAfterClaimError(current string, err error) string {
 	current = strings.TrimRight(strings.TrimSpace(current), "/")
-	if err == nil || coordinatorFallbackDisabled() || !PublicCFCoordinatorURL(current) {
+	if !ClaimErrorShouldFallback(err) || coordinatorFallbackDisabled() || !PublicCFCoordinatorURL(current) {
 		return current
 	}
 	if coordinatorHealthFinishes(PoolDirectCoordinatorURL, 5*time.Second) {

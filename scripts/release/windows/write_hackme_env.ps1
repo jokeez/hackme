@@ -140,7 +140,7 @@ if ($existingWid -and $hasSeed) {
 function Test-HackmeUrlDone([string]$Uri) {
     $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
     if ($curl) {
-        & $curl.Source @("-fsS", "--connect-timeout", "5", "--max-time", "8", "-o", "NUL", $Uri) | Out-Null
+        & $curl.Source @("-fsS", "--http1.1", "--connect-timeout", "5", "--max-time", "8", "-o", "NUL", $Uri) | Out-Null
         return ($LASTEXITCODE -eq 0)
     }
     try {
@@ -155,7 +155,12 @@ function Test-HackmeClaimDone([string]$Base) {
     $uri = ($Base.TrimEnd('/') + "/api/fuzz/work/claim_batch")
     $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
     if ($curl) {
-        $code = & $curl.Source @("-sS", "--connect-timeout", "5", "--max-time", "8", "-o", "NUL", "-w", "%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-d", "{\"worker_id\":\"path-probe\"}", $uri)
+        $bodyFile = Join-Path $env:TEMP "hackme-claim-probe.txt"
+        $code = & $curl.Source @("-sS", "--http1.1", "--connect-timeout", "5", "--max-time", "8", "-o", $bodyFile, "-w", "%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-d", "{\"worker_id\":\"path-probe\"}", $uri)
+        $body = ""
+        if (Test-Path $bodyFile) { $body = Get-Content -Raw -ErrorAction SilentlyContinue $bodyFile }
+        Remove-Item -Force -ErrorAction SilentlyContinue $bodyFile
+        if ($code -eq "403" -and $body -match "error code: 10|cloudflare") { return $false }
         return ($LASTEXITCODE -eq 0 -and $code -match '^[0-9]{3}$' -and $code -ne '000')
     }
     try {
@@ -176,7 +181,7 @@ if (-not (Test-HackmeUrlDone "$publicBase/api/status?lite=1")) {
     }
 }
 if (-not (Test-HackmeUrlDone "$coordUrl/health") -or -not (Test-HackmeClaimDone $coordUrl)) {
-    if (Test-HackmeUrlDone "https://pool-direct.hackme.tech:18443/health") {
+    if ((Test-HackmeUrlDone "https://pool-direct.hackme.tech:18443/health") -and (Test-HackmeClaimDone "https://pool-direct.hackme.tech:18443")) {
         $coordUrl = "https://pool-direct.hackme.tech:18443"
         Write-Host "using $coordUrl (public coordinator claim path did not finish)"
     }

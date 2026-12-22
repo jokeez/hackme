@@ -46,6 +46,55 @@ func TestFallbackAfterClaimErrorIgnoresDirectURL(t *testing.T) {
 	}
 }
 
+func TestClaimErrorShouldFallback(t *testing.T) {
+	if ClaimErrorShouldFallback(nil) {
+		t.Fatal("nil error must stay")
+	}
+	if ClaimErrorShouldFallback(errString("HTTP 429 no_fuzz_work")) {
+		t.Fatal("429 must stay on the current coordinator")
+	}
+	if ClaimErrorShouldFallback(errString("HTTP 401 unauthorized")) {
+		t.Fatal("401 must stay on the current coordinator")
+	}
+	if ClaimErrorShouldFallback(errString("HTTP 403 claim_pubkey_required")) {
+		t.Fatal("coordinator 403 must stay on the current coordinator")
+	}
+	if !ClaimErrorShouldFallback(errString("HTTP 403 error code: 1010")) {
+		t.Fatal("cloudflare 1010 must fall back")
+	}
+	if ClaimErrorShouldFallback(errString("HTTP 500 poolfuzz: hunt_engine_wall_too_short server_wall_ms=4000")) {
+		t.Fatal("a coordinator Hunt reject must stay on the current coordinator")
+	}
+	if !ClaimErrorShouldFallback(errString("HTTP 500 Internal Server Error")) {
+		t.Fatal("an unexplained 500 must fall back")
+	}
+	if !ClaimErrorShouldFallback(errString("HTTP 520 cloudflare")) {
+		t.Fatal("520 must fall back")
+	}
+	if !ClaimErrorShouldFallback(errString("HTTP 521 origin down")) {
+		t.Fatal("521 must fall back")
+	}
+	if !ClaimErrorShouldFallback(&timeoutError{}) {
+		t.Fatal("transport timeout must fall back")
+	}
+	if ClaimErrorShouldFallback(errString("no_fuzz_work")) {
+		t.Fatal("no_fuzz_work must stay on the current coordinator")
+	}
+	if ClaimErrorShouldFallback(errString("hunt_capability_required")) {
+		t.Fatal("hunt_capability_required must stay on the current coordinator")
+	}
+	if ClaimErrorShouldFallback(errString("ghs_priority_defer")) {
+		t.Fatal("ghs_priority_defer must stay on the current coordinator")
+	}
+	if ClaimErrorShouldFallback(errString("hybrid signer required but no key loaded")) {
+		t.Fatal("a local signer error must not move the coordinator")
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
 type timeoutError struct{}
 
 func (timeoutError) Error() string   { return "timeout" }
@@ -62,5 +111,27 @@ func TestClaimPathFinishesOnHTTPResponse(t *testing.T) {
 	defer srv.Close()
 	if !ClaimPathFinishes(srv.URL, 2*time.Second) {
 		t.Fatal("401 must count as a finished claim path")
+	}
+}
+
+func TestClaimPathFinishesCloudflareBlock(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("error code: 1010\n"))
+	}))
+	defer srv.Close()
+	if ClaimPathFinishes(srv.URL, 2*time.Second) {
+		t.Fatal("cloudflare 1010 counted as a finished claim path")
+	}
+}
+
+func TestClaimPathFinishesTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(2 * time.Second)
+		http.Error(w, "late", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	if ClaimPathFinishes(srv.URL, 200*time.Millisecond) {
+		t.Fatal("stalled claim path counted as finished")
 	}
 }

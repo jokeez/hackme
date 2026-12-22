@@ -446,7 +446,7 @@ func runOne(ctx context.Context, cfg Config, base string, st *Stats, pbuf *prefe
 		startPrefetch(ctx, cfg, base, pbuf)
 	}
 	for i := range claims {
-		processClaim(ctx, cfg, base, st, &claims[i])
+		processClaim(ctx, cfg, base, st, &claims[i], noteClaimErr)
 	}
 }
 
@@ -466,7 +466,7 @@ func releaseExtraHuntBatchClaims(ctx context.Context, cfg Config, base string, c
 	return claims[:1]
 }
 
-func processClaim(ctx context.Context, cfg Config, base string, st *Stats, cr *ClaimResp) {
+func processClaim(ctx context.Context, cfg Config, base string, st *Stats, cr *ClaimResp, noteClaimErr func(error)) {
 	st.ClaimsOK.Add(1)
 	release := func(why string) {
 		if rerr := ReleaseLease(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cr.CampaignID, cr.ItemID, cfg.PubHex, cfg.MinerAddr, cfg.Priv, cfg.Hybrid); rerr != nil {
@@ -554,6 +554,9 @@ func processClaim(ctx context.Context, cfg Config, base string, st *Stats, cr *C
 	nonce := uint64(time.Now().UnixNano())
 	if err := Submit(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.MinerAddr, cfg.Priv, cfg.PubHex, cfg.Hybrid, nonce, *cr, checkRet, durMS, trap, execDone, edgesTouched, edgesOK, engineVersion); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: submit: %v\n", cfg.LogPrefix, err)
+		if noteClaimErr != nil {
+			noteClaimErr(err)
+		}
 		release("submit_reject")
 		return
 	}

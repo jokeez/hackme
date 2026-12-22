@@ -35,8 +35,14 @@ func main() {
 		*coordURL = "http://127.0.0.1:18081"
 	}
 	if *token == "" {
+		*token = strings.TrimSpace(os.Getenv("HACKME_POOL_COORDINATOR_TOKEN"))
+	}
+	if *token == "" {
 		// Lstat+mode via operator.openSecretFile — never follow a planted symlink.
 		*token = operator.ReadCoordinatorWorkerToken()
+	}
+	if *token == "" {
+		*token = operator.ReadPoolMinerToken()
 	}
 	if *workerID == "" {
 		*workerID = "workerfuzz-1"

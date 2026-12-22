@@ -97,7 +97,10 @@ func runHybridFuzzInline(ctx context.Context, st *hybridFuzzState, coordURL, tok
 		WorkerID:             workerID,
 		MinerAddr:            addr,
 		TimeoutMS:            timeoutMS,
-		HTTPClient:           netutil.HTTPClientNoRedirect(httpTimeout),
+		// Hybrid claim/submit must use the same HTTP/1.1 pool client as PoH.
+		// The default no-redirect client speaks HTTP/2, and that Cloudflare path
+		// can stall a claim POST even after the HTTP/1.1 probe finished.
+		HTTPClient:           netutil.HTTPClientPoolOriginDial(httpTimeout),
 		Priv:                 priv,
 		PubHex:               pubHex,
 		Hybrid:               hybrid,
