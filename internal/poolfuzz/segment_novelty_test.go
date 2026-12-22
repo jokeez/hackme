@@ -3,11 +3,13 @@ package poolfuzz
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/fuzzreport"
 	"hackme/internal/store"
 )
 
@@ -441,5 +443,98 @@ func TestLaterExecFindingStoredNotAnchor(t *testing.T) {
 	}
 	if faultCrash != 1 || !bytes.Equal(faultRaw, faultB) {
 		t.Fatalf("faulting exec crash=%d bytes=%q", faultCrash, faultRaw)
+	}
+}
+
+func TestCorpusObjectMarkerMatchesInlineSeed(t *testing.T) {
+	dir := t.TempDir()
+	SetCorpusObjectDir(filepath.Join(dir, "objects"))
+	t.Cleanup(func() { SetCorpusObjectDir("") })
+	db, err := store.Open(filepath.Join(dir, "marker.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	id := "marker-seed"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "fuzz", Status: "running", BudgetRuns: 1,
+		Config: map[string]any{"guided_scheduling": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	payload := bytes.Repeat([]byte("m"), corpusObjMinBytes+8)
+	u := fuzzengine.PackInputBytesToU64(payload)
+	now := time.Now().Unix()
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO fuzz_pool_corpus
+		 (campaign_id, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
+		 VALUES (?, ?, ?, 2, 1, 1, 0, ?, ?, 1)`,
+		id, poolCorpusU64Arg(u), payload, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.upsertPoolCorpusSeed(ctx, id, u, payload, 7, 4, 5, true, now); err != nil {
+		t.Fatal(err)
+	}
+	var energy, crash int
+	var stored []byte
+	if err := db.QueryRowContext(ctx,
+		`SELECT input_bytes, energy, is_crash FROM fuzz_pool_corpus WHERE campaign_id=? AND input_u64=?`,
+		id, poolCorpusU64Arg(u)).Scan(&stored, &energy, &crash); err != nil {
+		t.Fatal(err)
+	}
+	if energy != 7 || crash != 1 || !bytes.Equal(stored, payload) {
+		t.Fatalf("marker update energy=%d crash=%d stored=%d", energy, crash, len(stored))
+	}
+}
+
+func TestSealedCrashObserveMarksExistingSeed(t *testing.T) {
+	t.Setenv("HACKME_REPORT_SEAL_PEPPER", "pool-seal-pepper")
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "sealed-crash.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	pub, _, err := fuzzreport.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "sealed-crash"
+	cfg := map[string]any{
+		"guided_scheduling": true,
+		"input_mode":        "bytes",
+		"max_input_bytes":   1024,
+		"report_seal_pub":   hex.EncodeToString(pub[:]),
+	}
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "fuzz", Status: "running", BudgetRuns: 1, Config: cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seed := []byte("sealed-seed-bytes")
+	u := fuzzengine.PackInputBytesToU64(seed)
+	now := time.Now().Unix()
+	if err := svc.upsertPoolCorpusSeed(ctx, id, u, seed, 2, 1, 1, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.observePoolCorpusNovelty(ctx, id, u, seed, true, now, true, false, false, "native_crash"); err != nil {
+		t.Fatal(err)
+	}
+	var crash int
+	var stored []byte
+	if err := db.QueryRowContext(ctx,
+		`SELECT input_bytes, is_crash FROM fuzz_pool_corpus WHERE campaign_id=? AND input_u64=?`,
+		id, poolCorpusU64Arg(u)).Scan(&stored, &crash); err != nil {
+		t.Fatal(err)
+	}
+	if crash != 1 {
+		t.Fatalf("sealed crash left is_crash=%d", crash)
+	}
+	if !bytes.Equal(stored, seed) {
+		t.Fatalf("sealed observe replaced stored seed: %q", stored)
 	}
 }

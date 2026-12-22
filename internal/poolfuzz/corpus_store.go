@@ -126,13 +126,21 @@ func (s *Service) seedPoolCorpusFromConfig(ctx context.Context, campaignID strin
 
 type corpusExec interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 func (s *Service) upsertPoolCorpusSeed(ctx context.Context, campaignID string, input uint64, inputBytes []byte, energy, edge, path int, crash bool, now int64) error {
 	if s == nil || s.DB == nil {
 		return fmt.Errorf("poolfuzz: no database")
 	}
-	return upsertPoolCorpusSeedExec(ctx, s.DB, campaignID, input, inputBytes, energy, edge, path, crash, now)
+	return upsertPoolCorpusSeedExec(ctx, s.DB, campaignID, input, inputBytes, inputBytes, energy, edge, path, crash, now)
+}
+
+func (s *Service) upsertPoolCorpusSeedMatch(ctx context.Context, campaignID string, input uint64, inputBytes, matchBytes []byte, energy, edge, path int, crash bool, now int64) error {
+	if s == nil || s.DB == nil {
+		return fmt.Errorf("poolfuzz: no database")
+	}
+	return upsertPoolCorpusSeedExec(ctx, s.DB, campaignID, input, inputBytes, matchBytes, energy, edge, path, crash, now)
 }
 
 // upsertPoolCorpusSeedsBatch writes many pool corpus rows in one transaction
@@ -147,14 +155,14 @@ func (s *Service) upsertPoolCorpusSeedsBatch(ctx context.Context, campaignID str
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, seed := range seeds {
-		if err := upsertPoolCorpusSeedExec(ctx, tx, campaignID, seed.Input, seed.InputBytes, seed.Energy, seed.Edge, seed.Path, seed.Crash, now); err != nil {
+		if err := upsertPoolCorpusSeedExec(ctx, tx, campaignID, seed.Input, seed.InputBytes, seed.InputBytes, seed.Energy, seed.Edge, seed.Path, seed.Crash, now); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID string, input uint64, inputBytes []byte, energy, edge, path int, crash bool, now int64) error {
+func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID string, input uint64, inputBytes, matchBytes []byte, energy, edge, path int, crash bool, now int64) error {
 	if energy < 1 {
 		energy = 1
 	}
@@ -165,12 +173,27 @@ func upsertPoolCorpusSeedExec(ctx context.Context, db corpusExec, campaignID str
 	if inputBytes == nil {
 		inputBytes = []byte{}
 	}
+	if matchBytes == nil {
+		matchBytes = inputBytes
+	}
 	if len(inputBytes) >= corpusObjMinBytes {
 		if marker, err := writeCorpusObject("seed", sha256Hex(inputBytes), inputBytes); err == nil {
 			inputBytes = marker
 		}
 	}
-	_, err := db.ExecContext(ctx,
+	var stored []byte
+	err := db.QueryRowContext(ctx,
+		`SELECT input_bytes FROM fuzz_pool_corpus WHERE campaign_id=? AND input_u64=?`,
+		campaignID, poolCorpusU64Arg(input)).Scan(&stored)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err == nil && (corpusContentEqual(stored, inputBytes) || corpusContentEqual(stored, matchBytes)) {
+		// Same seed stored inline, as an object marker, or redacted after a
+		// sealed crash. Keep the stored representation so the update matches.
+		inputBytes = stored
+	}
+	_, err = db.ExecContext(ctx,
 		`INSERT INTO fuzz_pool_corpus
 		 (campaign_id, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -390,11 +413,13 @@ func (s *Service) observePoolCorpusNovelty(ctx context.Context, campaignID strin
 		inputBytes = fuzzengine.CompactCorpusSeed(inputBytes, fuzzengine.ParseMaxInputBytes(cfg))
 	}
 	// A sealed campaign keeps the crashing bytes only inside the customer box.
-	// The corpus row would otherwise be a second plaintext copy.
+	// The corpus row would otherwise be a second plaintext copy. Identity is
+	// compared before that redaction so the existing seed can still be marked.
+	matchBytes := inputBytes
 	if crash && fuzzreport.Pub(cfg) != nil {
 		inputBytes = nil
 	}
-	if err := s.upsertPoolCorpusSeed(ctx, campaignID, input, inputBytes, energy, edge, path, crash, now); err != nil {
+	if err := s.upsertPoolCorpusSeedMatch(ctx, campaignID, input, inputBytes, matchBytes, energy, edge, path, crash, now); err != nil {
 		return err
 	}
 	if err := s.exportNamespaceCorpus(ctx, cfg, input, inputBytes, energy, edge, path, crash, now); err != nil {
