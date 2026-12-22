@@ -1,8 +1,11 @@
 package hunt
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +78,36 @@ func TestResetHuntSessionCrashDirRejectsEscape(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "crashes")
 	if err := resetHuntSessionCrashDir(corpus, outside); err == nil {
 		t.Fatal("escape path must fail")
+	}
+}
+
+func TestUploadedCrashMarkerStaysOutsideCorpus(t *testing.T) {
+	corpus := t.TempDir()
+	body := []byte("sent-crash")
+	if err := NoteUploadedCrashBytes(corpus, [][]byte{body}); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(corpus, ".hunt-run", "uploaded-crash-hashes")
+	if _, err := os.Stat(inside); !os.IsNotExist(err) {
+		t.Fatal("receipt was written inside the corpus bind")
+	}
+	marker := uploadedCrashMarkerPath(corpus)
+	if filepath.Dir(marker) == corpus || strings.HasPrefix(marker, corpus+string(os.PathSeparator)) {
+		t.Fatalf("marker still under corpus: %s", marker)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
+	}
+	// A harness-writable file under the old name must not authorize deletion.
+	if err := os.MkdirAll(filepath.Join(corpus, ".hunt-run"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("forged"))
+	if err := os.WriteFile(inside, []byte(hex.EncodeToString(sum[:])+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := UploadedCrashHashes(corpus)[hex.EncodeToString(sum[:])]; ok {
+		t.Fatal("forged in-corpus receipt was trusted")
 	}
 }
 

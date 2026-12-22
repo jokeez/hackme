@@ -851,7 +851,13 @@ func crashResetDeletes(uploaded bool) bool {
 }
 
 func uploadedCrashMarkerPath(corpusDir string) string {
-	return filepath.Join(corpusDir, ".hunt-run", "uploaded-crash-hashes")
+	corpusDir = strings.TrimSpace(corpusDir)
+	if corpusDir == "" {
+		return ""
+	}
+	// The harness has the corpus RW. A receipt inside that bind can be forged,
+	// so the marker lives beside the corpus, outside the isolate bind.
+	return filepath.Join(filepath.Dir(corpusDir), "."+filepath.Base(corpusDir)+"-uploaded-crash-hashes")
 }
 
 func validCrashHash(s string) bool {
@@ -869,15 +875,35 @@ func validCrashHash(s string) bool {
 }
 
 // UploadedCrashHashes is the set of crash contents that already made a delta.
-// A missing or unreadable marker is empty. Symlinks are not followed.
+// A missing marker is empty. An unreadable marker is also empty for readers
+// that only decide what to show; writers refuse to replace it.
 func UploadedCrashHashes(corpusDir string) map[string]struct{} {
-	out := map[string]struct{}{}
-	if strings.TrimSpace(corpusDir) == "" {
-		return out
+	out, err := loadUploadedCrashHashes(corpusDir)
+	if err != nil {
+		return map[string]struct{}{}
 	}
-	b, err := ReadRegularCorpusFileUnder(corpusDir, uploadedCrashMarkerPath(corpusDir), 1<<20)
-	if err != nil || len(b) == 0 {
-		return out
+	return out
+}
+
+func loadUploadedCrashHashes(corpusDir string) (map[string]struct{}, error) {
+	out := map[string]struct{}{}
+	path := uploadedCrashMarkerPath(corpusDir)
+	if path == "" {
+		return out, nil
+	}
+	st, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("hunt: uploaded crash marker is not a regular file")
+	}
+	b, err := ReadRegularCorpusFile(path, 1<<20)
+	if err != nil {
+		return nil, err
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
@@ -885,7 +911,7 @@ func UploadedCrashHashes(corpusDir string) map[string]struct{} {
 			out[line] = struct{}{}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // NoteUploadedCrashBytes records crash contents that a delta actually sent.
@@ -894,7 +920,10 @@ func NoteUploadedCrashBytes(corpusDir string, crashes [][]byte) error {
 	if strings.TrimSpace(corpusDir) == "" || len(crashes) == 0 {
 		return nil
 	}
-	uploaded := UploadedCrashHashes(corpusDir)
+	uploaded, err := loadUploadedCrashHashes(corpusDir)
+	if err != nil {
+		return err
+	}
 	for _, b := range crashes {
 		if len(b) == 0 {
 			continue
@@ -906,8 +935,12 @@ func NoteUploadedCrashBytes(corpusDir string, crashes [][]byte) error {
 }
 
 func saveUploadedCrashHashes(corpusDir string, uploaded map[string]struct{}) error {
-	sessionDir := filepath.Join(corpusDir, ".hunt-run")
-	if err := mkdirAllBeneath(corpusDir, sessionDir, 0o755); err != nil {
+	path := uploadedCrashMarkerPath(corpusDir)
+	if path == "" {
+		return fmt.Errorf("hunt: uploaded crash marker path empty")
+	}
+	parent := filepath.Dir(path)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
 	lines := make([]string, 0, len(uploaded))
@@ -921,7 +954,7 @@ func saveUploadedCrashHashes(corpusDir string, uploaded map[string]struct{}) err
 	if len(body) > 0 {
 		body += "\n"
 	}
-	return writeFileBeneath(corpusDir, uploadedCrashMarkerPath(corpusDir), []byte(body), 0o600)
+	return writeFileBeneath(parent, path, []byte(body), 0o600)
 }
 
 // resetHuntSessionCrashDir drops crash artifacts that already made a delta.
@@ -944,7 +977,10 @@ func resetHuntSessionCrashDir(corpusDir, crashDir string) error {
 			return fmt.Errorf("hunt: unlink session crashes: %w", err)
 		}
 	}
-	uploaded := UploadedCrashHashes(corpusDir)
+	uploaded, err := loadUploadedCrashHashes(corpusDir)
+	if err != nil {
+		return fmt.Errorf("hunt: read uploaded crashes: %w", err)
+	}
 	if st, err := os.Lstat(crashDir); err == nil && st.IsDir() {
 		ents, rerr := os.ReadDir(crashDir)
 		if rerr != nil {
