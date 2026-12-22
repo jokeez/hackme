@@ -592,7 +592,7 @@ func TestSealedCrashDoesNotHideDistinctTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !known {
-		t.Fatal("sealed crash row was not recognized by fingerprint")
+	if known {
+		t.Fatal("corpus crash mark counted as a stored finding")
 	}
 }

@@ -2,7 +2,6 @@ package poolfuzz
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -70,9 +69,10 @@ func ResearchNamespaceForTarget(targetID string) string {
 	return ResearchNamespacePrefix + tid
 }
 
-// campaignCrashInputKnown reports whether this crash was already recorded for the
-// campaign (pool corpus is_crash row and/or findings by input_sha256). Used to
-// refuse full PayRun credit for re-harvested / re-uploaded crash bytes.
+// campaignCrashInputKnown reports whether this crash input already has a finding.
+// A corpus is_crash row is a scheduling flag. It is not evidence that the finding
+// was stored, so a mark left without a finding must not suppress the insert.
+// inputU64 is unused: the packed prefix is not an input identity.
 func (s *Service) campaignCrashInputKnown(ctx context.Context, campaignID string, inputU64 uint64, inputSHA string) (bool, error) {
 	if s == nil || s.DB == nil {
 		return false, fmt.Errorf("poolfuzz: no database")
@@ -82,62 +82,18 @@ func (s *Service) campaignCrashInputKnown(ctx context.Context, campaignID string
 	if campaignID == "" {
 		return false, fmt.Errorf("poolfuzz: campaign_id required")
 	}
-	var n int
-	if inputSHA != "" {
-		err := s.DB.QueryRowContext(ctx,
-			`SELECT COUNT(1) FROM fuzz_findings WHERE campaign_id=? AND lower(input_sha256)=?`,
-			campaignID, inputSHA).Scan(&n)
-		if err != nil {
-			return false, err
-		}
-		if n > 0 {
-			return true, nil
-		}
-		if inputU64 != 0 {
-			var stored []byte
-			var crash int
-			err := s.DB.QueryRowContext(ctx,
-				`SELECT input_bytes, is_crash FROM fuzz_pool_corpus WHERE campaign_id=? AND input_u64=?`,
-				campaignID, poolCorpusU64Arg(inputU64)).Scan(&stored, &crash)
-			if err == sql.ErrNoRows {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			if crash == 1 && corpusCrashMatchesSHA(campaignID, stored, inputSHA) {
-				return true, nil
-			}
-		}
+	_ = inputU64
+	if inputSHA == "" {
 		return false, nil
 	}
-	if inputU64 != 0 {
-		err := s.DB.QueryRowContext(ctx,
-			`SELECT COUNT(1) FROM fuzz_pool_corpus WHERE campaign_id=? AND input_u64=? AND is_crash=1`,
-			campaignID, poolCorpusU64Arg(inputU64)).Scan(&n)
-		if err != nil {
-			return false, err
-		}
-		if n > 0 {
-			return true, nil
-		}
+	var n int
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM fuzz_findings WHERE campaign_id=? AND lower(input_sha256)=?`,
+		campaignID, inputSHA).Scan(&n)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
-}
-
-func corpusCrashMatchesSHA(campaignID string, stored []byte, inputSHA string) bool {
-	if len(stored) == 0 || inputSHA == "" {
-		return false
-	}
-	raw, err := readCorpusObject(stored)
-	if err != nil || len(raw) == 0 {
-		return false
-	}
-	sha := fuzzengine.InputBytesSHA256(raw)
-	if sha == inputSHA {
-		return true
-	}
-	return fuzzreport.InputFingerprint(campaignID, sha) == inputSHA
+	return n > 0, nil
 }
 
 // campaignCrashBucketKnown reports whether a StableCrashBucket was already paid/recorded

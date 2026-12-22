@@ -850,6 +850,8 @@ func crashResetDeletes(uploaded bool) bool {
 	return uploaded
 }
 
+const uploadedCrashMarkerMaxBytes = 1 << 20
+
 func uploadedCrashMarkerPath(corpusDir string) string {
 	corpusDir = strings.TrimSpace(corpusDir)
 	if corpusDir == "" {
@@ -893,16 +895,13 @@ func legacyUploadedCrashMarkerPath(corpusDir string) string {
 	return filepath.Join(corpusDir, ".hunt-run", "uploaded-crash-hashes")
 }
 
-func migrateLegacyUploadedCrashHashes(corpusDir string) error {
-	path := uploadedCrashMarkerPath(corpusDir)
+// discardLegacyUploadedCrashHashes drops the in-corpus receipt without copying
+// it. The harness can write that file, so its hashes are not upload proof.
+// Leftover crash artifacts are sent again; the coordinator already dedupes.
+func discardLegacyUploadedCrashHashes(corpusDir string) error {
 	legacy := legacyUploadedCrashMarkerPath(corpusDir)
-	if path == "" || legacy == "" {
+	if legacy == "" {
 		return nil
-	}
-	if _, err := os.Lstat(path); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
 	}
 	st, err := os.Lstat(legacy)
 	if err != nil {
@@ -911,27 +910,9 @@ func migrateLegacyUploadedCrashHashes(corpusDir string) error {
 		}
 		return err
 	}
-	if !st.Mode().IsRegular() {
-		_ = os.Remove(legacy)
-		return nil
+	if st.Mode()&os.ModeSymlink != 0 || st.Mode().IsRegular() {
+		return os.Remove(legacy)
 	}
-	out := map[string]struct{}{}
-	if st.Size() > 0 {
-		b, rerr := ReadRegularCorpusFileUnder(corpusDir, legacy, 1<<20)
-		if rerr != nil {
-			return rerr
-		}
-		for _, line := range strings.Split(string(b), "\n") {
-			line = strings.TrimSpace(line)
-			if validCrashHash(line) {
-				out[line] = struct{}{}
-			}
-		}
-	}
-	if err := saveUploadedCrashHashes(corpusDir, out); err != nil {
-		return err
-	}
-	_ = os.Remove(legacy)
 	return nil
 }
 
@@ -941,7 +922,7 @@ func loadUploadedCrashHashes(corpusDir string) (map[string]struct{}, error) {
 	if path == "" {
 		return out, nil
 	}
-	if err := migrateLegacyUploadedCrashHashes(corpusDir); err != nil {
+	if err := discardLegacyUploadedCrashHashes(corpusDir); err != nil {
 		return nil, err
 	}
 	st, err := os.Lstat(path)
@@ -959,7 +940,12 @@ func loadUploadedCrashHashes(corpusDir string) (map[string]struct{}, error) {
 	if st.Size() == 0 {
 		return out, nil
 	}
-	b, err := ReadRegularCorpusFile(path, 1<<20)
+	// An oversized receipt cannot be read back. Treat it as empty so the next
+	// session still starts; the following save rewrites a capped file.
+	if st.Size() > uploadedCrashMarkerMaxBytes {
+		return out, nil
+	}
+	b, err := ReadRegularCorpusFile(path, uploadedCrashMarkerMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -1008,11 +994,15 @@ func saveUploadedCrashHashes(corpusDir string, uploaded map[string]struct{}) err
 		}
 	}
 	sort.Strings(lines)
-	body := strings.Join(lines, "\n")
-	if len(body) > 0 {
-		body += "\n"
+	// Keep the receipt inside the reader limit. A dropped hash is uploaded again.
+	for len(lines) > 0 {
+		body := strings.Join(lines, "\n") + "\n"
+		if len(body) <= uploadedCrashMarkerMaxBytes {
+			return writeFileBeneath(parent, path, []byte(body), 0o600)
+		}
+		lines = lines[:len(lines)-1]
 	}
-	return writeFileBeneath(parent, path, []byte(body), 0o600)
+	return writeFileBeneath(parent, path, nil, 0o600)
 }
 
 // resetHuntSessionCrashDir drops crash artifacts that already made a delta.

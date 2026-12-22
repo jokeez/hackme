@@ -111,12 +111,16 @@ func TestUploadedCrashMarkerStaysOutsideCorpus(t *testing.T) {
 	}
 }
 
-func TestLegacyUploadedCrashReceiptMigratesOnce(t *testing.T) {
+func TestLegacyUploadedCrashReceiptIsNotTrusted(t *testing.T) {
 	corpus := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(corpus, ".hunt-run"), 0o755); err != nil {
+	crashDir := filepath.Join(corpus, ".hunt-run", "crashes")
+	if err := os.MkdirAll(crashDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	body := []byte("legacy-sent")
+	if err := os.WriteFile(filepath.Join(crashDir, "crash-legacy"), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	sum := sha256.Sum256(body)
 	hexSum := hex.EncodeToString(sum[:])
 	legacy := filepath.Join(corpus, ".hunt-run", "uploaded-crash-hashes")
@@ -127,18 +131,18 @@ func TestLegacyUploadedCrashReceiptMigratesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := got[hexSum]; !ok {
-		t.Fatal("legacy receipt was not migrated")
+	if _, ok := got[hexSum]; ok {
+		t.Fatal("legacy in-corpus receipt was trusted")
 	}
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
 		t.Fatal("legacy receipt stayed inside the corpus")
 	}
-	forged := sha256.Sum256([]byte("forged-again"))
-	if err := os.WriteFile(legacy, []byte(hex.EncodeToString(forged[:])+"\n"), 0o600); err != nil {
+	if err := resetHuntSessionCrashDir(corpus, crashDir); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := UploadedCrashHashes(corpus)[hex.EncodeToString(forged[:])]; ok {
-		t.Fatal("later in-corpus receipt was trusted")
+	kept, err := os.ReadFile(filepath.Join(crashDir, "crash-legacy"))
+	if err != nil || string(kept) != string(body) {
+		t.Fatalf("legacy receipt deleted an untrusted crash: %q err=%v", kept, err)
 	}
 }
 
