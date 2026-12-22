@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>HackMe Downloads · 0.1.0-rc20</title>
-  <meta name="description" content="HackMe 0.1.0-rc20 LIVE — Win/Linux deb·rpm·Arch/Docker/ISO. Miner + Orders. Verify SHA256." />
+  <title>HackMe Downloads · 0.1.0</title>
+  <meta name="description" content="HackMe 0.1.0 LIVE — Win/Linux deb·rpm·Arch/Docker/ISO. Miner + Orders. Verify SHA256." />
   <link rel="canonical" href="https://hackme.tech/downloads.html" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://hackme.tech/downloads.html" />
-  <meta property="og:title" content="HackMe Downloads · 0.1.0-rc20" />
+  <meta property="og:title" content="HackMe Downloads · 0.1.0" />
   <meta property="og:description" content="Installers LIVE — Win/Linux packages/Docker/ISO. Miner + Orders. Verify SHA256SUMS." />
   <meta property="og:image" content="https://hackme.tech/assets/og-share-1200x630.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="HackMe Downloads · 0.1.0-rc20" />
+  <meta name="twitter:title" content="HackMe Downloads · 0.1.0" />
   <meta name="twitter:description" content="Installers LIVE — Win/Linux packages/Docker/ISO. Miner + Orders. Verify SHA256SUMS." />
   <meta name="twitter:image" content="https://hackme.tech/assets/og-share-1200x630.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -864,7 +864,7 @@
       </div>
       <h1>Install the network node</h1>
       <p class="dl-hero-meta">
-        <strong id="dl-release-ver">0.1.0-rc20</strong>
+        <strong id="dl-release-ver">0.1.0</strong>
         <button type="button" class="dl-notes-btn" id="dl-notes-open">What changed (Release notes)</button>
       </p>
 
@@ -886,7 +886,7 @@
               <a id="download-win-gh" href="#">GitHub</a>
             </div>
             <a class="dl-branch-sha" id="download-sha-win" href="#">SHA256SUMS</a>
-            <p class="dl-branch-note">Setup is unsigned. Verify SHA256SUMS before you run it.</p>
+            <p class="dl-branch-note">Setup has no Authenticode signature. Verify SHA256SUMS before you run it.</p>
             <div class="dl-cmd">
               <code id="dl-win-cmd">cd /d "%LOCALAPPDATA%\HackMe" &amp;&amp; start_hackme_miner.bat</code>
               <button type="button" class="dl-copy" data-copy="dl-win-cmd">Copy</button>
@@ -903,7 +903,7 @@
             </div>
             <a class="dl-branch-sha" id="download-sha-linux" href="#">SHA256SUMS</a>
             <div class="dl-cmd">
-              <code id="dl-linux-cmd">sudo apt install ./hackme-node_0.1.0-rc20_amd64.deb &amp;&amp; bash /opt/hackme/start_hackme_miner.sh</code>
+              <code id="dl-linux-cmd">sudo apt install ./hackme-node_0.1.0_amd64.deb &amp;&amp; bash /opt/hackme/start_hackme_miner.sh</code>
               <button type="button" class="dl-copy" data-copy="dl-linux-cmd">Copy</button>
             </div>
             <p class="dl-branch-note" id="dl-linux-token-note">A downloaded <code>.deb</code> does not include the public pool token. If mining asks for it, add the <a href="#pool-token">pool token</a>. The apt script already does this.</p>
@@ -927,12 +927,12 @@
             <div class="dl-formats">
               <a href="https://github.com/jokeez/hackme/blob/main/docs/LINUX_PACKAGES.md#docker-miner" target="_blank" rel="noreferrer">Build steps</a>
             </div>
-            <p class="dl-branch-note">No public image. Build <code>localhost/hackme-miner:0.1.0-rc20</code> from the tarball. Volume <code>/state</code> holds the wallet key.</p>
+            <p class="dl-branch-note">No public image. Build <code>localhost/hackme-miner:0.1.0</code> from the tarball. Volume <code>/state</code> holds the wallet key.</p>
             <details class="dev-details" style="margin-top:0.65rem">
               <summary>Build commands</summary>
               <div class="dl-cmd">
                 <code id="dl-docker-build">git clone --depth 1 https://github.com/jokeez/hackme &amp;&amp; cd hackme
-VER=0.1.0-rc20; mkdir -p "dist/release_$VER"
+VER=0.1.0; mkdir -p "dist/release_$VER"
 curl -fL -o "dist/release_$VER/hackme_${VER}_linux.tar.gz" "https://dl.hackme.tech/dist/release_$VER/hackme_${VER}_linux.tar.gz"
 curl -fL -o "dist/release_$VER/SHA256SUMS.txt" "https://dl.hackme.tech/dist/release_$VER/SHA256SUMS.txt"
 VERSION=$VER bash scripts/release/docker/build_miner_image.sh</code>
@@ -940,7 +940,7 @@ VERSION=$VER bash scripts/release/docker/build_miner_image.sh</code>
               </div>
             </details>
             <div class="dl-cmd">
-              <code id="dl-docker-cmd">docker run -d --name hackme --restart unless-stopped --stop-timeout 60 --network host --gpus all -v hackme-state:/state localhost/hackme-miner:0.1.0-rc20</code>
+              <code id="dl-docker-cmd">docker run -d --name hackme --restart unless-stopped --stop-timeout 60 --network host --gpus all -v hackme-state:/state localhost/hackme-miner:0.1.0</code>
               <button type="button" class="dl-copy" data-copy="dl-docker-cmd">Copy</button>
             </div>
             <p class="dl-branch-note" id="dl-docker-note">Miner dashboard: http://127.0.0.1:8080. Drop --gpus all for CPU-only.</p>
@@ -984,7 +984,7 @@ VERSION=$VER bash scripts/release/docker/build_miner_image.sh</code>
       <details class="dev-details" style="margin-top:0.75rem">
         <summary>Other install commands</summary>
         <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code>curl -fsSL https://hackme.tech/apt/install.sh | sudo bash
-curl -fsSL https://raw.githubusercontent.com/jokeez/hackme/0.1.0-rc20/web/site/apt/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/jokeez/hackme/0.1.0/web/site/apt/install.sh | sudo bash
 
 curl -fsSL https://dl.hackme.tech/apt/hackme-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/hackme-archive-keyring.gpg >/dev/null
@@ -1103,11 +1103,11 @@ bash /opt/hackme/hackme_desktop_launch.sh</code></pre>
     <section class="dl-section" id="fuzzing-client">
       <div class="panel-head">
         <p class="kicker" style="color:#00d1ff">B2B · Fuzzing CLI</p>
-        <h2>hackme-fuzzing · rc20</h2>
+        <h2>hackme-fuzzing · 0.1.0</h2>
         <p class="subtle">
           Integrator CLI for Dig / Hunt against your <strong>local Orders node</strong> only
           (<code>127.0.0.1:8080</code> — not hackme.tech). Channel matches installers:
-          <strong>0.1.0-rc20</strong>. Keep <em>both</em> binaries in one folder — <code>build</code> shells out to <code>hackme-fuzzing-build</code> beside it.
+          <strong>0.1.0</strong>. Keep <em>both</em> binaries in one folder — <code>build</code> shells out to <code>hackme-fuzzing-build</code> beside it.
         </p>
         <p class="subtle" style="margin-top:0.5rem">No node to run? Run Dig straight from CI &mdash; see <a href="#ci">Run Dig from GitHub Actions</a> above.</p>
       </div>
@@ -1193,13 +1193,13 @@ bash /opt/hackme/hackme_desktop_launch.sh</code></pre>
           <pre class="code-block" style="margin-top:0.5rem;font-size:0.84rem"><code># Keep both binaries in one folder. Local node on :8080.
 
 # Windows (PowerShell)
-.\hackme-fuzzing-0.1.0-rc20-windows-amd64.exe register --base http://127.0.0.1:8080 --save
-.\hackme-fuzzing-0.1.0-rc20-windows-amd64.exe wizard --pack secrets --package audit --title "My pack"
+.\hackme-fuzzing-0.1.0-windows-amd64.exe register --base http://127.0.0.1:8080 --save
+.\hackme-fuzzing-0.1.0-windows-amd64.exe wizard --pack secrets --package audit --title "My pack"
 
 # Linux
-chmod +x hackme-fuzzing-0.1.0-rc20-linux-amd64 hackme-fuzzing-build-0.1.0-rc20-linux-amd64
-./hackme-fuzzing-0.1.0-rc20-linux-amd64 register --base http://127.0.0.1:8080 --save
-./hackme-fuzzing-0.1.0-rc20-linux-amd64 wizard --pack secrets --package audit
+chmod +x hackme-fuzzing-0.1.0-linux-amd64 hackme-fuzzing-build-0.1.0-linux-amd64
+./hackme-fuzzing-0.1.0-linux-amd64 register --base http://127.0.0.1:8080 --save
+./hackme-fuzzing-0.1.0-linux-amd64 wizard --pack secrets --package audit
 
 # Ready packs: secrets · script_bounds · filter_utf8 · parser_expat · bounds_smoke · …</code></pre>
         </details>

@@ -16,13 +16,16 @@ claims to be stable, so this page says plainly what is and is not finished.
 
 ## What is not claimed
 
-- **Self-update signatures.** This unpublished `0.1.0` tree defaults
+- **Self-update signatures.** This `0.1.0` cut defaults
   `HACKME_UPDATE_SIG_MODE` to `require` and the bundle ships
   `hackme_update_ed25519.pub.pem` beside the updater. The published `0.1.0-rc20`
   install is different: its updater still defaults to `warn`, and that install
   has no verification key. Do not describe the live rc20 fleet as fail-closed
-  signed self-update. A cut built from this tree has not been published, and
-  Windows Authenticode is still absent.
+  signed self-update. The first hop off rc20 uses `hop_hackme_from_rc20`, which
+  verifies `latest.json.sig` before replacing binaries.
+- **Windows Authenticode.** `HackMe-Setup-0.1.0.exe` has **no Authenticode
+  signature**. There is no HackMe Authenticode certificate and this cut is not
+  self-signed. Verify `SHA256SUMS.txt` before you run Setup.
 - **Windows Hunt engines.** Dig and PoH work out of the box; Hunt's upstream
   engines are Linux-only and soft-skip on Windows.
 - **Artifact signing beyond apt.** Packages installed **from the signed apt

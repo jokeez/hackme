@@ -10,16 +10,16 @@
 
   const linuxStart = {
     miner: {
-      deb: "sudo apt install ./hackme-node_0.1.0-rc20_amd64.deb && bash /opt/hackme/start_hackme_miner.sh",
-      rpm: "sudo dnf install ./hackme-node-0.1.0-rc20.x86_64.rpm && bash /opt/hackme/start_hackme_miner.sh",
-      arch: "sudo pacman -U hackme-node-0.1.0-rc20-x86_64.pkg.tar.zst && bash /opt/hackme/start_hackme_miner.sh",
-      tar: "tar -xzf hackme_0.1.0-rc20_linux.tar.gz && cd linux && bash start_hackme_miner.sh",
+      deb: "sudo apt install ./hackme-node_0.1.0_amd64.deb && bash /opt/hackme/start_hackme_miner.sh",
+      rpm: "sudo dnf install ./hackme-node-0.1.0.x86_64.rpm && bash /opt/hackme/start_hackme_miner.sh",
+      arch: "sudo pacman -U hackme-node-0.1.0-x86_64.pkg.tar.zst && bash /opt/hackme/start_hackme_miner.sh",
+      tar: "tar -xzf hackme_0.1.0_linux.tar.gz && cd linux && bash start_hackme_miner.sh",
     },
     orders: {
-      deb: "sudo apt install ./hackme-node_0.1.0-rc20_amd64.deb && bash /opt/hackme/start_hackme_orders.sh",
-      rpm: "sudo dnf install ./hackme-node-0.1.0-rc20.x86_64.rpm && bash /opt/hackme/start_hackme_orders.sh",
-      arch: "sudo pacman -U hackme-node-0.1.0-rc20-x86_64.pkg.tar.zst && bash /opt/hackme/start_hackme_orders.sh",
-      tar: "tar -xzf hackme_0.1.0-rc20_linux.tar.gz && cd linux && bash start_hackme_orders.sh",
+      deb: "sudo apt install ./hackme-node_0.1.0_amd64.deb && bash /opt/hackme/start_hackme_orders.sh",
+      rpm: "sudo dnf install ./hackme-node-0.1.0.x86_64.rpm && bash /opt/hackme/start_hackme_orders.sh",
+      arch: "sudo pacman -U hackme-node-0.1.0-x86_64.pkg.tar.zst && bash /opt/hackme/start_hackme_orders.sh",
+      tar: "tar -xzf hackme_0.1.0_linux.tar.gz && cd linux && bash start_hackme_orders.sh",
     },
   };
 
@@ -30,8 +30,8 @@
       : 'cd /d "%LOCALAPPDATA%\\HackMe" && start_hackme_miner.bat';
     linuxCmd.textContent = linuxStart[orders ? "orders" : "miner"][linuxPkg] || linuxStart.miner.deb;
     dockerCmd.textContent = orders
-      ? "docker run -d --name hackme-orders --restart unless-stopped --stop-timeout 60 --network host -e HACKME_PROFILE=orders -e HACKME_PORT=8081 -v hackme-orders:/state localhost/hackme-miner:0.1.0-rc20"
-      : "docker run -d --name hackme --restart unless-stopped --stop-timeout 60 --network host --gpus all -v hackme-state:/state localhost/hackme-miner:0.1.0-rc20";
+      ? "docker run -d --name hackme-orders --restart unless-stopped --stop-timeout 60 --network host -e HACKME_PROFILE=orders -e HACKME_PORT=8081 -v hackme-orders:/state localhost/hackme-miner:0.1.0"
+      : "docker run -d --name hackme --restart unless-stopped --stop-timeout 60 --network host --gpus all -v hackme-state:/state localhost/hackme-miner:0.1.0";
     if (dockerNote) {
       dockerNote.textContent = orders
         ? "Orders dashboard: http://127.0.0.1:8081/#orders. Volume hackme-orders holds the wallet key."
