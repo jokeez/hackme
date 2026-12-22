@@ -111,6 +111,38 @@ func TestUploadedCrashMarkerStaysOutsideCorpus(t *testing.T) {
 	}
 }
 
+func TestResetHuntSessionCrashDirReloadsEmptyReceipt(t *testing.T) {
+	corpus := t.TempDir()
+	crashDir := filepath.Join(corpus, ".hunt-run", "crashes")
+	if err := os.MkdirAll(crashDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte("last-sent")
+	if err := os.WriteFile(filepath.Join(crashDir, "crash-last"), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := NoteUploadedCrashBytes(corpus, [][]byte{body}); err != nil {
+		t.Fatal(err)
+	}
+	if err := resetHuntSessionCrashDir(corpus, crashDir); err != nil {
+		t.Fatal(err)
+	}
+	marker := uploadedCrashMarkerPath(corpus)
+	st, err := os.Stat(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != 0 {
+		t.Fatalf("cleared receipt size=%d", st.Size())
+	}
+	if err := resetHuntSessionCrashDir(corpus, crashDir); err != nil {
+		t.Fatalf("second reset after empty receipt: %v", err)
+	}
+	if _, err := loadUploadedCrashHashes(corpus); err != nil {
+		t.Fatalf("empty receipt must load: %v", err)
+	}
+}
+
 func TestResetHuntSessionCrashDirCreatesMissingSession(t *testing.T) {
 	corpus := t.TempDir()
 	crashDir := filepath.Join(corpus, ".hunt-run", "crashes")

@@ -901,6 +901,11 @@ func loadUploadedCrashHashes(corpusDir string) (map[string]struct{}, error) {
 	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("hunt: uploaded crash marker is not a regular file")
 	}
+	// reset writes a zero-byte marker after the last uploaded crash is cleared.
+	// ReadRegularCorpusFile rejects empty files, so treat that as an empty set.
+	if st.Size() == 0 {
+		return out, nil
+	}
 	b, err := ReadRegularCorpusFile(path, 1<<20)
 	if err != nil {
 		return nil, err
