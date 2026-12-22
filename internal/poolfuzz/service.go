@@ -2027,6 +2027,29 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 				ftHint = ft
 			}
 		}
+		var findingSeverity string
+		var findingType string
+		var findingID string
+		// Novel crash-class findings only (exact bytes OR StableCrashBucket). Same invariant
+		// as AcceptResearchCorpusDelta — Dig submit must not re-mint finding/bounty/bonus
+		// for a crash-preserving mutant (valax sibling on the non-corpus_delta path).
+		// Check before corpus writes: observe and a later-exec row both set is_crash,
+		// and campaignCrashInputKnown treats that row as already recorded.
+		novelFinding := recordFinding
+		submitReq := req
+		if novelFinding {
+			submitReq.ActualInput = findingU
+			if len(findingB) > 0 {
+				submitReq.InputBytes = findingB
+			} else {
+				submitReq.InputBytes = expectedB
+			}
+			if skip, serr := s.crashFindingAlreadyKnown(ctx, req.CampaignID, submitReq, cfg); serr != nil {
+				return serr
+			} else if skip {
+				novelFinding = false
+			}
+		}
 		var newEdge, newPath bool
 		var covErr error
 		if len(seg.ExecCoverage) > 0 {
@@ -2043,32 +2066,11 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 		if err := s.observePoolCorpusNovelty(ctx, req.CampaignID, req.ActualInput, req.InputBytes, anchorFinding, now, true, newEdge, newPath, ftHint); err != nil {
 			return err
 		}
-		var findingSeverity string
-		var findingType string
-		var findingID string
-		// Novel crash-class findings only (exact bytes OR StableCrashBucket). Same invariant
-		// as AcceptResearchCorpusDelta — Dig submit must not re-mint finding/bounty/bonus
-		// for a crash-preserving mutant (valax sibling on the non-corpus_delta path).
-		novelFinding := recordFinding
 		if novelFinding {
-			submitReq := req
-			submitReq.ActualInput = findingU
-			if len(findingB) > 0 {
-				submitReq.InputBytes = findingB
-			} else {
-				submitReq.InputBytes = expectedB
-			}
-			if skip, serr := s.crashFindingAlreadyKnown(ctx, req.CampaignID, submitReq, cfg); serr != nil {
-				return serr
-			} else if skip {
-				novelFinding = false
-			}
-			if novelFinding {
-				var err error
-				findingID, findingSeverity, findingType, err = s.insertFinding(ctx, submitReq, cfg, sem, hasWasm, now)
-				if err != nil {
-					return err
-				}
+			var err error
+			findingID, findingSeverity, findingType, err = s.insertFinding(ctx, submitReq, cfg, sem, hasWasm, now)
+			if err != nil {
+				return err
 			}
 		}
 		if wantAnySettle {
