@@ -538,3 +538,61 @@ func TestSealedCrashObserveMarksExistingSeed(t *testing.T) {
 		t.Fatalf("sealed observe replaced stored seed: %q", stored)
 	}
 }
+
+func TestSealedCrashDoesNotHideDistinctTail(t *testing.T) {
+	t.Setenv("HACKME_REPORT_SEAL_PEPPER", "pool-seal-pepper")
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "sealed-tail.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	pub, _, err := fuzzreport.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "sealed-tail"
+	cfg := map[string]any{
+		"guided_scheduling": true,
+		"input_mode":        "bytes",
+		"max_input_bytes":   1024,
+		"report_seal_pub":   hex.EncodeToString(pub[:]),
+	}
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "fuzz", Status: "running", BudgetRuns: 1, Config: cfg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	head := []byte("samehead")
+	kept := append(append([]byte(nil), head...), []byte("-sealed-kept")...)
+	crashTail := append(append([]byte(nil), head...), []byte("-CRASH")...)
+	packed := fuzzengine.PackInputBytesToU64(kept)
+	if fuzzengine.PackInputBytesToU64(crashTail) != packed {
+		t.Fatal("sealed prefix fixture packed apart")
+	}
+	now := time.Now().Unix()
+	if err := svc.upsertPoolCorpusSeed(ctx, id, packed, kept, 2, 1, 1, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.observePoolCorpusNovelty(ctx, id, packed, kept, true, now, true, false, false, "native_crash"); err != nil {
+		t.Fatal(err)
+	}
+	sha := fuzzengine.InputBytesSHA256(crashTail)
+	known, err := svc.campaignCrashInputKnown(ctx, id, packed, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if known {
+		t.Fatal("sealed crash hid a distinct tail with the same packed prefix")
+	}
+	sameSHA := fuzzreport.InputFingerprint(id, fuzzengine.InputBytesSHA256(kept))
+	known, err = svc.campaignCrashInputKnown(ctx, id, packed, sameSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !known {
+		t.Fatal("sealed crash row was not recognized by fingerprint")
+	}
+}
