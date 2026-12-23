@@ -117,6 +117,10 @@ CID_OUT="$(jq -r '.campaign_id // empty' <<<"$resp")"
 log "created campaign=$CID_OUT order=$(jq -c '.order // {}' <<<"$resp") pool_sync=$(jq -r '.pool_sync // ""' <<<"$resp")"
 
 POOL_SYNC="$(jq -r '.pool_sync // ""' <<<"$resp")"
+PENDING="$(jq -r '.pending // false' <<<"$resp")"
+if [[ "$PENDING" == "true" ]]; then
+  log "v2 open pending — hub dispatch registers the pool campaign"
+else
 case "$POOL_SYNC" in
   ok|sync|synced) log "pool_sync already $POOL_SYNC — skip resync retries" ;;
   queued|"")
@@ -140,6 +144,7 @@ case "$POOL_SYNC" in
     log "WARN unexpected pool_sync=$POOL_SYNC — continuing (CREATE already succeeded)"
     ;;
 esac
+fi
 
 export CAMPAIGN_ID="$CID_OUT"
 bash "$(dirname "$0")/bootstrap_snapshot.sh" "$STAMP" "post-create-${TARGET}" >>"$LOG_DIR/${STAMP}.log" 2>&1 || true

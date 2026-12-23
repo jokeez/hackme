@@ -76,7 +76,12 @@ if [[ ! -x "$RESYNC" && -x "$INSTALL/scripts/bootstrap_customer/bootstrap_resync
   RESYNC="$INSTALL/scripts/bootstrap_customer/bootstrap_resync_pool.sh"
 fi
 POOL_SYNC="$(echo "$resp" | jq -r '.pool_sync // empty')"
-if [[ "$POOL_SYNC" == "queued" || -z "$POOL_SYNC" ]]; then
+PENDING="$(echo "$resp" | jq -r '.pending // false')"
+# v2 create returns pending with no pool_sync. Hub dispatch registers after inclusion.
+# Resync on that empty pool_sync posted a thin mirror row and raced the dispatch.
+if [[ "$PENDING" == "true" ]]; then
+  echo "[bootstrap-hunt] v2 open pending — hub dispatch registers the pool campaign"
+elif [[ "$POOL_SYNC" == "queued" || -z "$POOL_SYNC" ]]; then
   if [[ -x "$RESYNC" ]]; then
     CAMPAIGN_ID="$cid_out" RESYNC_CURL_MAX_TIME=45 bash "$RESYNC" \
       >>"$LOG_DIR/${CID}.resync.log" 2>&1 || true

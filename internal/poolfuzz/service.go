@@ -2708,12 +2708,37 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 			completedAt = now
 		}
 		if budgetSeconds > 0 && startedAt > 0 && now-startedAt >= int64(budgetSeconds) {
-			nextStatus = "completed"
-			completedAt = now
+			// Wall clock ends new claims. A shard already leased can still submit
+			// and enqueue its settle. Completing here used to let the hub close
+			// escrow before that settle existed, and the late floor stayed unpaid.
+			if _, err := s.DB.ExecContext(ctx,
+				`UPDATE fuzz_work_items SET status='cancelled', updated_at=?
+				 WHERE campaign_id=? AND status IN ('pending','replay_pending')`,
+				now, campaignID); err != nil {
+				return false, err
+			}
+			var leased int
+			if err := s.DB.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status='leased'`,
+				campaignID).Scan(&leased); err != nil {
+				return false, err
+			}
+			if leased == 0 {
+				nextStatus = "completed"
+				completedAt = now
+			}
 		}
 		if nextStatus != "completed" && noteHuntCoverageProgress(cfg, summary, budgetRuns, done, stallEdges, crashClass) {
-			nextStatus = "completed"
-			completedAt = now
+			var leased int
+			if err := s.DB.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status='leased'`,
+				campaignID).Scan(&leased); err != nil {
+				return false, err
+			}
+			if leased == 0 {
+				nextStatus = "completed"
+				completedAt = now
+			}
 		}
 	}
 	_, err = s.DB.ExecContext(ctx,

@@ -1,6 +1,6 @@
-# Escrow close/settle v2 — not activated
+# Escrow close/settle v2 — live, not complete
 
-Status: **kernels landed, gated producer landed, kinds unregistered**. `fuzz_escrow_open_v2` is live from height 645000. Close and settle still use `fuzz_escrow_close_v1` and `fuzz_settle_v1`. `fuzz_escrow_close_v2` and `fuzz_escrow_settle_v2` stay `unknown_kind` until `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` is set on hub and witness. While that height is unset, the producer keeps queueing the v1 kinds. This document does not activate those kinds, does not change historical replay, and does not claim escrow v2 is complete.
+Status: **open-v2 is live from height 645000. Close, settle, and reopen v2 are live from height 655311** on hub and follower. Historical blocks below those heights still replay the kinds that were valid then. This document does not change historical replay and does not claim escrow v2 is complete. Remaining money-path checks stay open until the live gaps below are closed.
 
 ## Why a separate kind
 
@@ -14,7 +14,7 @@ A campaign without an accepted `fuzz_escrow_open_v2` receipt is `not_v2_escrow`.
 
 ## Producer gate
 
-The source producer emits close and settle v2 only when the next block is at or above `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` and the campaign has an accepted `fuzz_escrow_open_v2` receipt. Legacy campaigns stay on v1. Undo of an unstarted create stays on `fuzz_escrow_close_v1`, because that path still reverses the fee. The live hub process does not set the close/settle height.
+The source producer emits close and settle v2 only when the next block is at or above `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT` and the campaign has an accepted `fuzz_escrow_open_v2` receipt. Legacy campaigns stay on v1. Undo of an unstarted create stays on `fuzz_escrow_close_v1`, because that path still reverses the fee. The live hub and follower set `HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT=655311`.
 
 A settle v2 body may carry the live event key `outbox:<campaign>:<id>`, including a 120-character campaign id. The close body names the stored debit and payer exactly. A long debit is not rewritten to the legacy 16-hex account. The producer holds a v2 close while any settle for that campaign is still pending, then refreshes the refund from the ledger before the close ships. Settles selected in the same block are requoted in selection order, so a later body names the remainder after the earlier quote. An `amount_mismatch` reject is not the end of that payout: the next queue rebuilds the quote and inserts the settle again.
 
@@ -24,14 +24,14 @@ v1 settle and v2 settle share one paid-event gate. A pay recorded by either path
 
 Reopen after a close-v2 receipt is `fuzz_escrow_reopen_v2` on the same activation height. The reopen kernel debits only the stored debit account and writes a receipt. A separate local projection debits `orders_prepaid` only when this node already credited that claim on the matching close. A long debit is not rewritten to the legacy 16-hex account. A campaign closed by v1 keeps `fuzz_escrow_reopen_v1`, including a v2-opened campaign closed before activation. At or above the activation height, v1 reopen of a campaign with a close-v2 receipt is `v2_escrow`.
 
-## Still required before any activation
+## Still required before escrow v2 is complete
 
-- Live campaigns opened by v2 still close and settle on the legacy path until that cutover.
+- A wall-clock Hunt complete must not close escrow while a leased shard can still submit. Late `run_floor` rows after close stay unpaid until a reopen drain.
+- Hub dispatch must not lose the register race to a thin bootstrap resync. A minting-hub admin register needs a positive `budget_hmc`, and a Hunt `campaign_type` stays a Hunt config.
+- `fuzz_escrow_reopen_v2` has not yet landed on the live chain. Live reopen stays unproven until a closed campaign with unpaid settles is drained.
 - Same-block open, settle, close, and reopen stay covered by the replay harness on hub and witness.
-- Isolated cutover rehearsal sets a future close/settle height on hub and witness together. Below that height the producer stays on v1. At the height, settle, close, and reopen ship as v2 and the matching witness imports them. After the first v2 block, a follower with the height unset cannot import that block. This rehearsal does not set the live height.
 - Deterministic rejection rolls back account and escrow effects before the receipt.
-- Duplicate close or settle does not pay twice.
-- The hop script is on `dl.hackme.tech/dist/`, and the public rc20 feed still points at a payload whose updater does not verify `latest.json.sig`. A public hop off rc20 waits for the next signed feed.
+- Duplicate close or settle does not pay twice. A repeated settle operation id replays the first receipt and does not pay again.
 
 ## Out of scope for this boundary
 
@@ -39,4 +39,4 @@ Reopen after a close-v2 receipt is `fuzz_escrow_reopen_v2` on the same activatio
 - Changing the live open activation height 645000.
 - Declaring escrow v2 complete.
 - Live treasury spends.
-- Setting the close/settle activation height.
+- Schema 31 and address migration.

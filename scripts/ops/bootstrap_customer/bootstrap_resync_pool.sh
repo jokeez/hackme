@@ -33,6 +33,23 @@ for row in cur:
     if filt and cid != filt:
         continue
     cfg = json.loads(row[7] or "{}")
+    # A v2 open is registered by hub dispatch after inclusion. Resync of a thin
+    # mirror row (no budget, Hunt fields stripped) used to win that race, run as
+    # unpaid Dig, and leave the Hunt escrow locked.
+    try:
+        budget = float(cfg.get("budget_hmc") or 0)
+    except (TypeError, ValueError):
+        budget = 0.0
+    if budget <= 0:
+        print(f"[bootstrap-resync] skip {cid}: budget_hmc missing", file=sys.stderr)
+        continue
+    ctype = (row[1] or "").strip().lower()
+    if ctype == "hunt":
+        hunt_pkg = str(cfg.get("hunt_package") or "").strip()
+        work_kind = str(cfg.get("work_kind") or "").strip()
+        if not hunt_pkg and work_kind != "hunt_shard":
+            print(f"[bootstrap-resync] skip {cid}: hunt config is not sealed", file=sys.stderr)
+            continue
     cfg["pool_distributed"] = True
     owner = (row[8] or "").strip()
     body = {

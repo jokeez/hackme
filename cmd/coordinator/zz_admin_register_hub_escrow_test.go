@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +27,7 @@ func TestAdminRegisterRequiresHubEscrowOnMintingHub(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		camp := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/fuzz/campaigns/"), "/escrow")
 		switch camp {
-		case "camp-hub-funded":
+		case "camp-hub-funded", "camp-hunt-stamp":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "escrow": chain.FuzzEscrowRow{CampaignID: camp, BudgetHMC: 5, BudgetRuns: 16, Status: "open"}})
 		case "camp-dust":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "escrow": chain.FuzzEscrowRow{CampaignID: camp, BudgetHMC: 0.001, BudgetRuns: 1, Status: "open"}})
@@ -79,6 +80,40 @@ func TestAdminRegisterRequiresHubEscrowOnMintingHub(t *testing.T) {
 	}
 	if rec := register("camp-hub-funded"); rec.Code == http.StatusConflict {
 		t.Fatalf("open hub escrow must register, got 409 %s", rec.Body.String())
+	}
+	rawZero, _ := json.Marshal(map[string]any{
+		"id": "camp-hub-funded", "campaign_type": "hunt", "budget_runs": 16,
+		"config": map[string]any{"pool_distributed": true},
+	})
+	zeroReq := httptest.NewRequest(http.MethodPost, "/api/fuzz/pool/campaigns", bytes.NewReader(rawZero))
+	zeroReq.Header.Set("Content-Type", "application/json")
+	zeroReq.Header.Set("X-Hackme-Admin-Token", "admin-tok")
+	zeroRec := httptest.NewRecorder()
+	mux.ServeHTTP(zeroRec, zeroReq)
+	if zeroRec.Code != http.StatusBadRequest || !strings.Contains(zeroRec.Body.String(), "budget_hmc_required") {
+		t.Fatalf("zero claim must be refused, got %d %s", zeroRec.Code, zeroRec.Body.String())
+	}
+	stampRaw, _ := json.Marshal(map[string]any{
+		"id": "camp-hunt-stamp", "campaign_type": "hunt", "budget_runs": 16, "budget_hmc": 5.0,
+		"config": map[string]any{"pool_distributed": true, "upstream_target_id": "jsmn"},
+	})
+	stampReq := httptest.NewRequest(http.MethodPost, "/api/fuzz/pool/campaigns", bytes.NewReader(stampRaw))
+	stampReq.Header.Set("Content-Type", "application/json")
+	stampReq.Header.Set("X-Hackme-Admin-Token", "admin-tok")
+	stampRec := httptest.NewRecorder()
+	mux.ServeHTTP(stampRec, stampReq)
+	if stampRec.Code != http.StatusOK {
+		t.Fatalf("hunt register %d %s", stampRec.Code, stampRec.Body.String())
+	}
+	cfg, err := (&poolfuzz.Service{DB: db}).CampaignConfig(context.Background(), "camp-hunt-stamp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !poolfuzz.IsHuntCampaign(cfg) {
+		t.Fatalf("hunt register stored a non-hunt config: %#v", cfg)
+	}
+	if _, ok := cfg["dig_package"]; ok {
+		t.Fatalf("hunt register was finalized as Dig: %#v", cfg)
 	}
 
 	// UPSERT must not raise budget_runs past the open hub escrow.

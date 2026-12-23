@@ -1080,6 +1080,13 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			// locked row must cover the claim after Economics v2 order fees (row is post-fee;
 			// clients often claim the pre-fee price — fimasw 2026-11-15).
 			claimHMC := publishBudgetHMCFromReq(req.BudgetHMC, req.Config)
+			// A zero claim used to pass the cover check against any open escrow.
+			// Bootstrap resync then registered the campaign id with no budget, the
+			// coordinator ran it as unpaid Dig, and the v2 Hunt dispatch hit 409.
+			if claimHMC <= 0 {
+				http.Error(w, "budget_hmc_required: admin registration on a minting hub requires a positive budget_hmc", http.StatusBadRequest)
+				return
+			}
 			tipH := uint64(0)
 			if wm != nil {
 				tipH = wm.escrowFeeTipHeight()
@@ -1089,6 +1096,17 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				http.Error(w, fmt.Sprintf("hub_escrow_required: hub escrow covers %.8f HMC / %d runs, registration claims %.8f HMC / %d runs (need >= %.8f after order fee)",
 					row.BudgetHMC, row.BudgetRuns, claimHMC, req.BudgetRuns, needHMC), http.StatusConflict)
 				return
+			}
+		}
+		// campaign_type lives on the register body. A Hunt row whose config omitted
+		// campaign_type and work_kind was finalized as Dig and never paid.
+		if strings.EqualFold(strings.TrimSpace(req.CampaignType), "hunt") {
+			if req.Config == nil {
+				req.Config = map[string]any{}
+			}
+			req.Config["campaign_type"] = "hunt"
+			if strings.TrimSpace(configString(req.Config, "work_kind")) == "" {
+				req.Config["work_kind"] = "hunt_shard"
 			}
 		}
 		// Dig (non-Hunt) campaigns get the same depth pack/mutator/seed finalize as local B2B.

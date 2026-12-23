@@ -1537,8 +1537,18 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 			}
 			return false
 		}
-		lastPending = pending
-		if pending {
+		leased, lerr := a.fuzzPoolWorkLeasedForCampaign(ctx, campaignID)
+		if lerr != nil {
+			log.Printf("fuzz escrow: refuse %s %s: leased work check: %s",
+				logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(lerr))
+			if poolsync.SettleOutboxErrTransient(lerr) && attempt+1 < maxAttempts {
+				emptyStreak = 0
+				continue
+			}
+			return false
+		}
+		lastPending = pending || leased
+		if pending || leased {
 			emptyStreak = 0
 			continue
 		}
@@ -1550,13 +1560,31 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 		return true
 	}
 	if lastPending {
-		log.Printf("fuzz escrow: refuse %s %s: settle outbox still has rows for campaign after retries",
+		log.Printf("fuzz escrow: refuse %s %s: settle outbox or leased pool work still open after retries",
 			logsafe.ID(closeKind), logsafe.ID(campaignID))
 	} else {
 		log.Printf("fuzz escrow: refuse %s %s: settle drain window exhausted",
 			logsafe.ID(closeKind), logsafe.ID(campaignID))
 	}
 	return false
+}
+
+// fuzzPoolWorkLeasedForCampaign is true while the coordinator still has a shard
+// checked out. Close must wait: that shard can submit after a wall-clock complete
+// and its settle cannot pay once escrow is closed.
+func (a *app) fuzzPoolWorkLeasedForCampaign(ctx context.Context, campaignID string) (bool, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" || !poolSyncCoordinatorConfigured() {
+		return false, nil
+	}
+	prog, ok, err := a.fetchCoordinatorPoolCampaignProgressErr(ctx, campaignID)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, nil
+	}
+	return prog.WorkLeased > 0, nil
 }
 
 // fuzzSettleOutboxPendingForCampaign is true when the coordinator still has unpaid

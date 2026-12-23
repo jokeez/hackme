@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"hackme/internal/chain"
 	"hackme/internal/store"
@@ -251,5 +252,36 @@ func TestPoolProgressMirrorStampsFleetActivityAtZeroRuns(t *testing.T) {
 	}
 	if intFromAny(sum["heartbeat_at"]) <= 0 {
 		t.Fatal("fleet leased/pending should stamp heartbeat so pulse is not stale")
+	}
+}
+
+func TestDrainRefusesCloseWhilePoolShardLeased(t *testing.T) {
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/fuzz/pool/campaigns/progress":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "id": "pool-lease-camp", "status": "completed",
+				"runs_done": 8, "budget_runs": 8, "work_leased": 1,
+			})
+		case "/api/fuzz/pool/settle/outbox":
+			if r.URL.Query().Get("count") == "1" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "pending": 0})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer coord.Close()
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin")
+	t.Setenv("HACKME_ORDERS_HUB_URL", "")
+	t.Setenv("HACKME_POOL_HUB_URL", "")
+	a := &app{}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	if a.drainFuzzSettleBeforeClose(ctx, "pool-lease-camp", "completed") {
+		t.Fatal("close must wait while the coordinator still has a leased shard")
 	}
 }
