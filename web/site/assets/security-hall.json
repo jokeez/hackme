@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-24",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -16,10 +16,45 @@
   },
   "stats": {
     "total_paid_hmc": 2755,
-    "researchers": 11,
-    "reports_accepted": 94
+    "researchers": 12,
+    "reports_accepted": 97
   },
   "researchers": [
+    {
+      "id": "kriptodh",
+      "name": "Kriptodh",
+      "handle": "Kriptodh",
+      "total_paid_hmc": 0,
+      "findings": [
+        {
+          "title": "Accepted Hunt replay was dropped when the campaign closed",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-24",
+          "reported": "2026-12-24",
+          "commit": "5db58e2f",
+          "note": "High: wall-clock and coverage-stall close treated replay_pending as finished work, so a Hunt crash accepted before the deadline could be cancelled or left unpaid. Progress also omitted replay_pending from work_leased, and pause, zombie repair, near-done force-complete, and lease-churn could drop the same accepted replay. Fixed: replay_pending stays live until finalize, close waits for that work, and an accepted crash can finish after complete or pause. Payout pending."
+        },
+        {
+          "title": "Auth-empty settle drain closed escrow while a shard was still live",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-24",
+          "reported": "2026-12-24",
+          "commit": "5db58e2f",
+          "note": "Medium: when the publish-token settle pull returned 403 and the admin outbox count was empty, close returned without checking leased or replay_pending work. An empty outbox is not proof that the shard has finished. Fixed: the auth-empty path refuses close while coordinator progress still shows live work, and refuses if that check fails. Payout pending."
+        },
+        {
+          "title": "Hunt finalize inserted a finding before the work-item update",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-24",
+          "reported": "2026-12-24",
+          "commit": "5db58e2f",
+          "note": "Medium: finalizeHuntSubmit inserted the finding before the guarded work-item UPDATE. If the shard was already cancelled, the UPDATE matched no row, the call returned state changed, and the finding stayed with no settle outbox. Fixed: the finding is written only after the UPDATE succeeds, and a cancelled shard records nothing. Payout pending."
+        }
+      ]
+    },
     {
       "id": "forex",
       "name": "Forex",
