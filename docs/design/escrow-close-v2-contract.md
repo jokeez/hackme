@@ -26,9 +26,14 @@ Reopen after a close-v2 receipt is `fuzz_escrow_reopen_v2` on the same activatio
 
 ## Still required before escrow v2 is complete
 
-- A wall-clock Hunt complete must not close escrow while a leased shard can still submit. Late `run_floor` rows after close stay unpaid until a reopen drain.
-- Hub dispatch must not lose the register race to a thin bootstrap resync. A minting-hub admin register needs a positive `budget_hmc`, and a Hunt `campaign_type` stays a Hunt config.
-- `fuzz_escrow_reopen_v2` has not yet landed on the live chain. Live reopen stays unproven until a closed campaign with unpaid settles is drained.
+Live recovery on 2026-12-24 closed several money-path holes. It is not a completion claim.
+
+- Wall-clock close now waits for leased shards, and hub close refuses while coordinator `work_leased` is above zero. `hunt-bootstrap-gpslib-20261222t221136z` later closed with no unpaid floor left pending.
+- Later bootstrap Hunts after that deploy registered as Hunt campaigns with a dispatch key. `hunt-bootstrap-minimp3-20261222t061236z` and `hunt-bootstrap-cj5-20261222t141050z` stayed unpaid Dig rows with duration 0. Those two escrows were cancelled and refunded. No Hunt settle was invented for the duration-0 rows.
+- `fuzz_escrow_reopen_v2` landed at height 662243 for `hunt-bootstrap-parson-20261221t141302z` and `hunt-bootstrap-cwalk-20261221t221247z`. The five late `run_floor` rows paid once, the outbox ACKed, and both campaigns closed again. Follower imported the same reopen receipts.
+- Older tenant campaigns with a stored payer were reopened on the v1 path, because they have no close-v2 receipt. Pending floors with a live work row, and later pending floors whose work row had already been cold-purged, paid once and the campaigns closed again. An outbox row that was already applied ACKed without a second pay.
+- Seven older campaigns still have pending `run_floor` rows, an empty payer, and an empty debit. Reopen v1 therefore named the hub wallet and was rejected `insufficient_balance`. Those floors stay unpaid until the original debit account is identified and funded. Do not rewrite the payer to make that reopen succeed.
+- `hunt-customer-byte-20261107t202747` still has pending floors and no hub escrow. The hub cannot pay that campaign.
 - Same-block open, settle, close, and reopen stay covered by the replay harness on hub and witness.
 - Deterministic rejection rolls back account and escrow effects before the receipt.
 - Duplicate close or settle does not pay twice. A repeated settle operation id replays the first receipt and does not pay again.

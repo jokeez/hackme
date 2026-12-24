@@ -96,12 +96,17 @@ def drain(label, sql_select_ids, sql_delete):
             break
     print(f'{label}: done total={total}', flush=True)
 
-# work items closed + old
+# work items closed + old, except a shard whose settle is still pending.
+# Cold purge used to delete those rows and leave an unpaid floor with no work evidence.
 drain(
   'work_items_cold',
   \"\"\"SELECT id FROM fuzz_work_items
      WHERE status IN ('done','cancelled')
        AND COALESCE(updated_at, created_at, 0) < ?
+       AND id NOT IN (
+         SELECT work_item_id FROM fuzz_settle_outbox
+          WHERE status='pending' AND work_item_id IS NOT NULL AND work_item_id > 0
+       )
      LIMIT ?\"\"\",
   'DELETE FROM fuzz_work_items WHERE id=?',
 )
