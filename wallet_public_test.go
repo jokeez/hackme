@@ -31,6 +31,78 @@ func TestHandleWalletPublicRedacted(t *testing.T) {
 	}
 }
 
+func TestHandleWalletActivityPublicRedactsNodeWallet(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity", nil)
+	rec := httptest.NewRecorder()
+	a.handleWalletActivity(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["public_redacted"] != true {
+		t.Fatalf("expected public redaction, body=%s", rec.Body.String())
+	}
+	if _, ok := out["data"]; ok {
+		t.Fatalf("activity data leaked: %s", rec.Body.String())
+	}
+}
+
+func TestHandleWalletActivityPublicAddressStillServed(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity?address=HMC-0123456789abcdef", nil)
+	rec := httptest.NewRecorder()
+	a.handleWalletActivity(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["public_redacted"] == true {
+		t.Fatalf("explicit address lookup should stay public")
+	}
+	data, _ := out["data"].(map[string]any)
+	if data == nil || data["address"] == nil {
+		t.Fatalf("expected activity for explicit address: %s", rec.Body.String())
+	}
+}
+
+func TestHandleWalletActivityLoopbackShowsNodeWallet(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	rec := httptest.NewRecorder()
+	a.handleWalletActivity(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["public_redacted"] == true {
+		t.Fatalf("loopback node-watch must still read the node wallet")
+	}
+	if out["data"] == nil {
+		t.Fatalf("missing activity data: %s", rec.Body.String())
+	}
+}
+
+func TestHandleP2PSyncStagePublicRejected(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/p2p/sync/stage", nil)
+	rec := httptest.NewRecorder()
+	a.handleP2PSyncStage(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestHandleWalletDesktopLoopbackShowsTreasury(t *testing.T) {
 	a, _ := newWalletTestApp(t)
 	tok := "test-admin-wallet-redact"

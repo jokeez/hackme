@@ -2155,6 +2155,9 @@ func (a *app) handleWalletEarnings(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
 		return
 	}
+	if rejectPublicNodeWalletStats(w, r) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 32*time.Second)
 	defer cancel()
 	windowHours := 24
@@ -2396,6 +2399,9 @@ func (a *app) handleWalletActivity(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
 		return
 	}
+	if rejectPublicNodeWalletStats(w, r) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	windowHours := 24
@@ -2479,6 +2485,9 @@ func (a *app) handleSUPActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	if !a.allowRate("sup_activity:"+clientIP(r), allowRatePublicOrLoopback(r, 20, 240)) {
 		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
+		return
+	}
+	if rejectPublicNodeWalletStats(w, r) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
@@ -5338,16 +5347,50 @@ func (a *app) adaptiveSyncBudgets(reqDepth uint64, reqApply int) (depth uint64, 
 	return depth, apply, "adaptive_budget_normal"
 }
 
+// p2pDetailPrivy is true for the local dashboard, admin callers, and peers that
+// present the P2P token. Public callers get counts only.
+func p2pDetailPrivy(r *http.Request) bool {
+	if walletStatsPrivy(r) {
+		return true
+	}
+	tok := strings.TrimSpace(os.Getenv("HACKME_P2P_TOKEN"))
+	if tok == "" {
+		return false
+	}
+	return secretsEqualConstantTime(extractP2PSecret(r), tok)
+}
+
 func (a *app) handleP2PPeers(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !a.allowRate("p2p_peers:"+clientIP(r), allowRatePublicOrLoopback(r, 30, 240)) {
+		http.Error(w, "rate limited", http.StatusTooManyRequests)
 		return
 	}
 	if a.p2p == nil || !a.p2p.Enabled() {
 		writeJSON(w, map[string]any{"enabled": false, "peers": []any{}})
 		return
 	}
-	writeJSON(w, map[string]any{"enabled": true, "peers": a.p2p.PeerSnapshots()})
+	peers := a.p2p.PeerSnapshots()
+	if !p2pDetailPrivy(r) {
+		healthy := 0
+		for _, p := range peers {
+			if p.Healthy {
+				healthy++
+			}
+		}
+		writeJSON(w, map[string]any{
+			"enabled":         true,
+			"public_redacted": true,
+			"peer_count":      len(peers),
+			"healthy_count":   healthy,
+			"peers":           []any{},
+		})
+		return
+	}
+	writeJSON(w, map[string]any{"enabled": true, "peers": peers})
 }
 
 func (a *app) handleP2PSync(w http.ResponseWriter, r *http.Request) {
@@ -5380,6 +5423,19 @@ func (a *app) handleP2PSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hint := a.p2p.BuildSyncHint(localHeight, localTip)
+	if !p2pDetailPrivy(r) {
+		// Public status keeps height and lag. It does not name peers or fetch from them.
+		writeJSON(w, map[string]any{
+			"enabled":         true,
+			"public_redacted": true,
+			"local_height":    hint.LocalHeight,
+			"local_tip":       localTip,
+			"max_peer_height": hint.MaxPeerHeight,
+			"lag_blocks":      hint.LagBlocks,
+			"sync_needed":     hint.SyncNeeded,
+		})
+		return
+	}
 	depthLimit := uint64(64)
 	if v := strings.TrimSpace(r.URL.Query().Get("depth_limit")); v != "" {
 		if n, err := strconv.ParseUint(v, 10, 64); err == nil && n > 0 {
@@ -5520,6 +5576,10 @@ func (a *app) handleP2PSyncStage(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !p2pDetailPrivy(r) {
+		http.Error(w, "p2p token required", http.StatusUnauthorized)
 		return
 	}
 	limit := 100

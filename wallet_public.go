@@ -28,3 +28,30 @@ func (a *app) writeWalletResponse(w http.ResponseWriter, r *http.Request, full m
 		"integrator_docs": "https://hackme.tech/developers.html",
 	})
 }
+
+// walletStatsPrivy is true for the local dashboard and admin callers that may see
+// the node operator wallet. Public internet callers stay redacted, matching /api/wallet.
+func walletStatsPrivy(r *http.Request) bool {
+	expected := adminTokenFromEnv()
+	if expected != "" && secretsEqualConstantTime(extractAdminSecret(r), expected) {
+		return true
+	}
+	return requestFromLoopback(r)
+}
+
+// rejectPublicNodeWalletStats hides the default node-wallet activity/earnings view.
+// An explicit ?address= stays public so explorers can still look up a known account.
+func rejectPublicNodeWalletStats(w http.ResponseWriter, r *http.Request) bool {
+	if walletStatsPrivy(r) {
+		return false
+	}
+	if parseOptionalHMCAddress(r.URL.Query().Get("address")) != "" {
+		return false
+	}
+	writeJSON(w, map[string]any{
+		"ok":              true,
+		"public_redacted": true,
+		"note":            "Node wallet activity is hidden on the public API. Pass ?address=HMC-… to query a specific account.",
+	})
+	return true
+}
