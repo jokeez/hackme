@@ -834,6 +834,19 @@ func (a *app) handleWorkerSettlement(w http.ResponseWriter, r *http.Request) {
 		out["last_signed_miner_address"] = strings.TrimSpace(asString(ws["last_signed_miner_address"]))
 	} else {
 		out["workers_breakdown_omitted"] = true
+		// Public callers already see the node address on /api/status. The hub
+		// wallet accrual on this route is the operator payout position.
+		for _, k := range []string{
+			"display_wallet_address",
+			"wallet_accrued_hmc", "wallet_settled_hmc", "wallet_unpaid_hmc",
+			"wallet_accrued_sup", "wallet_settled_sup", "wallet_unpaid_sup",
+			"desktop_worker_unpaid_hmc", "desktop_worker_accrued_hmc",
+			"payout_wallet_unpaid_hmc", "payout_wallet_accrued_hmc", "payout_wallet_unpaid_sup",
+			"coordinator_pending_hmc", "coordinator_raw_payout_hmc",
+		} {
+			delete(out, k)
+		}
+		out["public_redacted"] = true
 	}
 	// Public stats re-key every worker. None of those keys exist in the ledger,
 	// so the sum above is lifetime accrual reported as unpaid (thousands of HMC
@@ -889,13 +902,18 @@ func (a *app) handleSettlementCanonicalJSON(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	pubWorkers := make(map[string]any, len(state.Workers))
+	exposePay := workerSettlementExposeSensitive(r)
 	for wid, ent := range state.Workers {
 		row := map[string]any{
 			"settled_hmc":      ent.SettledHMC,
 			"settled_sup":      ent.SettledSUP,
 			"last_settle_unix": ent.LastSettleUnix,
-			"payout_address":   ent.PayoutAddress,
-			"last_tx_hash":     ent.LastTxHash,
+		}
+		// Desktop merge needs settled amounts. Payout address and tx hash stay
+		// on the operator view so a public poll cannot join workers to wallets.
+		if exposePay {
+			row["payout_address"] = ent.PayoutAddress
+			row["last_tx_hash"] = ent.LastTxHash
 		}
 		if ent.SessionAnchorHMC > 0 {
 			row["session_anchor_hmc"] = ent.SessionAnchorHMC

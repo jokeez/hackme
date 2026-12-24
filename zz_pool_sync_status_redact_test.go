@@ -99,8 +99,16 @@ func TestStatusCallerSeesInternalDetail(t *testing.T) {
 
 	loop := httptest.NewRequest(http.MethodGet, "/api/status", nil)
 	loop.RemoteAddr = "127.0.0.1:40002"
+	loop.Host = "127.0.0.1:8080"
 	if !statusCallerSeesInternalDetail(loop) {
 		t.Fatal("loopback caller must keep the detail")
+	}
+
+	rebind := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	rebind.RemoteAddr = "127.0.0.1:40003"
+	rebind.Host = "evil.example"
+	if statusCallerSeesInternalDetail(rebind) {
+		t.Fatal("loopback TCP with a foreign Host must not see operator detail")
 	}
 
 	if statusCallerSeesInternalDetail(nil) {
@@ -123,6 +131,38 @@ func TestPoolSyncFailureReasonCode(t *testing.T) {
 		if got := poolSyncFailureReasonCode(in); got != want {
 			t.Fatalf("poolSyncFailureReasonCode(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestRedactPublicStatusNetworkDetail(t *testing.T) {
+	body := map[string]any{
+		"network_sync": map[string]any{
+			"bind_addr": "10.0.0.8:18080",
+			"p2p_sync_hint": map[string]any{
+				"lag_blocks":     3,
+				"best_peer_url":  "http://10.0.0.9:18080",
+				"best_peer_node": "peer-a",
+			},
+		},
+		"miner_public_ux": map[string]any{
+			"hints_en": []string{"P2P: local height 1 lags healthy peer by 3 blocks (best peer http://10.0.0.9:18080)."},
+		},
+	}
+	redactPublicStatusNetworkDetail(body)
+	ns := body["network_sync"].(map[string]any)
+	if _, ok := ns["bind_addr"]; ok {
+		t.Fatal("bind_addr must be removed")
+	}
+	hint := ns["p2p_sync_hint"].(map[string]any)
+	if _, ok := hint["best_peer_url"]; ok {
+		t.Fatal("best_peer_url must be removed")
+	}
+	if hint["lag_blocks"] != 3 {
+		t.Fatalf("lag should stay, got %#v", hint["lag_blocks"])
+	}
+	hints := body["miner_public_ux"].(map[string]any)["hints_en"].([]string)
+	if len(hints) != 1 || strings.Contains(hints[0], "http://") {
+		t.Fatalf("hint leaked peer url: %#v", hints)
 	}
 }
 

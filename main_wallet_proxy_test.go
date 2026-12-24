@@ -185,6 +185,7 @@ func TestHandleWalletEarningsUsesLocalLedgerWhileMiningWhenNetworked(t *testing.
 
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/earnings?window_hours=24&bucket_sec=3600", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	a.handleWalletEarnings(rec, req)
 	if rec.Code != http.StatusOK {
@@ -235,6 +236,7 @@ func TestHandleWalletEarningsProxiesCommandLedgerPayload(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/earnings?window_hours=24&bucket_sec=3600", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	a.handleWalletEarnings(rec, req)
 	if rec.Code != http.StatusOK {
@@ -269,6 +271,7 @@ func TestHandleWalletEarningsCanonicalUnavailableSetsFlag(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/earnings?window_hours=24&bucket_sec=3600", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	a.handleWalletEarnings(rec, req)
 	if rec.Code != http.StatusOK {
@@ -313,6 +316,7 @@ func TestHandleWalletEarningsLocalLedgerWhenCanonicalFailsWithTxHistory(t *testi
 
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/earnings?window_hours=24&bucket_sec=3600", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	a.handleWalletEarnings(rec, req)
 	if rec.Code != http.StatusOK {
@@ -473,6 +477,7 @@ func TestHandleWalletActivityProxiesCanonicalPeer(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity?window_hours=24&limit=40", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	a.handleWalletActivity(rec, req)
 	if rec.Code != http.StatusOK {
@@ -504,6 +509,7 @@ func TestHandleWalletActivityCanonicalUnavailableSetsFlag(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity?window_hours=24&limit=40", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	a.handleWalletActivity(rec, req)
 	if rec.Code != http.StatusOK {

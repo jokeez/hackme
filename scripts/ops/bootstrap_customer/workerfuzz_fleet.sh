@@ -123,8 +123,9 @@ ExecStart=/bin/bash ${INSTALL}/scripts/bootstrap_customer/workerfuzz_instance.sh
 Restart=always
 RestartSec=8
 Nice=10
-CPUQuota=40%
-MemoryMax=512M
+CPUQuota=15%
+MemoryMax=160M
+MemoryHigh=128M
 
 [Install]
 WantedBy=multi-user.target

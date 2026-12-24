@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/p2p"
 	"hackme/internal/poolauth"
 	"hackme/internal/sandbox"
 	"hackme/internal/store"
@@ -190,6 +191,7 @@ func (a *app) handleStatus(w http.ResponseWriter, r *http.Request) {
 		lite := a.buildStatusLite(r.Context())
 		if !statusCallerSeesInternalDetail(r) {
 			redactPoolSyncFailureDetail(lite)
+			redactPublicStatusNetworkDetail(lite)
 		}
 		writeJSON(w, lite)
 		return
@@ -402,6 +404,7 @@ func (a *app) handleStatus(w http.ResponseWriter, r *http.Request) {
 	// public /api/status. Operators keep the detail; the public sees counts.
 	if !statusCallerSeesInternalDetail(r) {
 		redactPoolSyncFailureDetail(statusBody)
+		redactPublicStatusNetworkDetail(statusBody)
 	}
 
 	writeJSON(w, statusBody)
@@ -411,6 +414,38 @@ func (a *app) handleStatus(w http.ResponseWriter, r *http.Request) {
 // tell an Orders node — which never mines by design — to "Start pool worker".
 func desktopProfile() string {
 	return strings.ToLower(strings.TrimSpace(os.Getenv("DESKTOP_PROFILE")))
+}
+
+// redactPublicStatusNetworkDetail strips bind addresses and peer URLs from the
+// public /api/status view. Lag counts stay so explorers can still see sync state.
+func redactPublicStatusNetworkDetail(statusBody map[string]any) {
+	if statusBody == nil {
+		return
+	}
+	if ns, ok := statusBody["network_sync"].(map[string]any); ok {
+		delete(ns, "bind_addr")
+		if hint, ok := ns["p2p_sync_hint"].(map[string]any); ok {
+			delete(hint, "best_peer_url")
+			delete(hint, "best_peer_node")
+		} else if hint, ok := ns["p2p_sync_hint"].(p2p.SyncHint); ok {
+			hint.BestPeerURL = ""
+			hint.BestPeerNode = ""
+			ns["p2p_sync_hint"] = hint
+		}
+	}
+	if ux, ok := statusBody["miner_public_ux"].(map[string]any); ok {
+		if hints, ok := ux["hints_en"].([]string); ok {
+			clean := make([]string, 0, len(hints))
+			for _, h := range hints {
+				if strings.Contains(h, "http://") || strings.Contains(h, "https://") || strings.Contains(h, "best peer") {
+					clean = append(clean, "P2P sync is behind a healthy peer.")
+					continue
+				}
+				clean = append(clean, h)
+			}
+			ux["hints_en"] = clean
+		}
+	}
 }
 
 // statusCallerSeesInternalDetail reports whether this /api/status caller may read
@@ -425,5 +460,5 @@ func statusCallerSeesInternalDetail(r *http.Request) bool {
 	if adminAuthEnabled() && adminRequestAuthed(r) {
 		return true
 	}
-	return requestFromLoopback(r)
+	return requestFromLoopback(r) && requestHostIsLoopbackLiteral(r)
 }

@@ -2261,6 +2261,11 @@ func (a *app) handleWalletEarnings(w http.ResponseWriter, r *http.Request) {
 		"data":   earnings,
 	}
 	a.attachWalletEarningsSyncMeta(ctx, out, canonAttempted, canonOK)
+	if !walletStatsPrivy(r) {
+		if hint, ok := out["fork_hint"].(map[string]any); ok {
+			delete(hint, "best_peer_url")
+		}
+	}
 	writeJSON(w, out)
 }
 
@@ -3432,7 +3437,7 @@ func (a *app) handleWorkerStatus(w http.ResponseWriter, r *http.Request) {
 	if running {
 		hbFrozen, _ = workerHeartbeatNeedsRestart(logRoot, workerID, startedAt, nowUnix, hbStaleSec, poolWorkerHeartbeatGraceSec())
 	}
-	writeJSON(w, map[string]any{
+	out := map[string]any{
 		"ok":                         true,
 		"running":                    running,
 		"pid":                        pid,
@@ -3453,7 +3458,15 @@ func (a *app) handleWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		"submit_heartbeat_age_sec":   hbAge,
 		"submit_heartbeat_stale_sec": hbStaleSec,
 		"submit_heartbeat_frozen":    hbFrozen,
-	})
+	}
+	if !walletStatsPrivy(r) {
+		delete(out, "pid")
+		delete(out, "coord_url")
+		delete(out, "worker_id")
+		delete(out, "log_path")
+		out["public_redacted"] = true
+	}
+	writeJSON(w, out)
 }
 
 // tailFileLastLines returns up to maxLines complete lines from the end of a text file,

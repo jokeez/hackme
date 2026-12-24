@@ -36,7 +36,9 @@ func walletStatsPrivy(r *http.Request) bool {
 	if expected != "" && secretsEqualConstantTime(extractAdminSecret(r), expected) {
 		return true
 	}
-	return requestFromLoopback(r)
+	// Require a literal loopback Host so a browser DNS-rebinding page cannot
+	// read the node wallet through a TCP connection to 127.0.0.1.
+	return requestFromLoopback(r) && requestHostIsLoopbackLiteral(r)
 }
 
 // rejectPublicNodeWalletStats hides the default node-wallet activity/earnings view.

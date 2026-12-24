@@ -31,6 +31,26 @@ func TestHandleWalletPublicRedacted(t *testing.T) {
 	}
 }
 
+func TestHandleSUPEarningsPublicRedactsNodeWallet(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/sup/earnings", nil)
+	rec := httptest.NewRecorder()
+	a.handleSUPEarnings(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["public_redacted"] != true {
+		t.Fatalf("expected public redaction, body=%s", rec.Body.String())
+	}
+	if _, ok := out["data"]; ok {
+		t.Fatalf("sup earnings data leaked: %s", rec.Body.String())
+	}
+}
+
 func TestHandleWalletActivityPublicRedactsNodeWallet(t *testing.T) {
 	a, _ := newWalletTestApp(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity", nil)
@@ -76,6 +96,7 @@ func TestHandleWalletActivityLoopbackShowsNodeWallet(t *testing.T) {
 	a, _ := newWalletTestApp(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()
 	a.handleWalletActivity(rec, req)
 	if rec.Code != http.StatusOK {
@@ -90,6 +111,25 @@ func TestHandleWalletActivityLoopbackShowsNodeWallet(t *testing.T) {
 	}
 	if out["data"] == nil {
 		t.Fatalf("missing activity data: %s", rec.Body.String())
+	}
+}
+
+func TestHandleWalletActivityRebindHostRedacted(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/wallet/activity", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "evil.example"
+	rec := httptest.NewRecorder()
+	a.handleWalletActivity(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["public_redacted"] != true {
+		t.Fatalf("rebinding host must stay redacted, body=%s", rec.Body.String())
 	}
 }
 

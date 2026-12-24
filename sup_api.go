@@ -519,6 +519,9 @@ func (a *app) handleSUPEarnings(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
 		return
 	}
+	if rejectPublicNodeWalletStats(w, r) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 32*time.Second)
 	defer cancel()
 	windowHours := 24
