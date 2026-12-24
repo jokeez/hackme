@@ -106,11 +106,14 @@ run_sql_changes "reclaimed expired leases" \
 run_sql_changes "cancelled stuck expired-lease campaigns" \
   "UPDATE fuzz_campaigns SET status='cancelled', completed_at=strftime('%s','now') WHERE status='running' AND json_extract(config_json, '\$.pool_distributed') IN (1,'true','1') AND (strftime('%s','now') - created_at) >= 3600 AND id IN (SELECT c.id FROM fuzz_campaigns c WHERE c.status='running' AND COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status='done'),0)=0 AND COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status='pending'),0)=0 AND COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status='leased'),0)>0 AND COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status='leased' AND w.lease_until>=strftime('%s','now')),0)=0); SELECT changes();"
 
-run_sql_changes "cancelled open items on closed campaigns" \
-  "UPDATE fuzz_work_items SET status='cancelled', updated_at=strftime('%s','now') WHERE status IN ('pending','leased','replay_pending') AND campaign_id IN (SELECT id FROM fuzz_campaigns WHERE status IN ('cancelled','completed','paused')); SELECT changes();"
+run_sql_changes "cancelled open items on cancelled campaigns" \
+  "UPDATE fuzz_work_items SET status='cancelled', updated_at=strftime('%s','now') WHERE status IN ('pending','leased','replay_pending') AND campaign_id IN (SELECT id FROM fuzz_campaigns WHERE status='cancelled'); SELECT changes();"
 
-run_sql_changes "failed replay jobs on closed campaigns" \
-  "UPDATE fuzz_hunt_replay_queue SET status='failed', last_error='campaign closed', verifier_id='', updated_at=strftime('%s','now') WHERE status IN ('pending','processing') AND campaign_id IN (SELECT id FROM fuzz_campaigns WHERE status IN ('cancelled','completed','paused')); SELECT changes();"
+run_sql_changes "cancelled unclaimed items on completed or paused campaigns" \
+  "UPDATE fuzz_work_items SET status='cancelled', updated_at=strftime('%s','now') WHERE status='pending' AND campaign_id IN (SELECT id FROM fuzz_campaigns WHERE status IN ('completed','paused')); SELECT changes();"
+
+run_sql_changes "failed routine replay jobs on closed campaigns" \
+  "UPDATE fuzz_hunt_replay_queue SET status='failed', last_error='campaign closed', verifier_id='', updated_at=strftime('%s','now') WHERE status IN ('pending','processing') AND TRIM(COALESCE(worker_trap,''))='' AND campaign_id IN (SELECT id FROM fuzz_campaigns WHERE status IN ('cancelled','completed','paused')); SELECT changes();"
 
 # Optional post-cleanup snapshot (COORD_URL may be unset on oneshot units — default loopback).
 COORD_URL="${COORD_URL:-http://127.0.0.1:18081}"

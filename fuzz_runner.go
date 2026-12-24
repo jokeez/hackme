@@ -750,11 +750,15 @@ func (a *app) recomputeCampaignProgress(ctx context.Context, campaignID string, 
 	// Mirror poolfuzz.Service.recomputeProgress: never resurrect cancelled→completed
 	// (that re-opens deferred bounty flush — valax / Dicky incomplete sibling).
 	if prevStatus != "cancelled" {
-		if budgetRuns > 0 && done >= budgetRuns {
+		var live int
+		_ = a.db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status IN ('leased','replay_pending')`,
+			campaignID).Scan(&live)
+		if budgetRuns > 0 && done >= budgetRuns && live == 0 {
 			nextStatus = "completed"
 			completedAt = now
 		}
-		if budgetSeconds > 0 && startedAt > 0 && now-startedAt >= int64(budgetSeconds) {
+		if budgetSeconds > 0 && startedAt > 0 && now-startedAt >= int64(budgetSeconds) && live == 0 {
 			nextStatus = "completed"
 			completedAt = now
 		}

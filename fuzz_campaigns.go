@@ -1505,6 +1505,17 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 					if emptyStreak < 2 {
 						continue
 					}
+					leased, lerr := a.fuzzPoolWorkLeasedForCampaign(ctx, campaignID)
+					if lerr != nil {
+						log.Printf("fuzz escrow: refuse %s %s: leased work check on auth-empty settle pull: %s",
+							logsafe.ID(closeKind), logsafe.ID(campaignID), logsafe.Err(lerr))
+						return false
+					}
+					if leased {
+						log.Printf("fuzz escrow: refuse %s %s: leased work on auth-empty settle pull",
+							logsafe.ID(closeKind), logsafe.ID(campaignID))
+						return false
+					}
 					return true
 				}
 				log.Printf("fuzz escrow: refuse %s %s: settle pull unauthorized and outbox not proven empty: %s",

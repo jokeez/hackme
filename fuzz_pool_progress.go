@@ -26,7 +26,7 @@ type coordinatorPoolCampaign struct {
 	FindingsTotal   int    `json:"findings_total"` // all rows incl. Dig detector noise
 	FailedChecks    int    `json:"failed_checks"`
 	WorkPending     int    `json:"work_pending"` // shards/items waiting on pool
-	WorkLeased      int    `json:"work_leased"`  // shards/items currently with fleet
+	WorkLeased      int    `json:"work_leased"`  // leased shards plus accepted replay_pending submissions
 	NewEdges        int    `json:"new_edges"`
 	NewPaths        int    `json:"new_paths"`
 	CoverageStalled bool   `json:"coverage_stalled"`
@@ -479,10 +479,18 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 		changed = true
 	}
 	nextStatus := strings.TrimSpace(strings.ToLower(status))
-	if budgetRuns > 0 && rc.RunsDone >= budgetRuns {
+	if budgetRuns > 0 && rc.RunsDone >= budgetRuns && rc.WorkLeased == 0 {
 		nextStatus = "completed"
 	} else if remoteStatus == "completed" || remoteStatus == "cancelled" {
 		nextStatus = remoteStatus
+	}
+	if nextStatus == "completed" && rc.WorkLeased > 0 && remoteStatus != "cancelled" {
+		// Coordinator still has a leased shard or an accepted replay. Do not
+		// complete the hub row, or close will race the submission.
+		nextStatus = strings.TrimSpace(strings.ToLower(status))
+		if nextStatus == "" {
+			nextStatus = "running"
+		}
 	}
 	if nextStatus != strings.TrimSpace(strings.ToLower(status)) {
 		changed = true

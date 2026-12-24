@@ -537,11 +537,14 @@ func (s *Service) runHuntReplayJob(ctx context.Context, job huntReplayJob, now i
 		return err
 	}
 	switch strings.ToLower(strings.TrimSpace(campStatus)) {
-	case "cancelled", "paused", "completed":
+	case "cancelled":
 		_, _ = s.DB.ExecContext(ctx,
 			`UPDATE fuzz_work_items SET status='cancelled', updated_at=? WHERE campaign_id=? AND id=? AND status=?`,
 			now, job.CampaignID, job.ItemID, workStatusReplayPending)
 		return fmt.Errorf("poolfuzz: campaign %s", campStatus)
+	case "paused", "completed":
+		// An accepted submission stays replay_pending until this job finishes.
+		// Completing or pausing the campaign must not discard that crash.
 	}
 	cfg := parseConfigJSON(cfgJSON)
 	if !IsHuntCampaign(cfg) {
@@ -719,6 +722,62 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 				novelFinding = false
 			}
 		}
+		res, err := s.DB.ExecContext(ctx,
+			`UPDATE fuzz_work_items
+		 SET status='done', attempts=attempts+1, result_ok=?, duration_ms=?, last_error=?, lease_owner='', lease_until=0, updated_at=?,
+		     miner_address=?,
+		     settle_run_status=CASE WHEN ?!='' THEN ? ELSE settle_run_status END
+		 WHERE id=? AND campaign_id=?
+		   AND status=?
+		   AND lease_owner=CASE WHEN ?='leased' THEN ? ELSE lease_owner END`,
+			boolToInt(p.pass), p.req.DurationMS, sealedWorkNote(p.cfg, p.req.Trap), p.now,
+			minerBind, runSettleStatus, runSettleStatus,
+			p.req.ItemID, p.req.CampaignID, statusWhere, statusWhere, p.req.WorkerID)
+		if err != nil {
+			return err
+		}
+		aff, _ := res.RowsAffected()
+		if aff == 0 {
+			// Work already marked done (prior attempt crashed mid-settle). Drain settles only —
+			// never leave pending payouts stranded behind a non-retryable "state changed".
+			// A cancelled shard must not gain a finding: this finalize does not own it.
+			var st string
+			_ = s.DB.QueryRowContext(ctx,
+				`SELECT status FROM fuzz_work_items WHERE campaign_id=? AND id=?`,
+				p.req.CampaignID, p.req.ItemID).Scan(&st)
+			if strings.TrimSpace(st) == "done" {
+				// A previous attempt may have marked the shard done and then failed
+				// to insert the finding. Retry the finding before settling.
+				if novelFinding {
+					var ierr error
+					findingID, findingSeverity, findingType, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
+					if ierr != nil {
+						return ierr
+					}
+				}
+			}
+			if strings.TrimSpace(st) == "done" && s.Settler != nil && escrowEnabled(p.cfg) {
+				if novelFinding && huntBountyEligible(p.cfg, findingSeverity) && s.bountyAllowed(ctx, p.cfg, findingID) {
+					_, _ = s.DB.ExecContext(ctx,
+						`UPDATE fuzz_work_items SET settle_finding_status='pending', settle_finding_severity=? WHERE id=? AND campaign_id=?`,
+						findingSeverity, p.req.ItemID, p.req.CampaignID)
+				}
+				if err := s.flushPendingSettles(ctx, p.req.CampaignID, p.req.ItemID, p.cfg); err != nil {
+					return fmt.Errorf("poolfuzz: settle flush: %w", err)
+				}
+				completed, err := s.recomputeProgress(ctx, p.req.CampaignID, p.now)
+				if err != nil {
+					return err
+				}
+				if completed {
+					if err := s.tryFinalizeEscrowLocked(ctx, p.req.CampaignID); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+			return fmt.Errorf("poolfuzz: hunt finalize: work item state changed")
+		}
 		if novelFinding {
 			var ierr error
 			findingID, findingSeverity, findingType, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
@@ -747,45 +806,6 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 			if err := s.observePoolCorpusNovelty(ctx, p.req.CampaignID, obsU, obsB, p.recordFinding, p.now, true, newEdge, newPath, ftHint); err != nil {
 				return err
 			}
-		}
-		res, err := s.DB.ExecContext(ctx,
-			`UPDATE fuzz_work_items
-		 SET status='done', attempts=attempts+1, result_ok=?, duration_ms=?, last_error=?, lease_owner='', lease_until=0, updated_at=?,
-		     miner_address=?,
-		     settle_run_status=CASE WHEN ?!='' THEN ? ELSE settle_run_status END
-		 WHERE id=? AND campaign_id=?
-		   AND status=?
-		   AND lease_owner=CASE WHEN ?='leased' THEN ? ELSE lease_owner END`,
-			boolToInt(p.pass), p.req.DurationMS, sealedWorkNote(p.cfg, p.req.Trap), p.now,
-			minerBind, runSettleStatus, runSettleStatus,
-			p.req.ItemID, p.req.CampaignID, statusWhere, statusWhere, p.req.WorkerID)
-		if err != nil {
-			return err
-		}
-		aff, _ := res.RowsAffected()
-		if aff == 0 {
-			// Work already marked done (prior attempt crashed mid-settle). Drain settles only —
-			// never leave pending payouts stranded behind a non-retryable "state changed".
-			var st string
-			_ = s.DB.QueryRowContext(ctx,
-				`SELECT status FROM fuzz_work_items WHERE campaign_id=? AND id=?`,
-				p.req.CampaignID, p.req.ItemID).Scan(&st)
-			if strings.TrimSpace(st) == "done" && s.Settler != nil && escrowEnabled(p.cfg) {
-				if err := s.flushPendingSettles(ctx, p.req.CampaignID, p.req.ItemID, p.cfg); err != nil {
-					return fmt.Errorf("poolfuzz: settle flush: %w", err)
-				}
-				completed, err := s.recomputeProgress(ctx, p.req.CampaignID, p.now)
-				if err != nil {
-					return err
-				}
-				if completed {
-					if err := s.tryFinalizeEscrowLocked(ctx, p.req.CampaignID); err != nil {
-						return err
-					}
-				}
-				return nil
-			}
-			return fmt.Errorf("poolfuzz: hunt finalize: work item state changed")
 		}
 		if wantAnySettle {
 			if novelFinding && huntBountyEligible(p.cfg, findingSeverity) && s.bountyAllowed(ctx, p.cfg, findingID) {

@@ -451,7 +451,7 @@ func (s *Service) reconcileActiveCampaignWork(ctx context.Context, campaignID st
 		_ = s.DB.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM fuzz_work_items
 			 WHERE campaign_id=?
-			   AND (status='pending' OR (status='leased' AND lease_until>=?))`,
+			   AND (status='pending' OR status='replay_pending' OR (status='leased' AND lease_until>=?))`,
 			campaignID, now).Scan(&claimable)
 		if claimable == 0 {
 			return s.SetCampaignStatus(ctx, campaignID, "completed")
@@ -468,7 +468,7 @@ func (s *Service) reconcileActiveCampaignWork(ctx context.Context, campaignID st
 	_ = s.DB.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM fuzz_work_items
 		 WHERE campaign_id=?
-		   AND (status='pending' OR (status='leased' AND lease_until < ?))`,
+		   AND (status IN ('pending','replay_pending') OR (status='leased' AND lease_until < ?))`,
 		campaignID, now).Scan(&claimable)
 	if claimable > 0 {
 		return nil
@@ -502,12 +502,12 @@ func (s *Service) RepairZombiePoolCampaigns(ctx context.Context, limit int) (int
 		   AND (
 		     c.completed_at != 0
 		     OR (
-		       COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status IN ('pending','leased')),0) = 0
+		       COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status IN ('pending','leased','replay_pending')),0) = 0
 		       AND COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status='done'),0) >= c.budget_runs
 		       AND c.budget_runs > 0
 		     )
 		     OR (
-		       COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status IN ('pending','leased')),0) = 0
+		       COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status IN ('pending','leased','replay_pending')),0) = 0
 		       AND COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status='cancelled'),0) > 0
 		       AND COALESCE((SELECT COUNT(*) FROM fuzz_work_items w WHERE w.campaign_id=c.id AND w.status='done'),0) < c.budget_runs
 		     )
@@ -687,12 +687,23 @@ func (s *Service) SetCampaignStatus(ctx context.Context, id, status string) erro
 	if aff == 0 {
 		return fmt.Errorf("poolfuzz: campaign not found")
 	}
-	if status == "completed" || status == "cancelled" || status == "paused" {
+	if status == "cancelled" {
 		_, _ = s.DB.ExecContext(ctx,
 			`UPDATE fuzz_work_items
 			 SET status='cancelled', updated_at=?
 			 WHERE campaign_id=? AND status IN ('pending','leased','replay_pending')`,
 			now, id)
+	} else if status == "completed" || status == "paused" {
+		// Completed and paused stop new claims. A leased shard or an accepted
+		// replay is already submitted work and must still finish, or the finding
+		// is dropped.
+		_, _ = s.DB.ExecContext(ctx,
+			`UPDATE fuzz_work_items
+			 SET status='cancelled', updated_at=?
+			 WHERE campaign_id=? AND status='pending'`,
+			now, id)
+	}
+	if status == "completed" || status == "cancelled" || status == "paused" {
 		// Keep the rows that carry a crash signature. Everything else in this
 		// queue is routine verification of a shard that did not trap, and
 		// finishing it after the campaign ends buys nothing.
@@ -1994,7 +2005,29 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 					return fmt.Errorf("poolfuzz: work item leased by another worker")
 				}
 				return fmt.Errorf("poolfuzz: work item not leased by worker")
-			case "done", "cancelled":
+			case "done":
+				// A previous attempt may have marked the shard done and then failed
+				// to insert the finding. Retry that insert. A cancelled shard must not
+				// gain a finding: this submit does not own it.
+				if recordFinding {
+					submitReq := req
+					submitReq.ActualInput = findingU
+					if len(findingB) > 0 {
+						submitReq.InputBytes = findingB
+					} else {
+						submitReq.InputBytes = expectedB
+					}
+					skip, serr := s.crashFindingAlreadyKnown(ctx, req.CampaignID, submitReq, cfg)
+					if serr != nil {
+						return serr
+					}
+					if !skip {
+						if _, _, _, ierr := s.insertFinding(ctx, submitReq, cfg, sem, hasWasm, now); ierr != nil {
+							return ierr
+						}
+					}
+				}
+			case "cancelled":
 				// Already finished — still flush unsettled payment intents (PayRun may have failed earlier).
 			default:
 				if st == "" {
@@ -2646,6 +2679,16 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 	return findingID, severity, findingType, nil
 }
 
+// countLivePoolWork is leased shards plus accepted Hunt submissions waiting on replay.
+// Close and complete must treat both as live: replay_pending is already submitted.
+func (s *Service) countLivePoolWork(ctx context.Context, campaignID string) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status IN ('leased','replay_pending')`,
+		campaignID).Scan(&n)
+	return n, err
+}
+
 func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now int64) (completed bool, err error) {
 	var done, crashed, sumDuration int
 	if err := s.DB.QueryRowContext(ctx,
@@ -2704,38 +2747,40 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 	// (that re-opens campaignAcceptsSettle and pays deferred bounties).
 	if prevStatus != "cancelled" {
 		if budgetRuns > 0 && done >= budgetRuns {
-			nextStatus = "completed"
-			completedAt = now
+			live, lerr := s.countLivePoolWork(ctx, campaignID)
+			if lerr != nil {
+				return false, lerr
+			}
+			if live == 0 {
+				nextStatus = "completed"
+				completedAt = now
+			}
 		}
 		if budgetSeconds > 0 && startedAt > 0 && now-startedAt >= int64(budgetSeconds) {
-			// Wall clock ends new claims. A shard already leased can still submit
-			// and enqueue its settle. Completing here used to let the hub close
-			// escrow before that settle existed, and the late floor stayed unpaid.
+			// Wall clock ends new claims. A leased shard or an accepted
+			// replay_pending submission is already live work. Cancelling
+			// replay_pending dropped a crash accepted before the deadline.
 			if _, err := s.DB.ExecContext(ctx,
 				`UPDATE fuzz_work_items SET status='cancelled', updated_at=?
-				 WHERE campaign_id=? AND status IN ('pending','replay_pending')`,
+				 WHERE campaign_id=? AND status='pending'`,
 				now, campaignID); err != nil {
 				return false, err
 			}
-			var leased int
-			if err := s.DB.QueryRowContext(ctx,
-				`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status='leased'`,
-				campaignID).Scan(&leased); err != nil {
-				return false, err
+			live, lerr := s.countLivePoolWork(ctx, campaignID)
+			if lerr != nil {
+				return false, lerr
 			}
-			if leased == 0 {
+			if live == 0 {
 				nextStatus = "completed"
 				completedAt = now
 			}
 		}
 		if nextStatus != "completed" && noteHuntCoverageProgress(cfg, summary, budgetRuns, done, stallEdges, crashClass) {
-			var leased int
-			if err := s.DB.QueryRowContext(ctx,
-				`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND status='leased'`,
-				campaignID).Scan(&leased); err != nil {
-				return false, err
+			live, lerr := s.countLivePoolWork(ctx, campaignID)
+			if lerr != nil {
+				return false, lerr
 			}
-			if leased == 0 {
+			if live == 0 {
 				nextStatus = "completed"
 				completedAt = now
 			}
@@ -2857,14 +2902,16 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 	_ = s.DB.QueryRowContext(ctx,
 		`SELECT
 		   COALESCE(SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END),0),
-		   COALESCE(SUM(CASE WHEN status='leased' THEN 1 ELSE 0 END),0)
+		   COALESCE(SUM(CASE WHEN status IN ('leased','replay_pending') THEN 1 ELSE 0 END),0)
 		 FROM fuzz_work_items WHERE campaign_id=?`, campaignID).Scan(&workPending, &workLeased)
 	displayStatus := status
-	if budgetRuns > 0 && runsDone >= budgetRuns && displayStatus == "running" {
+	if budgetRuns > 0 && runsDone >= budgetRuns && displayStatus == "running" && workLeased == 0 {
 		displayStatus = "completed"
 		// Persist so list/marketplace stop treating budget-done campaigns as diggable.
 		// Display-only completed left coordinator status=running with stale summary
 		// runs_done=0 and resurrected "ETA warming up" zombies after node close.
+		// A leased shard or replay_pending submit is still live, so this read must
+		// not complete the campaign out from under that submission.
 		now := time.Now().Unix()
 		summary["runs_done"] = runsDone
 		summary["failed_checks"] = failedChecks

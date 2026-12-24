@@ -285,3 +285,77 @@ func TestDrainRefusesCloseWhilePoolShardLeased(t *testing.T) {
 		t.Fatal("close must wait while the coordinator still has a leased shard")
 	}
 }
+
+func TestDrainAuthEmptyRefusesCloseWhilePoolWorkLive(t *testing.T) {
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/fuzz/pool/campaigns/progress":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "id": "pool-auth-empty-camp", "status": "completed",
+				"runs_done": 8, "budget_runs": 8, "work_leased": 1,
+			})
+		case "/api/fuzz/pool/settle/outbox":
+			if r.Header.Get("X-Hackme-Admin-Token") == "coord-admin" && r.URL.Query().Get("count") == "1" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "pending": 0})
+				return
+			}
+			http.Error(w, "forbidden", http.StatusForbidden)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer coord.Close()
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin")
+	t.Setenv("HACKME_POOL_ORDERS_PUBLISH_TOKEN", "publish-token")
+	t.Setenv("HACKME_ORDERS_HUB_URL", "")
+	t.Setenv("HACKME_POOL_HUB_URL", "")
+	a := &app{}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	if a.drainFuzzSettleBeforeClose(ctx, "pool-auth-empty-camp", "completed") {
+		t.Fatal("auth-empty close must wait while the coordinator still has live pool work")
+	}
+}
+
+func TestPoolProgressMirrorWaitsWhileWorkLeased(t *testing.T) {
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/fuzz/pool/campaigns/progress" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "id": "pool-live-camp", "status": "completed",
+			"runs_done": 8, "budget_runs": 8, "work_leased": 1,
+		})
+	}))
+	defer coord.Close()
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin")
+
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	const camp = "pool-live-camp"
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO fuzz_campaigns
+		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		 VALUES (?, 'hunt', 'running', 'hunt live', '', '', '', '', 8, 3600, '{"pool_distributed":true,"campaign_type":"hunt"}', '{"runs_done":7}', '', 0, 1, 1, 0)`,
+		camp); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{db: db}
+	if err := a.syncPoolCampaignProgressFromCoordinator(ctx, camp); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM fuzz_campaigns WHERE id=?`, camp).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("status=%s want running while coordinator still has live work", status)
+	}
+}

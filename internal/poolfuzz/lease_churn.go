@@ -69,10 +69,6 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 	if err != nil {
 		return 0, err
 	}
-	replayHits, err := s.listLeaseChurnHits(ctx, maxAtt, limit, true)
-	if err != nil {
-		return 0, err
-	}
 	n := 0
 	finalize := map[string]bool{}
 	mayFinishOf := func(campID string) (bool, error) {
@@ -99,25 +95,6 @@ func (s *Service) ForceCompleteLeaseChurnItems(ctx context.Context, now int64, l
 			if changed {
 				n++
 			}
-			continue
-		}
-		crashes := h.crashes
-		if crashes <= 0 && peekLeaseProven(h.campID, h.itemID).CrashesOK > 0 {
-			crashes = peekLeaseProven(h.campID, h.itemID).CrashesOK
-		}
-		pass := crashes > 0 || h.edges > 0
-		if err := s.forceCompleteWorkItem(ctx, h.campID, h.itemID, pass, "lease_churn_exhausted", now); err != nil {
-			return n, err
-		}
-		n++
-	}
-	for _, h := range replayHits {
-		mayFinish, err := mayFinishOf(h.campID)
-		if err != nil {
-			return n, err
-		}
-		if !mayFinish {
-			// A replay still owns crash evidence. Leave it for the prover.
 			continue
 		}
 		crashes := h.crashes
@@ -308,7 +285,7 @@ func (s *Service) ForceCompleteStalledNearDoneCampaigns(ctx context.Context, now
 	for _, c := range camps {
 		itemRows, err := s.DB.QueryContext(ctx,
 			`SELECT id, COALESCE(hunt_proven_crashes,0), COALESCE(hunt_proven_edges,0) FROM fuzz_work_items
-			 WHERE campaign_id=? AND status IN ('pending','leased','replay_pending')`, c.id)
+			 WHERE campaign_id=? AND status IN ('pending','leased')`, c.id)
 		if err != nil {
 			return n, err
 		}
