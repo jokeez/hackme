@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -16,8 +16,8 @@
   },
   "stats": {
     "total_paid_hmc": 2955,
-    "researchers": 13,
-    "reports_accepted": 99
+    "researchers": 14,
+    "reports_accepted": 136
   },
   "researchers": [
     {
@@ -1177,6 +1177,23 @@
           "txid": "1e5abfec09893ffecd3b108918e75fedce13d09fe47e4b7e69a932decb19db34",
           "payout_address": "HMC-e2de742cba95b080c4721e75a1dfe62945de52293a5743bda01a18f318206c77",
           "note": "Low UI/UX. Listing said Live evidence (2026-11-03) and tip ≥#523k while describing the 17 Nov rc20 release; the roadmap footer said 6 Nov while the page is the 18 Nov revision. Labels updated. Paid 2 HMC → tx 1e5abfec… @592644."
+        }
+      ]
+    },
+    {
+      "id": "hishashi",
+      "name": "Hishashi",
+      "handle": "Hishashi",
+      "total_paid_hmc": 0,
+      "findings": [
+        {
+          "title": "Private reports on the mining pool, coordinator, and settlement paths",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "3c32417a",
+          "note": "37 accepted private reports. The pool, claim, corpus, and settlement fixes are in the public tree. Payout is 0 HMC for now."
         }
       ]
     }
