@@ -6,7 +6,7 @@
   "per_person_cap_hmc": 600,
   "per_person_credit_hmc": 50,
   "state": "announced",
-  "updated": "2026-12-22",
+  "updated": "2026-12-25",
   "note": "Edited by the operator as the season runs. Pages fall back to their built-in copy if this file is missing, so a bad edit cannot blank a section. Target prices come from our own nightly hunt reports, not from a guess at difficulty.",
   "envelopes": [
     {
@@ -62,7 +62,7 @@
       "id": "storage",
       "name": "The storage lane",
       "budget_hmc": 400,
-      "paid_hmc": 0,
+      "paid_hmc": 100,
       "rate": "100 HMC x 4",
       "copy": "HMS proof-of-storage is prelaunch and nobody outside this project has ever run it. Bring up hmscoordinator and workerstorage on your own machine and file what breaks, with the steps to reproduce it."
     }
@@ -203,6 +203,14 @@
       "ref": "50 HMC season credit after a verified result",
       "hmc": 50,
       "tx": "c6dfb73bf599f05125981239487e1ea115ac46cabeb4679263f1e662a86ec063"
+    },
+    {
+      "at": "2026-12-25",
+      "to": "Forex",
+      "envelope": "The storage lane",
+      "ref": "HMS hmscoordinator and workerstorage bring-up: unsealed epoch stuck, challenge insert, worker key lost on restart",
+      "hmc": 100,
+      "tx": "c4613c19802b224412a4eab563a0852afab14b28cf9ab5b6d6637374c3e43e88"
     }
   ]
 }
