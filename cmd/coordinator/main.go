@@ -204,6 +204,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	wm := newWorkManagerFromEnv()
+	wm.peerReg = reg
 	wm.attachDedupDB(db)
 	wm.initPersistentPermaban()
 	mux.HandleFunc("/api/network/stats", func(w http.ResponseWriter, r *http.Request) {

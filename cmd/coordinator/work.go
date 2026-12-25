@@ -213,6 +213,10 @@ type workManager struct {
 	hybridSignerStrict    bool
 	hybridRequireFoundSig bool
 	claimRequirePubKey    bool
+	claimNonceSeen        map[string]uint64
+	// peerReg restores a worker's last peer IP after restart so an unsigned
+	// claim or corpus write cannot skip the recorded-IP check while memory is empty.
+	peerReg *lanpool.Registry
 
 	// Short TTL for /api/work/stats|/api/pool/stats — public pollers were rebuilding the full worker map every hit.
 	statsCacheMu      sync.Mutex
@@ -298,6 +302,9 @@ type claimWorkRequest struct {
 	BatchSize    uint64 `json:"batch_size,omitempty"`
 	MinerPubKey  string `json:"miner_pubkey_ed25519,omitempty"`
 	MinerAddress string `json:"miner_address,omitempty"`
+	MinerSig     string `json:"miner_sig_ed25519,omitempty"`
+	MinerSigAlg  string `json:"miner_sig_alg,omitempty"`
+	ClaimNonce   uint64 `json:"claim_nonce,omitempty"`
 }
 
 type submitWorkRequest struct {
@@ -583,6 +590,7 @@ func newWorkManagerFromEnv() *workManager {
 		hybridSignerStrict:       hybridSignerStrict,
 		hybridRequireFoundSig:    hybridRequireFoundSig,
 		claimRequirePubKey:       claimRequirePubKey,
+		claimNonceSeen:           map[string]uint64{},
 		poolRetarget:             poolRetarget,
 		targetModMin:             minM,
 		targetModMax:             maxM,
@@ -1512,6 +1520,22 @@ func keyFromRemoteAddr(remoteAddr string) string {
 	return strings.TrimSpace(host)
 }
 
+func (m *workManager) seedWorkerClientIPIfEmpty(workerID, ip string) {
+	workerID = strings.TrimSpace(workerID)
+	ip = strings.TrimSpace(ip)
+	if m == nil || workerID == "" || ip == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st, ok := m.worker[workerID]
+	if !ok || strings.TrimSpace(st.LastClientIP) != "" {
+		return
+	}
+	st.LastClientIP = ip
+	m.worker[workerID] = st
+}
+
 func (m *workManager) noteWorkerClientIP(workerID, ip string) {
 	workerID = strings.TrimSpace(workerID)
 	ip = strings.TrimSpace(ip)
@@ -2169,6 +2193,104 @@ func payoutAddressLockedReason(locked, submitted string) string {
 	return "payout_address_locked"
 }
 
+// checkClaimPossession binds a claim to the miner key. A valid signature is
+// required once the worker has a last client IP from a signed submit, unless the
+// caller is that same IP (legacy workers that sign submits but not claims).
+// The claim-rate bucket is charged only after this check.
+func (m *workManager) checkClaimPossession(workerID, pubHex, sigHex, alg string, claimNonce, batch uint64, lane, ip string) (signed bool, reason string) {
+	if m == nil {
+		return false, ""
+	}
+	sigHex = strings.TrimSpace(sigHex)
+	pubHex = strings.TrimSpace(pubHex)
+	if sigHex != "" {
+		if pubHex == "" || claimNonce == 0 {
+			return false, "claim_signature_required"
+		}
+		alg = strings.TrimSpace(strings.ToLower(alg))
+		if alg == "" {
+			alg = "ed25519"
+		}
+		if alg != "ed25519" {
+			return false, "unsupported_sig_alg"
+		}
+		sig, err := hex.DecodeString(sigHex)
+		if err != nil || len(sig) != ed25519.SignatureSize {
+			return false, "invalid_signature"
+		}
+		pub, err := hex.DecodeString(pubHex)
+		if err != nil || len(pub) != ed25519.PublicKeySize {
+			return false, "invalid_pubkey"
+		}
+		if !ed25519.Verify(ed25519.PublicKey(pub), worksubmit.CanonicalClaimBytes(workerID, batch, claimNonce, lane), sig) {
+			return false, "invalid_signature"
+		}
+		nowNano := uint64(time.Now().UnixNano())
+		const claimNonceSkew = uint64(15 * time.Minute)
+		if claimNonce+claimNonceSkew < nowNano || claimNonce > nowNano+uint64(time.Minute) {
+			return false, "claim_nonce_stale"
+		}
+		scope := workerID + "|" + lane
+		m.mu.Lock()
+		if m.claimNonceSeen == nil {
+			m.claimNonceSeen = map[string]uint64{}
+		}
+		if claimNonce <= m.claimNonceSeen[scope] {
+			m.mu.Unlock()
+			return false, "claim_nonce_replay"
+		}
+		m.claimNonceSeen[scope] = claimNonce
+		m.mu.Unlock()
+		return true, ""
+	}
+	if !m.hybridSignerStrict {
+		return false, ""
+	}
+	m.mu.Lock()
+	last := ""
+	if st, ok := m.worker[workerID]; ok {
+		last = strings.TrimSpace(st.LastClientIP)
+	}
+	m.mu.Unlock()
+	if last == "" && m.peerReg != nil {
+		last = strings.TrimSpace(m.peerReg.IP(workerID))
+		if last != "" {
+			m.seedWorkerClientIPIfEmpty(workerID, last)
+		}
+	}
+	if last != "" && ip != "" && last != ip {
+		return false, "claim_signature_required"
+	}
+	return false, ""
+}
+
+// workerLeaseCallerOK binds a leased corpus write to the miner that claimed it.
+// The shared worker token plus a public worker id is not enough once that id
+// has a recorded client IP from a signed claim or an accepted submit.
+func (m *workManager) workerLeaseCallerOK(workerID, ip string) bool {
+	if m == nil {
+		return true
+	}
+	workerID = strings.TrimSpace(workerID)
+	ip = strings.TrimSpace(ip)
+	m.mu.Lock()
+	last := ""
+	if st, ok := m.worker[workerID]; ok {
+		last = strings.TrimSpace(st.LastClientIP)
+	}
+	m.mu.Unlock()
+	if last == "" && m.peerReg != nil {
+		last = strings.TrimSpace(m.peerReg.IP(workerID))
+		if last != "" {
+			m.seedWorkerClientIPIfEmpty(workerID, last)
+		}
+	}
+	if last == "" || ip == "" {
+		return true
+	}
+	return last == ip
+}
+
 // checkClaimMinerIdentity validates claim pubkey/address against a locked worker payout.
 // When claimRequirePubKey is set (default under hybrid), miner_pubkey is mandatory.
 // When require is off, omitted identity is a legacy claim and does not touch the lock.
@@ -2721,9 +2843,8 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 	foundAuditCreditPending := false
 	if req.Found && m.foundStaleForLeaseLocked(rec) {
 		m.staleFoundDropped++
-		if m.staleFoundProvenLocked(rec, req, signerAddr, leaseMod) {
-			foundAuditCreditPending = true
-		}
+		// A hit reported only after the tip moved is not a reported block. Do not
+		// credit the found-rate audit, or withholding looks like honest reporting.
 		req.Found = false
 		req.FoundNonce = 0
 		req.ResultHash = ""
@@ -3267,7 +3388,19 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 	var payoutUnits uint64
 	// workHMC: pay for verified work only (SUP basis) — share pay or legacy attempt slice.
 	var workHMC float64
-	if useShares {
+	previewAddr := strings.TrimSpace(signerAddr)
+	if previewAddr == "" {
+		if st0, ok := m.worker[req.WorkerID]; ok {
+			previewAddr = strings.TrimSpace(st0.PayoutAddress)
+		}
+	}
+	// Fleet-base submits that will not be credited must not move the share-price
+	// EMA or consume the UTC-day budget. Those charges are not refunded later.
+	creditBlocked := m.blockBareFleetBaseCreditLocked(req.WorkerID, previewAddr)
+	if creditBlocked {
+		payout = 0
+		workHMC = 0
+	} else if useShares {
 		m.sharePaidSubmits++
 		nShares := uint64(len(validShares))
 		payPerShareU := m.observeSharePrice(m.baseRewardHMC, nShares, rec.TargetMod, sm)
@@ -3309,7 +3442,9 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 		payout = maxSubmitHMC
 	}
 	// Solvency: never accrue more than the UTC-day emission budget.
-	payout = m.applyPoolDailyBudget(payout, now)
+	if !creditBlocked {
+		payout = m.applyPoolDailyBudget(payout, now)
+	}
 	payoutUnits = chain.HMCToUnits(payout)
 	st := m.ensureWorkerAccrualLocked(req.WorkerID)
 	st.AcceptedRanges++
@@ -4139,12 +4274,38 @@ func (m *workManager) stats(includeDetails bool) map[string]any {
 	for k := range m.worker {
 		foldKeys = append(foldKeys, k)
 	}
+	// The lifetime member keeps the folded settler id. An earlier-sorting sibling
+	// with a different payout address must not take workers[base] and eject that
+	// member onto a fresh export key (SettledUnits=0, second HMC and SUP payout).
+	fleetOwner := map[string]string{}
+	fleetOwnerUnits := map[string]uint64{}
+	for id, row := range m.worker {
+		base := fleetBaseWorkerID(id)
+		if id == base {
+			continue
+		}
+		if !workerStatHasUnpaidAccrual(row) {
+			continue
+		}
+		if row.PayoutUnits > fleetOwnerUnits[base] || (row.PayoutUnits == fleetOwnerUnits[base] && (fleetOwner[base] == "" || id < fleetOwner[base])) {
+			fleetOwnerUnits[base] = row.PayoutUnits
+			fleetOwner[base] = id
+		}
+	}
 	sort.SliceStable(foldKeys, func(i, j int) bool {
 		ki, kj := foldKeys[i], foldKeys[j]
 		bi := fleetBaseWorkerID(ki) == ki
 		bj := fleetBaseWorkerID(kj) == kj
 		if bi != bj {
 			return bi
+		}
+		if !bi && fleetBaseWorkerID(ki) == fleetBaseWorkerID(kj) {
+			owner := fleetOwner[fleetBaseWorkerID(ki)]
+			oi := owner != "" && ki == owner
+			oj := owner != "" && kj == owner
+			if oi != oj {
+				return oi
+			}
 		}
 		return ki < kj
 	})
@@ -4239,11 +4400,17 @@ func (m *workManager) workersByPayoutAddress(addr string) map[string]workerPayou
 	if addr == "" {
 		return out
 	}
+	now := time.Now().Unix()
 	for id, st := range m.worker {
 		if strings.EqualFold(strings.TrimSpace(st.PayoutAddress), addr) {
-			out[id] = redactPublicWorkerStat(st)
+			st = redactPublicWorkerStat(st)
+			st.Online = workerCountsAsPoolMiner(st, now, poolHashrateStaleSec)
+			out[id] = st
 		}
 	}
+	// Same offline cutoff as public stats. A payout address is public on the
+	// ledger; by-wallet must not revive month-old accrual the board already hid.
+	out = filterPublicOfflineWorkers(out, now, coordinatorPublicOfflineSec())
 	return publicWorkersMap(out)
 }
 
@@ -4313,6 +4480,17 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 		}
 		ipKey := clientIPKey(r)
 		now := time.Now().Unix()
+		if reg != nil {
+			wm.seedWorkerClientIPIfEmpty(workerID, reg.IP(workerID))
+		}
+		signedClaim, reasonPoss := wm.checkClaimPossession(workerID, req.MinerPubKey, req.MinerSig, req.MinerSigAlg, req.ClaimNonce, req.BatchSize, "poh", ipKey)
+		if reasonPoss != "" {
+			wm.recordDrop(reasonPoss)
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "worker_id": workerID, "reason": reasonPoss})
+			return
+		}
 		if ok, reason := wm.allowClaimPeer(workerID, ipKey, now); !ok {
 			wm.recordDrop(reason)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -4435,7 +4613,9 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 			})
 			return
 		}
-		wm.noteWorkerClientIP(workerID, ipKey)
+		if signedClaim {
+			wm.noteWorkerClientIP(workerID, ipKey)
+		}
 		mode := wm.schedulerModeNow()
 		taskClass := "baseline"
 		if mode == "orders" {

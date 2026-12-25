@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+	"time"
 
 	"hackme/internal/chain"
 	"hackme/internal/poolfuzz"
@@ -111,7 +112,7 @@ func TestByWalletDoesNotAliasLongAndShort(t *testing.T) {
 	long := longAddrOf(pub)
 	wm := &workManager{
 		worker: map[string]workerPayoutStat{
-			"rig": {PayoutAddress: short},
+			"rig": {PayoutAddress: short, LastSeenUnix: time.Now().Unix()},
 		},
 	}
 	if n := len(wm.workersByPayoutAddress(short)); n != 1 {

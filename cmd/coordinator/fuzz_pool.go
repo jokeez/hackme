@@ -152,6 +152,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		if limit > listPublicLimitMax {
 			limit = listPublicLimitMax
 		}
+		// Cache the full public window. A limit=1 caller must not shrink the
+		// cached slice that later callers receive.
+		fetchLimit := listPublicLimitMax
 		force := strings.TrimSpace(r.URL.Query().Get("refresh")) == "1"
 		if force {
 			ip := clientIP(r)
@@ -168,6 +171,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		listMu.Lock()
 		if !force && len(listCache) > 0 && time.Since(listAt) < listCacheTTL {
 			cached := cloneCampaignMaps(listCache)
+			if len(cached) > limit {
+				cached = cached[:limit]
+			}
 			listMu.Unlock()
 			cap := wm.fuzzFleetCapacity(time.Now().Unix())
 			poolfuzz.AnnotateCampaignFleetETA(cached, cap.EstShardsPerHour)
@@ -179,12 +185,15 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			return
 		}
 		listMu.Unlock()
-		items, err := pf.ListPublicCampaigns(r.Context(), limit)
+		items, err := pf.ListPublicCampaigns(r.Context(), fetchLimit)
 		if err != nil {
 			listMu.Lock()
 			stale := cloneCampaignMaps(listCache)
 			listMu.Unlock()
 			if len(stale) > 0 {
+				if len(stale) > limit {
+					stale = stale[:limit]
+				}
 				cap := wm.fuzzFleetCapacity(time.Now().Unix())
 				poolfuzz.AnnotateCampaignFleetETA(stale, cap.EstShardsPerHour)
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -205,6 +214,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		}
 		cap := wm.fuzzFleetCapacity(time.Now().Unix())
 		out := cloneCampaignMaps(items)
+		if len(out) > limit {
+			out = out[:limit]
+		}
 		poolfuzz.AnnotateCampaignFleetETA(out, cap.EstShardsPerHour)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=15")
@@ -941,6 +953,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				}
 			}
 			stripPublishEscalationConfig(req.Config)
+			clampPublishBudgetShards(req.Config, req.BudgetRuns)
 			req.OwnerRef = strings.TrimSpace(req.OwnerRef)
 			headerOwner := publishOwnerRefFromRequest(r)
 			if headerOwner == "" {
@@ -1134,6 +1147,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		publishIdempotent := false
 		if isPublish && !isAdmin {
 			stripPublishEscalationConfig(req.Config)
+			clampPublishBudgetShards(req.Config, req.BudgetRuns)
 			req.Config["orders_publish"] = true
 			if prepaidOK {
 				req.Config["budget_hmc"] = verifiedBudgetHMC
@@ -1306,6 +1320,10 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			WorkerVersion   string `json:"worker_version"`
 			HuntHarnessExec string `json:"hunt_harness_exec"`
 			HuntEngines     string `json:"hunt_engines"`
+			MinerSig        string `json:"miner_sig"`
+			MinerSigEd      string `json:"miner_sig_ed25519"`
+			MinerSigAlg     string `json:"miner_sig_alg"`
+			ClaimNonce      uint64 `json:"claim_nonce"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
@@ -1341,6 +1359,18 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		}
 		ipKey := clientIPKey(r)
 		now := time.Now().Unix()
+		sig := strings.TrimSpace(req.MinerSig)
+		if sig == "" {
+			sig = strings.TrimSpace(req.MinerSigEd)
+		}
+		signedClaim, reasonPoss := wm.checkClaimPossession(workerID, pub, sig, req.MinerSigAlg, req.ClaimNonce, 1, "fuzz", ipKey)
+		if reasonPoss != "" {
+			wm.recordDrop(reasonPoss)
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": reasonPoss})
+			return
+		}
 		// Peer/IP gate only until claim succeeds — then chargeClaimWorker.
 		if ok, reason := wm.allowClaimPeer(workerID, ipKey, now); !ok {
 			wm.recordDrop(reason)
@@ -1413,7 +1443,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": reasonCharge})
 			return
 		}
-		wm.noteWorkerClientIP(workerID, ipKey)
+		if signedClaim {
+			wm.noteWorkerClientIP(workerID, ipKey)
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(fuzzClaimPayload(workerID, work))
 	})
@@ -1438,6 +1470,10 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			HuntHarnessExec string `json:"hunt_harness_exec"`
 			HuntEngines     string `json:"hunt_engines"`
 			Limit           int    `json:"limit"`
+			MinerSig        string `json:"miner_sig"`
+			MinerSigEd      string `json:"miner_sig_ed25519"`
+			MinerSigAlg     string `json:"miner_sig_alg"`
+			ClaimNonce      uint64 `json:"claim_nonce"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
@@ -1470,6 +1506,25 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		}
 		ipKey := clientIPKey(r)
 		now := time.Now().Unix()
+		sig := strings.TrimSpace(req.MinerSig)
+		if sig == "" {
+			sig = strings.TrimSpace(req.MinerSigEd)
+		}
+		batchSig := uint64(req.Limit)
+		if batchSig == 0 {
+			batchSig = 1
+		}
+		if batchSig > uint64(poolfuzz.MaxBatchClaimSubmit) {
+			batchSig = uint64(poolfuzz.MaxBatchClaimSubmit)
+		}
+		signedClaim, reasonPoss := wm.checkClaimPossession(workerID, pub, sig, req.MinerSigAlg, req.ClaimNonce, batchSig, "fuzz", ipKey)
+		if reasonPoss != "" {
+			wm.recordDrop(reasonPoss)
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": reasonPoss})
+			return
+		}
 		if ok, reason := wm.allowFuzzClaimByGHS(workerID, now); !ok {
 			wm.recordDrop(reason)
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -1541,7 +1596,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				wm.recordDrop(reasonCharge)
 				break
 			}
-			wm.noteWorkerClientIP(workerID, ipKey)
+			if signedClaim {
+				wm.noteWorkerClientIP(workerID, ipKey)
+			}
 			items = append(items, fuzzClaimPayload(workerID, work))
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

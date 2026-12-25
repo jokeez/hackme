@@ -158,7 +158,7 @@ func startPrefetch(ctx context.Context, cfg Config, base string, buf *prefetchBu
 		return
 	}
 	go func() {
-		cr, err := Claim(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg))
+		cr, err := Claim(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg), cfg.Priv, cfg.Hybrid)
 		if err != nil || !cr.OK {
 			return
 		}

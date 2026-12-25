@@ -329,7 +329,23 @@ func (s *Service) SubmitTransferTx(ctx context.Context, tx TransferTx) (string, 
 		if strings.TrimSpace(existingHash) == txHash {
 			return "", "duplicate_or_replay", errors.New("duplicate tx")
 		}
-		return "", "pending_nonce_conflict", errors.New("pending tx with same nonce already exists")
+		var oldFee uint64
+		if ferr := s.db.QueryRowContext(ctx, `SELECT COALESCE(fee_units,0) FROM tx_pool WHERE tx_hash=? AND status='pending'`, existingHash).Scan(&oldFee); ferr != nil {
+			return "", "internal_error", ferr
+		}
+		// Same sender and nonce may replace a pending transfer only with a strictly higher fee.
+		if tx.FeeUnits <= oldFee {
+			return "", "pending_nonce_conflict", errors.New("pending tx with same nonce already exists")
+		}
+		if _, uerr := s.db.ExecContext(ctx, `UPDATE tx_pool SET status='replaced' WHERE tx_hash=? AND status='pending'`, existingHash); uerr != nil {
+			return "", "internal_error", uerr
+		}
+	}
+	restoreReplaced := func() {
+		if strings.TrimSpace(existingHash) == "" {
+			return
+		}
+		_, _ = s.db.ExecContext(ctx, `UPDATE tx_pool SET status='pending' WHERE tx_hash=? AND status='replaced'`, existingHash)
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", "internal_error", err
@@ -341,6 +357,7 @@ func (s *Service) SubmitTransferTx(ctx context.Context, tx TransferTx) (string, 
 		txHash, string(raw), tx.From, tx.To, tx.Nonce, tx.FeeUnits, tx.AmountUnits, time.Now().Unix(),
 	)
 	if err != nil {
+		restoreReplaced()
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return "", "duplicate_or_replay", errors.New("duplicate tx")
 		}

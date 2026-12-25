@@ -23,6 +23,10 @@ type NetworkStatsResponse struct {
 	ActiveRigs        []NetworkRigRow `json:"active_rigs"`
 	GlobalMock        bool            `json:"global_mock"`
 	Note              string          `json:"note,omitempty"`
+	// WorkersKeys is set on a public response after rig ids are re-keyed.
+	// A second redaction pass must keep those ids. Hashing a pseudonym again
+	// would split the network board from the public worker board.
+	WorkersKeys string `json:"workers_keys,omitempty"`
 }
 
 // NetworkRigRow is one fleet row in network stats.

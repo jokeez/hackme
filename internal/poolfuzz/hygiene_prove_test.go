@@ -152,7 +152,7 @@ func TestHygieneAnchorProveWhenSegmentOff(t *testing.T) {
 
 	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
 		"pool_distributed": true,
-		"dig_package":      "scan",
+		"dig_package":      "audit",
 		"budget_hmc":       1.0,
 		"escrow_enabled":   true,
 		"exec_per_unit":    8,

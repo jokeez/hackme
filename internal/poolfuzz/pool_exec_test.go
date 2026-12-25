@@ -22,6 +22,17 @@ func TestPoolExecPerUnitCap(t *testing.T) {
 	}
 }
 
+func TestPoolExecPerUnitScanIgnoresClientExec(t *testing.T) {
+	cfg := map[string]any{
+		"pool_distributed": true,
+		"dig_package":      "scan",
+		"exec_per_unit":    256,
+	}
+	if got := PoolExecPerUnit(cfg); got != 1 {
+		t.Fatalf("scan exec_per_unit=%d want 1", got)
+	}
+}
+
 func TestPoolExecPerUnitCapEnvOverride(t *testing.T) {
 	t.Setenv("HACKME_POOL_EXEC_PER_UNIT_CAP", "256")
 	cfg := map[string]any{

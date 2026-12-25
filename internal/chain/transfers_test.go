@@ -333,8 +333,29 @@ func TestTransferRejectPendingNonceConflict(t *testing.T) {
 	if _, _, err := svc.SubmitTransferTx(ctx, tx1); err != nil {
 		t.Fatal(err)
 	}
-	if _, code, err := svc.SubmitTransferTx(ctx, tx2); err == nil || code != "pending_nonce_conflict" {
-		t.Fatalf("want pending_nonce_conflict, got code=%s err=%v", code, err)
+	hash2, code, err := svc.SubmitTransferTx(ctx, tx2)
+	if err != nil || code != "pending" || strings.TrimSpace(hash2) == "" {
+		t.Fatalf("higher fee must replace the pending nonce, code=%s err=%v", code, err)
+	}
+	var pending int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tx_pool WHERE from_address=? AND nonce=0 AND status='pending'`, addrA).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	if pending != 1 {
+		t.Fatalf("want one pending replacement, got %d", pending)
+	}
+	txLow := signTransfer(t, TransferTx{
+		TxType:        "transfer_v1",
+		From:          addrA,
+		To:            addrB,
+		AmountUnits:   5_000,
+		FeeUnits:      DefaultTransferMinFee,
+		Nonce:         0,
+		TimestampUnix: time.Now().Unix(),
+		PubKeyEd25519: hex.EncodeToString(pubA),
+	}, privA)
+	if _, code, err := svc.SubmitTransferTx(ctx, txLow); err == nil || code != "pending_nonce_conflict" {
+		t.Fatalf("equal or lower fee must not replace, code=%s err=%v", code, err)
 	}
 }
 

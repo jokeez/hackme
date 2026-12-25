@@ -1,10 +1,14 @@
 package lanpool
 
 import (
+	"encoding/hex"
 	"fmt"
 	"math/rand"
 	"sort"
+	"strings"
 	"time"
+
+	"github.com/zeebo/blake3"
 )
 
 // LocalMining is command-node PoH contribution for global TH/s (same scale as metrics).
@@ -127,13 +131,35 @@ func RealNetworkStats(reg *Registry, localNodeID string, local LocalMining) Netw
 	}
 }
 
-// RedactPublicNetworkStats strips miner IPs and synthetic top_miners labels.
-// Public aggregators must not see HMC-<workerId> fakes as wallet addresses.
+// PublicWorkerPseudoKey matches the pool board pseudonym so a raw rig id on
+// network stats cannot be used to recompute and de-anonymize that board.
+func PublicWorkerPseudoKey(workerID string) string {
+	workerID = strings.TrimSpace(workerID)
+	if workerID == "" {
+		return ""
+	}
+	sum := blake3.Sum256([]byte("hackme-public-worker-v1|" + workerID))
+	return hex.EncodeToString(sum[:8])
+}
+
+// RedactPublicNetworkStats strips miner IPs and synthetic top_miners labels,
+// and re-keys rig ids to the same pseudonym as public worker stats.
 func RedactPublicNetworkStats(resp NetworkStatsResponse) NetworkStatsResponse {
+	already := strings.TrimSpace(resp.WorkersKeys) == "pseudonym_v1"
 	for i := range resp.ActiveRigs {
 		resp.ActiveRigs[i].IP = ""
+		if already {
+			continue
+		}
+		key := PublicWorkerPseudoKey(resp.ActiveRigs[i].WorkerID)
+		if key == "" {
+			continue
+		}
+		resp.ActiveRigs[i].WorkerID = key
+		resp.ActiveRigs[i].Name = key
 	}
 	resp.TopMiners = nil
+	resp.WorkersKeys = "pseudonym_v1"
 	return resp
 }
 

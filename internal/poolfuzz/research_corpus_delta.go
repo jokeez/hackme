@@ -456,13 +456,14 @@ func (s *Service) persistAcceptedClaimSeeds(ctx context.Context, campaignID, l2T
 
 func (s *Service) requireResearchLease(ctx context.Context, workerID, campaignID string, itemID int64) error {
 	var owner, status string
+	var leaseUntil int64
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT COALESCE(lease_owner,''), COALESCE(status,'') FROM fuzz_work_items
-		 WHERE id=? AND campaign_id=?`, itemID, campaignID).Scan(&owner, &status)
+		`SELECT COALESCE(lease_owner,''), COALESCE(status,''), COALESCE(lease_until,0) FROM fuzz_work_items
+		 WHERE id=? AND campaign_id=?`, itemID, campaignID).Scan(&owner, &status, &leaseUntil)
 	if err != nil {
 		return fmt.Errorf("poolfuzz: work item: %w", err)
 	}
-	if status != "leased" || owner != workerID {
+	if status != "leased" || owner != workerID || leaseUntil < time.Now().Unix() {
 		return fmt.Errorf("poolfuzz: research corpus_delta requires active lease")
 	}
 	return nil

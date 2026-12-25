@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -407,9 +408,60 @@ func (m *Manager) LearnDiscoveredPeer(rawPeer string) bool {
 	if m.maxPeers > 0 && len(m.list) >= m.maxPeers {
 		return false
 	}
+	if !m.discoveredPrefixAllowedLocked(peer) {
+		return false
+	}
 	m.list = append(m.list, peer)
 	m.peers[peer] = PeerStatus{PeerURL: peer, Source: "discovered"}
 	return true
+}
+
+// discoveredPrefixAllowedLocked caps discovered peers that share one IPv4 /24
+// or IPv6 /64. Caller holds m.mu. Hostnames are left to the handshake ingress check.
+func (m *Manager) discoveredPrefixAllowedLocked(peer string) bool {
+	u, err := url.Parse(peer)
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSpace(u.Hostname())
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return true
+	}
+	want := peerPrefix(ip)
+	if want == "" {
+		return true
+	}
+	const maxPerPrefix = 16
+	count := 0
+	for _, existing := range m.list {
+		eu, err := url.Parse(existing)
+		if err != nil {
+			continue
+		}
+		eip := net.ParseIP(strings.TrimSpace(eu.Hostname()))
+		if eip == nil {
+			continue
+		}
+		if peerPrefix(eip) == want {
+			count++
+		}
+	}
+	return count < maxPerPrefix
+}
+
+func peerPrefix(ip net.IP) string {
+	if ip == nil {
+		return ""
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.Mask(net.CIDRMask(24, 32)).String() + "/24"
+	}
+	v6 := ip.To16()
+	if v6 == nil {
+		return ""
+	}
+	return v6.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 func (s *PeerStatus) applyHealthTransition(nextHealthy bool, now int64) {

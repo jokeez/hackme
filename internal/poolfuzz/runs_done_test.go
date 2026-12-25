@@ -126,7 +126,7 @@ func TestCampaignProgressRunsOKExcludesFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := svc.CampaignProgress(ctx, cid)
+	prog, err := svc.CampaignProgressOwner(ctx, cid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestCampaignProgressFindingsAreCrashClassOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prog, err := svc.CampaignProgress(ctx, cid)
+	prog, err := svc.CampaignProgressOwner(ctx, cid)
 	if err != nil {
 		t.Fatal(err)
 	}

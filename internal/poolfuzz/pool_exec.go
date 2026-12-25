@@ -1,6 +1,8 @@
 package poolfuzz
 
 import (
+	"strings"
+
 	"hackme/internal/fuzzengine"
 	"hackme/internal/hunt"
 	"hackme/internal/sandbox"
@@ -22,6 +24,14 @@ func PoolExecPerUnit(cfg map[string]any) int {
 	n := fuzzengine.ExecPerUnit(cfg)
 	if !poolDistributed(cfg) {
 		return n
+	}
+	// Scan is priced at one check per unit. Only an explicit Scan tier or
+	// dig_package=scan is clamped; a missing depth_tier must not collapse Deep.
+	if scanPricedPoolConfig(cfg) {
+		scan := fuzzengine.ExecPerUnit(map[string]any{"depth_tier": string(fuzzengine.DepthWasmOnly)})
+		if n > scan {
+			n = scan
+		}
 	}
 	capN := effectivePoolExecPerUnitCap()
 	if n > capN {
@@ -100,6 +110,18 @@ func leaseSecondsForConfig(cfg map[string]any) int64 {
 		return maxSec
 	}
 	return sec
+}
+
+func scanPricedPoolConfig(cfg map[string]any) bool {
+	if cfg == nil {
+		return false
+	}
+	tier := strings.ToLower(strings.TrimSpace(jsonString(cfg["depth_tier"])))
+	if tier == string(fuzzengine.DepthWasmOnly) || tier == "scan" {
+		return true
+	}
+	pkg := strings.ToLower(strings.TrimSpace(jsonString(cfg["dig_package"])))
+	return pkg == "scan" || pkg == "starter"
 }
 
 // poolReplayConfig returns cfg with exec_per_unit capped for distributed pool replay.

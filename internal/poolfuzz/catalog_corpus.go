@@ -165,10 +165,17 @@ func (s *Service) AccountCatalogLeaseSeeds(ctx context.Context, workerID, campai
 	if dropped := len(fresh) - len(capped); dropped > 0 {
 		st.Capped += dropped
 	}
+	// One lease may add only a small unproven slice. A full publish must not
+	// fill the shared cache even when eviction is refused.
+	const catalogPublishSeedCap = 16
+	if len(capped) > catalogPublishSeedCap {
+		st.Capped += len(capped) - catalogPublishSeedCap
+		capped = capped[:catalogPublishSeedCap]
+	}
 	if len(capped) == 0 {
 		return st, nil
 	}
-	w, err := hunt.AccountLibFuzzerSeeds(hunt.RepoRoot(), targetID, capped)
+	w, err := hunt.AccountLibFuzzerSeedsNoEvict(hunt.RepoRoot(), targetID, capped)
 	st.Written = w.Written
 	st.Duplicate = w.Duplicate
 	st.Skipped += w.Rejected

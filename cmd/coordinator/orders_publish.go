@@ -328,6 +328,9 @@ func stripPublishEscalationConfig(cfg map[string]any) {
 		// Cross-tenant corpus: customer must not pick a global persist key;
 		// namespace is derived server-side from verified owner_ref + pack.
 		"corpus_persist_key",
+		// Advertised shard price and per-unit exec must come from the paid budget
+		// and the depth tier, not from a customer-planted config field.
+		"exec_per_unit",
 	} {
 		delete(cfg, k)
 	}
@@ -336,6 +339,31 @@ func stripPublishEscalationConfig(cfg map[string]any) {
 			_ = v
 			delete(cfg, k)
 		}
+	}
+}
+
+// clampPublishBudgetShards stops a planted shard count from raising the
+// advertised per-shard price above what budget_runs can pay. Hunt pay still
+// reads budget_shards, so the value is clamped to the paid run budget rather
+// than dropped.
+func clampPublishBudgetShards(cfg map[string]any, budgetRuns int) {
+	if cfg == nil || budgetRuns <= 0 {
+		return
+	}
+	shards := 0
+	switch v := cfg["budget_shards"].(type) {
+	case float64:
+		shards = int(v)
+	case int:
+		shards = v
+	case int64:
+		shards = int(v)
+	case string:
+		n, _ := strconv.Atoi(strings.TrimSpace(v))
+		shards = n
+	}
+	if shards > budgetRuns {
+		cfg["budget_shards"] = budgetRuns
 	}
 }
 

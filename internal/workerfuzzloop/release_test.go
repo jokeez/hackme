@@ -53,7 +53,7 @@ func TestClaimCapsIncludeHarness(t *testing.T) {
 	defer srv.Close()
 	_, err := Claim(context.Background(), srv.Client(), srv.URL, "tok", "w1", "", "", ClaimCaps{
 		WorkerVersion: "0.1.0-rc17.3", HuntHarnessExec: "libfuzzer_oneshot",
-	})
+	}, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

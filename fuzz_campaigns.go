@@ -2745,8 +2745,18 @@ func (a *app) buildReportBaselineDiff(ctx context.Context, campaignID string, cf
 	if baseID == campaignID {
 		return stubBaselineDiff("base_campaign_id must differ from current campaign")
 	}
-	if _, err := a.getFuzzCampaign(ctx, baseID); err != nil {
+	baseCamp, err := a.getFuzzCampaign(ctx, baseID)
+	if err != nil {
 		return stubBaselineDiff("base campaign not found: " + baseID)
+	}
+	curCamp, err := a.getFuzzCampaign(ctx, campaignID)
+	if err != nil {
+		return stubBaselineDiff("current campaign not found")
+	}
+	curOwner := strings.TrimSpace(curCamp.OwnerRef)
+	baseOwner := strings.TrimSpace(baseCamp.OwnerRef)
+	if curOwner == "" || baseOwner == "" || !strings.EqualFold(curOwner, baseOwner) {
+		return stubBaselineDiff("base_campaign_id must belong to the same owner")
 	}
 	headFindings, err := a.loadCampaignFindings(ctx, campaignID)
 	if err != nil {
@@ -3521,6 +3531,14 @@ func (a *app) handleFuzzCampaignGate(w http.ResponseWriter, r *http.Request, cam
 	} else if runsDone < minRunsDone {
 		pass = false
 		reasons = append(reasons, "runs_done below required minimum")
+	}
+	if verdict, _ := report["verdict"].(string); verdict == "incomplete" || verdict == "cancelled" || verdict == "warn_pool_findings" || verdict == "sync_failed" {
+		pass = false
+		reasons = append(reasons, "report verdict "+verdict+" is fail-closed")
+	}
+	if runsDone <= 0 {
+		pass = false
+		reasons = append(reasons, "campaign has no verified runs")
 	}
 	if len(reasons) == 0 {
 		reasons = append(reasons, "all thresholds satisfied")

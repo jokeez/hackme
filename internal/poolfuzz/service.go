@@ -2865,12 +2865,12 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 	if campaignID == "" {
 		return nil, fmt.Errorf("poolfuzz: campaign id required")
 	}
-	var status, title, ownerRef, summaryJSON, cfgJSON string
+	var status, title, ownerRef, summaryJSON, cfgJSON, campaignType string
 	var budgetRuns int
 	var completedAt int64
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT status, title, owner_ref, budget_runs, summary_json, config_json, completed_at FROM fuzz_campaigns WHERE id=?`,
-		campaignID).Scan(&status, &title, &ownerRef, &budgetRuns, &summaryJSON, &cfgJSON, &completedAt)
+		`SELECT status, title, owner_ref, budget_runs, summary_json, config_json, completed_at, COALESCE(campaign_type,'') FROM fuzz_campaigns WHERE id=?`,
+		campaignID).Scan(&status, &title, &ownerRef, &budgetRuns, &summaryJSON, &cfgJSON, &completedAt, &campaignType)
 	if err == sql.ErrNoRows {
 		return nil, err
 	}
@@ -2926,10 +2926,14 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 			marshalSummaryJSON(summary), now, campaignID)
 		completedAt = now
 	}
+	publicTitle := title
+	if !ownerAccess {
+		publicTitle = PublicCampaignTitle(campaignID, campaignType)
+	}
 	out := map[string]any{
 		"ok":             true,
 		"id":             campaignID,
-		"title":          title,
+		"title":          publicTitle,
 		"status":         displayStatus,
 		"budget_runs":    budgetRuns,
 		"runs_done":      runsDone,
@@ -2943,6 +2947,11 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 		"completed_at": completedAt,
 		"new_edges":    intFromJSON(summary["new_edges"]),
 		"new_paths":    intFromJSON(summary["new_paths"]),
+	}
+	if !ownerAccess {
+		delete(out, "findings")
+		delete(out, "findings_total")
+		delete(out, "failed_checks")
 	}
 	if stalled, _ := summary["coverage_stalled"].(bool); stalled {
 		out["coverage_stalled"] = true

@@ -76,6 +76,12 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
 			return
 		}
+		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
+			return
+		}
 		// SECURITY: the finding/bounty payout address is the one cryptographically
 		// locked to this worker at its signed claim — never req.miner_address. The
 		// route is authed only by the shared public worker token, and worker_id is
@@ -171,6 +177,12 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
 			return
 		}
+		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
+			return
+		}
 		gen, seeds, unchanged, err := pf.CatalogLeaseSeedWindow(r.Context(), workerID, strings.TrimSpace(req.CampaignID), req.ItemID, req.HaveGen, req.InputN)
 		if err != nil {
 			msg := err.Error()
@@ -229,6 +241,12 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 		workerID := strings.TrimSpace(req.WorkerID)
 		if !validCoordinatorWorkerID(workerID) {
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
+			return
+		}
+		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
 			return
 		}
 		seeds := make([]fuzzengine.PoolCorpusSeed, 0, len(req.Seeds))

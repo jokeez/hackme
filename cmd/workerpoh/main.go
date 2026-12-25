@@ -1137,6 +1137,10 @@ func main() {
 			if claimMinerAddr != "" {
 				claimBody["miner_address"] = claimMinerAddr
 			}
+			claimNonce := uint64(time.Now().UnixNano())
+			claimBody["claim_nonce"] = claimNonce
+			claimBody["miner_sig_alg"] = "ed25519"
+			claimBody["miner_sig_ed25519"] = hex.EncodeToString(ed25519.Sign(priv, worksubmit.CanonicalClaimBytes(*workerID, *batch, claimNonce, "poh")))
 		}
 		cb, _ := json.Marshal(claimBody)
 		req, _ := http.NewRequest(http.MethodPost, strings.TrimRight(*coordURL, "/")+"/api/work/claim", bytes.NewReader(cb))

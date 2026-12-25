@@ -27,6 +27,7 @@ import (
 	"hackme/internal/netutil"
 	"hackme/internal/poolfuzz"
 	"hackme/internal/sandbox"
+	"hackme/internal/worksubmit"
 )
 
 // Version is stamped at link time (-X hackme/internal/workerfuzzloop.Version=…).
@@ -388,7 +389,7 @@ func runOne(ctx context.Context, cfg Config, base string, st *Stats, pbuf *prefe
 	}
 	var claims []ClaimResp
 	if batchN > 1 {
-		items, err := ClaimBatch(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg), batchN)
+		items, err := ClaimBatch(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg), batchN, cfg.Priv, cfg.Hybrid)
 		if err != nil {
 			if noteClaimErr != nil {
 				noteClaimErr(err)
@@ -405,7 +406,7 @@ func runOne(ctx context.Context, cfg Config, base string, st *Stats, pbuf *prefe
 	} else if next := pbuf.take(); next != nil {
 		claims = []ClaimResp{*next}
 	} else {
-		cr, err := Claim(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg))
+		cr, err := Claim(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cfg.PubHex, cfg.MinerAddr, claimCaps(cfg), cfg.Priv, cfg.Hybrid)
 		if err != nil {
 			if noteClaimErr != nil {
 				noteClaimErr(err)
@@ -676,7 +677,7 @@ func claimCaps(cfg Config) ClaimCaps {
 }
 
 // ClaimBatch leases up to limit items via /api/fuzz/work/claim_batch (1–16).
-func ClaimBatch(ctx context.Context, cl *http.Client, base, token, workerID, pubHex, minerAddr string, caps ClaimCaps, limit int) ([]ClaimResp, error) {
+func ClaimBatch(ctx context.Context, cl *http.Client, base, token, workerID, pubHex, minerAddr string, caps ClaimCaps, limit int, priv ed25519.PrivateKey, hybrid bool) ([]ClaimResp, error) {
 	if limit < 1 {
 		limit = 1
 	}
@@ -699,6 +700,12 @@ func ClaimBatch(ctx context.Context, cl *http.Client, base, token, workerID, pub
 	}
 	if e := strings.TrimSpace(caps.HuntEngines); e != "" {
 		bodyMap["hunt_engines"] = e
+	}
+	if hybrid && priv != nil {
+		nonce := uint64(time.Now().UnixNano())
+		bodyMap["claim_nonce"] = nonce
+		bodyMap["miner_sig_alg"] = "ed25519"
+		bodyMap["miner_sig"] = hex.EncodeToString(ed25519.Sign(priv, worksubmit.CanonicalClaimBytes(workerID, uint64(limit), nonce, "fuzz")))
 	}
 	body, _ := json.Marshal(bodyMap)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/fuzz/work/claim_batch", bytes.NewReader(body))
@@ -732,7 +739,7 @@ func ClaimBatch(ctx context.Context, cl *http.Client, base, token, workerID, pub
 }
 
 // Claim leases one fuzz work item.
-func Claim(ctx context.Context, cl *http.Client, base, token, workerID, pubHex, minerAddr string, caps ClaimCaps) (ClaimResp, error) {
+func Claim(ctx context.Context, cl *http.Client, base, token, workerID, pubHex, minerAddr string, caps ClaimCaps, priv ed25519.PrivateKey, hybrid bool) (ClaimResp, error) {
 	var out ClaimResp
 	bodyMap := map[string]any{"worker_id": workerID}
 	if pub := strings.TrimSpace(pubHex); pub != "" {
@@ -750,6 +757,12 @@ func Claim(ctx context.Context, cl *http.Client, base, token, workerID, pubHex, 
 	}
 	if e := strings.TrimSpace(caps.HuntEngines); e != "" {
 		bodyMap["hunt_engines"] = e
+	}
+	if hybrid && priv != nil {
+		nonce := uint64(time.Now().UnixNano())
+		bodyMap["claim_nonce"] = nonce
+		bodyMap["miner_sig_alg"] = "ed25519"
+		bodyMap["miner_sig"] = hex.EncodeToString(ed25519.Sign(priv, worksubmit.CanonicalClaimBytes(workerID, 1, nonce, "fuzz")))
 	}
 	body, _ := json.Marshal(bodyMap)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/fuzz/work/claim", bytes.NewReader(body))

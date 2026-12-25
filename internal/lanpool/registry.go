@@ -48,16 +48,24 @@ func (reg *Registry) Upsert(remoteAddr string, b PushWorkBody) error {
 	if !ok {
 		e = &entry{WorkerID: id}
 		reg.rigs[id] = e
+	} else if e.IP != "" && ip != "" && e.IP != ip && time.Since(e.LastSeen) < rigOnlineSec*time.Second {
+		// Shared worker token is not proof of this rig. While the rig is still
+		// heartbeating, a different peer must not rewrite name, hashrate, or shares.
+		// An offline rig may rebind after a network change.
+		return fmt.Errorf("worker_ip_mismatch")
 	}
 	e.Name = name
 	if b.HashrateGHS > 0 {
-		e.HashrateGHS = b.HashrateGHS
+		gh := b.HashrateGHS
+		if gh > 1_000_000 {
+			gh = 1_000_000
+		}
+		e.HashrateGHS = gh
 	}
 	e.IP = ip
 	e.LastSeen = time.Now()
-	if b.SharesAccepted > 0 {
-		e.SharesAccepted += b.SharesAccepted
-	}
+	// shares_accepted in the body is client-declared. Count only the submit path's
+	// ShareAccepted flag, which the coordinator sets after a verified submit.
 	if b.ShareAccepted != nil && *b.ShareAccepted {
 		e.SharesAccepted++
 	}
@@ -71,6 +79,20 @@ func (reg *Registry) SetRigLastSeen(workerID string, t time.Time) {
 	if e, ok := reg.rigs[workerID]; ok {
 		e.LastSeen = t
 	}
+}
+
+// IP returns the last peer address recorded for workerID.
+func (reg *Registry) IP(workerID string) string {
+	if reg == nil {
+		return ""
+	}
+	workerID = strings.TrimSpace(workerID)
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if e, ok := reg.rigs[workerID]; ok {
+		return strings.TrimSpace(e.IP)
+	}
+	return ""
 }
 
 // List returns a snapshot for metrics / network stats.

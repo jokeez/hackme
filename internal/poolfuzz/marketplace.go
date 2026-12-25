@@ -10,6 +10,22 @@ import (
 	"hackme/internal/fuzzengine"
 )
 
+// PublicCampaignTitle is the marketplace label. It never returns the customer title.
+func PublicCampaignTitle(id, ctype string) string {
+	ctype = strings.TrimSpace(ctype)
+	if ctype == "" {
+		ctype = "campaign"
+	}
+	short := strings.TrimSpace(id)
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	if short == "" {
+		return ctype
+	}
+	return ctype + " · " + short
+}
+
 // ListPublicCampaigns returns redacted pool campaigns for the marketplace UI.
 // Hot path: prefer summary_json / one escrow JOIN — avoid N+1 COUNT scans under claim load.
 func (s *Service) ListPublicCampaigns(ctx context.Context, limit int) ([]map[string]any, error) {
@@ -74,15 +90,8 @@ func (s *Service) ListPublicCampaigns(ctx context.Context, limit int) ([]map[str
 			budgetHMC = floatFromJSON(v)
 		}
 		// Public marketplace: do not leak customer title / live crash counts while open.
-		publicTitle := strings.TrimSpace(ctype)
-		if publicTitle == "" {
-			publicTitle = "campaign"
-		}
-		if short := strings.TrimSpace(id); len(short) > 8 {
-			publicTitle = publicTitle + " · " + short[:8]
-		} else if short != "" {
-			publicTitle = publicTitle + " · " + short
-		}
+		publicTitle := PublicCampaignTitle(id, ctype)
+		_ = ctype
 		_ = title // retained for IsMarketplaceCampaign filter only
 		item := map[string]any{
 			"id":            id,
@@ -117,9 +126,6 @@ func (s *Service) ListPublicCampaigns(ctx context.Context, limit int) ([]map[str
 			share := 0.20
 			if strings.TrimSpace(jsonString(cfg["escrow_split"])) == "50_50" || strings.EqualFold(ctype, "hunt") {
 				share = 0.50
-				if v := intFromJSON(cfg["budget_shards"]); v >= 8 {
-					shards = v
-				}
 			}
 			if shards >= 8 {
 				per := (budgetHMC * share) / float64(shards)

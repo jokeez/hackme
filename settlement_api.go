@@ -232,6 +232,36 @@ func fetchCanonicalSettlementState(ctx context.Context) (workerSettlementState, 
 	return remote, nil
 }
 
+// remapCanonicalPseudonymKeys restores raw worker ids on a public canonical
+// response so desktop merge still finds the local settlement row.
+func remapCanonicalPseudonymKeys(remote workerSettlementState, local map[string]workerSettlementStateEntry, workers map[string]any) workerSettlementState {
+	if len(remote.Workers) == 0 {
+		return remote
+	}
+	out := workerSettlementState{Workers: map[string]workerSettlementStateEntry{}, Meta: remote.Meta}
+	pseudoToRaw := map[string]string{}
+	for id := range local {
+		if p := publicWorkerPseudoKey(id); p != "" {
+			pseudoToRaw[p] = id
+		}
+	}
+	for id := range workers {
+		if p := publicWorkerPseudoKey(id); p != "" {
+			if _, ok := pseudoToRaw[p]; !ok {
+				pseudoToRaw[p] = id
+			}
+		}
+	}
+	for wid, ent := range remote.Workers {
+		key := wid
+		if raw, ok := pseudoToRaw[wid]; ok {
+			key = raw
+		}
+		out.Workers[key] = ent
+	}
+	return out
+}
+
 // mergeCanonicalSettlementState applies VPS-published settlement rows into local state.
 // Returns true when any settled/sup/meta field advanced (caller should persist).
 func mergeCanonicalSettlementState(local *workerSettlementState, remote workerSettlementState) bool {
@@ -598,6 +628,7 @@ func (a *app) handleWorkerSettlement(w http.ResponseWriter, r *http.Request) {
 	if canon, err := fetchCanonicalSettlementState(canonCtx); err == nil {
 		// In-memory only. Do not persist from this public GET (report #13):
 		// rewriting the shared ledger dropped the payout script's pending_settle.
+		canon = remapCanonicalPseudonymKeys(canon, state.Workers, coordinatorWorkersMap(ws))
 		_ = mergeCanonicalSettlementState(&state, canon)
 	}
 	canonCancel()
@@ -904,6 +935,12 @@ func (a *app) handleSettlementCanonicalJSON(w http.ResponseWriter, r *http.Reque
 	pubWorkers := make(map[string]any, len(state.Workers))
 	exposePay := workerSettlementExposeSensitive(r)
 	for wid, ent := range state.Workers {
+		key := wid
+		if !exposePay {
+			if pseudo := publicWorkerPseudoKey(wid); pseudo != "" {
+				key = pseudo
+			}
+		}
 		row := map[string]any{
 			"settled_hmc":      ent.SettledHMC,
 			"settled_sup":      ent.SettledSUP,
@@ -922,17 +959,21 @@ func (a *app) handleSettlementCanonicalJSON(w http.ResponseWriter, r *http.Reque
 			row["session_anchor_sup"] = ent.SessionAnchorSUP
 		}
 		// Never publish in-flight pending intents (nonce / partial amounts).
-		pubWorkers[wid] = row
+		pubWorkers[key] = row
 	}
-	w.Header().Set("Cache-Control", "public, max-age=15")
-	writeJSON(w, map[string]any{
+	resp := map[string]any{
 		"ok":            true,
 		"source":        "canonical",
 		"updated_unix":  time.Now().Unix(),
 		"workers":       pubWorkers,
 		"meta":          state.Meta,
 		"workers_count": len(pubWorkers),
-	})
+	}
+	if !exposePay {
+		resp["workers_keys"] = "pseudonym_v1"
+	}
+	w.Header().Set("Cache-Control", "public, max-age=15")
+	writeJSON(w, resp)
 }
 
 // settlementSourceLabel: the coordinator base URL only for callers allowed the sensitive

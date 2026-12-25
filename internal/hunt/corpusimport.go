@@ -540,6 +540,17 @@ func ExportLibFuzzerSeeds(repoRoot, targetID string, seeds [][]byte) (int, error
 // AccountLibFuzzerSeeds is ExportLibFuzzerSeeds plus how many units were already
 // in the cache and how many the disk budget left behind.
 func AccountLibFuzzerSeeds(repoRoot, targetID string, seeds [][]byte) (LibFuzzerSeedWrite, error) {
+	return accountLibFuzzerSeeds(repoRoot, targetID, seeds, true)
+}
+
+// AccountLibFuzzerSeedsNoEvict writes only while the shared cache has room.
+// Catalog publish is unproven, so a full cache must not drop older units to
+// make space for a lease holder's bytes.
+func AccountLibFuzzerSeedsNoEvict(repoRoot, targetID string, seeds [][]byte) (LibFuzzerSeedWrite, error) {
+	return accountLibFuzzerSeeds(repoRoot, targetID, seeds, false)
+}
+
+func accountLibFuzzerSeeds(repoRoot, targetID string, seeds [][]byte, evict bool) (LibFuzzerSeedWrite, error) {
 	var out LibFuzzerSeedWrite
 	dir := LibFuzzerSeedDir(repoRoot, targetID)
 	parent := filepath.Dir(dir)
@@ -565,9 +576,11 @@ func AccountLibFuzzerSeeds(repoRoot, targetID string, seeds [][]byte) (LibFuzzer
 			out.Duplicate++
 			continue
 		}
-		have, err = evictSharedSeeds(dir, have, len(b))
-		if err != nil {
-			return out, err
+		if evict {
+			have, err = evictSharedSeeds(dir, have, len(b))
+			if err != nil {
+				return out, err
+			}
 		}
 		if sharedSeedFull(have, len(b)) {
 			out.Capped += len(seeds) - i

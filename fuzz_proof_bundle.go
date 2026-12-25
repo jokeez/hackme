@@ -27,7 +27,7 @@ func (a *app) handleFuzzCampaignProofBundle(w http.ResponseWriter, r *http.Reque
 	} else if !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
 		bundle["escrow_error"] = err.Error()
 	}
-	writeJSON(w, bundle)
+	writeJSON(w, redactSealedReport(c, bundle))
 }
 
 func (a *app) queryFuzzFindings(ctx context.Context, campaignID string, limit int) ([]fuzzFinding, error) {

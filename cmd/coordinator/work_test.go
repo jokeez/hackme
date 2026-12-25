@@ -1371,9 +1371,9 @@ func TestWorkManagerStatsMarksStaleWorkersOffline(t *testing.T) {
 func TestWorkManagerWorkersByPayoutAddress(t *testing.T) {
 	wm := &workManager{
 		worker: map[string]workerPayoutStat{
-			"worker-a": {PayoutAddress: "HMC-abc123", PayoutHMC: 1.5, LastClientIP: "1.2.3.4"},
-			"worker-b": {PayoutAddress: "HMC-other", PayoutHMC: 0.1},
-			"worker-c": {PayoutAddress: "hmc-abc123", PayoutHMC: 0.2, LastClientIP: "5.6.7.8"},
+			"worker-a": {PayoutAddress: "HMC-abc123", PayoutHMC: 1.5, LastClientIP: "1.2.3.4", LastSeenUnix: time.Now().Unix()},
+			"worker-b": {PayoutAddress: "HMC-other", PayoutHMC: 0.1, LastSeenUnix: time.Now().Unix()},
+			"worker-c": {PayoutAddress: "hmc-abc123", PayoutHMC: 0.2, LastClientIP: "5.6.7.8", LastSeenUnix: time.Now().Unix()},
 		},
 	}
 	got := wm.workersByPayoutAddress("HMC-abc123")
