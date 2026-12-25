@@ -309,10 +309,10 @@ func TestNamespaceCorpusDistinctTailsDoNotReplace(t *testing.T) {
 		t.Fatal("fixture tails packed apart")
 	}
 	now := time.Now().Unix()
-	if err := svc.exportNamespaceCorpus(ctx, cfg, u, short, 2, 1, 1, false, now); err != nil {
+	if err := svc.exportNamespaceCorpus(ctx, "", cfg, u, short, 2, 1, 1, false, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.exportNamespaceCorpus(ctx, cfg, u, longer, 9, 8, 8, false, now); err != nil {
+	if err := svc.exportNamespaceCorpus(ctx, "", cfg, u, longer, 9, 8, 8, false, now); err != nil {
 		t.Fatal(err)
 	}
 	var got []byte

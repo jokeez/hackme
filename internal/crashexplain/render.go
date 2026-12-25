@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -280,12 +281,30 @@ func (e Explanation) why() string {
 	return ""
 }
 
-// resolve turns a project-relative frame path back into one on disk.
+// resolve turns a frame path into one on disk only when it stays inside root.
+// Absolute paths and ../ joins that leave the checkout are refused, so a
+// sanitizer frame cannot quote an operator file into the disclosure brief.
 func resolve(p, root string) string {
-	if p == "" || root == "" || strings.HasPrefix(p, "/") {
-		return p
+	if p == "" || root == "" {
+		return ""
 	}
-	return strings.TrimSuffix(root, "/") + "/" + p
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return ""
+	}
+	cand := p
+	if !filepath.IsAbs(cand) {
+		cand = filepath.Join(rootAbs, cand)
+	}
+	abs, err := filepath.Abs(cand)
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return abs
 }
 
 func nonEmpty(s, fallback string) string {

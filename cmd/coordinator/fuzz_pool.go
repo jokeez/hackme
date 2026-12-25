@@ -88,6 +88,30 @@ func verifySettleAckReceipts(ctx context.Context, pf *poolfuzz.Service, publishT
 		if !poolsync.VerifySettleReceiptMAC(publishToken, ownerRef, ownerSecret, rc) {
 			return fmt.Errorf("outbox id %d receipt mac invalid", id)
 		}
+		if err := requireHubSettleApplied(ctx, wantEvent); err != nil {
+			return fmt.Errorf("outbox id %d: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// requireHubSettleApplied refuses a tenant ACK until the hub ledger has the event.
+// The receipt MAC is derived from tenant-held secrets, so the MAC alone is not proof of pay.
+func requireHubSettleApplied(ctx context.Context, eventID string) error {
+	hubBase := poolsync.HubEscrowProbeURL("")
+	tok := ""
+	if settleAckWM != nil {
+		if hubBase == "" {
+			hubBase = poolsync.HubEscrowProbeURL(settleAckWM.ordersProbeURL)
+		}
+		tok = settleAckWM.ordersAdminToken()
+	}
+	applied, err := poolsync.FetchHubSettleApplied(ctx, hubBase, tok, eventID)
+	if err != nil {
+		return fmt.Errorf("hub settle apply not confirmed: %w", err)
+	}
+	if !applied {
+		return fmt.Errorf("hub has not applied settle event")
 	}
 	return nil
 }
@@ -123,7 +147,10 @@ func coordPoolReadOK(r *http.Request, adminToken, workerToken string, allowInsec
 	return false
 }
 
+var settleAckWM *workManager
+
 func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken string, allowInsecure bool, wm *workManager, pf *poolfuzz.Service) {
+	settleAckWM = wm
 	if pf == nil {
 		return
 	}
@@ -1121,6 +1148,14 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			if strings.TrimSpace(configString(req.Config, "work_kind")) == "" {
 				req.Config["work_kind"] = "hunt_shard"
 			}
+		}
+		// Tenant-scope corpus namespaces for Hunt and Dig. A customer config
+		// owner_ref must not survive into registration.
+		if strings.TrimSpace(req.OwnerRef) != "" {
+			if req.Config == nil {
+				req.Config = map[string]any{}
+			}
+			req.Config["owner_ref"] = strings.TrimSpace(req.OwnerRef)
 		}
 		// Dig (non-Hunt) campaigns get the same depth pack/mutator/seed finalize as local B2B.
 		if !poolfuzz.IsHuntCampaign(req.Config) {

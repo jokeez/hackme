@@ -331,6 +331,8 @@ func stripPublishEscalationConfig(cfg map[string]any) {
 		// Advertised shard price and per-unit exec must come from the paid budget
 		// and the depth tier, not from a customer-planted config field.
 		"exec_per_unit",
+		// Customer queue_depth used to front-load the whole run budget as rows.
+		"queue_depth",
 	} {
 		delete(cfg, k)
 	}

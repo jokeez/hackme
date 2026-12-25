@@ -39,10 +39,11 @@ type Manager struct {
 	policyHash  string
 	maxPeers    int
 
-	mu    sync.Mutex
-	peers map[string]PeerStatus
-	list  []string
-	seen  map[string]int64
+	mu       sync.Mutex
+	peers    map[string]PeerStatus
+	list     []string
+	seen     map[string]int64
+	syncMiss map[string]int64
 }
 
 type PeerStatus struct {
@@ -154,6 +155,7 @@ func NewManager(nodeID string, peers []string, token string, discovery bool, adv
 		peers:       pm,
 		list:        out,
 		seen:        make(map[string]int64, 256),
+		syncMiss:    make(map[string]int64),
 	}
 }
 
@@ -553,8 +555,12 @@ func (m *Manager) BuildSyncHint(localHeight uint64, localTip string) SyncHint {
 	defer m.mu.Unlock()
 	localTip = strings.TrimSpace(localTip)
 	bestBootstrapPeer := PeerStatus{}
+	now := time.Now().Unix()
 	for _, p := range m.peers {
 		if !p.Healthy {
+			continue
+		}
+		if until, miss := m.syncMiss[p.PeerURL]; miss && until > now {
 			continue
 		}
 		if p.Height > hint.MaxPeerHeight {
@@ -857,8 +863,15 @@ func (m *Manager) FetchBlocksByHashes(ctx context.Context, peerURL string, fromH
 			if _, ok := want[bh]; !ok {
 				continue
 			}
+			if len(one) > maxBlockWireBytes {
+				continue
+			}
+			canon, err := json.Marshal(b)
+			if err != nil || len(canon) > maxBlockWireBytes {
+				continue
+			}
 			if _, seen := byHash[bh]; !seen {
-				byHash[bh] = one
+				byHash[bh] = canon
 				progressed = true
 			}
 		}
@@ -881,6 +894,24 @@ func (m *Manager) FetchBlocksByHashes(ctx context.Context, peerURL string, fromH
 		out = append(out, rawBlock)
 	}
 	return out, nil
+}
+
+// NoteSyncWindowEmpty demotes a peer whose advertised window staged nothing.
+// Self-reported height alone must not keep that peer as the sync source.
+func (m *Manager) NoteSyncWindowEmpty(peerURL string) {
+	if m == nil {
+		return
+	}
+	peerURL = normalizePeerURL(peerURL)
+	if peerURL == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.syncMiss == nil {
+		m.syncMiss = make(map[string]int64)
+	}
+	m.syncMiss[peerURL] = time.Now().Unix() + 120
 }
 
 func (m *Manager) BroadcastTx(ctx context.Context, raw []byte) {

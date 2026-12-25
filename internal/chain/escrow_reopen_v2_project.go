@@ -76,6 +76,7 @@ func (s *Service) projectOneEscrowReopenV2(ctx context.Context, operationID, cam
 			return err
 		}
 		debited = 1
+		_, _ = tx.ExecContext(ctx, `DELETE FROM local_fuzz_escrow_reservations WHERE campaign_id=? AND resource_kind='prepaid'`, campaignID)
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_reopen_projections(operation_id,campaign_id,payer_address,debit_units,prepaid_debited,block_index) VALUES(?,?,?,?,?,?)`,
 		operationID, campaignID, payer, debit, debited, height); err != nil {

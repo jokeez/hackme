@@ -1955,6 +1955,9 @@ func (a *app) handleGlobalMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	applyPoolHashrateToNetwork(networkPart, workPart)
 	mergeWorkActiveRigsIntoNetwork(networkPart, workPart)
+	if !(adminAuthEnabled() && adminRequestAuthed(r)) {
+		redactPublicGlobalNetworkPart(networkPart)
+	}
 	if workers, ok := workPart["workers"].(map[string]any); ok {
 		tmp := map[string]any{"workers": workers, "active_rigs": workPart["active_rigs"]}
 		redactPublicWorkStats(tmp)
@@ -2270,6 +2273,35 @@ func repairWorkerSettlementState(state *workerSettlementState, workers map[strin
 		}
 	}
 	return changed
+}
+
+// redactPublicGlobalNetworkPart applies the same public network redaction as
+// /api/network/stats. Merge turns typed rig rows into maps, so this pass
+// rewrites both shapes and runs after the work-rig merge.
+func redactPublicGlobalNetworkPart(networkPart map[string]any) {
+	if networkPart == nil {
+		return
+	}
+	already := strings.TrimSpace(asString(networkPart["workers_keys"])) == "pseudonym_v1"
+	rows := anySlice(networkPart["active_rigs"])
+	out := make([]any, 0, len(rows))
+	for _, row := range rows {
+		m := mapFromAny(row)
+		if m == nil {
+			continue
+		}
+		m["ip"] = ""
+		if !already {
+			if key := lanpool.PublicWorkerPseudoKey(asString(m["worker_id"])); key != "" {
+				m["worker_id"] = key
+				m["name"] = key
+			}
+		}
+		out = append(out, m)
+	}
+	networkPart["active_rigs"] = out
+	networkPart["top_miners"] = nil
+	networkPart["workers_keys"] = "pseudonym_v1"
 }
 
 // mergeWorkActiveRigsIntoNetwork merges coordinator submit hashrate rigs into network active_rigs.

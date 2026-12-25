@@ -29,6 +29,9 @@ const (
 	poolPayPersistGapSec = 10
 )
 
+// poolDayWriteMu serializes pool_pay_day writes so an older snapshot cannot land last.
+var poolDayWriteMu sync.Mutex
+
 func poolBudgetBurstSec() int64 {
 	v := strings.TrimSpace(os.Getenv("HACKME_COORDINATOR_POOL_BUDGET_BURST_SEC"))
 	if v == "" {
@@ -200,12 +203,14 @@ func (m *workManager) persistPoolPayDayLocked(now int64) {
 	m.poolPayPersistWG.Add(1)
 	go func() {
 		defer m.poolPayPersistWG.Done()
+		poolDayWriteMu.Lock()
+		defer poolDayWriteMu.Unlock()
 		ensurePoolPayDayTable(db)
 		_, err := db.Exec(`
 INSERT INTO pool_pay_day (day_id, accrued_hmc, clip_events, updated_at, seg_start_unix, seg_rate_hmc_s, unlocked_base_hmc) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(day_id) DO UPDATE SET
-  accrued_hmc=excluded.accrued_hmc,
-  clip_events=excluded.clip_events,
+  accrued_hmc=CASE WHEN excluded.accrued_hmc > pool_pay_day.accrued_hmc THEN excluded.accrued_hmc ELSE pool_pay_day.accrued_hmc END,
+  clip_events=CASE WHEN excluded.clip_events > pool_pay_day.clip_events THEN excluded.clip_events ELSE pool_pay_day.clip_events END,
   updated_at=excluded.updated_at,
   seg_start_unix=excluded.seg_start_unix,
   seg_rate_hmc_s=excluded.seg_rate_hmc_s,

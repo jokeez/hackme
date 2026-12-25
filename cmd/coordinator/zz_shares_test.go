@@ -481,9 +481,12 @@ func TestPacedBoardGHSMidDesktopBand(t *testing.T) {
 	if got := pacedBoardGHS(implied, 50, 4); got != implied {
 		t.Fatalf("fantasy reported must not replace implied, got %v", got)
 	}
-	// Verified shares + mid-desktop declare → card follows declare.
-	if got := pacedBoardGHS(implied, 0.45, 2); got != 0.45 {
-		t.Fatalf("0.1–0.8 declare with shares should win, got %v", got)
+	// A declare far above the verified sample must not mint a mid-desktop card.
+	if got := pacedBoardGHS(implied, 0.45, 2); got != implied {
+		t.Fatalf("declare far above implied must stay on implied, got %v", got)
+	}
+	if got := pacedBoardGHS(0.40, 0.45, 2); got != 0.45 {
+		t.Fatalf("in-band implied may follow a nearby declare, got %v", got)
 	}
 	if got := pacedBoardGHS(0, 0.45, 2); got != 0 {
 		t.Fatalf("no implied sample → no board lift, got %v", got)

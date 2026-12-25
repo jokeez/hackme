@@ -161,18 +161,83 @@ func encodedBlockTxSize(bt BlockTx) (int, error) {
 // bounded to maxEncodedBlockTxBytes (< budget) at admission/selection, so no single entry can stall
 // truncation here.
 func truncateCommittedSetToBudget(ordered []BlockTx) ([]BlockTx, error) {
-	total := 2 // enclosing [] of the TxSet array
+	sizes := make([]int, len(ordered))
+	total := 2
 	for i, bt := range ordered {
 		raw, err := json.Marshal(bt)
 		if err != nil {
 			return nil, err
 		}
-		total += len(raw) + 1 // + comma separator
-		if total > maxCommittedSetBytes {
+		sizes[i] = len(raw) + 1
+		total += sizes[i]
+	}
+	if total <= maxCommittedSetBytes {
+		return ordered, nil
+	}
+	// Keep the transfer prefix, then reserve part of the remaining budget for
+	// settlement and finalize so a padded order_create prefix cannot drop them.
+	keep := make([]bool, len(ordered))
+	used := 2
+	econStart := 0
+	for i, bt := range ordered {
+		if isEconomyCommittedKind(bt.Kind) {
+			econStart = i
+			break
+		}
+		if used+sizes[i] > maxCommittedSetBytes {
 			return ordered[:i], nil
 		}
+		keep[i] = true
+		used += sizes[i]
+		econStart = i + 1
 	}
-	return ordered, nil
+	remain := maxCommittedSetBytes - used
+	reserve := remain / 2
+	later := 0
+	for i := econStart; i < len(ordered); i++ {
+		if blockTxApplyRank(ordered[i]) >= 1 && later+sizes[i] <= reserve {
+			keep[i] = true
+			later += sizes[i]
+		}
+	}
+	left := remain - later
+	for i := econStart; i < len(ordered); i++ {
+		if keep[i] || blockTxApplyRank(ordered[i]) != 0 {
+			continue
+		}
+		if sizes[i] <= left {
+			keep[i] = true
+			left -= sizes[i]
+		}
+	}
+	for i := econStart; i < len(ordered); i++ {
+		if keep[i] || blockTxApplyRank(ordered[i]) < 1 {
+			continue
+		}
+		if sizes[i] <= left {
+			keep[i] = true
+			left -= sizes[i]
+		}
+	}
+	out := make([]BlockTx, 0, len(ordered))
+	for i, bt := range ordered {
+		if keep[i] {
+			out = append(out, bt)
+		}
+	}
+	return out, nil
+}
+
+func isEconomyCommittedKind(kind string) bool {
+	switch kind {
+	case BlockTxHmsMint, BlockTxHmsMarketPay, BlockTxSupMint, BlockTxSupBurnFee,
+		BlockTxOrderCreate, BlockTxFuzzSettle, BlockTxFuzzEscrowOpen, BlockTxFuzzEscrowClose,
+		BlockTxFuzzEscrowReopen, BlockTxServiceBurn, escrowOpenV2Kind, escrowCloseV2Kind,
+		escrowReopenV2Kind, escrowSettleV2Kind:
+		return true
+	default:
+		return false
+	}
 }
 
 // maxEconomyLoadBytes caps the body bytes one block build pulls out of economy_pool while holding
@@ -193,30 +258,54 @@ func (s *Service) loadPendingEconomyTxs(ctx context.Context, limit int) ([]Block
 	if limit <= 0 {
 		limit = defaultEconomyTxMaxBatch
 	}
+	// Load settlement and finalize before rank-0 creates. A padded order backlog
+	// used to fill the 8 MiB read and hide every later settle row.
+	settle, err := s.loadPendingEconomyRank(ctx, limit, 1)
+	if err != nil {
+		return nil, err
+	}
+	closeRows, err := s.loadPendingEconomyRank(ctx, limit, 2)
+	if err != nil {
+		return nil, err
+	}
+	creates, err := s.loadPendingEconomyRank(ctx, limit, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BlockTx, 0, len(settle)+len(closeRows)+len(creates))
+	out = append(out, creates...)
+	out = append(out, settle...)
+	out = append(out, closeRows...)
+	return out, nil
+}
+
+func (s *Service) loadPendingEconomyRank(ctx context.Context, limit, rank int) ([]BlockTx, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT kind, body_json FROM economy_pool WHERE status='pending'
-		 ORDER BY CASE
+		 AND CASE
 		   WHEN kind IN ('fuzz_escrow_open_v1','fuzz_escrow_open_v2','order_create_v1','hms_market_pay_v1','fuzz_escrow_reopen_v1','fuzz_escrow_reopen_v2') THEN 0
 		   WHEN kind IN ('fuzz_escrow_close_v1','fuzz_escrow_close_v2') THEN 2
 		   WHEN kind = 'fuzz_settle_v1' AND lower(COALESCE(json_extract(body_json,'$.settle_kind'),'')) IN ('finalize','close') THEN 2
 		   ELSE 1
-		 END ASC, tx_hash ASC LIMIT ?`, limit)
+		 END = ?
+		 ORDER BY tx_hash ASC LIMIT ?`, rank, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []BlockTx
 	var loaded int
+	budget := maxEconomyLoadBytes / 2
+	if rank == 0 {
+		budget = maxEconomyLoadBytes
+	}
 	for rows.Next() {
 		var kind, body string
 		if err := rows.Scan(&kind, &body); err != nil {
 			return nil, err
 		}
 		out = append(out, BlockTx{Kind: kind, Body: json.RawMessage(body)})
-		// Stop after the entry that crosses the byte budget: we always load enough
-		// to fill a block, but never the whole backlog. Rows beyond this point are
-		// never Scanned, so their bodies are not materialized.
-		if loaded += len(body); loaded >= maxEconomyLoadBytes {
+		if loaded += len(body); loaded >= budget {
 			break
 		}
 	}

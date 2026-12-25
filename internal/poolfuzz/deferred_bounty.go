@@ -72,7 +72,7 @@ func (s *Service) flushDeferredBounties(ctx context.Context) error {
 					`UPDATE fuzz_work_items
 					 SET settle_finding_status='pending', settle_finding_severity=?,
 					     miner_address=CASE WHEN miner_address='' THEN ? ELSE miner_address END
-					 WHERE campaign_id=? AND id=? AND settle_finding_status=''`,
+					 WHERE campaign_id=? AND id=? AND settle_finding_status IN ('','native_pending')`,
 					strings.TrimSpace(severity), miner, campaignID, itemID)
 				return s.flushPendingSettles(ctx, campaignID, itemID, cfg)
 			}

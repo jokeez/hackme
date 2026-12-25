@@ -84,6 +84,14 @@ func (s *Service) projectOneEscrowCloseV2(ctx context.Context, operationID, camp
 			return err
 		}
 		credited = 1
+		if row, code, lerr := s.loadEscrowV2Ledger(ctx, tx, campaignID); lerr == nil && code == "" {
+			if left := row.runsLeft(); left > 0 {
+				key := OrdersPrepaidNormalizeAddr(payer)
+				_, _ = tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_reservations(campaign_id,resource_kind,address,units) VALUES(?,?,?,?)
+ ON CONFLICT(campaign_id,resource_kind,address) DO UPDATE SET units=excluded.units`,
+					campaignID, "prepaid", key, left)
+			}
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_close_projections(operation_id,campaign_id,payer_address,refund_units,prepaid_credited,block_index) VALUES(?,?,?,?,?,?)`,
 		operationID, campaignID, payer, refund, credited, height); err != nil {

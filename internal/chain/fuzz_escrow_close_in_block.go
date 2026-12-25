@@ -94,6 +94,16 @@ func (s *Service) queueEscrowReopenV2Tx(ctx context.Context, tx *sql.Tx, campaig
 	if code != "" {
 		return false, nil
 	}
+	var prepaidDebited int
+	_ = tx.QueryRowContext(ctx, `SELECT prepaid_debited FROM local_fuzz_escrow_projections WHERE campaign_id=?`, campaignID).Scan(&prepaidDebited)
+	if prepaidDebited == 1 {
+		key := OrdersPrepaidNormalizeAddr(row.payerAddress)
+		var bal uint64
+		_ = tx.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM orders_prepaid WHERE address=?`, key).Scan(&bal)
+		if bal < need {
+			return false, nil
+		}
+	}
 	body := escrowreopenv2.Body{
 		OperationID:  escrowReopenV2OperationID(campaignID, reopens+1, need),
 		CampaignID:   campaignID,

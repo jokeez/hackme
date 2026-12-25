@@ -55,8 +55,8 @@ func TestTasksListShowsDetailsDeveloper(t *testing.T) {
 	t.Setenv("HACKME_DEVELOPER_TOKEN", "dev-secret")
 	req := httptest.NewRequest(http.MethodGet, "/api/tasks", nil)
 	req.Header.Set("X-Hackme-Developer-Token", "dev-secret")
-	if !tasksListShowsDetails(req) {
-		t.Fatal("developer should see manifest")
+	if tasksListShowsDetails(req) {
+		t.Fatal("integrator token must not unlock every tenant manifest")
 	}
 }
 

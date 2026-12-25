@@ -34,6 +34,7 @@ type Service struct {
 	schedMu        sync.Mutex
 	schedCachedAt  time.Time
 	schedCustomers []string
+	schedOwners    map[string]string
 	schedRest      []string
 
 	// emptyClaimUntil is a short negative cache when Claim finds no work (cuts
@@ -242,14 +243,13 @@ func (s *Service) RegisterCampaign(ctx context.Context, c Campaign) error {
 			}
 		}
 	}
-	// Dig corpus namespaces are tenant-scoped; stamp verified campaign owner into cfg.
+	// Dig corpus namespaces are tenant-scoped. The verified campaign owner always
+	// wins: a customer-supplied config owner_ref must not import another tenant.
 	if own := strings.TrimSpace(c.OwnerRef); own != "" {
 		if cfg == nil {
 			cfg = map[string]any{}
 		}
-		if strings.TrimSpace(fmt.Sprint(cfg["owner_ref"])) == "" || fmt.Sprint(cfg["owner_ref"]) == "<nil>" {
-			cfg["owner_ref"] = own
-		}
+		cfg["owner_ref"] = own
 	}
 	merged := mergeRegisterConfig(cfg, parseConfigJSON(existingCfgJSON), c.BudgetRuns, prevBudgetRuns)
 	mergedCfgJSON := marshalConfigJSON(merged)
@@ -415,6 +415,7 @@ func (s *Service) invalidateSchedCache() {
 	s.schedMu.Lock()
 	s.schedCachedAt = time.Time{}
 	s.schedCustomers = nil
+	s.schedOwners = nil
 	s.schedRest = nil
 	s.schedMu.Unlock()
 	s.clearEmptyClaimCache()
@@ -623,11 +624,20 @@ func (s *Service) escrowClearToFinalize(ctx context.Context, campaignID string) 
 		`SELECT COUNT(*) FROM fuzz_work_items
 		 WHERE campaign_id=? AND (
 		   settle_run_status IN ('pending','queued','pending_floor','queued_floor')
-		   OR settle_finding_status IN ('pending','queued')
+		   OR settle_finding_status IN ('pending','queued','native_pending')
 		 )`, campaignID).Scan(&unpaid); err != nil {
 		return false, err
 	}
-	return unpaid == 0, nil
+	if unpaid > 0 {
+		return false, nil
+	}
+	var nativePending int
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM fuzz_native_queue WHERE campaign_id=? AND status='pending'`,
+		campaignID).Scan(&nativePending); err != nil {
+		return false, err
+	}
+	return nativePending == 0, nil
 }
 
 // campaignAcceptsSettle gates new settle-outbox PayRun / run_floor rows.
@@ -1056,7 +1066,7 @@ func (s *Service) EnsureWorkItems(ctx context.Context, campaignID string, now in
 	}
 	queueDepth := 128
 	if v, ok := cfg["queue_depth"]; ok {
-		if n := intFromJSON(v); n > 0 && n <= 10000 {
+		if n := intFromJSON(v); n > 0 && n <= 128 {
 			queueDepth = n
 		}
 	}
@@ -1072,16 +1082,23 @@ func (s *Service) EnsureWorkItems(ctx context.Context, campaignID string, now in
 	if toCreate > queueDepth {
 		toCreate = queueDepth
 	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for i := 0; i < toCreate; i++ {
 		inputN := uint64(existing + i + 1)
-		_, err := s.DB.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`INSERT OR IGNORE INTO fuzz_work_items
 			 (campaign_id, input_n, status, attempts, last_error, lease_owner, lease_until, result_ok, duration_ms, created_at, updated_at)
 			 VALUES (?, ?, 'pending', 0, '', '', 0, 0, 0, ?, ?)`,
-			campaignID, inputN, now, now)
-		if err != nil {
+			campaignID, inputN, now, now); err != nil {
 			return err
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	if toCreate > 0 {
 		s.clearEmptyClaimCache()
@@ -1239,11 +1256,29 @@ func (s *Service) ClaimWithOptions(ctx context.Context, workerID string, now int
 	// later prepaid campaigns (FIFO-by-created_at left every claim on the first
 	// unfinished customer id while 12k pending remained).
 	if len(customers) > 0 {
-		start := int(s.claimRR.Add(1) % uint64(len(customers)))
-		for i := 0; i < len(customers); i++ {
-			cid := customers[(start+i)%len(customers)]
-			if work, ok, err := s.claimOnePendingInCampaignOpts(ctx, workerID, cid, now, opts); err != nil || ok {
-				return work, ok, err
+		// Round-robin owners, then campaigns of that owner. Counting campaign
+		// rows let one tenant split a minimum budget into many ids and take the
+		// customer-tier claim share.
+		owners, byOwner := s.customerOwnerGroups(customers)
+		if len(owners) == 0 {
+			owners = customers
+		}
+		start := int(s.claimRR.Add(1) % uint64(len(owners)))
+		for i := 0; i < len(owners); i++ {
+			owner := owners[(start+i)%len(owners)]
+			camps := byOwner[owner]
+			if len(camps) == 0 {
+				camps = []string{owner}
+			}
+			campStart := 0
+			if len(camps) > 0 {
+				campStart = int(s.claimRR.Load() % uint64(len(camps)))
+			}
+			for j := 0; j < len(camps); j++ {
+				cid := camps[(campStart+j)%len(camps)]
+				if work, ok, err := s.claimOnePendingInCampaignOpts(ctx, workerID, cid, now, opts); err != nil || ok {
+					return work, ok, err
+				}
 			}
 		}
 	}
@@ -1632,12 +1667,43 @@ func (s *Service) runnablePoolCampaignIDsByTier(ctx context.Context, now int64) 
 	rest = append(rest, other...)
 	rest = append(rest, bootstrap...)
 
+	owners := make(map[string]string, len(customers))
+	for _, r := range all {
+		if campaignClaimTier(r.id, r.title, r.owner) == "customer" {
+			owners[r.id] = strings.TrimSpace(r.owner)
+		}
+	}
 	s.schedMu.Lock()
 	s.schedCustomers = append([]string(nil), customers...)
+	s.schedOwners = owners
 	s.schedRest = append([]string(nil), rest...)
 	s.schedCachedAt = time.Now()
 	s.schedMu.Unlock()
 	return customers, rest, nil
+}
+
+func (s *Service) customerOwnerGroups(customers []string) ([]string, map[string][]string) {
+	s.schedMu.Lock()
+	owners := s.schedOwners
+	s.schedMu.Unlock()
+	byOwner := map[string][]string{}
+	var order []string
+	seen := map[string]bool{}
+	for _, id := range customers {
+		owner := ""
+		if owners != nil {
+			owner = owners[id]
+		}
+		if owner == "" {
+			owner = id
+		}
+		if !seen[owner] {
+			seen[owner] = true
+			order = append(order, owner)
+		}
+		byOwner[owner] = append(byOwner[owner], id)
+	}
+	return order, byOwner
 }
 
 func campaignClaimTier(id, title, ownerRef string) string {
@@ -2112,6 +2178,10 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 			if novelFinding && huntBountyEligible(cfg, findingSeverity) && s.bountyAllowed(ctx, cfg, findingID) {
 				_, _ = s.DB.ExecContext(ctx,
 					`UPDATE fuzz_work_items SET settle_finding_status='pending', settle_finding_severity=? WHERE id=? AND campaign_id=?`,
+					findingSeverity, req.ItemID, req.CampaignID)
+			} else if novelFinding && huntBountyEligible(cfg, findingSeverity) && fuzzengine.BountyRequiresNative(cfg) {
+				_, _ = s.DB.ExecContext(ctx,
+					`UPDATE fuzz_work_items SET settle_finding_status='native_pending', settle_finding_severity=? WHERE id=? AND campaign_id=? AND settle_finding_status=''`,
 					findingSeverity, req.ItemID, req.CampaignID)
 			}
 			if err := s.flushPendingSettles(ctx, req.CampaignID, req.ItemID, cfg); err != nil {
@@ -2944,6 +3014,11 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 		// Shard/queue hints so Orders pulse can show fleet activity before settle ACK.
 		"work_pending": workPending,
 		"work_leased":  workLeased,
+		"native_pending": func() int {
+			var n int
+			_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_native_queue WHERE campaign_id=? AND status='pending'`, campaignID).Scan(&n)
+			return n
+		}(),
 		"completed_at": completedAt,
 		"new_edges":    intFromJSON(summary["new_edges"]),
 		"new_paths":    intFromJSON(summary["new_paths"]),

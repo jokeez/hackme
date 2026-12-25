@@ -87,6 +87,49 @@ func FetchHubFuzzEscrow(ctx context.Context, baseURL, adminToken, campaignID str
 	return wrap.Escrow, nil
 }
 
+// FetchHubSettleApplied asks the hub whether event_id is already on the ledger.
+func FetchHubSettleApplied(ctx context.Context, baseURL, adminToken, eventID string) (bool, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	eventID = strings.TrimSpace(eventID)
+	if baseURL == "" {
+		return false, fmt.Errorf("hub settle: orders/hub URL not configured")
+	}
+	if eventID == "" {
+		return false, fmt.Errorf("hub settle: event_id required")
+	}
+	u, err := url.Parse(baseURL + "/api/fuzz/settle/applied")
+	if err != nil {
+		return false, err
+	}
+	q := u.Query()
+	q.Set("event_id", eventID)
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return false, err
+	}
+	if tok := strings.TrimSpace(adminToken); tok != "" {
+		req.Header.Set("X-Hackme-Admin-Token", tok)
+	}
+	cl := netutil.HTTPClientNoRedirect(4 * time.Second)
+	res, err := cl.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+	if res.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("hub settle: HTTP %d", res.StatusCode)
+	}
+	var wrap struct {
+		Applied bool `json:"applied"`
+	}
+	if err := json.Unmarshal(body, &wrap); err != nil {
+		return false, err
+	}
+	return wrap.Applied, nil
+}
+
 // EscrowBudgetCoveringClaim is the minimum open-escrow BudgetHMC that backs a prepaid
 // claim. Under Economics v2 the escrow row holds the post-fee lock while clients often
 // claim the customer price; comparing row < price always rejects legitimate v2 escrows.

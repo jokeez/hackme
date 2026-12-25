@@ -40,6 +40,11 @@ func ParseCheckSemantics(cfg map[string]any) CheckSemantics {
 // EvalCheck maps raw WASM check() return (i32) to pass and whether to record a finding.
 func EvalCheck(sem CheckSemantics, checkRet int32, execErr error) (pass bool, recordFinding bool) {
 	if execErr != nil {
+		// Harness and session failures are not target crashes. Recording them
+		// used to settle a crash/high finding from customer escrow.
+		if IsHarnessRuntimeTrap(execErr.Error()) {
+			return false, false
+		}
 		return false, true
 	}
 	switch sem {
@@ -350,6 +355,11 @@ func IsHarnessRuntimeTrap(msg string) bool {
 		"source module must be compiled before instantiation",
 		"module has already been closed",
 		"closed module",
+		"module closed",
+		"check exceeded",
+		"check_bytes memory write failed",
+		"wasm grew memory",
+		"memory restore failed",
 		"compiled module missing",
 		"not a compiled module",
 		"deadline exceeded",

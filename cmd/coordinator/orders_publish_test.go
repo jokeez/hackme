@@ -1135,8 +1135,19 @@ func TestOrdersPublishSettleAckRequiresValidReceipt(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	pf := &poolfuzz.Service{DB: db}
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/fuzz/settle/applied" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "applied": true})
+	}))
+	t.Cleanup(hub.Close)
+	t.Setenv("HACKME_COORDINATOR_ORDERS_URL", hub.URL)
+	t.Setenv("HACKME_COORDINATOR_ORDERS_ADMIN_TOKEN", "hub-admin")
 	mux := http.NewServeMux()
 	addFuzzPoolRoutes(mux, "admin-tok", "worker-tok", "publish-tok", false, &workManager{
+		ordersProbeURL:      hub.URL,
 		hybridSignerEnabled: true, claimRequirePubKey: true, claimPerMin: 60, submitPerMin: 60,
 		abuse: make(map[string]workerAbuseState), ipAbuse: make(map[string]workerAbuseState),
 		worker: map[string]workerPayoutStat{}, dropReasonCount: make(map[string]uint64),

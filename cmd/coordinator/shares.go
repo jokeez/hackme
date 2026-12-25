@@ -253,7 +253,11 @@ func pacedBoardGHS(implied float64, reported float64, nShares int) float64 {
 	const bandLo = 0.1
 	const bandHi = 0.8
 	if reported >= bandLo && reported <= bandHi {
-		return reported
+		// A declared mid-desktop pace may lift the card only when the verified
+		// share sample is in the same band. One cheap share must not mint 0.8 GH/s.
+		if implied+1e-9 >= reported/4 && implied+1e-9 >= bandLo/2 {
+			return reported
+		}
 	}
 	return implied
 }

@@ -615,6 +615,7 @@ func main() {
 	mux.HandleFunc("/api/hunt/", a.handleHuntAPI)
 	mux.HandleFunc("/proof/", a.handleProofPretty)
 	mux.HandleFunc("/api/fuzz/pool/settle", a.handleFuzzPoolSettle)
+	mux.HandleFunc("/api/fuzz/settle/applied", a.handleFuzzSettleApplied)
 	mux.HandleFunc("/api/fuzz/escrow/v2/", a.handleFuzzEscrowV2)
 	mux.HandleFunc("/api/fuzz/escrow/v2", a.handleFuzzEscrowV2)
 	mux.HandleFunc("/api/fuzz/escrow/cleanup-stale", a.handleFuzzEscrowCleanupStale)
@@ -5063,6 +5064,7 @@ func (a *app) requireP2PToken(w http.ResponseWriter, r *http.Request) bool {
 	got := extractP2PSecret(r)
 	if !secretsEqualConstantTime(got, tok) {
 		a.rlMu.Lock()
+		a.pruneP2PTokenMapsLocked(now)
 		failKey := "p2p_token_fail:" + ip
 		a.p2pTokenFail[failKey]++
 		failN := a.p2pTokenFail[failKey]
@@ -5082,6 +5084,32 @@ func (a *app) requireP2PToken(w http.ResponseWriter, r *http.Request) bool {
 	delete(a.p2pTokenFail, "p2p_token_fail:"+ip)
 	a.rlMu.Unlock()
 	return true
+}
+
+func (a *app) pruneP2PTokenMapsLocked(now int64) {
+	if a.p2pTokenFail == nil {
+		a.p2pTokenFail = make(map[string]int)
+	}
+	if a.rlBan == nil {
+		a.rlBan = make(map[string]int64)
+	}
+	for k, until := range a.rlBan {
+		if until <= now {
+			delete(a.rlBan, k)
+		}
+	}
+	if len(a.p2pTokenFail) >= rateSlotsMaxKeys {
+		// Fail counters have no timestamp. Drop the whole map rather than let a
+		// rotating source address pin memory forever.
+		a.p2pTokenFail = make(map[string]int)
+	}
+	if len(a.rlBan) >= rateSlotsMaxKeys {
+		for k, until := range a.rlBan {
+			if until <= now || strings.HasPrefix(k, "p2p_token_ban:") {
+				delete(a.rlBan, k)
+			}
+		}
+	}
 }
 
 func p2pTokenConfigured() bool {
@@ -5549,6 +5577,10 @@ func (a *app) handleP2PSyncPull(w http.ResponseWriter, r *http.Request) {
 		if !chain.FitsSQLiteBlockHeight(b.Index) {
 			continue
 		}
+		canon, err := json.Marshal(b)
+		if err != nil {
+			continue
+		}
 		if _, err := a.db.ExecContext(r.Context(),
 			`INSERT INTO p2p_sync_stage (block_hash, block_index, prev_hash, peer_url, block_json, fetched_at)
 			 VALUES (?, ?, ?, ?, ?, ?)
@@ -5558,9 +5590,12 @@ func (a *app) handleP2PSyncPull(w http.ResponseWriter, r *http.Request) {
 			   peer_url=excluded.peer_url,
 			   block_json=excluded.block_json,
 			   fetched_at=excluded.fetched_at`,
-			b.Hash, b.Index, b.PrevHash, preview.PeerURL, string(raw), now); err == nil {
+			b.Hash, b.Index, b.PrevHash, preview.PeerURL, string(canon), now); err == nil {
 			staged++
 		}
+	}
+	if staged == 0 {
+		a.p2p.NoteSyncWindowEmpty(preview.PeerURL)
 	}
 	writeJSON(w, map[string]any{
 		"ok":             true,
@@ -5746,6 +5781,7 @@ func (a *app) p2pSyncRunExecute(ctx context.Context, depthLimit uint64, maxApply
 			return map[string]any{"ok": false, "code": "pull_failed", "error": "failed to fetch blocks from peer", "preview": preview}
 		}
 		now := time.Now().Unix()
+		staged := 0
 		for _, raw := range rawBlocks {
 			var b block.Block
 			if err := json.Unmarshal(raw, &b); err != nil {
@@ -5760,7 +5796,11 @@ func (a *app) p2pSyncRunExecute(ctx context.Context, depthLimit uint64, maxApply
 			if !chain.FitsSQLiteBlockHeight(b.Index) {
 				continue
 			}
-			_, _ = a.db.ExecContext(ctx,
+			canon, err := json.Marshal(b)
+			if err != nil {
+				continue
+			}
+			if _, err := a.db.ExecContext(ctx,
 				`INSERT INTO p2p_sync_stage (block_hash, block_index, prev_hash, peer_url, block_json, fetched_at)
 				 VALUES (?, ?, ?, ?, ?, ?)
 				 ON CONFLICT(block_hash) DO UPDATE SET
@@ -5769,7 +5809,12 @@ func (a *app) p2pSyncRunExecute(ctx context.Context, depthLimit uint64, maxApply
 				   peer_url=excluded.peer_url,
 				   block_json=excluded.block_json,
 				   fetched_at=excluded.fetched_at`,
-				b.Hash, b.Index, b.PrevHash, preview.PeerURL, string(raw), now)
+				b.Hash, b.Index, b.PrevHash, preview.PeerURL, string(canon), now); err == nil {
+				staged++
+			}
+		}
+		if staged == 0 {
+			a.p2p.NoteSyncWindowEmpty(preview.PeerURL)
 		}
 	}
 	res, err := a.applyStagedLinearTail(ctx, maxApply)

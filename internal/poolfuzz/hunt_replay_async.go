@@ -761,6 +761,10 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 					_, _ = s.DB.ExecContext(ctx,
 						`UPDATE fuzz_work_items SET settle_finding_status='pending', settle_finding_severity=? WHERE id=? AND campaign_id=?`,
 						findingSeverity, p.req.ItemID, p.req.CampaignID)
+				} else if novelFinding && huntBountyEligible(p.cfg, findingSeverity) && fuzzengine.BountyRequiresNative(p.cfg) {
+					_, _ = s.DB.ExecContext(ctx,
+						`UPDATE fuzz_work_items SET settle_finding_status='native_pending', settle_finding_severity=? WHERE id=? AND campaign_id=? AND settle_finding_status=''`,
+						findingSeverity, p.req.ItemID, p.req.CampaignID)
 				}
 				if err := s.flushPendingSettles(ctx, p.req.CampaignID, p.req.ItemID, p.cfg); err != nil {
 					return fmt.Errorf("poolfuzz: settle flush: %w", err)
@@ -811,6 +815,10 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 			if novelFinding && huntBountyEligible(p.cfg, findingSeverity) && s.bountyAllowed(ctx, p.cfg, findingID) {
 				_, _ = s.DB.ExecContext(ctx,
 					`UPDATE fuzz_work_items SET settle_finding_status='pending', settle_finding_severity=? WHERE id=? AND campaign_id=?`,
+					findingSeverity, p.req.ItemID, p.req.CampaignID)
+			} else if novelFinding && huntBountyEligible(p.cfg, findingSeverity) && fuzzengine.BountyRequiresNative(p.cfg) {
+				_, _ = s.DB.ExecContext(ctx,
+					`UPDATE fuzz_work_items SET settle_finding_status='native_pending', settle_finding_severity=? WHERE id=? AND campaign_id=? AND settle_finding_status=''`,
 					findingSeverity, p.req.ItemID, p.req.CampaignID)
 			}
 			if err := s.flushPendingSettles(ctx, p.req.CampaignID, p.req.ItemID, p.cfg); err != nil {

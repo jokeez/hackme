@@ -10,10 +10,31 @@ package crashexplain
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 )
+
+func frameInsideRoot(file, root string) bool {
+	if strings.TrimSpace(root) == "" || strings.TrimSpace(file) == "" {
+		return strings.TrimSpace(root) == ""
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	cand := file
+	if !filepath.IsAbs(cand) {
+		cand = filepath.Join(rootAbs, cand)
+	}
+	abs, err := filepath.Abs(cand)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
 
 // Access is the faulting memory operation ASAN reported.
 type Access struct {
@@ -253,16 +274,19 @@ func pick(frames []Frame, root string) *Frame {
 		}
 	}
 	for i := range frames {
-		if frames[i].Symbolized() && !noiseFrame(frames[i]) {
+		if frames[i].Symbolized() && !noiseFrame(frames[i]) && frameInsideRoot(frames[i].File, root) {
 			f := frames[i]
 			return &f
 		}
 	}
 	for i := range frames {
-		if !noiseFrame(frames[i]) {
+		if !noiseFrame(frames[i]) && frameInsideRoot(frames[i].File, root) {
 			f := frames[i]
 			return &f
 		}
+	}
+	if root != "" {
+		return nil
 	}
 	f := frames[0]
 	return &f

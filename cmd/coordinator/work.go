@@ -2685,6 +2685,12 @@ func (m *workManager) claim(workerID string, batch uint64) (base uint64, size ui
 		rec.MinerAddress = boundAddr
 		rec.FormulaVersion = fv
 		rec.TipHeight = tipH
+		rec.IssuedAt = now
+		rec.IssuedAtMs = time.Now().UnixMilli()
+		// A reused range is a fresh claim. The previous WASM-order exemption must
+		// not survive onto a baseline lease, and the claim handler stamps it again
+		// only when this claim is actually orders-gated.
+		rec.OrderLease = false
 		m.active[k] = rec
 		m.reissuedRanges++
 		m.issuedRanges++

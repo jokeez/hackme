@@ -122,6 +122,11 @@ func (s *CheckSession) Outcome(ctx context.Context, n uint64) (CheckOutcome, err
 
 func (s *CheckSession) restore() (err error) {
 	if s.mem == nil || len(s.snap) == 0 {
+		// No snapshot: a later exec must not see memory left by the previous input.
+		if s.mod != nil {
+			s.drop()
+			return s.reopen(context.Background())
+		}
 		return nil
 	}
 	defer func() {
@@ -132,7 +137,7 @@ func (s *CheckSession) restore() (err error) {
 	}()
 	if s.mem.Size() != uint32(len(s.snap)) {
 		s.drop()
-		return errors.New("sandbox: wasm grew memory")
+		return s.reopen(context.Background())
 	}
 	if !s.mem.Write(0, s.snap) {
 		return errors.New("sandbox: memory restore failed")
@@ -221,8 +226,14 @@ func (s *CheckSession) reopen(ctx context.Context) error {
 		s.drop()
 		return errors.New("sandbox: missing check export")
 	}
-	if mem, snap, ok := snapshotModuleMemory(mod.Memory()); ok {
+	mem := mod.Memory()
+	if mem != nil {
+		// Keep the live memory even when a snapshot is unavailable. Dropping it
+		// made every later check_bytes call fail as if the guard had crashed.
 		s.mem = mem
+	}
+	if snapMem, snap, ok := snapshotModuleMemory(mem); ok {
+		s.mem = snapMem
 		s.snap = snap
 	}
 	return nil
@@ -237,7 +248,9 @@ func snapshotModuleMemory(mem api.Memory) (api.Memory, []byte, bool) {
 	}
 	defer func() { _ = recover() }()
 	n := mem.Size()
-	if n == 0 || n > 4<<20 {
+	// 128 pages is the default check-module memory limit (8 MiB). The old 4 MiB
+	// snapshot cap dropped supported guards whose initial memory was above 64 pages.
+	if n == 0 || n > 8<<20 {
 		return nil, nil, false
 	}
 	raw, ok := mem.Read(0, n)

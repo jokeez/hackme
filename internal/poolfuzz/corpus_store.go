@@ -482,7 +482,7 @@ func (s *Service) observePoolCorpusNovelty(ctx context.Context, campaignID strin
 	if err := s.upsertPoolCorpusSeedMatch(ctx, campaignID, input, inputBytes, matchBytes, energy, edge, path, crash, now); err != nil {
 		return err
 	}
-	if err := s.exportNamespaceCorpus(ctx, cfg, input, inputBytes, energy, edge, path, crash, now); err != nil {
+	if err := s.exportNamespaceCorpus(ctx, campaignID, cfg, input, inputBytes, energy, edge, path, crash, now); err != nil {
 		return err
 	}
 	max := fuzzengine.PoolCorpusMax(cfg)
@@ -661,18 +661,20 @@ func (s *Service) importNamespaceCorpus(ctx context.Context, campaignID string, 
 	if !fuzzengine.CorpusPersistEnabled(cfg) {
 		return nil
 	}
+	owner, err := s.CampaignOwnerRef(ctx, campaignID)
+	if err != nil {
+		return err
+	}
+	if owner == "" {
+		return nil
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfg["owner_ref"] = owner
 	ns := fuzzengine.CorpusPersistNamespace(cfg)
 	if ns == "" {
 		return nil
-	}
-	// Belt-and-suspenders: refuse import unless namespace is scoped to this
-	// campaign's owner/payer (cross-tenant pack:<id> leak class).
-	owner := strings.TrimSpace(fmt.Sprint(cfg["owner_ref"]))
-	if owner == "" || owner == "<nil>" {
-		owner = strings.TrimSpace(fmt.Sprint(cfg["payer_ref"]))
-	}
-	if owner == "<nil>" {
-		owner = ""
 	}
 	if !fuzzengine.CorpusNamespaceOwnedBy(ns, owner) {
 		return nil
@@ -692,20 +694,31 @@ func (s *Service) importNamespaceCorpus(ctx context.Context, campaignID string, 
 	return nil
 }
 
-func (s *Service) exportNamespaceCorpus(ctx context.Context, cfg map[string]any, input uint64, inputBytes []byte, energy, edge, path int, crash bool, now int64) error {
+func (s *Service) exportNamespaceCorpus(ctx context.Context, campaignID string, cfg map[string]any, input uint64, inputBytes []byte, energy, edge, path int, crash bool, now int64) error {
 	if s == nil || s.DB == nil || crash || !fuzzengine.CorpusPersistEnabled(cfg) {
 		return nil
 	}
+	owner := ""
+	if strings.TrimSpace(campaignID) != "" {
+		var err error
+		owner, err = s.CampaignOwnerRef(ctx, campaignID)
+		if err != nil {
+			return err
+		}
+	}
+	if owner == "" {
+		owner = strings.TrimSpace(fmt.Sprint(cfg["owner_ref"]))
+	}
+	if owner == "" || owner == "<nil>" {
+		return nil
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfg["owner_ref"] = owner
 	ns := fuzzengine.CorpusPersistNamespace(cfg)
 	if ns == "" {
 		return nil
-	}
-	owner := strings.TrimSpace(fmt.Sprint(cfg["owner_ref"]))
-	if owner == "" || owner == "<nil>" {
-		owner = strings.TrimSpace(fmt.Sprint(cfg["payer_ref"]))
-	}
-	if owner == "<nil>" {
-		owner = ""
 	}
 	if !fuzzengine.CorpusNamespaceOwnedBy(ns, owner) {
 		return nil

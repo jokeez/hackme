@@ -49,15 +49,13 @@ func requireDeveloperTasksAuth(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// tasksListShowsDetails returns whether GET /api/tasks may include manifest_json.
-// Never fail-open when HACKME_ADMIN_TOKEN is unset (audit R12): require an explicit
-// admin or developer/integrator secret. adminRequestAuthed / developerRequestAuthed
-// both treat empty admin token as authenticated.
+// tasksListShowsDetails returns whether GET /api/tasks may include payer_ref and
+// manifest_json. Integrator tokens are per-tenant credentials, and the task list
+// is not stamped with the issuing integrator, so any valid integrator token must
+// not unlock every tenant's customer id or checker module. Admin keeps the full
+// list. Never fail-open when HACKME_ADMIN_TOKEN is unset.
 func tasksListShowsDetails(r *http.Request) bool {
-	if adminAuthEnabled() && secretsEqualConstantTime(extractAdminSecret(r), adminTokenFromEnv()) {
-		return true
-	}
-	return integratorTokenValid(extractDeveloperSecret(r))
+	return adminAuthEnabled() && secretsEqualConstantTime(extractAdminSecret(r), adminTokenFromEnv())
 }
 
 // requireFuzzCampaignCreateAuth is admin-strict: paid escrow / treasury spend must not

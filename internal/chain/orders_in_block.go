@@ -68,11 +68,46 @@ func stripManifestPayerRef(manifestJSON []byte) ([]byte, error) {
 	if err := json.Unmarshal(manifestJSON, &obj); err != nil {
 		return nil, err
 	}
-	if _, ok := obj["payer_ref"]; !ok {
+	// Keep only fields the order schema and wasm loader understand. Unknown
+	// padding used to inflate a committed entry toward the 1 MiB cap and starve
+	// later settlement rows. Historical bodies already in blocks are not rewritten.
+	keep := map[string]struct{}{
+		"id": {}, "kind": {}, "artifact_hash": {}, "wasm_artifact_path": {},
+		"wasm_check_hex": {}, "reward_hmc": {}, "difficulty_score": {},
+		"timeout_ms": {}, "target_solves": {}, "ttl_sec": {}, "fee_asset": {},
+	}
+	changed := false
+	for k := range obj {
+		if _, ok := keep[k]; !ok {
+			delete(obj, k)
+			changed = true
+		}
+	}
+	if !changed {
 		return manifestJSON, nil
 	}
-	delete(obj, "payer_ref")
 	return json.Marshal(obj)
+}
+
+func pendingOrderCreateDebitTx(ctx context.Context, tx *sql.Tx, walletAddr string) (debitUnits uint64, prepaidHMC float64, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT body_json FROM economy_pool WHERE status='pending' AND kind=? AND from_address=?`, BlockTxOrderCreate, walletAddr)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var bodyJSON string
+		if err := rows.Scan(&bodyJSON); err != nil {
+			return 0, 0, err
+		}
+		var body OrderCreateBody
+		if json.Unmarshal([]byte(bodyJSON), &body) != nil {
+			continue
+		}
+		debitUnits += body.TotalDebitUnits
+		prepaidHMC += body.PrepaidHMC
+	}
+	return debitUnits, prepaidHMC, rows.Err()
 }
 
 // priceOrderCreateV1 runs the read-only validation + pricing of a create manifest and returns the
@@ -314,6 +349,13 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 	if blocked {
 		return "", ErrInsufficientBalance
 	}
+	pendingDebit, pendingPrepaid, err := pendingOrderCreateDebitTx(ctx, tx, walletAddrHold)
+	if err != nil {
+		return "", err
+	}
+	if pendingDebit > balUnits || balUnits-pendingDebit < body.TotalDebitUnits {
+		return "", ErrInsufficientBalance
+	}
 	// Hourly escrow cap: ADMISSION-ONLY anti-spam courtesy, deliberately NOT a consensus rule. It uses
 	// a per-node env value and wall-clock, so it must never gate canonical booking (applyOrderCreateV1
 	// does not consult it). Two orders admitted concurrently can jointly exceed the cap in one block;
@@ -331,7 +373,7 @@ func (s *Service) SubmitOrderCreateV1(ctx context.Context, manifestJSON []byte) 
 		time.Now().Unix()-3600).Scan(&hourEscrow); err != nil {
 		return "", err
 	}
-	if hourEscrow+body.PrepaidHMC > hourCap+1e-12 {
+	if hourEscrow+pendingPrepaid+body.PrepaidHMC > hourCap+1e-12 {
 		return "", ErrOrderEscrowRateLimited
 	}
 	bodyJSON, err := json.Marshal(body)

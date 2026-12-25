@@ -44,7 +44,7 @@ func TestPackNamespaceCrossTenantDoesNotLeak(t *testing.T) {
 	}
 
 	secretInput := []byte("GITHUB_PAT=ghp_te_leak_test_7890")
-	if err := svc.exportNamespaceCorpus(ctx, cfgA, fuzzengine.PackInputBytesToU64(secretInput), secretInput, 9, 7, 3, false, time.Now().Unix()); err != nil {
+	if err := svc.exportNamespaceCorpus(ctx, "", cfgA, fuzzengine.PackInputBytesToU64(secretInput), secretInput, 9, 7, 3, false, time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1558,8 +1558,12 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 			}
 			return false
 		}
-		lastPending = pending || leased
-		if pending || leased {
+		nativePending := false
+		if prog, ok, perr := a.fetchCoordinatorPoolCampaignProgressErr(ctx, campaignID); perr == nil && ok && prog.NativePending > 0 {
+			nativePending = true
+		}
+		lastPending = pending || leased || nativePending
+		if pending || leased || nativePending {
 			emptyStreak = 0
 			continue
 		}

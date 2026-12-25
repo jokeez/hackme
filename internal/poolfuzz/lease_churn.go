@@ -129,7 +129,10 @@ func (s *Service) campaignLeaseChurnMayFinalize(ctx context.Context, campaignID 
 		campaignID).Scan(&budgetSeconds, &startedAt); err != nil {
 		return false, err
 	}
-	if budgetSeconds > 0 && startedAt > 0 && now+stalledNearDoneSec() >= startedAt+int64(budgetSeconds) {
+	// The stall window must not make a short-budget campaign force-completable
+	// from birth. Scan budgets are shorter than the default stall, so the old
+	// now+stall check was already true on the first second.
+	if budgetSeconds > 0 && startedAt > 0 && now >= startedAt+int64(budgetSeconds) {
 		return true, nil
 	}
 	return false, nil

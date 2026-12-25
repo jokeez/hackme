@@ -11,6 +11,27 @@ import (
 	"hackme/internal/chain"
 )
 
+func (a *app) handleFuzzSettleApplied(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAdminAuthStrict(w, r) {
+		return
+	}
+	eventID := strings.TrimSpace(r.URL.Query().Get("event_id"))
+	if eventID == "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", "event_id required", nil)
+		return
+	}
+	applied, err := a.chain.HasFuzzSettleApplied(r.Context(), eventID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "settle_applied", err.Error(), nil)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "event_id": eventID, "applied": applied})
+}
+
 func (a *app) handleFuzzPoolSettle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

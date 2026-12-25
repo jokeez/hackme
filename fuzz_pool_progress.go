@@ -31,6 +31,7 @@ type coordinatorPoolCampaign struct {
 	NewPaths        int    `json:"new_paths"`
 	CoverageStalled bool   `json:"coverage_stalled"`
 	CompleteReason  string `json:"complete_reason"`
+	NativePending   int    `json:"native_pending"`
 }
 
 func (a *app) fetchCoordinatorPoolCampaigns(ctx context.Context) (map[string]coordinatorPoolCampaign, error) {

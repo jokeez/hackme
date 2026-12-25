@@ -27,6 +27,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+
+	"hackme/internal/netutil"
 	"strconv"
 	"strings"
 	"sync"
@@ -128,7 +130,8 @@ func newBot(cfg config) *bot {
 	return &bot{
 		cfg: cfg,
 		http: &http.Client{
-			Timeout: cfg.httpTimeout,
+			Timeout:       cfg.httpTimeout,
+			CheckRedirect: netutil.DenyAdminTokenRedirect,
 		},
 	}
 }
