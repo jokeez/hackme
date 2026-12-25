@@ -1522,7 +1522,7 @@ func keyFromRemoteAddr(remoteAddr string) string {
 
 func (m *workManager) seedWorkerClientIPIfEmpty(workerID, ip string) {
 	workerID = strings.TrimSpace(workerID)
-	ip = strings.TrimSpace(ip)
+	ip = bindableWorkerIP(ip)
 	if m == nil || workerID == "" || ip == "" {
 		return
 	}
@@ -2252,8 +2252,10 @@ func (m *workManager) checkClaimPossession(workerID, pubHex, sigHex, alg string,
 		last = strings.TrimSpace(st.LastClientIP)
 	}
 	m.mu.Unlock()
+	last = bindableWorkerIP(last)
+	ip = canonicalWorkerIP(ip)
 	if last == "" && m.peerReg != nil {
-		last = strings.TrimSpace(m.peerReg.IP(workerID))
+		last = bindableWorkerIP(m.peerReg.IP(workerID))
 		if last != "" {
 			m.seedWorkerClientIPIfEmpty(workerID, last)
 		}
@@ -2279,8 +2281,10 @@ func (m *workManager) workerLeaseCallerOK(workerID, ip string) bool {
 		last = strings.TrimSpace(st.LastClientIP)
 	}
 	m.mu.Unlock()
+	last = bindableWorkerIP(last)
+	ip = canonicalWorkerIP(ip)
 	if last == "" && m.peerReg != nil {
-		last = strings.TrimSpace(m.peerReg.IP(workerID))
+		last = bindableWorkerIP(m.peerReg.IP(workerID))
 		if last != "" {
 			m.seedWorkerClientIPIfEmpty(workerID, last)
 		}
@@ -4481,7 +4485,7 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 		ipKey := clientIPKey(r)
 		now := time.Now().Unix()
 		if reg != nil {
-			wm.seedWorkerClientIPIfEmpty(workerID, reg.IP(workerID))
+			wm.seedWorkerClientIPIfEmpty(workerID, bindableWorkerIP(reg.IP(workerID)))
 		}
 		signedClaim, reasonPoss := wm.checkClaimPossession(workerID, req.MinerPubKey, req.MinerSig, req.MinerSigAlg, req.ClaimNonce, req.BatchSize, "poh", ipKey)
 		if reasonPoss != "" {
@@ -4748,7 +4752,7 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 		// Peer/IP board updates only on accepted work — forgeable declared ids on
 		// rejected submits must not overwrite LastClientIP / peer registry.
 		if reason == "" {
-			_ = reg.Upsert(r.RemoteAddr, lanpool.PushWorkBody{
+			_ = reg.Upsert(peerRemoteAddr(r), lanpool.PushWorkBody{
 				WorkerID:      workerID,
 				IP:            ipKey,
 				HashrateGHS:   req.HashrateGHS,

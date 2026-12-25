@@ -15,3 +15,16 @@ func TestRegistryRejectsLiveIPOverwrite(t *testing.T) {
 		t.Fatalf("row mutated: name=%s gh=%v ip=%s", name, gh, ip)
 	}
 }
+
+func TestRegistryRebindsLoopbackProxyIP(t *testing.T) {
+	reg := NewRegistry()
+	if err := reg.Upsert("127.0.0.1:9", PushWorkBody{WorkerID: "rig-1", Name: "honest", HashrateGHS: 12}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Upsert("203.0.113.10:0", PushWorkBody{WorkerID: "rig-1", Name: "honest", HashrateGHS: 12}); err != nil {
+		t.Fatalf("loopback proxy IP must yield to the real client: %v", err)
+	}
+	if got := reg.IP("rig-1"); got != "203.0.113.10" {
+		t.Fatalf("ip=%q", got)
+	}
+}

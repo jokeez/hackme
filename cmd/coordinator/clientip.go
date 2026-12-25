@@ -171,6 +171,51 @@ func clientIPKey(r *http.Request) string {
 	return clientIP(r)
 }
 
+// peerRemoteAddr is the miner address the rig registry should remember.
+// Behind the local reverse proxy, RemoteAddr is loopback for every miner.
+func peerRemoteAddr(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if ip := clientIPKey(r); ip != "" {
+		return net.JoinHostPort(ip, "0")
+	}
+	return r.RemoteAddr
+}
+
+// canonicalWorkerIP normalizes a recorded or caller address for comparison.
+func canonicalWorkerIP(ip string) string {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return ""
+	}
+	if parsed, ok := parseClientIP(ip); ok {
+		return parsed
+	}
+	addr, err := netip.ParseAddr(strings.Trim(ip, "[]"))
+	if err != nil || !addr.IsValid() {
+		return ip
+	}
+	if addr.Is4In6() {
+		addr = addr.Unmap()
+	}
+	return addr.String()
+}
+
+// bindableWorkerIP is a miner address that can pin an unsigned claim.
+// Loopback is the proxy hop and must not lock a worker id.
+func bindableWorkerIP(ip string) string {
+	ip = canonicalWorkerIP(ip)
+	if ip == "" {
+		return ""
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || !addr.IsValid() || addr.IsLoopback() {
+		return ""
+	}
+	return ip
+}
+
 func parseClientIP(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

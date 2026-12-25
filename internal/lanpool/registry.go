@@ -52,7 +52,11 @@ func (reg *Registry) Upsert(remoteAddr string, b PushWorkBody) error {
 		// Shared worker token is not proof of this rig. While the rig is still
 		// heartbeating, a different peer must not rewrite name, hashrate, or shares.
 		// An offline rig may rebind after a network change.
-		return fmt.Errorf("worker_ip_mismatch")
+		// A loopback address is the local reverse proxy, not the miner. Allow the
+		// first real client IP to replace it while the rig is still heartbeating.
+		if !loopbackHost(e.IP) {
+			return fmt.Errorf("worker_ip_mismatch")
+		}
 	}
 	e.Name = name
 	if b.HashrateGHS > 0 {
@@ -206,4 +210,9 @@ func hostFromRemoteAddr(remote string) string {
 		return strings.Trim(remote, "[]")
 	}
 	return host
+}
+
+func loopbackHost(ip string) bool {
+	parsed := net.ParseIP(strings.Trim(strings.TrimSpace(ip), "[]"))
+	return parsed != nil && parsed.IsLoopback()
 }

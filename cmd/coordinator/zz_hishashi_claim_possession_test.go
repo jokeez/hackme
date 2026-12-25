@@ -64,6 +64,23 @@ func TestClaimPossessionUsesRegistryIPAfterRestart(t *testing.T) {
 	}
 }
 
+func TestClaimPossessionIgnoresLoopbackRegistryIP(t *testing.T) {
+	reg := lanpool.NewRegistry()
+	if err := reg.Upsert("127.0.0.1:9", lanpool.PushWorkBody{WorkerID: "victim-rig", HashrateGHS: 1}); err != nil {
+		t.Fatal(err)
+	}
+	wm := &workManager{
+		hybridSignerStrict: true,
+		worker:             map[string]workerPayoutStat{},
+		claimNonceSeen:     map[string]uint64{},
+		peerReg:            reg,
+	}
+	_, reason := wm.checkClaimPossession("victim-rig", "", "", "", 0, 1000, "poh", "203.0.113.10")
+	if reason != "" {
+		t.Fatalf("loopback proxy IP must not lock an unsigned claim: %q", reason)
+	}
+}
+
 func TestWorkerLeaseCallerUsesRegistryIPAfterRestart(t *testing.T) {
 	reg := lanpool.NewRegistry()
 	if err := reg.Upsert("203.0.113.10:9", lanpool.PushWorkBody{WorkerID: "lease-owner", HashrateGHS: 1}); err != nil {

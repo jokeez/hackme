@@ -26,6 +26,19 @@ func TestClientIPFromXForwardedForWhenTrusted(t *testing.T) {
 	}
 }
 
+func TestPeerRemoteAddrUsesForwardedClient(t *testing.T) {
+	trustClientForwardedFor = true
+	req := httptest.NewRequest(http.MethodPost, "/api/push_work", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Header.Set("X-Real-IP", "203.0.113.9")
+	if got := peerRemoteAddr(req); got != "203.0.113.9:0" {
+		t.Fatalf("peerRemoteAddr=%q", got)
+	}
+	if bindableWorkerIP("127.0.0.1") != "" {
+		t.Fatal("loopback must not bind a worker")
+	}
+}
+
 func TestClientIPPrefersXRealIPOverForgedCF(t *testing.T) {
 	trustClientForwardedFor = true
 	req := httptest.NewRequest(http.MethodPost, "/api/work/claim", nil)

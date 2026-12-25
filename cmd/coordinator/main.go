@@ -242,7 +242,7 @@ func main() {
 		if body.IP == "" {
 			body.IP = clientIPKey(r)
 		}
-		if err := reg.Upsert(r.RemoteAddr, body); err != nil {
+		if err := reg.Upsert(peerRemoteAddr(r), body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
