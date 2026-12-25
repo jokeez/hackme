@@ -22,6 +22,24 @@ func TestPublicCFCoordinatorURL(t *testing.T) {
 	}
 }
 
+func TestCanonicalPublicCoordinatorURLIgnoresCallerPathAndPort(t *testing.T) {
+	if got := canonicalPublicCoordinatorURL("https://hackme.tech:8443/evil?x=1"); got != "https://hackme.tech/pool/coordinator" {
+		t.Fatalf("apex probe = %q", got)
+	}
+	if got := canonicalPublicCoordinatorURL("http://www.hackme.tech/other"); got != "https://www.hackme.tech/pool/coordinator" {
+		t.Fatalf("www probe = %q", got)
+	}
+	if canonicalPublicCoordinatorURL("https://hackme.tech.example/pool/coordinator") != "" {
+		t.Fatal("lookalike host must not become a probe target")
+	}
+	if _, ok := claimProbeBase("https://169.254.169.254/"); ok {
+		t.Fatal("metadata host must not be probed")
+	}
+	if base, ok := claimProbeBase("http://127.0.0.1:18081/coord"); !ok || base != "http://127.0.0.1:18081" {
+		t.Fatalf("loopback probe = %q ok=%v", base, ok)
+	}
+}
+
 func TestResolveClaimCoordinatorURLLeavesCustomAndDirect(t *testing.T) {
 	t.Setenv("HACKME_POOL_COORD_FALLBACK", "")
 	if got := ResolveClaimCoordinatorURL("http://127.0.0.1:18081"); got != "http://127.0.0.1:18081" {

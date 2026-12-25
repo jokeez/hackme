@@ -750,7 +750,7 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 				// to insert the finding. Retry the finding before settling.
 				if novelFinding {
 					var ierr error
-					findingID, findingSeverity, findingType, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
+					findingID, findingSeverity, _, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
 					if ierr != nil {
 						return ierr
 					}

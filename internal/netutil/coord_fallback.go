@@ -20,12 +20,46 @@ const PoolDirectCoordinatorURL = "https://pool-direct.hackme.tech:18443"
 // PublicCFCoordinatorURL reports the proxied public coordinator fronts whose
 // /health can finish while a claim POST stalls.
 func PublicCFCoordinatorURL(raw string) bool {
+	return canonicalPublicCoordinatorURL(raw) != ""
+}
+
+// canonicalPublicCoordinatorURL maps a public Cloudflare coordinator URL to the
+// fixed probe target for that host. Scheme, port, path, and query from the
+// caller are not reused, so a worker-start body cannot choose the request URL.
+func canonicalPublicCoordinatorURL(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		return false
+	if err != nil || u.Host == "" || u.User != nil {
+		return ""
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "hackme.tech":
+		return "https://hackme.tech/pool/coordinator"
+	case "www.hackme.tech":
+		return "https://www.hackme.tech/pool/coordinator"
+	default:
+		return ""
+	}
+}
+
+// claimProbeBase returns the URL ClaimPathFinishes may request. Public fronts
+// become a fixed coordinator URL. Loopback stays available for local tests.
+// Any other host is refused.
+func claimProbeBase(raw string) (string, bool) {
+	if canon := canonicalPublicCoordinatorURL(raw); canon != "" {
+		return canon, true
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.User != nil {
+		return "", false
 	}
 	host := strings.ToLower(u.Hostname())
-	return host == "hackme.tech" || host == "www.hackme.tech"
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return "", false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", false
+	}
+	return strings.TrimRight(u.Scheme+"://"+u.Host, "/"), true
 }
 
 func coordinatorFallbackDisabled() bool {
@@ -62,8 +96,8 @@ func claimPathHTTPClient(timeout time.Duration) *http.Client {
 // ClaimPathFinishes reports whether an unauthenticated claim POST gets any HTTP
 // response. A stalled CDN accepts TCP and then returns nothing. 401 counts.
 func ClaimPathFinishes(base string, timeout time.Duration) bool {
-	base = strings.TrimRight(strings.TrimSpace(base), "/")
-	if base == "" || timeout <= 0 {
+	base, ok := claimProbeBase(base)
+	if !ok || timeout <= 0 {
 		return false
 	}
 	req, err := http.NewRequest(http.MethodPost, base+"/api/fuzz/work/claim_batch", bytes.NewReader([]byte(`{"worker_id":"path-probe"}`)))
@@ -127,10 +161,11 @@ func coordinatorHealthFinishes(base string, timeout time.Duration) bool {
 // uses pool-direct. Custom, loopback, and already-direct URLs stay unchanged.
 func ResolveClaimCoordinatorURL(raw string) string {
 	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
-	if raw == "" || coordinatorFallbackDisabled() || !PublicCFCoordinatorURL(raw) {
+	probe := canonicalPublicCoordinatorURL(raw)
+	if raw == "" || coordinatorFallbackDisabled() || probe == "" {
 		return raw
 	}
-	if ClaimPathFinishes(raw, 8*time.Second) {
+	if ClaimPathFinishes(probe, 8*time.Second) {
 		return raw
 	}
 	if coordinatorHealthFinishes(PoolDirectCoordinatorURL, 8*time.Second) {
