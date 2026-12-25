@@ -21,6 +21,11 @@ server {
 
     # Markdown from the repo checkout (not copied into web/site). Without this, /docs/*.md
     # falls through to try_files and returns index.html (same "landing" for every .md URL).
+    # Operator notes under docs/internal are not a public surface.
+    location ^~ /docs/internal {
+        return 404;
+    }
+
     location ^~ /docs/ {
         alias /opt/hackme/docs/;
         default_type text/plain;

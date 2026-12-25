@@ -1594,6 +1594,8 @@ func redactPublicMetrics(s *MetricsSnapshot) {
 	s.MiningTaskSource = ""
 	s.MiningTaskArtifactHash = ""
 	s.MiningRigs = nil
+	// Exact chain target_mod stays off public /api/metrics (same class as /api/work/stats).
+	s.MiningTargetMod = 0
 }
 
 func miningGPUAliasKey(backend string, idx int) string {

@@ -173,6 +173,7 @@ RSYNC_EXCLUDES=(
   --exclude '.secrets/' --exclude 'apt/'
   --exclude 'aflpp/'
   --exclude 'web/exchange/' --exclude 'DEPLOYED'
+  --exclude 'docs/internal/' --exclude 'docs/internal'
 )
 if [[ "$SYNC_DIST" != "1" ]]; then
   RSYNC_EXCLUDES+=(--exclude 'dist/')
@@ -212,6 +213,10 @@ echo "[deploy-hackme-node] rsync -> $NODE_SSH:$NODE_DEPLOY_DIR (delete=${RSYNC_D
 deploy_ssh_retry_run _deploy_rsync "${RSYNC_FLAGS[@]}" \
   "${RSYNC_EXCLUDES[@]}" \
   "$ROOT_DIR/" "$NODE_SSH:$NODE_DEPLOY_DIR/"
+
+# rsync without --delete leaves a previously published tree; drop it from the hub web root.
+echo "[deploy-hackme-node] remove hub docs/internal if present"
+deploy_ssh_retry_run _deploy_ssh "$NODE_SSH" "rm -rf '$NODE_DEPLOY_DIR/docs/internal'"
 
 if [[ "$INSTALL_FROM_CODE_TOOLCHAINS" == "1" ]]; then
   echo "[deploy-hackme-node] remote from-code toolchains"
