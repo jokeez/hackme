@@ -187,6 +187,32 @@ func (s *Service) HuntReplayQueueStats(ctx context.Context) (pending, processing
 	return pending, processing, failed, err
 }
 
+// HuntReplayOwner returns the worker that holds or submitted this Hunt shard.
+func (s *Service) HuntReplayOwner(ctx context.Context, campaignID string, itemID int64) (string, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" || itemID <= 0 {
+		return "", fmt.Errorf("poolfuzz: campaign_id and item_id required")
+	}
+	var owner, status, qWorker string
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT COALESCE(lease_owner,''), COALESCE(status,'') FROM fuzz_work_items WHERE campaign_id=? AND id=?`,
+		campaignID, itemID).Scan(&owner, &status)
+	if err == sql.ErrNoRows {
+		return "", fmt.Errorf("poolfuzz: work item not found")
+	}
+	if err != nil {
+		return "", err
+	}
+	owner = strings.TrimSpace(owner)
+	if owner != "" {
+		return owner, nil
+	}
+	_ = s.DB.QueryRowContext(ctx,
+		`SELECT COALESCE(worker_id,'') FROM fuzz_hunt_replay_queue WHERE campaign_id=? AND item_id=?`,
+		campaignID, itemID).Scan(&qWorker)
+	return strings.TrimSpace(qWorker), nil
+}
+
 // HuntReplayStatus returns async replay state for one work item.
 func (s *Service) HuntReplayStatus(ctx context.Context, campaignID string, itemID int64) (map[string]any, error) {
 	campaignID = strings.TrimSpace(campaignID)
@@ -239,18 +265,19 @@ func (s *Service) enqueueHuntReplay(ctx context.Context, req SubmitRequest, inpu
 	res, err := tx.ExecContext(ctx,
 		`UPDATE fuzz_work_items
 		 SET status=?, duration_ms=?, updated_at=?, lease_owner='', lease_until=0
-		 WHERE id=? AND campaign_id=? AND status='leased' AND lease_owner=?`,
+		 WHERE id=? AND campaign_id=? AND status='leased' AND lease_owner=? AND lease_until>=?`,
 		workStatusReplayPending, req.DurationMS, now,
-		req.ItemID, req.CampaignID, req.WorkerID)
+		req.ItemID, req.CampaignID, req.WorkerID, now)
 	if err != nil {
 		return SubmitOutcome{}, err
 	}
 	aff, _ := res.RowsAffected()
 	if aff == 0 {
-		var st string
+		var st, owner string
+		var leaseUntil int64
 		_ = tx.QueryRowContext(ctx,
-			`SELECT status FROM fuzz_work_items WHERE id=? AND campaign_id=?`,
-			req.ItemID, req.CampaignID).Scan(&st)
+			`SELECT status, COALESCE(lease_owner,''), COALESCE(lease_until,0) FROM fuzz_work_items WHERE id=? AND campaign_id=?`,
+			req.ItemID, req.CampaignID).Scan(&st, &owner, &leaseUntil)
 		switch st {
 		case workStatusReplayPending:
 			// Reject payout/trap hijack from a different worker while replay is pending.
@@ -295,6 +322,14 @@ func (s *Service) enqueueHuntReplay(ctx context.Context, req SubmitRequest, inpu
 		case "done", "cancelled":
 			_ = tx.Rollback()
 			return SubmitOutcome{ReplayStatus: huntReplayStatusDone}, nil
+		case "leased":
+			if owner != "" && owner != strings.TrimSpace(req.WorkerID) {
+				return SubmitOutcome{}, fmt.Errorf("poolfuzz: work item leased by another worker")
+			}
+			if owner == strings.TrimSpace(req.WorkerID) && leaseUntil < now {
+				return SubmitOutcome{}, fmt.Errorf("poolfuzz: work item lease expired")
+			}
+			return SubmitOutcome{}, fmt.Errorf("poolfuzz: work item not leased by worker")
 		default:
 			return SubmitOutcome{}, fmt.Errorf("poolfuzz: work item not leased by worker")
 		}
@@ -729,10 +764,10 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 		     settle_run_status=CASE WHEN ?!='' THEN ? ELSE settle_run_status END
 		 WHERE id=? AND campaign_id=?
 		   AND status=?
-		   AND lease_owner=CASE WHEN ?='leased' THEN ? ELSE lease_owner END`,
+		   AND (? != 'leased' OR (lease_owner=? AND lease_until>=?))`,
 			boolToInt(p.pass), p.req.DurationMS, sealedWorkNote(p.cfg, p.req.Trap), p.now,
 			minerBind, runSettleStatus, runSettleStatus,
-			p.req.ItemID, p.req.CampaignID, statusWhere, statusWhere, p.req.WorkerID)
+			p.req.ItemID, p.req.CampaignID, statusWhere, statusWhere, p.req.WorkerID, p.now)
 		if err != nil {
 			return err
 		}
@@ -747,14 +782,26 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 				p.req.CampaignID, p.req.ItemID).Scan(&st)
 			if strings.TrimSpace(st) == "done" {
 				// A previous attempt may have marked the shard done and then failed
-				// to insert the finding. Retry the finding before settling.
+				// to insert the finding. Retry the finding bound to the original miner.
 				if novelFinding {
-					var ierr error
-					findingID, findingSeverity, _, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
-					if ierr != nil {
-						return ierr
+					orig, lerr := s.loadWorkLeaseState(ctx, p.req.CampaignID, p.req.ItemID)
+					if lerr != nil {
+						return lerr
+					}
+					if retryMinerMatches(orig, p.req.MinerAddress) {
+						submitReq.MinerAddress = orig.Miner
+						var ierr error
+						findingID, findingSeverity, _, ierr = s.insertFinding(ctx, submitReq, p.cfg, sem, hasWasm, p.now)
+						if ierr != nil {
+							return ierr
+						}
+					} else {
+						novelFinding = false
 					}
 				}
+			}
+			if strings.TrimSpace(st) == "leased" {
+				return fmt.Errorf("poolfuzz: work item lease expired")
 			}
 			if strings.TrimSpace(st) == "done" && s.Settler != nil && escrowEnabled(p.cfg) {
 				if novelFinding && huntBountyEligible(p.cfg, findingSeverity) && s.bountyAllowed(ctx, p.cfg, findingID) {

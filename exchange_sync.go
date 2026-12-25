@@ -82,13 +82,13 @@ func (s *exchangeSync) login(ctx context.Context, a *app) error {
 	if err != nil {
 		return err
 	}
-	m := exchangeLoginMsgRE.FindStringSubmatch(ch.Message)
+	m := exchangeSyncMsgRE.FindStringSubmatch(ch.Message)
 	if m == nil || m[1] != strings.ToLower(ch.ChallengeID) || !exchangeLoginOwnsAddr(legacy, long, m[2]) {
 		return errors.New("unexpected login message from exchange — not signed")
 	}
 	body, _ := json.Marshal(map[string]string{
 		"challenge_id": m[1], "address": m[2], "pubkey_ed25519": a.signer.PublicKeyHex(),
-		"sig_ed25519": a.signer.SignHex([]byte(ch.Message)), "via": "hackme_wallet", "scope": "read",
+		"sig_ed25519": a.signer.SignHex([]byte(ch.Message)), "scope": "read",
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeLoginAPIBase+"/auth/verify", bytes.NewReader(body))
 	if err != nil {

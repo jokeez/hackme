@@ -373,8 +373,14 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 				Trap:            trap,
 				SegmentExecDone: huntIterationsPerShard(cfg),
 			}
-			if _, _, _, err := s.insertFinding(ctx, findingReq, cfg, sem, false, now); err != nil {
+			_, findingSeverity, _, err := s.insertFinding(ctx, findingReq, cfg, sem, false, now)
+			if err != nil {
 				return err
+			}
+			if fuzzengine.NativeReproEnabled(cfg) {
+				_, _ = s.DB.ExecContext(ctx,
+					`UPDATE fuzz_work_items SET settle_finding_status='native_pending', settle_finding_severity=? WHERE id=? AND campaign_id=? AND settle_finding_status=''`,
+					findingSeverity, req.ItemID, campaignID)
 			}
 			out.Findings++
 			_ = s.observePoolCorpusNovelty(ctx, campaignID, u, crashB, true, now, true, true, true, findingTypeHint)

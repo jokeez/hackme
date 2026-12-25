@@ -2,6 +2,7 @@ package poolfuzz
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"strings"
@@ -65,8 +66,11 @@ func (s *Service) CorpusSnapshotForLease(ctx context.Context, workerID, campaign
 	err = s.DB.QueryRowContext(ctx,
 		`SELECT COALESCE(lease_owner,''), COALESCE(lease_until,0) FROM fuzz_work_items
 		 WHERE id=? AND campaign_id=? AND status='leased'`, itemID, campaignID).Scan(&owner, &leaseUntil)
+	if err == sql.ErrNoRows {
+		return nil, "", fmt.Errorf("poolfuzz: corpus snapshot requires active lease")
+	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("poolfuzz: corpus snapshot unavailable")
 	}
 	// An expired row can stay status=leased until the reclaim sweep. The snapshot
 	// is the guided corpus, so the lease clock has to still be open.
@@ -75,7 +79,7 @@ func (s *Service) CorpusSnapshotForLease(ctx context.Context, workerID, campaign
 	}
 	seeds, err = s.loadCorpusSnapshot(ctx, campaignID, itemID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("poolfuzz: corpus snapshot unavailable")
 	}
 	if len(seeds) == 0 {
 		return seeds, "", nil

@@ -1692,7 +1692,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": err.Error()})
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": corpusPublicReason(err)})
 			return
 		}
 		raw, err := json.Marshal(map[string]any{
@@ -1897,6 +1897,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		} else {
 			wm.touchWorkerSeen(req.WorkerID)
 		}
+		if strings.TrimSpace(req.MinerSig) != "" {
+			wm.noteWorkerClientIP(req.WorkerID, ipKey)
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		resp := map[string]any{"ok": true, "accepted": true}
 		if out.Async {
@@ -2010,13 +2013,28 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				continue
 			}
 			locked := wm.lockedPayoutAddress(workerID)
-			if locked != "" && (payoutAddr == "" || !payoutSubmitMatchesLock(locked, payoutAddr, it.MinerPubKey)) {
-				wm.markSubmitOutcome(workerID, ipKey, "payout_address_locked", now)
-				row["error"] = "payout_address_locked"
-				results = append(results, row)
-				continue
+			memLocked := ""
+			if locked != "" {
+				if payoutAddr == "" || !payoutSubmitMatchesLock(locked, payoutAddr, it.MinerPubKey) {
+					wm.markSubmitOutcome(workerID, ipKey, "payout_address_locked", now)
+					row["error"] = "payout_address_locked"
+					results = append(results, row)
+					continue
+				}
+			} else if payoutAddr != "" {
+				wm.mu.Lock()
+				if wm.worker != nil {
+					memLocked = strings.TrimSpace(wm.worker[workerID].PayoutAddress)
+				}
+				wm.mu.Unlock()
+				if memLocked != "" && !payoutSubmitMatchesLock(memLocked, payoutAddr, it.MinerPubKey) {
+					wm.markSubmitOutcome(workerID, ipKey, "payout_address_locked", now)
+					row["error"] = "payout_address_locked"
+					results = append(results, row)
+					continue
+				}
 			}
-			payoutAddr = lockedPayoutDestination(locked, "", payoutAddr)
+			payoutAddr = lockedPayoutDestination(locked, memLocked, payoutAddr)
 			if okSub, reasonSub := wm.chargeSubmitWorker(workerID, now); !okSub {
 				row["error"] = reasonSub
 				results = append(results, row)
@@ -2054,6 +2072,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				wm.commitFuzzHybridNonce(payoutAddr, it.SubmitNonce)
 			} else {
 				wm.touchWorkerSeen(workerID)
+			}
+			if strings.TrimSpace(it.MinerSig) != "" {
+				wm.noteWorkerClientIP(workerID, ipKey)
 			}
 			row["ok"] = true
 			row["accepted"] = true
@@ -2194,9 +2215,26 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			http.Error(w, "invalid item_id", http.StatusBadRequest)
 			return
 		}
+		isAdmin := adminToken != "" && coordPublishRouteOK(r, adminToken)
+		if !isAdmin {
+			workerID := strings.TrimSpace(r.URL.Query().Get("worker_id"))
+			if !validCoordinatorWorkerID(workerID) {
+				http.Error(w, "worker_id required", http.StatusBadRequest)
+				return
+			}
+			owner, oerr := pf.HuntReplayOwner(r.Context(), cid, itemID)
+			if oerr != nil || owner == "" || owner != workerID {
+				http.Error(w, "replay status not available", http.StatusForbidden)
+				return
+			}
+			if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
+				http.Error(w, "replay status not available", http.StatusForbidden)
+				return
+			}
+		}
 		st, err := pf.HuntReplayStatus(r.Context(), cid, itemID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			http.Error(w, "replay status unavailable", http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -83,7 +83,19 @@ else
     echo "[deploy-hackme-node] SKIP_BUILD=1 needs DEPLOY_FROM_LOCAL_TREE=1 (a fresh worktree has no binaries)" >&2
     exit 1
   fi
-  git -C "$REPO_DIR" fetch -q origin
+  if ! git -C "$REPO_DIR" fetch -q origin; then
+    echo "[deploy-hackme-node] git fetch origin failed; trying HTTPS with gh credentials" >&2
+    if ! command -v gh >/dev/null 2>&1; then
+      echo "[deploy-hackme-node] FATAL: origin fetch failed and gh is not available" >&2
+      exit 1
+    fi
+    # Do not write git config. The helper is process-local for this fetch only.
+    if ! git -C "$REPO_DIR" -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+      fetch -q https://github.com/jokeez/hackme.git '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'; then
+      echo "[deploy-hackme-node] FATAL: HTTPS fetch of github.com/jokeez/hackme.git failed" >&2
+      exit 1
+    fi
+  fi
   DEPLOY_SHA="$(git -C "$REPO_DIR" rev-parse --verify "${DEPLOY_REF}^{commit}")"
   if [[ "${ALLOW_UNPUSHED:-0}" != "1" ]] && ! git -C "$REPO_DIR" merge-base --is-ancestor "$DEPLOY_SHA" origin/main; then
     echo "[deploy-hackme-node] FATAL: $DEPLOY_REF ($DEPLOY_SHA) is not on origin/main — push it first or ALLOW_UNPUSHED=1" >&2

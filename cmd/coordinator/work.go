@@ -2260,7 +2260,7 @@ func (m *workManager) checkClaimPossession(workerID, pubHex, sigHex, alg string,
 			m.seedWorkerClientIPIfEmpty(workerID, last)
 		}
 	}
-	if last != "" && ip != "" && last != ip {
+	if last != "" && (ip == "" || last != ip) {
 		return false, "claim_signature_required"
 	}
 	return false, ""

@@ -4260,6 +4260,9 @@ func (a *app) handleTasks(w http.ResponseWriter, r *http.Request) {
 			for i := range rows {
 				rows[i].PayerRef = ""
 				rows[i].ManifestJSON = ""
+				rows[i].PrepaidHMC = 0
+				rows[i].RefundedHMC = 0
+				rows[i].ArtifactHash = ""
 			}
 		}
 		writeJSON(w, map[string]any{"tasks": rows})

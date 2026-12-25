@@ -13,6 +13,8 @@
 #   SKIP_DIST=1       — do not rsync dist/ (large); site-only refresh
 #   RELOAD_NGINX=1    — default on; set RELOAD_NGINX=0 to skip systemctl reload
 #   SYNC_NGINX_SITE_CONF=1 — install scripts/ops/nginx/hackme-site-domain.tls.conf (wallet + pool routes)
+#   DRY_RUN=1         — print the plan and exit; no rsync, reload, or smoke
+#   RSYNC_DELETE=1    — opt in to rsync --delete (off by default)
 
 set -euo pipefail
 
@@ -44,6 +46,8 @@ SKIP_DIST="${SKIP_DIST:-0}"
 RELOAD_NGINX="${RELOAD_NGINX:-1}"
 SYNC_NGINX_SITE_CONF="${SYNC_NGINX_SITE_CONF:-0}"
 NGINX_SITE_CONF="${NGINX_SITE_CONF:-$ROOT_DIR/scripts/ops/nginx/hackme-site-domain.tls.conf}"
+DRY_RUN="${DRY_RUN:-0}"
+RSYNC_DELETE="${RSYNC_DELETE:-0}"
 
 if [[ -z "$NODE_SSH" ]]; then
   echo "[deploy-hackme-site] set NODE_SSH (e.g. hackme-vps or root@host)" >&2
@@ -60,6 +64,20 @@ done
 if [[ ! -d "$ROOT_DIR/web/site" ]]; then
   echo "[deploy-hackme-site] missing web/site" >&2
   exit 2
+fi
+
+if git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  dirty_site="$(git -C "$ROOT_DIR" status --porcelain -- web/site || true)"
+  if [[ -n "$dirty_site" ]]; then
+    echo "[deploy-hackme-site] refuse: web/site has uncommitted changes" >&2
+    exit 2
+  fi
+fi
+
+if [[ "$DRY_RUN" == "1" ]]; then
+  echo "[deploy-hackme-site] DRY_RUN=1 — no rsync, nginx reload, or smoke"
+  echo "[deploy-hackme-site] would sync web/site -> ${NODE_SSH}:${NODE_DEPLOY_DIR}/web/site/ (delete=${RSYNC_DELETE})"
+  exit 0
 fi
 
 if [[ -f "$ROOT_DIR/web/site/assets/news.json" ]]; then
@@ -125,8 +143,13 @@ if p.exists():
 PY
 fi
 
-echo "[deploy-hackme-site] rsync web/site -> ${NODE_SSH}:${NODE_DEPLOY_DIR}/web/site/"
-deploy_ssh_retry_run _deploy_rsync -az --delete --mkpath \
+echo "[deploy-hackme-site] rsync web/site -> ${NODE_SSH}:${NODE_DEPLOY_DIR}/web/site/ (delete=${RSYNC_DELETE})"
+SITE_RSYNC_FLAGS=(-az --mkpath)
+if [[ "$RSYNC_DELETE" == "1" ]]; then
+  echo "[deploy-hackme-site] WARN: RSYNC_DELETE=1 — remote files absent from web/site will be deleted" >&2
+  SITE_RSYNC_FLAGS+=(--delete)
+fi
+deploy_ssh_retry_run _deploy_rsync "${SITE_RSYNC_FLAGS[@]}" \
   "${ROOT_DIR}/web/site/" "${NODE_SSH}:${NODE_DEPLOY_DIR}/web/site/"
 
 # Stable pool-token pointer for apt onboarding docs (tiny; publish even when SKIP_DIST=1).

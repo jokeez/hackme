@@ -7,7 +7,7 @@ package main
 //                                     this wallet's address, check it is EXACTLY an exchange
 //                                     login message, sign it, return the redirect URL.
 //
-// The node is not a signing oracle: it signs only "hackme-exchange-auth|v1|<uuid>|<own
+// The node is not a signing oracle: it signs only "hackme-exchange-wallet|v1|<uuid>|<own
 // address>|<32 hex>" that it fetched itself, and the redirect target is fixed in code, so a
 // phishing page can open the confirmation page but never receive the signature. The page cannot
 // be framed (clickjacking) and the approve call needs the desktop loopback + same-origin gates
@@ -35,7 +35,10 @@ var (
 )
 
 // Challenge message may carry legacy-16 or long-64; both must be this wallet's address.
-var exchangeLoginMsgRE = regexp.MustCompile(`^hackme-exchange-auth\|v1\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\|(HMC-[0-9a-f]{16}|HMC-[0-9a-f]{64})\|[0-9a-f]{32}$`)
+var exchangeLoginMsgRE = regexp.MustCompile(`^hackme-exchange-wallet\|v1\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\|(HMC-[0-9a-f]{16}|HMC-[0-9a-f]{64})\|[0-9a-f]{32}$`)
+
+// Read-only node sync still signs a normal login challenge (no wallet-link).
+var exchangeSyncMsgRE = regexp.MustCompile(`^hackme-exchange-auth\|v1\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\|(HMC-[0-9a-f]{16}|HMC-[0-9a-f]{64})\|[0-9a-f]{32}$`)
 
 func exchangeLoginOwnsAddr(legacy, long, addr string) bool {
 	addr = strings.TrimSpace(addr)
@@ -123,7 +126,7 @@ func (a *app) handleExchangeLoginApprove(w http.ResponseWriter, r *http.Request)
 
 func fetchExchangeChallenge(ctx context.Context, addr string) (exchangeChallenge, error) {
 	body, _ := json.Marshal(map[string]string{"address": addr})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeLoginAPIBase+"/auth/challenge", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeLoginAPIBase+"/auth/wallet-challenge", bytes.NewReader(body))
 	if err != nil {
 		return exchangeChallenge{}, err
 	}

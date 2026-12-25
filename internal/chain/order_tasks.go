@@ -40,7 +40,7 @@ const (
 // OrderTaskRow is one row for GET /api/tasks and the Orders dashboard.
 type OrderTaskRow struct {
 	ID              string  `json:"id"`
-	ArtifactHash    string  `json:"artifact_hash"`
+	ArtifactHash    string  `json:"artifact_hash,omitempty"`
 	Reward          float64 `json:"reward"`
 	DifficultyScore int     `json:"difficulty_score,omitempty"`
 	Status          string  `json:"status"`

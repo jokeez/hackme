@@ -104,10 +104,10 @@ async function load() {
     const st = stRes.status === 'fulfilled' ? stRes.value : null;
     const list = listRes.status === 'fulfilled' ? listRes.value : null;
     allCampaigns = (list && list.campaigns) || [];
-    const cap = (list && list.fleet_capacity) || (st && st.fleet_capacity) || null;
     if (st) paintStats(st);
     else paintStats(null);
-    paintFleet(cap);
+    // Public marketplace callers do not receive fleet_capacity. Leave the fleet line empty.
+    paintFleet(null);
     renderRows(allCampaigns.filter(c => !isNoise(c)));
   } catch (e) {
     paintStats(null);

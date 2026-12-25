@@ -12,6 +12,29 @@ import (
 	"hackme/internal/poolfuzz"
 )
 
+// corpusPublicReason maps store failures to a short client reason. Raw SQL and
+// wrapped database text stay off corpus snapshot, catalog, and corpus_delta responses.
+func corpusPublicReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "active lease"):
+		if strings.Contains(msg, "corpus snapshot") {
+			return "corpus snapshot requires active lease"
+		}
+		// Workers treat "requires active lease" as a lost lease and stop retrying.
+		return "requires active lease"
+	case strings.Contains(msg, "worker_id"):
+		return "worker_id, campaign_id, item_id required"
+	case strings.Contains(msg, "not found"):
+		return "work item not found"
+	default:
+		return "corpus request failed"
+	}
+}
+
 // corpusDeltaDecodeClass names a JSON decode failure without echoing request bytes.
 // encoding/json can put an out-of-range numeric literal into the error text.
 func corpusDeltaDecodeClass(err error) string {
@@ -126,16 +149,16 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			Crashes:       crashes,
 		})
 		if err != nil {
-			msg := err.Error()
+			reason := corpusPublicReason(err)
 			code := http.StatusBadRequest
-			if strings.Contains(msg, "authentication") {
+			if strings.Contains(err.Error(), "authentication") {
 				code = http.StatusUnauthorized
-			} else if strings.Contains(msg, "active lease") {
+			} else if strings.Contains(reason, "active lease") {
 				code = http.StatusForbidden
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(code)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": msg})
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": reason})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -185,14 +208,14 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 		}
 		gen, seeds, unchanged, err := pf.CatalogLeaseSeedWindow(r.Context(), workerID, strings.TrimSpace(req.CampaignID), req.ItemID, req.HaveGen, req.InputN)
 		if err != nil {
-			msg := err.Error()
+			reason := corpusPublicReason(err)
 			code := http.StatusBadRequest
-			if strings.Contains(msg, "active lease") {
+			if strings.Contains(reason, "active lease") {
 				code = http.StatusForbidden
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(code)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": msg})
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": reason})
 			return
 		}
 		outSeeds := make([]string, 0, len(seeds))
@@ -264,14 +287,14 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 		}
 		st, err := pf.AccountCatalogLeaseSeeds(r.Context(), workerID, strings.TrimSpace(req.CampaignID), req.ItemID, seeds)
 		if err != nil {
-			msg := err.Error()
+			reason := corpusPublicReason(err)
 			code := http.StatusBadRequest
-			if strings.Contains(msg, "active lease") {
+			if strings.Contains(reason, "active lease") {
 				code = http.StatusForbidden
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(code)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": msg})
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": reason})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

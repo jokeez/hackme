@@ -235,21 +235,32 @@ func DecideHuntEnginePayForConfig(cfg map[string]any, provenEdges, seedsAccepted
 }
 
 // huntEngineServerWallMS returns milliseconds since the work item was leased
-// (updated_at on claim). Fail-closed if the lease row is missing.
-func (s *Service) huntEngineServerWallMS(ctx context.Context, campaignID string, itemID int64, now int64) (int64, error) {
+// (updated_at on claim). Fail-closed if the lease row is missing, owned by
+// another worker, or already past lease_until.
+func (s *Service) huntEngineServerWallMS(ctx context.Context, campaignID string, itemID int64, workerID string, now int64) (int64, error) {
 	if s == nil || s.DB == nil {
 		return 0, fmt.Errorf("poolfuzz: hunt_engine_wall: no db")
 	}
-	var updatedAt int64
-	var status string
+	var updatedAt, leaseUntil int64
+	var status, owner string
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT status, updated_at FROM fuzz_work_items WHERE campaign_id=? AND id=?`,
-		campaignID, itemID).Scan(&status, &updatedAt)
+		`SELECT status, COALESCE(lease_owner,''), COALESCE(lease_until,0), updated_at FROM fuzz_work_items WHERE campaign_id=? AND id=?`,
+		campaignID, itemID).Scan(&status, &owner, &leaseUntil, &updatedAt)
 	if err != nil {
 		return 0, fmt.Errorf("poolfuzz: hunt_engine_wall: lease lookup: %w", err)
 	}
 	if strings.TrimSpace(status) != "leased" {
 		return 0, fmt.Errorf("poolfuzz: hunt_engine_wall: item not leased (status=%s)", status)
+	}
+	workerID = strings.TrimSpace(workerID)
+	if workerID == "" || strings.TrimSpace(owner) != workerID {
+		return 0, fmt.Errorf("poolfuzz: hunt_engine_wall: item not leased by worker")
+	}
+	if now <= 0 {
+		now = time.Now().Unix()
+	}
+	if leaseUntil < now {
+		return 0, fmt.Errorf("poolfuzz: work item lease expired")
 	}
 	if updatedAt <= 0 || now < updatedAt {
 		return 0, nil

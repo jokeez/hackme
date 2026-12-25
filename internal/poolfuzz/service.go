@@ -631,13 +631,11 @@ func (s *Service) escrowClearToFinalize(ctx context.Context, campaignID string) 
 	if unpaid > 0 {
 		return false, nil
 	}
-	var nativePending int
-	if err := s.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM fuzz_native_queue WHERE campaign_id=? AND status='pending'`,
-		campaignID).Scan(&nativePending); err != nil {
+	nativeOpen, err := s.countOpenNativeWork(ctx, campaignID)
+	if err != nil {
 		return false, err
 	}
-	return nativePending == 0, nil
+	return nativeOpen == 0, nil
 }
 
 // campaignAcceptsSettle gates new settle-outbox PayRun / run_floor rows.
@@ -1780,6 +1778,26 @@ func (s *Service) Submit(ctx context.Context, req SubmitRequest) error {
 // SubmitWithOutcome records pool work and returns async replay metadata when Hunt verify is queued.
 func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (SubmitOutcome, error) {
 	now := time.Now().Unix()
+	workerID := strings.TrimSpace(req.WorkerID)
+	if workerID == "" {
+		return SubmitOutcome{}, fmt.Errorf("poolfuzz: worker_id required")
+	}
+	req.WorkerID = workerID
+	lease, err := s.loadWorkLeaseState(ctx, req.CampaignID, req.ItemID)
+	if err != nil {
+		return SubmitOutcome{}, err
+	}
+	retrySubmit := false
+	if lease.Status == "leased" {
+		if err := requireActiveSubmitLease(lease, workerID, now); err != nil {
+			return SubmitOutcome{}, err
+		}
+	} else if submitRetryAllowed(lease) {
+		retrySubmit = true
+	} else {
+		return SubmitOutcome{}, requireActiveSubmitLease(lease, workerID, now)
+	}
+
 	cfgJSON := ""
 	_ = s.DB.QueryRowContext(ctx, `SELECT config_json FROM fuzz_campaigns WHERE id=?`, req.CampaignID).Scan(&cfgJSON)
 	cfg := parseConfigJSON(cfgJSON)
@@ -1797,11 +1815,7 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 	sem := fuzzengine.ParseCheckSemantics(cfg)
 	hasWasm := !isHunt && wasmHexFromConfig(cfg) != ""
 
-	var inputN uint64
-	if err := s.DB.QueryRowContext(ctx,
-		`SELECT input_n FROM fuzz_work_items WHERE id=? AND campaign_id=?`, req.ItemID, req.CampaignID).Scan(&inputN); err != nil {
-		return SubmitOutcome{}, err
-	}
+	inputN := lease.InputN
 	expectedU, expectedB, err := s.expectedInputsForSubmit(ctx, req.CampaignID, req.ItemID, inputN, cfg)
 	if err != nil {
 		return SubmitOutcome{}, err
@@ -1834,6 +1848,17 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 	} else if req.SegmentExecDone > 0 && req.SegmentExecDone != 1 {
 		return SubmitOutcome{}, fmt.Errorf("poolfuzz: unexpected segment_exec_done for single-exec unit")
 	}
+	if retrySubmit && !(isHunt && !huntEngineSubmitMode(req) && huntReplayAsyncEnabled() && poolDistributed(cfg)) {
+		if lease.Status != "done" || !retryMinerMatches(lease, req.MinerAddress) {
+			if lease.Status == "cancelled" {
+				return SubmitOutcome{ReplayStatus: huntReplayStatusDone}, nil
+			}
+			if lease.Status == workStatusReplayPending {
+				return SubmitOutcome{Async: true, ReplayStatus: huntReplayStatusPending}, nil
+			}
+			return SubmitOutcome{ReplayStatus: huntReplayStatusDone}, nil
+		}
+	}
 	var seeds []fuzzengine.PoolCorpusSeed
 	if (!isHunt && (fuzzengine.GuidedSchedulingEnabled(cfg) || execPer > 1)) || (isHunt && hunt.HuntCorpusGuided(cfg)) {
 		var err error
@@ -1853,7 +1878,7 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 	if isHunt {
 		engineMode := huntEngineSubmitMode(req)
 		if engineMode {
-			serverWallMS, errWall := s.huntEngineServerWallMS(ctx, req.CampaignID, req.ItemID, now)
+			serverWallMS, errWall := s.huntEngineServerWallMS(ctx, req.CampaignID, req.ItemID, req.WorkerID, now)
 			if errWall != nil {
 				return SubmitOutcome{}, errWall
 			}
@@ -2017,7 +2042,6 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 	req.CheckResult = checkResult
 	req.Trap = trap
 
-	workerID := strings.TrimSpace(req.WorkerID)
 	miner := strings.TrimSpace(req.MinerAddress)
 	// Report #26: bind miner for pass OR confirmed finding (bounty needs address).
 	// Never bind on rejected checks (fake_crash: pass=false, recordFinding=false).
@@ -2078,23 +2102,30 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 				return fmt.Errorf("poolfuzz: work item not leased by worker")
 			case "done":
 				// A previous attempt may have marked the shard done and then failed
-				// to insert the finding. Retry that insert. A cancelled shard must not
-				// gain a finding: this submit does not own it.
+				// to insert the finding. Retry that insert bound to the original
+				// work-item miner. A later submitter must not mint a finding.
 				if recordFinding {
-					submitReq := req
-					submitReq.ActualInput = findingU
-					if len(findingB) > 0 {
-						submitReq.InputBytes = findingB
-					} else {
-						submitReq.InputBytes = expectedB
+					orig, lerr := s.loadWorkLeaseState(ctx, req.CampaignID, req.ItemID)
+					if lerr != nil {
+						return lerr
 					}
-					skip, serr := s.crashFindingAlreadyKnown(ctx, req.CampaignID, submitReq, cfg)
-					if serr != nil {
-						return serr
-					}
-					if !skip {
-						if _, _, _, ierr := s.insertFinding(ctx, submitReq, cfg, sem, hasWasm, now); ierr != nil {
-							return ierr
+					if retryMinerMatches(orig, req.MinerAddress) {
+						submitReq := req
+						submitReq.MinerAddress = orig.Miner
+						submitReq.ActualInput = findingU
+						if len(findingB) > 0 {
+							submitReq.InputBytes = findingB
+						} else {
+							submitReq.InputBytes = expectedB
+						}
+						skip, serr := s.crashFindingAlreadyKnown(ctx, req.CampaignID, submitReq, cfg)
+						if serr != nil {
+							return serr
+						}
+						if !skip {
+							if _, _, _, ierr := s.insertFinding(ctx, submitReq, cfg, sem, hasWasm, now); ierr != nil {
+								return ierr
+							}
 						}
 					}
 				}
@@ -3051,12 +3082,12 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 		"findings":       findings,
 		"findings_total": findingsTotal,
 		// Shard/queue hints so Orders pulse can show fleet activity before settle ACK.
-		"work_pending": workPending,
-		"work_leased":  workLeased,
+		"work_pending":   workPending,
+		"work_leased":    workLeased,
 		"native_pending": nativeOpen,
-		"completed_at": completedAt,
-		"new_edges":    intFromJSON(summary["new_edges"]),
-		"new_paths":    intFromJSON(summary["new_paths"]),
+		"completed_at":   completedAt,
+		"new_edges":      intFromJSON(summary["new_edges"]),
+		"new_paths":      intFromJSON(summary["new_paths"]),
 	}
 	if !ownerAccess {
 		delete(out, "findings")

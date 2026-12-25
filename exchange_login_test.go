@@ -22,7 +22,7 @@ func exchangeLoginRig(t *testing.T, message func(id, addr string) string) (*app,
 	}
 	id := "0b6f3f0e-6c3a-4c4e-9a54-6a5d1f1c2b3a"
 	ex := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/desk-api/auth/challenge" || r.Method != http.MethodPost {
+		if r.URL.Path != "/desk-api/auth/wallet-challenge" || r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
 		}
@@ -51,8 +51,12 @@ func goodMsg(id, addr string) string {
 	return "hackme-exchange-auth|v1|" + id + "|" + addr + "|" + strings.Repeat("a", 32)
 }
 
+func walletMsg(id, addr string) string {
+	return "hackme-exchange-wallet|v1|" + id + "|" + addr + "|" + strings.Repeat("a", 32)
+}
+
 func TestExchangeLogin_SignsOnlyTheExchangeChallenge(t *testing.T) {
-	a, signer := exchangeLoginRig(t, goodMsg)
+	a, signer := exchangeLoginRig(t, walletMsg)
 	w := httptest.NewRecorder()
 	a.handleExchangeLoginApprove(w, approveReq(map[string]string{
 		"X-HackMe-Exchange-Login": "1", "Origin": "http://127.0.0.1:18080", "Sec-Fetch-Site": "same-origin",
@@ -75,7 +79,7 @@ func TestExchangeLogin_SignsOnlyTheExchangeChallenge(t *testing.T) {
 	}
 	pub, _ := hex.DecodeString(p[2])
 	sig, _ := hex.DecodeString(p[3])
-	if !ed25519.Verify(pub, []byte(goodMsg(p[0], p[1])), sig) {
+	if !ed25519.Verify(pub, []byte(walletMsg(p[0], p[1])), sig) {
 		t.Fatal("signature does not verify for the exchange message")
 	}
 	if got := w.Header().Get("X-Frame-Options"); got != "DENY" {
@@ -93,20 +97,21 @@ func TestExchangeLogin_Refusals(t *testing.T) {
 		desktop string
 		want    int
 	}{
-		{"cross-site page", goodMsg, map[string]string{"X-HackMe-Exchange-Login": "1", "Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, nil, "1", http.StatusForbidden},
-		{"other localhost port", goodMsg, map[string]string{"X-HackMe-Exchange-Login": "1", "Origin": "http://127.0.0.1:5199", "Sec-Fetch-Site": "same-site"}, nil, "1", http.StatusForbidden},
-		{"no confirm header", goodMsg, map[string]string{"Origin": "http://127.0.0.1:18080", "Sec-Fetch-Site": "same-origin"}, nil, "1", http.StatusForbidden},
-		{"dns rebinding host", goodMsg, sameOrigin, func(r *http.Request) { r.Host = "evil.example:18080" }, "1", http.StatusNotFound},
-		{"remote client", goodMsg, sameOrigin, func(r *http.Request) { r.RemoteAddr = "203.0.113.5:4000" }, "1", http.StatusNotFound},
-		{"not desktop mode", goodMsg, sameOrigin, nil, "0", http.StatusNotFound},
+		{"cross-site page", walletMsg, map[string]string{"X-HackMe-Exchange-Login": "1", "Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, nil, "1", http.StatusForbidden},
+		{"other localhost port", walletMsg, map[string]string{"X-HackMe-Exchange-Login": "1", "Origin": "http://127.0.0.1:5199", "Sec-Fetch-Site": "same-site"}, nil, "1", http.StatusForbidden},
+		{"no confirm header", walletMsg, map[string]string{"Origin": "http://127.0.0.1:18080", "Sec-Fetch-Site": "same-origin"}, nil, "1", http.StatusForbidden},
+		{"dns rebinding host", walletMsg, sameOrigin, func(r *http.Request) { r.Host = "evil.example:18080" }, "1", http.StatusNotFound},
+		{"remote client", walletMsg, sameOrigin, func(r *http.Request) { r.RemoteAddr = "203.0.113.5:4000" }, "1", http.StatusNotFound},
+		{"not desktop mode", walletMsg, sameOrigin, nil, "0", http.StatusNotFound},
 		{"foreign message", func(id, addr string) string { return "transfer 1000 HMC to HMC-ffffffffffffffff" }, sameOrigin, nil, "1", http.StatusBadGateway},
-		{"other address", func(id, addr string) string { return goodMsg(id, "HMC-ffffffffffffffff") }, sameOrigin, nil, "1", http.StatusBadGateway},
+		{"browser login message", goodMsg, sameOrigin, nil, "1", http.StatusBadGateway},
+		{"other address", func(id, addr string) string { return walletMsg(id, "HMC-ffffffffffffffff") }, sameOrigin, nil, "1", http.StatusBadGateway},
 		{"prefix-only long", func(id, addr string) string {
 			// Same 16-hex prefix as the request address, forged tail — must not sign.
 			if len(addr) >= 20 {
-				return goodMsg(id, addr[:20]+strings.Repeat("0", 48))
+				return walletMsg(id, addr[:20]+strings.Repeat("0", 48))
 			}
-			return goodMsg(id, addr+strings.Repeat("0", 48))
+			return walletMsg(id, addr+strings.Repeat("0", 48))
 		}, sameOrigin, nil, "1", http.StatusBadGateway},
 	}
 	for _, c := range cases {
@@ -130,7 +135,7 @@ func TestExchangeLogin_Refusals(t *testing.T) {
 }
 
 func TestExchangeLogin_PageIsLocalAndUnframeable(t *testing.T) {
-	a, signer := exchangeLoginRig(t, goodMsg)
+	a, signer := exchangeLoginRig(t, walletMsg)
 	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18080/exchange-login", nil)
 	r.RemoteAddr, r.Host = "127.0.0.1:50000", "127.0.0.1:18080"
 	w := httptest.NewRecorder()

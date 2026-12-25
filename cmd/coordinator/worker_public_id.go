@@ -76,6 +76,26 @@ func redactPublicCoordinatorWorkStats(out map[string]any) {
 	for _, k := range publicCoordinatorWorkStatsSensitiveKeys {
 		delete(out, k)
 	}
+	// Same nested subset the hub already uses for unauthenticated callers.
+	if pb, ok := out["pool_budget"].(map[string]any); ok && pb != nil {
+		out["pool_budget"] = map[string]any{
+			"enabled":           pb["enabled"],
+			"daily_budget_hmc":  pb["daily_budget_hmc"],
+			"accrued_today_hmc": pb["accrued_today_hmc"],
+			"persisted":         pb["persisted"],
+			"note":              pb["note"],
+		}
+	}
+	if sp, ok := out["sup_policy"].(map[string]any); ok && sp != nil {
+		out["sup_policy"] = map[string]any{
+			"enabled":          sp["enabled"],
+			"on_chain_settle":  sp["on_chain_settle"],
+			"require_hybrid":   sp["require_hybrid"],
+			"listing_note":     sp["listing_note"],
+			"economics_v2":     sp["economics_v2"],
+			"total_payout_sup": sp["total_payout_sup"],
+		}
+	}
 }
 
 // redactPublicActiveRigs pseudonymizes active_rigs rows on unauthenticated stats. Raw
