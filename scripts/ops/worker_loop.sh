@@ -37,14 +37,16 @@ WORKER_NAME="${WORKER_NAME:-${WORKER_ID}}"
 COORD_PUSH_WORK="${COORD_PUSH_WORK:-1}"
 # Coordinator claim/submit needs HACKME_COORDINATOR_ADMIN_TOKEN from the coordinator process,
 # not the command-node admin. Precedence: explicit coord env > on-disk coord secret > generic admin env.
-TOKEN="${COORD_ADMIN_TOKEN:-${HACKME_COORDINATOR_ADMIN_TOKEN:-${COORD_TOKEN:-}}}"
+# Mining prefers the worker token. Admin fallback stays for older local stacks
+# unless HACKME_WORKER_TOKEN_ONLY=1, which the named fleet sets.
+TOKEN="${COORD_TOKEN:-${COORD_ADMIN_TOKEN:-${HACKME_COORDINATOR_ADMIN_TOKEN:-}}}"
 if [[ -z "$TOKEN" && -f "$ROOT_DIR/.secrets/hackme_coordinator_worker_token" ]]; then
   TOKEN="$(head -n1 "$ROOT_DIR/.secrets/hackme_coordinator_worker_token" | tr -d '\r\n')"
 fi
-if [[ -z "$TOKEN" && -f "$ROOT_DIR/.secrets/hackme_coordinator_admin_token" ]]; then
+if [[ -z "$TOKEN" && "${HACKME_WORKER_TOKEN_ONLY:-0}" != "1" && -f "$ROOT_DIR/.secrets/hackme_coordinator_admin_token" ]]; then
   TOKEN="$(head -n1 "$ROOT_DIR/.secrets/hackme_coordinator_admin_token" | tr -d '\r\n')"
 fi
-if [[ -z "$TOKEN" ]]; then
+if [[ -z "$TOKEN" && "${HACKME_WORKER_TOKEN_ONLY:-0}" != "1" ]]; then
   TOKEN="${ADMIN_TOKEN:-${HACKME_ADMIN_TOKEN:-}}"
 fi
 
@@ -88,6 +90,10 @@ if [[ "$SIGN_SUBMITS" == "1" ]]; then
   )"
   if [[ ${#MINER_PUBKEY_HEX} -ne 64 ]]; then
     echo "[worker] failed to derive miner_pubkey_ed25519 from seed (got len=${#MINER_PUBKEY_HEX})" >&2
+    exit 1
+  fi
+  if ! "$MINERSIGN_BIN" -h 2>&1 | grep -q -- '-claim'; then
+    echo "[worker] minersign is too old for signed claims; rebuild: go build -o bin/minersign ./cmd/minersign" >&2
     exit 1
   fi
 fi
@@ -219,7 +225,7 @@ push_work_snapshot() {
 
 echo "[worker] start id=${WORKER_ID} coord=${COORD_URL} batch=${BATCH_SIZE}"
 if [[ "$SIGN_SUBMITS" == "1" ]]; then
-  echo "[worker] hybrid signer: claims+submits carry miner_pubkey_ed25519; submits also miner_sig_ed25519 + submit_nonce (nonce file=${NONCE_FILE})"
+  echo "[worker] hybrid signer: claims and submits carry miner_sig_ed25519; submits also submit_nonce (nonce file=${NONCE_FILE})"
 fi
 echo "[worker] note: HASHRATE_GHS env seeds EMA only; sustained GH/s ≈ batch_size / full claim+submit seconds (Blake3 class often ~0.02–0.4 GH/s/GPU)."
 if [[ -n "$FORCE_HASHRATE_GHS_REQUESTED" ]]; then
@@ -285,11 +291,44 @@ while true; do
     ema_hashrate_ghs="$(pick_live_gh)"
   fi
   if [[ "$SIGN_SUBMITS" == "1" && -n "$MINER_PUBKEY_HEX" ]]; then
-    claim_body="$(jq -nc \
-      --arg wid "$WORKER_ID" \
-      --argjson batch "$BATCH_SIZE" \
-      --arg pub "$MINER_PUBKEY_HEX" \
-      '{worker_id:$wid,batch_size:$batch,miner_pubkey:$pub,miner_pubkey_ed25519:$pub}')"
+    # Live coordinator binds a known worker id to its recorded client IP unless
+    # the claim carries an Ed25519 signature over worker, batch, nonce, and lane.
+    # Keep claim_nonce as a decimal string until the POST body is built.
+    # Some jq builds round integers above 2^53, and UnixNano is 19 digits.
+    claim_sig="$(
+      jq -nc --arg wid "$WORKER_ID" --argjson batch "$BATCH_SIZE" '{worker_id:$wid,batch_size:$batch}' \
+        | "$MINERSIGN_BIN" -claim -lane poh
+    )" || claim_sig=""
+    claim_body="$(
+      CLAIM_SIG_JSON="$claim_sig" WORKER_ID="$WORKER_ID" BATCH_SIZE="$BATCH_SIZE" MINER_PUBKEY_HEX="$MINER_PUBKEY_HEX" python3 - <<'PY'
+import json, os, sys
+try:
+    sig = json.loads(os.environ.get("CLAIM_SIG_JSON") or "")
+except Exception:
+    sys.exit(1)
+nonce = sig.get("claim_nonce")
+hexsig = str(sig.get("miner_sig_ed25519") or "")
+pub = os.environ.get("MINER_PUBKEY_HEX") or ""
+if not isinstance(nonce, int) or nonce <= 0 or len(hexsig) != 128 or len(pub) != 64:
+    sys.exit(1)
+json.dump({
+    "worker_id": os.environ["WORKER_ID"],
+    "batch_size": int(os.environ["BATCH_SIZE"]),
+    "miner_pubkey": pub,
+    "miner_pubkey_ed25519": pub,
+    "miner_sig_ed25519": hexsig,
+    "miner_sig_alg": "ed25519",
+    "claim_nonce": nonce,
+}, sys.stdout, separators=(",", ":"))
+PY
+    )" || claim_body=""
+    if [[ -z "$claim_body" ]]; then
+      echo "[worker] claim sign failed"
+      last_reason="claim_sign_failed"
+      release_harvest_slot
+      sleep_backoff
+      continue
+    fi
   else
     claim_body="$(jq -nc --arg wid "$WORKER_ID" --argjson batch "$BATCH_SIZE" '{worker_id:$wid,batch_size:$batch}')"
   fi

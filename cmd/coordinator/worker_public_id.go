@@ -17,6 +17,67 @@ func publicWorkerKey(workerID string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// publicCoordinatorWorkStatsSensitiveKeys matches the hub public /api/work/stats
+// strip list. The coordinator front is published on its own, so the same fields
+// must not ship there either: last_signed_miner_address is a payout id, and
+// target_mod / next_nonce / lease knobs are claim-path internals.
+var publicCoordinatorWorkStatsSensitiveKeys = []string{
+	"target_mod",
+	"target_mod_updated_unix",
+	"target_mod_min",
+	"target_mod_max",
+	"target_mod_load_hint",
+	"target_mod_load_mode",
+	"target_mod_load_capped",
+	"share_divisor",
+	"default_batch",
+	"next_nonce",
+	"issued_ranges",
+	"reissued_ranges",
+	"drop_reason_count",
+	"claim_per_min",
+	"submit_per_min",
+	"ban_sec",
+	"bad_strikes_to_ban",
+	"max_claim_batch",
+	"max_active_leases",
+	"max_active_leases_per_worker",
+	"max_dedup_entries",
+	"max_workers",
+	"attempt_recheck_budget",
+	"attempt_recheck_pct",
+	"attempt_recheck_rejects",
+	"attempt_recheck_rolls",
+	"last_signed_miner_address",
+	"lease_sec",
+	"lease_work_sec",
+	"active_leases_count",
+	"expired_leases",
+	"ingress_q_len",
+	"scheduler_transitions",
+	"reward_per_m",
+	"share_price_ema_per_hash_hmc",
+	"share_price_instant_units",
+	"share_price_samples",
+	"share_rate_low_flags",
+	"share_rate_low_rejects",
+	"share_rate_min",
+	"share_rate_min_expected",
+	"share_rate_reject",
+}
+
+// redactPublicCoordinatorWorkStats drops payout identity and claim-path internals
+// from an unauthenticated coordinator stats payload. Call after enrich, which
+// writes target_mod back onto the map.
+func redactPublicCoordinatorWorkStats(out map[string]any) {
+	if out == nil {
+		return
+	}
+	for _, k := range publicCoordinatorWorkStatsSensitiveKeys {
+		delete(out, k)
+	}
+}
+
 // redactPublicActiveRigs pseudonymizes active_rigs rows on unauthenticated stats. Raw
 // worker_id/name there would also let anyone recompute and de-anonymize the workers map keys.
 func redactPublicActiveRigs(out map[string]any) {

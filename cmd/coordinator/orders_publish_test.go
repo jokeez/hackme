@@ -1359,6 +1359,37 @@ func TestPublishOwnerGateRejectsQueryOwnerRefAndLegacyNoSecret(t *testing.T) {
 	}
 }
 
+func TestPoolCampaignListRedactsFleetForAnon(t *testing.T) {
+	mux := ordersPublishMux(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/campaigns/list?limit=1", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public list want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	var anon map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &anon); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := anon["fleet_capacity"]; ok {
+		t.Fatal("anonymous campaign list must not see fleet_capacity")
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/campaigns/list?limit=1", nil)
+	req.Header.Set("X-Hackme-Admin-Token", "admin-tok")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin list want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	var admin map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := admin["fleet_capacity"]; !ok {
+		t.Fatal("admin campaign list must include fleet_capacity")
+	}
+}
+
 func TestPoolStatsRedactsFleetForAnon(t *testing.T) {
 	mux := ordersPublishMux(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/stats", nil)

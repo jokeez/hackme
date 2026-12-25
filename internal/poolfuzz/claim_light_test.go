@@ -62,6 +62,13 @@ func TestCorpusSnapshotForLeaseRequiresOwner(t *testing.T) {
 	if err == nil {
 		t.Fatal("thief must not fetch corpus snapshot")
 	}
+	if _, err := db.ExecContext(ctx, `UPDATE fuzz_work_items SET lease_until=? WHERE id=?`, time.Now().Unix()-5, w.ItemID); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = svc.CorpusSnapshotForLease(ctx, "owner", id, w.ItemID)
+	if err == nil {
+		t.Fatal("expired lease must not fetch corpus snapshot")
+	}
 }
 
 func TestDigPoolExecTruthHubCap(t *testing.T) {

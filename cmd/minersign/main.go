@@ -11,6 +11,7 @@
 //
 //	-gen-seed            print a fresh seed + pubkey + derived payout address
 //	-print-address       print short and long addresses for HACKME_MINER_ED25519_SEED_HEX
+//	-claim               sign a pool claim (stdin: worker_id, batch_size; -lane poh|fuzz)
 //	-nonce-file PATH     persistent monotonic submit_nonce store (required for stdin mode)
 package main
 
@@ -25,6 +26,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"hackme/internal/worksubmit"
 
@@ -44,6 +46,8 @@ func deriveLongAddress(pub ed25519.PublicKey) string {
 func main() {
 	genSeed := flag.Bool("gen-seed", false, "generate ed25519 seed (32 bytes hex) and derived miner address")
 	printAddress := flag.Bool("print-address", false, "print short and long miner addresses for HACKME_MINER_ED25519_SEED_HEX")
+	claimMode := flag.Bool("claim", false, "sign a pool claim from stdin JSON (worker_id, batch_size)")
+	claimLane := flag.String("lane", "poh", "claim lane for -claim: poh or fuzz")
 	noncePath := flag.String("nonce-file", "", "persistent monotonic submit_nonce store (required)")
 	flag.Parse()
 
@@ -85,8 +89,13 @@ func main() {
 		return
 	}
 
+	if *claimMode {
+		signClaim(strings.TrimSpace(*claimLane))
+		return
+	}
+
 	if strings.TrimSpace(*noncePath) == "" {
-		fmt.Fprintf(os.Stderr, "usage: minersign -nonce-file PATH < payload.json\n       minersign -gen-seed\n")
+		fmt.Fprintf(os.Stderr, "usage: minersign -nonce-file PATH < payload.json\n       minersign -claim [-lane poh|fuzz] < claim.json\n       minersign -gen-seed\n")
 		os.Exit(2)
 	}
 
@@ -159,10 +168,65 @@ func main() {
 	}
 }
 
+func signClaim(lane string) {
+	if lane == "" {
+		lane = "poh"
+	}
+	if lane != "poh" && lane != "fuzz" {
+		fmt.Fprintf(os.Stderr, "minersign: lane must be poh or fuzz\n")
+		os.Exit(2)
+	}
+	seedHex := strings.TrimSpace(os.Getenv("HACKME_MINER_ED25519_SEED_HEX"))
+	if seedHex == "" {
+		fmt.Fprintf(os.Stderr, "minersign: HACKME_MINER_ED25519_SEED_HEX required (32-byte seed as 64 hex chars)\n")
+		os.Exit(1)
+	}
+	seed, err := hex.DecodeString(seedHex)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		fmt.Fprintf(os.Stderr, "minersign: invalid seed hex (want %d bytes)\n", ed25519.SeedSize)
+		os.Exit(1)
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	pub := priv.Public().(ed25519.PublicKey)
+	var partial struct {
+		WorkerID  string `json:"worker_id"`
+		BatchSize uint64 `json:"batch_size"`
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&partial); err != nil {
+		fmt.Fprintf(os.Stderr, "minersign: json: %v\n", err)
+		os.Exit(1)
+	}
+	workerID := strings.TrimSpace(partial.WorkerID)
+	if workerID == "" || partial.BatchSize == 0 {
+		fmt.Fprintf(os.Stderr, "minersign: claim needs worker_id and batch_size\n")
+		os.Exit(1)
+	}
+	nonce := uint64(time.Now().UnixNano())
+	if nonce == 0 {
+		nonce = 1
+	}
+	sig := ed25519.Sign(priv, worksubmit.CanonicalClaimBytes(workerID, partial.BatchSize, nonce, lane))
+	out := map[string]any{
+		"miner_pubkey_ed25519": hex.EncodeToString(pub),
+		"miner_sig_ed25519":    hex.EncodeToString(sig),
+		"miner_sig":            hex.EncodeToString(sig),
+		"miner_sig_alg":        "ed25519",
+		"claim_nonce":          nonce,
+		"miner_address":        deriveAddress(pub),
+		"miner_address_long":   deriveLongAddress(pub),
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(out); err != nil {
+		fmt.Fprintf(os.Stderr, "minersign: encode: %v\n", err)
+		os.Exit(1)
+	}
+}
+
 func bumpNonceFile(path string) (uint64, error) {
 	dir := filepath.Dir(path)
 	if dir != "." && dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return 0, err
 		}
 	}
@@ -184,11 +248,11 @@ func bumpNonceFile(path string) (uint64, error) {
 	}
 	data := []byte(strconv.FormatUint(next, 10) + "\n")
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return 0, err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		if werr := os.WriteFile(path, data, 0o644); werr != nil {
+		if werr := os.WriteFile(path, data, 0o600); werr != nil {
 			_ = os.Remove(tmp)
 			return 0, fmt.Errorf("rename: %w; write: %v", err, werr)
 		}

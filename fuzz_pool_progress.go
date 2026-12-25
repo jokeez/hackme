@@ -183,6 +183,20 @@ func (a *app) recordPoolRuntimeSample(ctx context.Context, campaignID, status st
 	}
 }
 
+// coordinatorNativeWorkOpen reports whether escrow close must wait for native repro.
+// A configured coordinator that cannot be read is treated as still open.
+func (a *app) coordinatorNativeWorkOpen(ctx context.Context, campaignID string) bool {
+	base := strings.TrimRight(strings.TrimSpace(a.coordinatorBaseURL()), "/")
+	if base == "" || campaignID == "" {
+		return false
+	}
+	prog, ok, err := a.fetchCoordinatorPoolCampaignProgressErr(ctx, campaignID)
+	if err != nil || !ok {
+		return true
+	}
+	return prog.NativePending > 0
+}
+
 func (a *app) fetchCoordinatorPoolCampaignProgressErr(ctx context.Context, campaignID string) (coordinatorPoolCampaign, bool, error) {
 	base := strings.TrimRight(strings.TrimSpace(a.coordinatorBaseURL()), "/")
 	if base == "" || campaignID == "" {

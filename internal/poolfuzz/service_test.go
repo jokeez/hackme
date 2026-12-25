@@ -136,6 +136,91 @@ func TestSubmitRejectsPendingWithoutLease(t *testing.T) {
 	}
 }
 
+func TestSubmitRejectsExpiredLease(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "lease-exp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "pow_gate",
+		"wasm_check_hex":   sandbox.MinimalGateWasmHex,
+	}, "property")
+	id := "lease-exp"
+	if err := svc.RegisterCampaign(ctx, Campaign{ID: id, CampaignType: "property", Status: "running", BudgetRuns: 1, Config: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnsureWorkItems(ctx, id, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	leaseWorkItemForTest(t, ctx, db, id, 1, "worker-a")
+	if _, err := db.ExecContext(ctx, `UPDATE fuzz_work_items SET lease_until=? WHERE campaign_id=? AND id=1`, time.Now().Unix()-5, id); err != nil {
+		t.Fatal(err)
+	}
+	inN, actual := actualInputForWorkItem(t, ctx, svc, id, 1, cfg)
+	err = svc.Submit(ctx, SubmitRequest{
+		WorkerID: "worker-a", MinerAddress: "HMC-aaaaaaaaaaaaaaaa",
+		CampaignID: id, ItemID: 1, InputN: inN, ActualInput: actual, CheckResult: 1, DurationMS: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "lease expired") {
+		t.Fatalf("want lease expired, got %v", err)
+	}
+	var st string
+	_ = db.QueryRowContext(ctx, `SELECT status FROM fuzz_work_items WHERE campaign_id=? AND id=1`, id).Scan(&st)
+	if st != "leased" {
+		t.Fatalf("expired lease must stay leased, got %q", st)
+	}
+}
+
+func TestCampaignProgressStaysOpenWhileNativeQueued(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "native-open.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	cfg := fuzzengine.NormalizeCampaignConfig(map[string]any{
+		"pool_distributed": true,
+		"check_semantics":  "pow_gate",
+		"wasm_check_hex":   sandbox.MinimalGateWasmHex,
+	}, "property")
+	id := "native-open"
+	if err := svc.RegisterCampaign(ctx, Campaign{ID: id, CampaignType: "property", Status: "running", BudgetRuns: 1, Config: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnsureWorkItems(ctx, id, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE fuzz_work_items SET status='done', result_ok=1 WHERE campaign_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	if _, err := db.ExecContext(ctx, `INSERT INTO fuzz_native_queue(finding_id, campaign_id, input_sha256, input_bytes, status, created_at, updated_at) VALUES (1, ?, 'abc', x'00', 'running', ?, ?)`, id, now, now); err != nil {
+		t.Fatal(err)
+	}
+	prog, err := svc.CampaignProgress(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prog["status"] != "running" {
+		t.Fatalf("native queue still running must keep campaign running, got %v", prog["status"])
+	}
+	if n, _ := prog["native_pending"].(int); n < 1 {
+		t.Fatalf("native_pending=%v", prog["native_pending"])
+	}
+	var st string
+	_ = db.QueryRowContext(ctx, `SELECT status FROM fuzz_campaigns WHERE id=?`, id).Scan(&st)
+	if st != "running" {
+		t.Fatalf("progress read completed the campaign while native work was open: %q", st)
+	}
+}
+
 func mustReadWasmHex(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)

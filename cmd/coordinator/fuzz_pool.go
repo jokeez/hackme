@@ -206,9 +206,12 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			poolfuzz.AnnotateCampaignFleetETA(cached, cap.EstShardsPerHour)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Cache-Control", "public, max-age=15")
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"ok": true, "campaigns": cached, "cached": true, "fleet_capacity": cap,
-			})
+			payload := map[string]any{"ok": true, "campaigns": cached, "cached": true}
+			// POOL-01: fleet capacity stays off the anonymous campaign list.
+			if coordPoolReadOK(r, adminToken, workerToken, allowInsecure) {
+				payload["fleet_capacity"] = cap
+			}
+			_ = json.NewEncoder(w).Encode(payload)
 			return
 		}
 		listMu.Unlock()
@@ -225,9 +228,11 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				poolfuzz.AnnotateCampaignFleetETA(stale, cap.EstShardsPerHour)
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.Header().Set("Cache-Control", "public, max-age=5")
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"ok": true, "campaigns": stale, "cached": true, "stale": true, "fleet_capacity": cap,
-				})
+				payload := map[string]any{"ok": true, "campaigns": stale, "cached": true, "stale": true}
+				if coordPoolReadOK(r, adminToken, workerToken, allowInsecure) {
+					payload["fleet_capacity"] = cap
+				}
+				_ = json.NewEncoder(w).Encode(payload)
 				return
 			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -247,9 +252,11 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		poolfuzz.AnnotateCampaignFleetETA(out, cap.EstShardsPerHour)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=15")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok": true, "campaigns": out, "fleet_capacity": cap,
-		})
+		payload := map[string]any{"ok": true, "campaigns": out}
+		if coordPoolReadOK(r, adminToken, workerToken, allowInsecure) {
+			payload["fleet_capacity"] = cap
+		}
+		_ = json.NewEncoder(w).Encode(payload)
 	})
 
 	mux.HandleFunc("/api/fuzz/pool/campaigns/progress", func(w http.ResponseWriter, r *http.Request) {
@@ -317,7 +324,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			return
 		}
 		cap := wm.fuzzFleetCapacity(time.Now().Unix())
-		prog["fleet_capacity"] = cap
+		if coordPoolReadOK(r, adminToken, workerToken, allowInsecure) {
+			prog["fleet_capacity"] = cap
+		}
 		budget := intFromProgress(prog["budget_runs"])
 		done := intFromProgress(prog["runs_done"])
 		remaining := budget - done
@@ -1669,6 +1678,14 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		workerID := strings.TrimSpace(req.WorkerID)
 		if !validCoordinatorWorkerID(workerID) {
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
+			return
+		}
+		// Same bind as corpus_delta: the shared worker token and a public worker id
+		// are not enough once that id has a recorded client IP.
+		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
 			return
 		}
 		seeds, sha, err := pf.CorpusSnapshotForLease(r.Context(), workerID, req.CampaignID, req.ItemID)

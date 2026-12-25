@@ -105,4 +105,7 @@ func TestWorkerLeaseCallerRejectsOtherIP(t *testing.T) {
 	if !wm.workerLeaseCallerOK("lease-owner", "203.0.113.10") {
 		t.Fatal("lease owner IP must pass")
 	}
+	if wm.workerLeaseCallerOK("lease-owner", "") {
+		t.Fatal("empty caller IP must not pass once the owner IP is recorded")
+	}
 }

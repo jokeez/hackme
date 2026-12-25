@@ -1516,6 +1516,11 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 							logsafe.ID(closeKind), logsafe.ID(campaignID))
 						return false
 					}
+					if a.coordinatorNativeWorkOpen(ctx, campaignID) {
+						log.Printf("fuzz escrow: refuse %s %s: native work on auth-empty settle pull",
+							logsafe.ID(closeKind), logsafe.ID(campaignID))
+						return false
+					}
 					return true
 				}
 				log.Printf("fuzz escrow: refuse %s %s: settle pull unauthorized and outbox not proven empty: %s",
@@ -1558,10 +1563,7 @@ func (a *app) drainFuzzSettleBeforeClose(ctx context.Context, campaignID, closeK
 			}
 			return false
 		}
-		nativePending := false
-		if prog, ok, perr := a.fetchCoordinatorPoolCampaignProgressErr(ctx, campaignID); perr == nil && ok && prog.NativePending > 0 {
-			nativePending = true
-		}
+		nativePending := a.coordinatorNativeWorkOpen(ctx, campaignID)
 		lastPending = pending || leased || nativePending
 		if pending || leased || nativePending {
 			emptyStreak = 0

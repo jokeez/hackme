@@ -2289,8 +2289,12 @@ func (m *workManager) workerLeaseCallerOK(workerID, ip string) bool {
 			m.seedWorkerClientIPIfEmpty(workerID, last)
 		}
 	}
-	if last == "" || ip == "" {
+	if last == "" {
 		return true
+	}
+	// A recorded owner IP must match. An empty caller IP is not the owner.
+	if ip == "" {
+		return false
 	}
 	return last == ip
 }
@@ -5099,6 +5103,7 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 		enrichPoolStatsForPublic(out, reg, wm)
 		if !details {
 			redactPublicActiveRigs(out)
+			redactPublicCoordinatorWorkStats(out)
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	})

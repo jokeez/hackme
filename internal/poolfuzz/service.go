@@ -2050,25 +2050,30 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 		     settle_run_status=CASE WHEN ?!='' THEN ? ELSE settle_run_status END
 		 WHERE id=? AND campaign_id=?
 		   AND status='leased'
-		   AND lease_owner=?`,
+		   AND lease_owner=?
+		   AND lease_until>=?`,
 			boolToInt(pass), req.DurationMS, sealedWorkNote(cfg, req.Trap), now,
 			minerBind, runSettleStatus, runSettleStatus,
-			req.ItemID, req.CampaignID, workerID)
+			req.ItemID, req.CampaignID, workerID, now)
 		if err != nil {
 			return err
 		}
 		aff, _ := res.RowsAffected()
 		if aff == 0 {
 			var st, owner string
+			var leaseUntil int64
 			_ = s.DB.QueryRowContext(ctx,
-				`SELECT status, COALESCE(lease_owner,'') FROM fuzz_work_items WHERE id=? AND campaign_id=?`,
-				req.ItemID, req.CampaignID).Scan(&st, &owner)
+				`SELECT status, COALESCE(lease_owner,''), COALESCE(lease_until,0) FROM fuzz_work_items WHERE id=? AND campaign_id=?`,
+				req.ItemID, req.CampaignID).Scan(&st, &owner, &leaseUntil)
 			switch st {
 			case "pending":
 				return fmt.Errorf("poolfuzz: work item not leased (claim first)")
 			case "leased":
 				if owner != "" && owner != workerID {
 					return fmt.Errorf("poolfuzz: work item leased by another worker")
+				}
+				if owner == workerID && leaseUntil < time.Now().Unix() {
+					return fmt.Errorf("poolfuzz: work item lease expired")
 				}
 				return fmt.Errorf("poolfuzz: work item not leased by worker")
 			case "done":
@@ -2759,6 +2764,24 @@ func (s *Service) countLivePoolWork(ctx context.Context, campaignID string) (int
 	return n, err
 }
 
+// countOpenNativeWork is native repro still queued or running, plus shards whose
+// finding is stamped native_pending. A campaign must not complete, and escrow
+// must not close, while that work is open.
+func (s *Service) countOpenNativeWork(ctx context.Context, campaignID string) (int, error) {
+	var queued, stamped int
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM fuzz_native_queue WHERE campaign_id=? AND status IN ('pending','running')`,
+		campaignID).Scan(&queued); err != nil {
+		return 0, err
+	}
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND settle_finding_status='native_pending'`,
+		campaignID).Scan(&stamped); err != nil {
+		return 0, err
+	}
+	return queued + stamped, nil
+}
+
 func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now int64) (completed bool, err error) {
 	var done, crashed, sumDuration int
 	if err := s.DB.QueryRowContext(ctx,
@@ -2821,7 +2844,11 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 			if lerr != nil {
 				return false, lerr
 			}
-			if live == 0 {
+			native, nerr := s.countOpenNativeWork(ctx, campaignID)
+			if nerr != nil {
+				return false, nerr
+			}
+			if live == 0 && native == 0 {
 				nextStatus = "completed"
 				completedAt = now
 			}
@@ -2840,7 +2867,11 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 			if lerr != nil {
 				return false, lerr
 			}
-			if live == 0 {
+			native, nerr := s.countOpenNativeWork(ctx, campaignID)
+			if nerr != nil {
+				return false, nerr
+			}
+			if live == 0 && native == 0 {
 				nextStatus = "completed"
 				completedAt = now
 			}
@@ -2850,7 +2881,11 @@ func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now 
 			if lerr != nil {
 				return false, lerr
 			}
-			if live == 0 {
+			native, nerr := s.countOpenNativeWork(ctx, campaignID)
+			if nerr != nil {
+				return false, nerr
+			}
+			if live == 0 && native == 0 {
 				nextStatus = "completed"
 				completedAt = now
 			}
@@ -2975,13 +3010,17 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 		   COALESCE(SUM(CASE WHEN status IN ('leased','replay_pending') THEN 1 ELSE 0 END),0)
 		 FROM fuzz_work_items WHERE campaign_id=?`, campaignID).Scan(&workPending, &workLeased)
 	displayStatus := status
-	if budgetRuns > 0 && runsDone >= budgetRuns && displayStatus == "running" && workLeased == 0 {
+	nativeOpen, nativeErr := s.countOpenNativeWork(ctx, campaignID)
+	if nativeErr != nil {
+		nativeOpen = 1
+	}
+	if budgetRuns > 0 && runsDone >= budgetRuns && displayStatus == "running" && workLeased == 0 && workPending == 0 && nativeOpen == 0 {
 		displayStatus = "completed"
 		// Persist so list/marketplace stop treating budget-done campaigns as diggable.
 		// Display-only completed left coordinator status=running with stale summary
 		// runs_done=0 and resurrected "ETA warming up" zombies after node close.
-		// A leased shard or replay_pending submit is still live, so this read must
-		// not complete the campaign out from under that submission.
+		// A leased shard, a pending shard, replay_pending, or native repro still
+		// open means this read must not complete the campaign.
 		now := time.Now().Unix()
 		summary["runs_done"] = runsDone
 		summary["failed_checks"] = failedChecks
@@ -3014,11 +3053,7 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 		// Shard/queue hints so Orders pulse can show fleet activity before settle ACK.
 		"work_pending": workPending,
 		"work_leased":  workLeased,
-		"native_pending": func() int {
-			var n int
-			_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_native_queue WHERE campaign_id=? AND status='pending'`, campaignID).Scan(&n)
-			return n
-		}(),
+		"native_pending": nativeOpen,
 		"completed_at": completedAt,
 		"new_edges":    intFromJSON(summary["new_edges"]),
 		"new_paths":    intFromJSON(summary["new_paths"]),

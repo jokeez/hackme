@@ -32,3 +32,26 @@ func TestRedactPublicActiveRigsPseudonymizesIDs(t *testing.T) {
 		t.Fatalf("non-identifying fields must stay: %v", row)
 	}
 }
+
+func TestPublicCoordinatorStatsOmitsSignerAndModulus(t *testing.T) {
+	out := map[string]any{
+		"last_signed_miner_address": "HMC-0123456789abcdef",
+		"target_mod":                uint64(99),
+		"next_nonce":                uint64(7),
+		"pool_hashrate_gh_s":        1.25,
+		"workers_online":            3,
+	}
+	redactPublicCoordinatorWorkStats(out)
+	if _, ok := out["last_signed_miner_address"]; ok {
+		t.Fatal("public coordinator stats must not publish last_signed_miner_address")
+	}
+	if _, ok := out["target_mod"]; ok {
+		t.Fatal("public coordinator stats must not publish target_mod")
+	}
+	if _, ok := out["next_nonce"]; ok {
+		t.Fatal("public coordinator stats must not publish next_nonce")
+	}
+	if out["pool_hashrate_gh_s"] != 1.25 || out["workers_online"] != 3 {
+		t.Fatalf("public board fields must stay: %#v", out)
+	}
+}
