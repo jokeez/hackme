@@ -211,6 +211,18 @@ func TestRequireOwnerProofV2GateBlocksCrossEndpointAndReplay(t *testing.T) {
 	}
 }
 
+func attachAppOwnerProofV2(t *testing.T, a *app, req *http.Request, owner string) {
+	t.Helper()
+	pub, sig, nonce, ts, err := a.signOrdersPoolOwnerProofV2(owner, req.Method, req.URL.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
+	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
+	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	req.Header.Set(ordersPoolOwnerNonceHeader, nonce)
+}
+
 func TestRequireOwnerProofV2FlagRejectsLegacyV1(t *testing.T) {
 	a, owner := v2ProofApp(t)
 	pub, sig, ts, err := a.signOrdersPoolOwnerProof(owner) // legacy v1, no nonce
@@ -225,9 +237,12 @@ func TestRequireOwnerProofV2FlagRejectsLegacyV1(t *testing.T) {
 		r.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
 		return r
 	}
-	// Default (flag off): v1 is still accepted during rollout.
+	if a.requireOrdersPoolOwnerProof(httptest.NewRecorder(), mk(), owner) {
+		t.Fatal("v1 must be rejected by default")
+	}
+	t.Setenv("ORDERS_OWNER_PROOF_REQUIRE_V2", "0")
 	if !a.requireOrdersPoolOwnerProof(httptest.NewRecorder(), mk(), owner) {
-		t.Fatal("v1 must be accepted while require-v2 is off")
+		t.Fatal("v1 must be accepted only when require-v2 is explicitly off")
 	}
 	t.Setenv("ORDERS_OWNER_PROOF_REQUIRE_V2", "1")
 	if a.requireOrdersPoolOwnerProof(httptest.NewRecorder(), mk(), owner) {

@@ -270,6 +270,15 @@ func publishPoolDig(ctx context.Context, c *gateClient, creds poolPublishCreds, 
 	}
 	if k := idempotencyKey(os.Getenv, body, body.WasmCheckHex); k != "" {
 		headers["Idempotency-Key"] = k
+	} else {
+		// Hub Dig requires a key. Outside Actions there is no run id, so send a
+		// per-process key: the create is accepted, and a GitHub Re-run still uses
+		// the stable run-id key above.
+		var rnd [16]byte
+		if _, err := rand.Read(rnd[:]); err != nil {
+			return nil, err
+		}
+		headers["Idempotency-Key"] = hex.EncodeToString(rnd[:])
 	}
 	b, err := c.doPoolRequest(ctx, http.MethodPost, "/api/orders/pool/dig", headers, payload)
 	if err != nil {

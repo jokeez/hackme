@@ -22,9 +22,23 @@ import (
 
 const testDelegatePublishTok = "orders-publish-token-for-delegate-tests-0123456789"
 
-// delegateKeyPair returns a fresh Ed25519 pair and a signer for the pool owner proof
-// message, which is what a CI runner would hold instead of the wallet key.
-func delegateKeyPair(t *testing.T) (pubHex string, sign func(owner string, ts int64) string) {
+// ownerProofSign signs a v2 owner proof bound to method+path+nonce.
+type ownerProofSign func(owner, method, path, nonce string, ts int64) string
+
+// delegateKeyPair returns a fresh Ed25519 pair and a v2 signer, which is what a CI
+// runner would hold instead of the wallet key.
+func delegateKeyPair(t *testing.T) (pubHex string, sign ownerProofSign) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(pub), func(owner, method, path, nonce string, ts int64) string {
+		return hex.EncodeToString(ed25519.Sign(priv, ordersPoolOwnerProofMessageV2(owner, method, path, nonce, ts)))
+	}
+}
+
+func delegateKeyPairV1(t *testing.T) (pubHex string, sign func(owner string, ts int64) string) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -33,6 +47,19 @@ func delegateKeyPair(t *testing.T) (pubHex string, sign func(owner string, ts in
 	return hex.EncodeToString(pub), func(owner string, ts int64) string {
 		return hex.EncodeToString(ed25519.Sign(priv, ordersPoolOwnerProofMessage(owner, ts)))
 	}
+}
+
+func attachV2OwnerProofHeaders(t *testing.T, req *http.Request, owner, pubHex string, sign ownerProofSign) {
+	t.Helper()
+	nonce, err := newOrdersOwnerProofNonce()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Now().Unix()
+	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pubHex)
+	req.Header.Set("X-Hackme-Orders-Owner-Sig", sign(owner, req.Method, req.URL.Path, nonce, ts))
+	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	req.Header.Set(ordersPoolOwnerNonceHeader, nonce)
 }
 
 func newDelegateTestApp(t *testing.T) (*app, string) {
@@ -50,26 +77,23 @@ func newDelegateTestApp(t *testing.T) (*app, string) {
 
 // delegateReq posts to the delegate route signing the owner proof with whatever key the
 // caller gives, so a test can try the wallet, a delegate, or a stranger.
-func delegateReq(t *testing.T, a *app, owner, pubHex string, sign func(string, int64) string, body any) *httptest.ResponseRecorder {
+func delegateReq(t *testing.T, a *app, owner, pubHex string, sign ownerProofSign, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	buf, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/api/orders/pool/delegate", strings.NewReader(string(buf)))
 	req.Header.Set("Authorization", "Bearer "+testDelegatePublishTok)
 	req.Header.Set("X-Hackme-Orders-Owner-Ref", owner)
-	ts := time.Now().Unix()
-	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pubHex)
-	req.Header.Set("X-Hackme-Orders-Owner-Sig", sign(owner, ts))
-	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	attachV2OwnerProofHeaders(t, req, owner, pubHex, sign)
 	rr := httptest.NewRecorder()
 	a.handleOrdersPoolAPI(rr, req)
 	return rr
 }
 
-func walletSigner(t *testing.T, a *app) (string, func(string, int64) string) {
+func walletSigner(t *testing.T, a *app) (string, ownerProofSign) {
 	t.Helper()
 	pub := strings.TrimSpace(a.signer.PublicKeyHex())
-	return pub, func(owner string, ts int64) string {
-		return strings.TrimSpace(a.signer.SignHex(ordersPoolOwnerProofMessage(owner, ts)))
+	return pub, func(owner, method, path, nonce string, ts int64) string {
+		return strings.TrimSpace(a.signer.SignHex(ordersPoolOwnerProofMessageV2(owner, method, path, nonce, ts)))
 	}
 }
 
@@ -149,14 +173,11 @@ func TestDelegateRevokeTakesEffect(t *testing.T) {
 }
 
 // digProof drives the proof check the Dig route uses, without needing a minting hub.
-func digProof(t *testing.T, a *app, owner, pubHex string, sign func(string, int64) string, budget float64) (string, int, string) {
+func digProof(t *testing.T, a *app, owner, pubHex string, sign ownerProofSign, budget float64) (string, int, string) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/api/orders/pool/dig", strings.NewReader("{}"))
-	ts := time.Now().Unix()
 	req.Header.Set("X-Hackme-Orders-Owner-Ref", owner)
-	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pubHex)
-	req.Header.Set("X-Hackme-Orders-Owner-Sig", sign(owner, ts))
-	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	attachV2OwnerProofHeaders(t, req, owner, pubHex, sign)
 	rr := httptest.NewRecorder()
 	key, ok := a.verifyOrdersPoolDigProof(rr, req, owner, budget)
 	if ok {
@@ -198,7 +219,9 @@ func TestDigProofAcceptsWalletAndRegisteredDelegateOnly(t *testing.T) {
 	}
 
 	// A signature over a different owner than the header claims is a bad signature.
-	badSign := func(string, int64) string { return delSign("HMC-0000000000000002", time.Now().Unix()) }
+	badSign := func(_, method, path, nonce string, ts int64) string {
+		return delSign("HMC-0000000000000002", method, path, nonce, ts)
+	}
 	if _, code, body := digProof(t, a, owner, delPub, badSign, 3); code != http.StatusUnauthorized {
 		t.Fatalf("mismatched message: want 401, got %d: %s", code, body)
 	}
@@ -272,7 +295,7 @@ func TestDelegatePerOwnerLimit(t *testing.T) {
 
 func TestDelegateSignatureWindow(t *testing.T) {
 	_, owner := newDelegateTestApp(t)
-	pub, sign := delegateKeyPair(t)
+	pub, sign := delegateKeyPairV1(t)
 	now := time.Now().Unix()
 	if err := verifyDelegateSignature(owner, pub, sign(owner, now), now); err != nil {
 		t.Fatalf("fresh proof rejected: %v", err)
@@ -458,8 +481,8 @@ func TestDelegateKeyCannotBeReassignedAcrossOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownerB = chain.OrdersPrepaidNormalizeAddr(ownerB)
-	bSign := func(owner string, ts int64) string {
-		return hex.EncodeToString(ed25519.Sign(bPriv, ordersPoolOwnerProofMessage(owner, ts)))
+	bSign := func(owner, method, path, nonce string, ts int64) string {
+		return hex.EncodeToString(ed25519.Sign(bPriv, ordersPoolOwnerProofMessageV2(owner, method, path, nonce, ts)))
 	}
 
 	rr := delegateReq(t, a, ownerB, bPubHex, bSign,

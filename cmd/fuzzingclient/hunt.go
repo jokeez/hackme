@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -176,8 +178,12 @@ func doHunt(base string, args []string) error {
 		pool := fs.Bool("pool", true, "pool distributed shards")
 		templateAccept := fs.Bool("template-accept", false, "template Accept for inventory build")
 		status := fs.String("status", "running", "planned|running")
+		campaignIDFlag := fs.String("id", "", "client-stable campaign id (reuse on retry)")
+		idemFlag := fs.String("idempotency-key", "", "Idempotency-Key reused on retry")
 		_ = fs.Parse(args[1:])
+		campaignID, idemKey := huntCreateIdentity(*campaignIDFlag, *idemFlag, strings.TrimSpace(*title), strings.TrimSpace(*pkg), strings.TrimSpace(*targetID), strings.TrimSpace(*sourceRel), strings.TrimSpace(*repoPath), strings.TrimSpace(*gitURL), strings.TrimSpace(*ref))
 		payload := map[string]any{
+			"id":               campaignID,
 			"package":          strings.TrimSpace(*pkg),
 			"title":            strings.TrimSpace(*title),
 			"pool_distributed": *pool,
@@ -212,7 +218,9 @@ func doHunt(base string, args []string) error {
 		if strings.TrimSpace(*title) == "" {
 			payload["title"] = "Hunt CLI " + strings.TrimSpace(*pkg)
 		}
-		b, code, err := apiDoAdmin(base, adm, http.MethodPost, "/api/hunt/campaigns", mustJSON(payload))
+		b, code, err := apiDoAdminHdr(base, adm, http.MethodPost, "/api/hunt/campaigns", mustJSON(payload), map[string]string{
+			"Idempotency-Key": idemKey,
+		})
 		if err != nil {
 			return err
 		}
@@ -224,6 +232,35 @@ func doHunt(base string, args []string) error {
 	default:
 		return fmt.Errorf("unknown hunt subcommand %q", args[0])
 	}
+}
+
+// huntCreateIdentity keeps a Hunt create retry on the same campaign. The local node
+// forwards Idempotency-Key to the hub; a client-stable id is the fallback.
+// When the operator omits --id, the id is derived from the create arguments so
+// re-running the same command reuses the key instead of opening a second paid hunt.
+func huntCreateIdentity(campaignID, idemKey, title, pkg, target, source, repo, gitURL, ref string) (string, string) {
+	id := strings.TrimSpace(campaignID)
+	if id == "" {
+		id = strings.TrimSpace(os.Getenv("HACKME_HUNT_CAMPAIGN_ID"))
+	}
+	if id == "" {
+		sum := sha256.Sum256([]byte(strings.Join([]string{title, pkg, target, source, repo, gitURL, ref}, "\x00")))
+		id = "hunt-cli-" + hex.EncodeToString(sum[:8])
+	}
+	key := strings.TrimSpace(idemKey)
+	if key == "" {
+		key = strings.TrimSpace(os.Getenv("HACKME_ORDERS_IDEMPOTENCY_KEY"))
+	}
+	if key == "" {
+		key = id
+	}
+	if len(key) < 8 {
+		key += "-stable"
+	}
+	if len(key) > 200 {
+		key = key[:200]
+	}
+	return id, key
 }
 
 func mustJSON(v any) []byte {

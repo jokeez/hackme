@@ -66,11 +66,13 @@ func main() {
 			"tx_hash":      strings.TrimSpace(*tx),
 			"amount_units": chain.HMCToUnits(*amt),
 		})
-		call(hub+"/api/orders/pool/fund/confirm", tok, owner, signer, body)
+		call(hub+"/api/orders/pool/fund/confirm", tok, owner, signer, body, "")
 	case "dig":
 		budget := flag.Float64("budget-hmc", 1, "budget")
 		title := flag.String("title", "rc20-e2e", "title")
 		pkg := flag.String("package", "scan", "dig package: scan|audit|deep")
+		campaignIDFlag := flag.String("campaign-id", "", "client-stable campaign id")
+		idemFlag := flag.String("idempotency-key", "", "Idempotency-Key reused on retry")
 		flag.Parse()
 		digPkg := strings.ToLower(strings.TrimSpace(*pkg))
 		if digPkg == "" {
@@ -99,8 +101,10 @@ func main() {
 		default:
 			digPkg = "scan"
 		}
+		campaignID, idemKey := poolCreateIdentity("campaign", *campaignIDFlag, *idemFlag, *title)
 		payload := map[string]any{
 			"title":            *title,
+			"campaign_id":      campaignID,
 			"dig_package":      digPkg,
 			"budget_hmc":       *budget,
 			"budget_runs":      runs,
@@ -113,7 +117,7 @@ func main() {
 			payload["dig_preset"] = preset
 		}
 		body, _ := json.Marshal(payload)
-		call(hub+"/api/orders/pool/dig", tok, owner, signer, body)
+		call(hub+"/api/orders/pool/dig", tok, owner, signer, body, idemKey)
 	case "hunt":
 		budget := flag.Float64("budget-hmc", 20, "budget")
 		title := flag.String("title", "rc20-hunt-e2e", "title")
@@ -122,12 +126,16 @@ func main() {
 		engine := flag.String("engine", "libfuzzer", "hunt_engine")
 		pkg := flag.String("package", "hunt_lite", "hunt_lite|hunt_standard|hunt_heavy")
 		lease := flag.Int("engine-lease-sec", 0, "override engine lease (0 = server package default)")
+		campaignIDFlag := flag.String("campaign-id", "", "client-stable hunt campaign id")
+		idemFlag := flag.String("idempotency-key", "", "Idempotency-Key reused on retry")
 		flag.Parse()
 		huntPkg := strings.ToLower(strings.TrimSpace(*pkg))
 		if huntPkg == "" {
 			huntPkg = "hunt_lite"
 		}
+		campaignID, idemKey := poolCreateIdentity("hunt", *campaignIDFlag, *idemFlag, *title)
 		payload := map[string]any{
+			"id":               campaignID,
 			"title":            *title,
 			"package":          huntPkg,
 			"catalog":          true,
@@ -146,7 +154,7 @@ func main() {
 			payload["engine_lease_sec"] = *lease
 		}
 		body, _ := json.Marshal(payload)
-		call(hub+"/api/orders/pool/hunt", tok, owner, signer, body)
+		call(hub+"/api/orders/pool/hunt", tok, owner, signer, body, idemKey)
 	case "cancel":
 		id := flag.String("campaign-id", "", "campaign id")
 		flag.Parse()
@@ -154,7 +162,7 @@ func main() {
 			fatal("need -campaign-id")
 		}
 		body, _ := json.Marshal(map[string]any{"campaign_id": strings.TrimSpace(*id)})
-		call(hub+"/api/orders/pool/cancel", tok, owner, signer, body)
+		call(hub+"/api/orders/pool/cancel", tok, owner, signer, body, "")
 	case "prepaid":
 		flag.Parse()
 		get(hub+"/api/orders/pool/prepaid", tok, owner, signer)
@@ -164,7 +172,7 @@ func main() {
 }
 
 // ownerProofV2 signs method+path+nonce, the same message as ordersPoolOwnerProofMessageV2.
-// v1 remains accepted on the server while ORDERS_OWNER_PROOF_REQUIRE_V2 is off.
+// The server rejects missing-nonce v1 proofs unless ORDERS_OWNER_PROOF_REQUIRE_V2=0.
 func ownerProofV2(signer *nodecrypto.Signer, owner, method, rawURL string) (pub, sig, nonce string, ts int64) {
 	owner = chain.OrdersPrepaidNormalizeAddr(owner)
 	path := ""
@@ -181,7 +189,66 @@ func ownerProofV2(signer *nodecrypto.Signer, owner, method, rawURL string) (pub,
 	return strings.TrimSpace(signer.PublicKeyHex()), strings.TrimSpace(signer.SignHex(msg)), nonce, ts
 }
 
-func call(rawURL, tok, owner string, signer *nodecrypto.Signer, body []byte) {
+// poolCreateIdentity returns a campaign id and Idempotency-Key that stay the same
+// when the same title (or explicit flags/env) is retried. Hub Dig/Hunt reject a
+// create that sends neither.
+func poolCreateIdentity(kind, campaignID, idemKey, title string) (string, string) {
+	id := strings.TrimSpace(campaignID)
+	if id == "" {
+		id = strings.TrimSpace(os.Getenv("HACKME_ORDERS_CAMPAIGN_ID"))
+	}
+	if id == "" {
+		id = sanitizePoolCreateID(title)
+	}
+	if id == "" {
+		id = kind + "-rc20"
+	}
+	if kind == "hunt" && !strings.HasPrefix(id, "hunt-") {
+		id = "hunt-" + id
+	}
+	if kind != "hunt" && !strings.HasPrefix(id, "campaign-") {
+		id = "campaign-" + id
+	}
+	if len(id) > 80 {
+		id = id[:80]
+	}
+	key := strings.TrimSpace(idemKey)
+	if key == "" {
+		key = strings.TrimSpace(os.Getenv("HACKME_ORDERS_IDEMPOTENCY_KEY"))
+	}
+	if key == "" {
+		key = id
+	}
+	if len(key) < 8 {
+		key += "-stable"
+	}
+	if len(key) > 200 {
+		key = key[:200]
+	}
+	return id, key
+}
+
+func sanitizePoolCreateID(title string) string {
+	title = strings.ToLower(strings.TrimSpace(title))
+	b := make([]byte, 0, len(title))
+	lastDash := false
+	for i := 0; i < len(title); i++ {
+		c := title[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if ok {
+			b = append(b, c)
+			lastDash = false
+			continue
+		}
+		if !lastDash && len(b) > 0 {
+			b = append(b, '-')
+			lastDash = true
+		}
+	}
+	return strings.Trim(string(b), "-")
+}
+
+func call(rawURL, tok, owner string, signer *nodecrypto.Signer, body []byte, idemKey string) {
 	pub, sig, nonce, ts := ownerProofV2(signer, owner, http.MethodPost, rawURL)
 	req, err := http.NewRequest(http.MethodPost, rawURL, bytes.NewReader(body))
 	if err != nil {
@@ -194,6 +261,9 @@ func call(rawURL, tok, owner string, signer *nodecrypto.Signer, body []byte) {
 	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
 	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
 	req.Header.Set("X-Hackme-Orders-Owner-Nonce", nonce)
+	if k := strings.TrimSpace(idemKey); k != "" {
+		req.Header.Set("Idempotency-Key", k)
+	}
 	resp, err := netutil.HTTPClientNoRedirect(120 * time.Second).Do(req)
 	if err != nil {
 		fatal("%v", err)

@@ -202,7 +202,8 @@ func (a *app) verifyOrdersPoolDigProof(w http.ResponseWriter, r *http.Request, o
 
 	// The wallet path is tried first, so nothing about an existing caller's behaviour
 	// depends on the delegate table being reachable. A v2 proof binds this exact
-	// method+path and is single-use; a v1 proof is accepted only while require-v2 is off.
+	// method+path and is single-use; a v1 proof is accepted only while require-v2 is
+	// explicitly overridden off.
 	walletErr := verifyOrdersPoolOwnerProof(owner, pub, sig, ts)
 	if v2 {
 		walletErr = verifyOrdersPoolOwnerProofV2(owner, r.Method, r.URL.Path, pub, sig, nonce, ts)

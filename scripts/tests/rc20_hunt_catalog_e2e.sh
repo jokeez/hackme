@@ -64,6 +64,7 @@ log "prepaid=$PRE"
 
 log "hunt catalog $TARGET budget=$BUDGET_HMC"
 "$OUT/rc20_pool_client" hunt --budget-hmc "$BUDGET_HMC" --target "$TARGET" --shards 32 --title "rc20-hunt-$STAMP" \
+  --campaign-id "hunt-rc20-$STAMP" --idempotency-key "rc20-hunt-$STAMP" \
   >"$OUT/hunt.json" 2>"$OUT/hunt.err" || die "hunt: $(tail -c 400 "$OUT/hunt.err" 2>/dev/null; tail -c 400 "$OUT/hunt.json")"
 CID=$(python3 -c 'import json; j=json.load(open("'"$OUT/hunt.json"'")); print(j.get("campaign_id") or (j.get("campaign") or {}).get("id") or "")')
 [[ -n "$CID" ]] || die "no campaign_id"

@@ -80,3 +80,7 @@ func submitRetryAllowed(st workLeaseState) bool {
 func retryMinerMatches(st workLeaseState, miner string) bool {
 	return strings.TrimSpace(miner) == strings.TrimSpace(st.Miner)
 }
+
+// submitEvalHook runs after the start-of-submit lease check and before eval.
+// Tests use it to expire a lease while submit is in flight. Production leaves it nil.
+var submitEvalHook func()

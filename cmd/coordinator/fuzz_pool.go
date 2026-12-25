@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -170,6 +171,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if !allowCoordPublicGET(w, r) {
+			return
+		}
 		limit := 50
 		if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 {
@@ -235,7 +239,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				_ = json.NewEncoder(w).Encode(payload)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeFuzzPublicError(w, http.StatusInternalServerError, "list", "campaign list failed", err)
 			return
 		}
 		if len(items) > 0 {
@@ -673,6 +677,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 	mux.HandleFunc("/api/fuzz/pool/stats", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !allowCoordPublicGET(w, r) {
 			return
 		}
 		st, err := pf.PoolStats(r.Context())
@@ -1444,7 +1451,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		for try := 0; try < 8; try++ {
 			work, ok, err = pf.ClaimWithOptions(r.Context(), workerID, now, claimOpts)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				writeFuzzPublicError(w, http.StatusInternalServerError, "claim", "claim failed", err)
 				return
 			}
 			if !ok {
@@ -1608,7 +1615,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			}
 			work, ok, err := pf.ClaimWithOptions(r.Context(), workerID, now, batchOpts)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				writeFuzzPublicError(w, http.StatusInternalServerError, "claim", "claim failed", err)
 				return
 			}
 			if !ok {
@@ -1885,7 +1892,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				_, _ = pf.ReleaseWorkLease(r.Context(), req.CampaignID, req.ItemID, req.WorkerID)
 			}
 			wm.markSubmitOutcome(req.WorkerID, ipKey, "fuzz_submit_failed", now)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeFuzzPublicError(w, http.StatusInternalServerError, "submit", fuzzSubmitPublicReason(err), err)
 			return
 		}
 		// Commit hybrid nonce + payout bind only after accepted work.
@@ -2062,7 +2069,8 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			sub.EngineVersion = strings.TrimSpace(it.EngineVersion)
 			out, err := pf.SubmitWithOutcome(r.Context(), sub)
 			if err != nil {
-				row["error"] = err.Error()
+				log.Printf("coordinator submit_batch: %v", err)
+				row["error"] = fuzzSubmitPublicReason(err)
 				results = append(results, row)
 				continue
 			}

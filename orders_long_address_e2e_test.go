@@ -72,13 +72,7 @@ func TestOrdersPoolFundConfirmLongFromAndOwnerRef(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/orders/pool/fund/confirm", bytes.NewReader(body))
 	req.Header.Set("X-Hackme-Admin-Token", "pool-publish-long-token")
 	req.Header.Set("X-Hackme-Orders-Owner-Ref", long)
-	pub, sig, ts, err := a.signOrdersPoolOwnerProof(long)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
-	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
-	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	attachAppOwnerProofV2(t, a, req, long)
 	rec := httptest.NewRecorder()
 	a.handleOrdersPoolAPI(rec, req)
 	if rec.Code != http.StatusOK {
@@ -105,9 +99,7 @@ func TestOrdersPoolFundConfirmLongFromAndOwnerRef(t *testing.T) {
 	reqBad := httptest.NewRequest(http.MethodPost, "/api/orders/pool/fund/confirm", bytes.NewReader(body))
 	reqBad.Header.Set("X-Hackme-Admin-Token", "pool-publish-long-token")
 	reqBad.Header.Set("X-Hackme-Orders-Owner-Ref", near)
-	reqBad.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
-	reqBad.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
-	reqBad.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	attachAppOwnerProofV2(t, a, reqBad, long)
 	recBad := httptest.NewRecorder()
 	a.handleOrdersPoolAPI(recBad, reqBad)
 	if recBad.Code != http.StatusUnauthorized {

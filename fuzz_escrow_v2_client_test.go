@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -806,13 +805,7 @@ func TestOrdersPoolFinalizeRefusesV2BeforeLaunch(t *testing.T) {
 		fin := httptest.NewRequest(http.MethodPost, "/api/orders/pool/finalize", bytes.NewReader(payload))
 		fin.Header.Set("X-Hackme-Admin-Token", "pool-publish-v2-finalize")
 		fin.Header.Set("X-Hackme-Orders-Owner-Ref", owner)
-		pub, sig, ts, err := a.signOrdersPoolOwnerProof(owner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fin.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
-		fin.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
-		fin.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+		attachAppOwnerProofV2(t, a, fin, owner)
 		out := httptest.NewRecorder()
 		a.handleOrdersPoolAPI(out, fin)
 		return out

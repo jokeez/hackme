@@ -74,6 +74,7 @@ func (s *Service) noteLeaseProvenPersist(ctx context.Context, campaignID string,
 	if s == nil || s.DB == nil || itemID <= 0 || leaseOwner == "" {
 		return
 	}
+	now := time.Now().Unix()
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET hunt_proven_seeds = hunt_proven_seeds + ?,
@@ -81,8 +82,8 @@ func (s *Service) noteLeaseProvenPersist(ctx context.Context, campaignID string,
 		       hunt_proven_crashes = hunt_proven_crashes + ?,
 		       hunt_proven_engine = CASE WHEN ? != '' THEN ? ELSE hunt_proven_engine END,
 		       hunt_proven_engine_ver = CASE WHEN ? != '' THEN ? ELSE hunt_proven_engine_ver END
-		 WHERE campaign_id = ? AND id = ? AND status = 'leased' AND lease_owner = ?`,
-		seeds, edges, crashes, engine, engine, version, version, campaignID, itemID, leaseOwner)
+		 WHERE campaign_id = ? AND id = ? AND status = 'leased' AND lease_owner = ? AND lease_until >= ?`,
+		seeds, edges, crashes, engine, engine, version, version, campaignID, itemID, leaseOwner, now)
 	if err != nil {
 		return
 	}
@@ -93,10 +94,11 @@ func (s *Service) noteLeaseProvenPersist(ctx context.Context, campaignID string,
 	// Re-check ownership before memory note: release/re-lease may have cleared
 	// between UPDATE and here; pending claim only zeros DB columns.
 	var owner, status string
+	var leaseUntil int64
 	if s.DB.QueryRowContext(ctx,
-		`SELECT COALESCE(lease_owner,''), COALESCE(status,'') FROM fuzz_work_items
-		  WHERE campaign_id=? AND id=?`, campaignID, itemID).Scan(&owner, &status) != nil ||
-		status != "leased" || owner != leaseOwner {
+		`SELECT COALESCE(lease_owner,''), COALESCE(status,''), COALESCE(lease_until,0) FROM fuzz_work_items
+		  WHERE campaign_id=? AND id=?`, campaignID, itemID).Scan(&owner, &status, &leaseUntil) != nil ||
+		status != "leased" || owner != leaseOwner || leaseUntil < time.Now().Unix() {
 		return
 	}
 	noteLeaseProven(campaignID, itemID, seeds, edges, crashes, engine, version)
@@ -148,7 +150,8 @@ func (s *Service) takeLeaseProvenPersist(ctx context.Context, campaignID string,
 
 // stampHuntProvenOnSubmit writes final lease prove fields after engine submit
 // (worker hunt_engine / engine_version + coordinator-proven counters).
-// Bound to lease_owner so a late predecessor submit cannot overwrite a successor's reset.
+// Bound to an unexpired lease_owner so a late predecessor submit cannot write
+// after the lease clock expired, even if reclaim has not yet changed status.
 func (s *Service) stampHuntProvenOnSubmit(ctx context.Context, campaignID string, itemID int64, leaseOwner string, proven leaseProvenTrack, engine, version string) {
 	leaseOwner = strings.TrimSpace(leaseOwner)
 	if s == nil || s.DB == nil || itemID <= 0 || leaseOwner == "" {
@@ -162,6 +165,7 @@ func (s *Service) stampHuntProvenOnSubmit(ctx context.Context, campaignID string
 	if ver == "" {
 		ver = proven.EngineVersion
 	}
+	now := time.Now().Unix()
 	_, _ = s.DB.ExecContext(ctx, `
 		UPDATE fuzz_work_items
 		   SET hunt_proven_edges=?,
@@ -172,8 +176,8 @@ func (s *Service) stampHuntProvenOnSubmit(ctx context.Context, campaignID string
 		       END,
 		       hunt_proven_engine=?,
 		       hunt_proven_engine_ver=?
-		 WHERE campaign_id=? AND id=? AND status='leased' AND lease_owner=?`,
-		proven.ProvenEdges, proven.SeedsAccepted, proven.CrashesOK, proven.CrashesOK, eng, ver, campaignID, itemID, leaseOwner)
+		 WHERE campaign_id=? AND id=? AND status='leased' AND lease_owner=? AND lease_until >= ?`,
+		proven.ProvenEdges, proven.SeedsAccepted, proven.CrashesOK, proven.CrashesOK, eng, ver, campaignID, itemID, leaseOwner, now)
 }
 
 func peekLeaseProven(campaignID string, itemID int64) leaseProvenTrack {

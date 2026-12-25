@@ -147,7 +147,8 @@ fi
 log "forged Owner-Ref refused"
 
 log "hub dig budget=$BUDGET_HMC with long Owner-Ref"
-"$OUT/rc20_pool_client" dig --budget-hmc "$BUDGET_HMC" --title "pool-long-e2e-$STAMP" >"$OUT/dig.json" 2>"$OUT/dig.err" \
+"$OUT/rc20_pool_client" dig --budget-hmc "$BUDGET_HMC" --title "pool-long-e2e-$STAMP" \
+  --campaign-id "campaign-pool-long-e2e-$STAMP" --idempotency-key "pool-long-e2e-$STAMP" >"$OUT/dig.json" 2>"$OUT/dig.err" \
   || die "dig failed ($(tail -c 500 "$OUT/dig.err" 2>/dev/null || true) $(tail -c 500 "$OUT/dig.json" 2>/dev/null || true))"
 CID=$(python3 -c 'import json; j=json.load(open("'"$OUT/dig.json"'")); print(j.get("campaign_id") or (j.get("campaign") or {}).get("id") or "")')
 [[ -n "$CID" ]] || die "no campaign_id"

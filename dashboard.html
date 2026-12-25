@@ -16583,9 +16583,30 @@
 			return String(status || '—');
 		}
 
+		function newOrdersStartIdempotencyKey(prefix) {
+			if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+				return prefix + '-' + window.crypto.randomUUID();
+			}
+			const buf = new Uint8Array(16);
+			if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+			else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
+			return prefix + '-' + Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+		}
+
+		function setOrdersStartBusy(btn, busy) {
+			if (!btn) return;
+			btn.disabled = !!busy;
+			btn.setAttribute('aria-busy', busy ? 'true' : 'false');
+		}
+
 		async function submitHuntCampaign() {
 			const msg = $('hunt-run-msg');
 			const box = $('hunt-run-result');
+			const startBtn = $('btn-hunt-run');
+			if (startBtn && startBtn.disabled) return;
+			setOrdersStartBusy(startBtn, true);
+			const idem = newOrdersStartIdempotencyKey('hunt');
+			try {
 			await ensureDesktopAdminToken(true);
 			updateOrdersMarketUIMode();
 			refreshHuntSpendableHint();
@@ -16654,14 +16675,14 @@
 			try {
 				let r = await fetch(createPath, {
 					method: 'POST',
-					headers: Object.assign({ 'Content-Type': 'application/json' }, adminHeaders()),
+					headers: Object.assign({ 'Content-Type': 'application/json', 'Idempotency-Key': idem }, adminHeaders()),
 					body: JSON.stringify(body),
 				});
 				if (r.status === 401) {
 					await ensureDesktopAdminToken(true);
 					r = await fetch(createPath, {
 						method: 'POST',
-						headers: Object.assign({ 'Content-Type': 'application/json' }, adminHeaders()),
+						headers: Object.assign({ 'Content-Type': 'application/json', 'Idempotency-Key': idem }, adminHeaders()),
 						body: JSON.stringify(body),
 					});
 				}
@@ -16715,12 +16736,20 @@
 			} catch (e) {
 				if (msg) msg.textContent = 'Hunt error: ' + String(e);
 			}
+			} finally {
+				setOrdersStartBusy(startBtn, false);
+			}
 		}
 
 		async function submitSecurityAudit() {
 			const msg = $('audit-run-msg');
 			const box = $('audit-run-result');
 			const logPre = $('audit-compile-log');
+			const startBtn = $('btn-audit-run');
+			if (startBtn && startBtn.disabled) return;
+			setOrdersStartBusy(startBtn, true);
+			const idem = newOrdersStartIdempotencyKey('dig');
+			try {
 			await ensureDesktopAdminToken(true);
 			updateOrdersMarketUIMode();
 			if (!canCreatePaidAudits()) {
@@ -16773,14 +16802,14 @@
 				}
 				let r = await fetch('/api/security-audit', {
 					method: 'POST',
-					headers: Object.assign({ 'Content-Type': 'application/json' }, adminHeaders()),
+					headers: Object.assign({ 'Content-Type': 'application/json', 'Idempotency-Key': idem }, adminHeaders()),
 					body: JSON.stringify(body),
 				});
 				if (r.status === 401) {
 					await ensureDesktopAdminToken(true);
 					r = await fetch('/api/security-audit', {
 						method: 'POST',
-						headers: Object.assign({ 'Content-Type': 'application/json' }, adminHeaders()),
+						headers: Object.assign({ 'Content-Type': 'application/json', 'Idempotency-Key': idem }, adminHeaders()),
 						body: JSON.stringify(body),
 					});
 				}
@@ -16838,6 +16867,9 @@
 				selectedFuzzCustomerCampaignId = cid;
 			} catch (e) {
 				if (msg) msg.textContent = 'Audit error: ' + (e && e.message ? e.message : e);
+			}
+			} finally {
+				setOrdersStartBusy(startBtn, false);
 			}
 		}
 

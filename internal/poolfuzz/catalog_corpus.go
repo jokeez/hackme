@@ -144,6 +144,9 @@ func (s *Service) AccountCatalogLeaseSeeds(ctx context.Context, workerID, campai
 	if err := s.requireResearchLease(ctx, workerID, campaignID, itemID); err != nil {
 		return st, err
 	}
+	if researchWorkHook != nil {
+		researchWorkHook()
+	}
 	var cfgJSON string
 	if err := s.DB.QueryRowContext(ctx, `SELECT config_json FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgJSON); err != nil {
 		return st, err
@@ -174,6 +177,9 @@ func (s *Service) AccountCatalogLeaseSeeds(ctx context.Context, workerID, campai
 	}
 	if len(capped) == 0 {
 		return st, nil
+	}
+	if err := s.requireResearchLease(ctx, workerID, campaignID, itemID); err != nil {
+		return st, err
 	}
 	w, err := hunt.AccountLibFuzzerSeedsNoEvict(hunt.RepoRoot(), targetID, capped)
 	st.Written = w.Written
@@ -214,6 +220,9 @@ func (s *Service) CatalogLeaseSeedWindow(ctx context.Context, workerID, campaign
 	seeds, err = hunt.SampleLibFuzzerSeedWindow(root, targetID, shift, 0)
 	if err != nil {
 		return gen, nil, false, err
+	}
+	if err := s.requireResearchLease(ctx, workerID, campaignID, itemID); err != nil {
+		return "", nil, false, err
 	}
 	return gen, seeds, false, nil
 }

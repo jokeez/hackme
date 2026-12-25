@@ -312,6 +312,10 @@ func sameLoopbackBase(a, b string) bool {
 }
 
 func apiDoAdmin(base, adminTok, method, path string, body []byte) ([]byte, int, error) {
+	return apiDoAdminHdr(base, adminTok, method, path, body, nil)
+}
+
+func apiDoAdminHdr(base, adminTok, method, path string, body []byte, extra map[string]string) ([]byte, int, error) {
 	url := strings.TrimRight(base, "/") + path
 	var rdr io.Reader
 	if len(body) > 0 {
@@ -330,6 +334,11 @@ func apiDoAdmin(base, adminTok, method, path string, body []byte) ([]byte, int, 
 	}
 	if adminTok != "" {
 		req.Header.Set("X-Hackme-Admin-Token", adminTok)
+	}
+	for k, v := range extra {
+		if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	// Never follow redirects with token headers (X-Hackme-* are not stripped cross-origin).
 	resp, err := netutil.HTTPClientNoRedirect(90 * time.Second).Do(req)

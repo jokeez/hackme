@@ -206,6 +206,7 @@ print(json.dumps({
 ')"
 code="$(docker exec -i "$cid" hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o /tmp/e2e-audit.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/security-audit" \
  -H "Content-Type: application/json" \
+ -H "Idempotency-Key: $CAMPAIGN_ID" \
  -d "$audit_body")"
 docker exec "$cid" cat /tmp/e2e-audit.json >"$resp"
 echo "[e2e] security-audit HTTP $code $(head -c 500 "$resp")"

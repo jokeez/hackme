@@ -241,50 +241,24 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// An Idempotency-Key, when the client sends one, makes a repeat of the same logical
-	// order return the first one instead of creating a second paid campaign. This is
-	// checked after the proof so an unauthenticated caller cannot use it to learn
-	// whether a key exists.
-	idemKey, idemErr := idempotencyKeyFromRequest(r, owner)
-	switch {
-	case idemErr == nil:
-		now := time.Now()
-		purgeExpiredIdempotency(r.Context(), a.db, now)
-		existing, found, err := lookupIdempotentOrder(r.Context(), a.db, idemKey, owner, now)
-		if err != nil {
-			writeAPIError(w, http.StatusInternalServerError, "idempotency_lookup_failed",
-				"idempotency lookup failed", nil)
-			return
-		}
-		if found {
-			// Re-issue rather than store a token: nothing secret is kept at rest, and
-			// the caller that lost the first response still gets a usable one.
-			token, err := a.reissueCampaignReportToken(r.Context(), existing, owner)
-			if err != nil {
-				writeAPIError(w, http.StatusConflict, "idempotency_campaign_unavailable", err.Error(), nil)
-				return
-			}
-			log.Printf("orders pool dig: idempotency replay for %s -> %s",
-				logsafe.ID(owner), logsafe.ID(existing))
-			resp := map[string]any{
-				"ok": true, "campaign_id": existing, "customer_report_token": token,
-				"replayed": true,
-			}
-			if c, cerr := a.getFuzzCampaign(r.Context(), existing); cerr == nil {
-				st := strings.ToLower(strings.TrimSpace(c.Status))
-				if st == escrowV2CampaignPending || st == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), existing) {
-					resp["pending"] = true
-					resp["spendable"] = false
-					resp["escrow"] = nil
-				}
-			}
-			writeJSON(w, resp)
-			return
-		}
-	case errors.Is(idemErr, errNoIdempotencyKey):
-		// Optional header; without it the old behaviour is unchanged.
-	default:
-		writeAPIError(w, http.StatusBadRequest, "bad_idempotency_key", idemErr.Error(), nil)
+	// Hub Dig requires a stable Idempotency-Key (or a client-stable campaign_id).
+	// A retry without either used to open a second paid campaign. Checked after
+	// the proof so an unauthenticated caller cannot probe whether a key exists.
+	idemKey, idemErr := poolCreateIdempotencyFromRequest(r, owner, req.CampaignID)
+	if idemErr != nil {
+		writePoolCreateIdempotencyRequired(w, idemErr)
+		return
+	}
+	now := time.Now()
+	purgeExpiredIdempotency(r.Context(), a.db, now)
+	existing, found, err := lookupIdempotentOrder(r.Context(), a.db, idemKey, owner, now)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "idempotency_lookup_failed",
+			"idempotency lookup failed", nil)
+		return
+	}
+	if found {
+		a.writePoolCreateIdempotencyReplay(w, r, owner, existing)
 		return
 	}
 
@@ -292,11 +266,6 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	req.PoolDistributed = &trueVal
 	req.PayerRef = owner
 	req.PayerWallet = owner
-
-	if delegateKey == "" && idemKey == "" {
-		a.serveSecurityAuditPoolHub(w, r, req, owner)
-		return
-	}
 
 	// A delegate's spend and an idempotency key are both recorded only for an order the
 	// server actually accepted, so a rejected or failed request neither eats the cap nor
@@ -306,7 +275,7 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	if rec.status < 200 || rec.status >= 300 {
 		return
 	}
-	now := time.Now()
+	now = time.Now()
 	created := rec.campaignID()
 	if delegateKey != "" {
 		if err := recordDelegateUse(r.Context(), a.db, delegateKey, owner, created, req.BudgetHMC, now); err != nil {
@@ -316,13 +285,39 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 				logsafe.ID(delegateKey), err)
 		}
 	}
-	if idemKey != "" && created != "" {
+	if created != "" {
 		if err := rememberIdempotentOrder(r.Context(), a.db, idemKey, owner, created, now); err != nil {
 			// Worth shouting about: the next Re-run would create a second paid order.
 			log.Printf("orders pool dig: idempotency key not recorded for %s -> %s: %v",
 				logsafe.ID(owner), logsafe.ID(created), err)
 		}
 	}
+}
+
+func (a *app) writePoolCreateIdempotencyReplay(w http.ResponseWriter, r *http.Request, owner, existing string) {
+	// Re-issue rather than store a token: nothing secret is kept at rest, and
+	// the caller that lost the first response still gets a usable one.
+	token, err := a.reissueCampaignReportToken(r.Context(), existing, owner)
+	if err != nil {
+		writeAPIError(w, http.StatusConflict, "idempotency_campaign_unavailable", err.Error(), nil)
+		return
+	}
+	log.Printf("orders pool create: idempotency replay for %s -> %s",
+		logsafe.ID(owner), logsafe.ID(existing))
+	resp := map[string]any{
+		"ok": true, "campaign_id": existing, "customer_report_token": token,
+		"replayed": true,
+	}
+	if c, cerr := a.getFuzzCampaign(r.Context(), existing); cerr == nil {
+		resp["campaign"] = c
+		st := strings.ToLower(strings.TrimSpace(c.Status))
+		if st == escrowV2CampaignPending || st == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), existing) {
+			resp["pending"] = true
+			resp["spendable"] = false
+			resp["escrow"] = nil
+		}
+	}
+	writeJSON(w, resp)
 }
 
 // statusCapturingWriter remembers the status code and enough of the body to find the
@@ -344,8 +339,10 @@ func (w *statusCapturingWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
-	// Keep only the head: the campaign id is near the front and the rest can be large.
-	if room := 8 << 10; len(w.body) < room {
+	// Hunt create responses include seed_byte_corpus and routinely exceed 8 KiB.
+	// Truncating made json.Unmarshal fail, so the campaign id was never recorded
+	// and a later retry opened a second paid campaign.
+	if room := maxJSONBodyBytes; len(w.body) < room {
 		take := room - len(w.body)
 		if take > len(b) {
 			take = len(b)
@@ -360,9 +357,28 @@ func (w *statusCapturingWriter) campaignID() string {
 		CampaignID string `json:"campaign_id"`
 	}
 	if err := json.Unmarshal(w.body, &out); err != nil {
+		var hunt struct {
+			Campaign struct {
+				ID string `json:"id"`
+			} `json:"campaign"`
+		}
+		if err2 := json.Unmarshal(w.body, &hunt); err2 != nil {
+			return ""
+		}
+		return strings.TrimSpace(hunt.Campaign.ID)
+	}
+	if id := strings.TrimSpace(out.CampaignID); id != "" {
+		return id
+	}
+	var hunt struct {
+		Campaign struct {
+			ID string `json:"id"`
+		} `json:"campaign"`
+	}
+	if err := json.Unmarshal(w.body, &hunt); err != nil {
 		return ""
 	}
-	return strings.TrimSpace(out.CampaignID)
+	return strings.TrimSpace(hunt.Campaign.ID)
 }
 
 func (a *app) handleOrdersPoolHunt(w http.ResponseWriter, r *http.Request) {
@@ -382,7 +398,54 @@ func (a *app) handleOrdersPoolHunt(w http.ResponseWriter, r *http.Request) {
 			"hub pool Hunt requires minting hub + prepaid secret", nil)
 		return
 	}
-	a.serveHuntCampaignCreatePoolHub(w, r, owner)
+
+	presentedPub, _, _ := ordersPoolOwnerProofFromRequest(r)
+	unlock := a.lockOrdersPoolDig(owner, presentedPub)
+	defer unlock()
+
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBodyBytes))
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid json", nil)
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid json", nil)
+		return
+	}
+	idemKey, idemErr := poolCreateIdempotencyFromRequest(r, owner, req.ID)
+	if idemErr != nil {
+		writePoolCreateIdempotencyRequired(w, idemErr)
+		return
+	}
+	now := time.Now()
+	purgeExpiredIdempotency(r.Context(), a.db, now)
+	existing, found, err := lookupIdempotentOrder(r.Context(), a.db, idemKey, owner, now)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "idempotency_lookup_failed",
+			"idempotency lookup failed", nil)
+		return
+	}
+	if found {
+		a.writePoolCreateIdempotencyReplay(w, r, owner, existing)
+		return
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	rec := &statusCapturingWriter{ResponseWriter: w}
+	a.serveHuntCampaignCreatePoolHub(rec, r, owner)
+	if rec.status < 200 || rec.status >= 300 {
+		return
+	}
+	created := rec.campaignID()
+	if created != "" {
+		if err := rememberIdempotentOrder(r.Context(), a.db, idemKey, owner, created, time.Now()); err != nil {
+			log.Printf("orders pool hunt: idempotency key not recorded for %s -> %s: %v",
+				logsafe.ID(owner), logsafe.ID(created), err)
+		}
+	}
 }
 
 func (a *app) ordersPoolHubCapable() bool {

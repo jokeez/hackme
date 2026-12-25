@@ -5060,6 +5060,9 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if !allowCoordPublicGET(w, r) {
+			return
+		}
 		addr := strings.TrimSpace(r.URL.Query().Get("address"))
 		if addr == "" {
 			http.Error(w, "address query required (HMC-...)", http.StatusBadRequest)
@@ -5083,6 +5086,9 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 	mux.HandleFunc("/api/work/stats", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !allowCoordPublicGET(w, r) {
 			return
 		}
 		includeDetails := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("details")))
@@ -5114,6 +5120,9 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if !allowCoordPublicGET(w, r) {
+			return
+		}
 		out := wm.statsCached(false)
 		enrichPoolStatsForPublic(out, reg, wm)
 		hr, wc := poolListingHashrateAndMiners(out)
@@ -5141,6 +5150,9 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 	mux.HandleFunc("/api/miningboard/hmc", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !allowCoordPublicGET(w, r) {
 			return
 		}
 		out := wm.statsCached(false)

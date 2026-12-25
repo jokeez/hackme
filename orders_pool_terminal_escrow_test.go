@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"hackme/internal/chain"
@@ -58,13 +57,7 @@ func TestOrdersPoolFinalizeRetriesOpenEscrowAfterCompleted(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/orders/pool/finalize", bytes.NewReader(body))
 	req.Header.Set("X-Hackme-Admin-Token", "pool-publish-terminal-token")
 	req.Header.Set("X-Hackme-Orders-Owner-Ref", owner)
-	pub, sig, ts, err := a.signOrdersPoolOwnerProof(owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-Hackme-Orders-Owner-PubKey", pub)
-	req.Header.Set("X-Hackme-Orders-Owner-Sig", sig)
-	req.Header.Set("X-Hackme-Orders-Owner-Ts", strconv.FormatInt(ts, 10))
+	attachAppOwnerProofV2(t, a, req, owner)
 	rec := httptest.NewRecorder()
 	a.handleOrdersPoolAPI(rec, req)
 	if rec.Code != http.StatusOK {

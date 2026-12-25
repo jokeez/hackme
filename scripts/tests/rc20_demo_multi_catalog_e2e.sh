@@ -69,12 +69,14 @@ run_job() {
   local kind="$1" id="" tok="" runs=0
   shift
   if [[ "$kind" == "dig" ]]; then
-    "$OUT/rc20_pool_client" dig --budget-hmc "$DIG_BUDGET" --title "multi-dig-$STAMP" >"$OUT/dig.json" 2>"$OUT/dig.err" || die "dig"
+    "$OUT/rc20_pool_client" dig --budget-hmc "$DIG_BUDGET" --title "multi-dig-$STAMP" \
+      --campaign-id "campaign-multi-dig-$STAMP" --idempotency-key "multi-dig-$STAMP" >"$OUT/dig.json" 2>"$OUT/dig.err" || die "dig"
     id=$(python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j.get("campaign_id") or "")' "$OUT/dig.json")
     tok=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("customer_report_token") or "")' "$OUT/dig.json")
   else
     local target="$1"
     "$OUT/rc20_pool_client" hunt --budget-hmc "$HUNT_BUDGET" --target "$target" --shards 32 --title "multi-hunt-$target-$STAMP" \
+      --campaign-id "hunt-multi-$target-$STAMP" --idempotency-key "multi-hunt-$target-$STAMP" \
       >"$OUT/hunt-$target.json" 2>"$OUT/hunt-$target.err" || die "hunt $target: $(tail -c 300 "$OUT/hunt-$target.err"; tail -c 300 "$OUT/hunt-$target.json")"
     id=$(python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j.get("campaign_id") or (j.get("campaign") or {}).get("id") or "")' "$OUT/hunt-$target.json")
     tok=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("customer_report_token") or "")' "$OUT/hunt-$target.json")

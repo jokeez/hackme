@@ -175,6 +175,9 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 	if err := s.requireResearchLease(ctx, workerID, campaignID, req.ItemID); err != nil {
 		return out, err
 	}
+	if researchWorkHook != nil {
+		researchWorkHook()
+	}
 
 	var cfgJSON string
 	if err := s.DB.QueryRowContext(ctx, `SELECT config_json FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgJSON); err != nil {
@@ -243,6 +246,9 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 		})
 	}
 	shareNS := sharesResearchNamespace(cfg)
+	if err := s.requireResearchLease(ctx, workerID, campaignID, req.ItemID); err != nil {
+		return out, err
+	}
 	if shareNS {
 		if err := s.UpsertNamespaceCorpusSeeds(ctx, ns, seeds, now); err != nil {
 			return out, err
@@ -262,6 +268,9 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 	if isHunt {
 		l2Target = catalogSharedTarget(cfg)
 	}
+	if err := s.requireResearchLease(ctx, workerID, campaignID, req.ItemID); err != nil {
+		return out, err
+	}
 	if err := s.persistAcceptedClaimSeeds(ctx, campaignID, l2Target, seeds); err != nil {
 		return out, err
 	}
@@ -275,6 +284,9 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 			eng := strings.TrimSpace(req.HuntEngine)
 			if eng == "" {
 				eng = hunt.HuntEngineFromConfig(cfg)
+			}
+			if err := s.requireResearchLease(ctx, workerID, campaignID, req.ItemID); err != nil {
+				return out, err
 			}
 			s.noteLeaseProvenPersist(ctx, campaignID, req.ItemID, workerID, len(seeds), proven, 0, eng, strings.TrimSpace(req.EngineVersion))
 		}
@@ -296,12 +308,19 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 			out.CrashesRejected++
 			continue
 		}
+		// ASAN replay can outlive the research lease. Re-check before any persist.
+		if err := s.requireResearchLease(ctx, workerID, campaignID, req.ItemID); err != nil {
+			return out, err
+		}
 		u := fuzzengine.PackInputBytesToU64(crashB)
 		sha := fuzzengine.InputBytesSHA256(crashB)
 		bucket := fuzzengine.StableCrashBucket("native_crash", trap)
 		// Serialize novelty check + finding insert so two concurrent leases cannot
 		// both credit the same crash family (valax F5 race sibling of F1).
 		lockErr := s.withCampaignSettle(campaignID, func() error {
+			if err := s.requireResearchLease(ctx, workerID, campaignID, req.ItemID); err != nil {
+				return err
+			}
 			// Pay-credit only for campaign-novel crashes (exact bytes OR stable bucket).
 			// Stale re-upload (Dicky) and crash-preserving mutations (valax) must not
 			// unlock full PayRun. Corpus upsert still records the hit outside.
@@ -388,6 +407,9 @@ func (s *Service) AcceptResearchCorpusDelta(ctx context.Context, req ResearchCor
 		})
 		if lockErr != nil {
 			return out, lockErr
+		}
+		if err := s.requireResearchLease(ctx, workerID, campaignID, req.ItemID); err != nil {
+			return out, err
 		}
 		if err := s.upsertPoolCorpusSeed(ctx, campaignID, u, crashB, 12, 0, 0, true, now); err != nil {
 			return out, err
@@ -486,6 +508,10 @@ func researchSlotDigAllowed(cfg map[string]any) bool {
 // researchCrashReplayer verifies a crash input against the campaign Hunt harness.
 // Overridable in tests.
 var researchCrashReplayer = defaultResearchCrashReplay
+
+// researchWorkHook runs after the start-of-request research lease check.
+// Tests use it to expire a lease while corpus_delta or catalog publish is in flight.
+var researchWorkHook func()
 
 func defaultResearchCrashReplay(ctx context.Context, s *Service, campaignID string, cfg map[string]any, input []byte) (bool, string, error) {
 	if !huntReplayEnabled() {

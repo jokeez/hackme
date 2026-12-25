@@ -96,12 +96,32 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	hub, err := a.fetchHubPoolEscrowInfo(ctx, base)
-	if err != nil {
+
+	from := strings.TrimSpace(a.signer.Address())
+	if camp, txHash, storedOrder, found := a.inFlightPoolOrder(ctx, from); found {
+		if !bytes.Equal(bytes.TrimSpace(storedOrder), bytes.TrimSpace(orderJSON)) {
+			writeAPIError(w, http.StatusConflict, "pool_order_in_flight",
+				"a paid pool order is still being claimed; retry that order instead of paying again",
+				map[string]any{"campaign_id": camp, "tx_hash": txHash})
+			return
+		}
+		if strings.TrimSpace(txHash) == "" {
+			paid, payErr := a.payOrRecoverPoolOrder(ctx, base, camp, from, storedOrder, audit)
+			if payErr != nil {
+				writeAPIError(w, http.StatusBadGateway, "payment_submit_failed", payErr.Error(),
+					map[string]any{"campaign_id": camp})
+				return
+			}
+			txHash = paid
+		}
+		a.finishPaidPoolOrder(w, ctx, base, camp, txHash, storedOrder)
+		return
+	}
+
+	if _, err := a.fetchHubPoolEscrowInfo(ctx, base); err != nil {
 		writeAPIError(w, http.StatusConflict, "pool_orders_unavailable", err.Error()+" — run the scan locally instead", nil)
 		return
 	}
-	from := strings.TrimSpace(a.signer.Address())
 	price := chain.HMCToUnits(audit.BudgetHMC)
 	fee := chain.DefaultTransferMinFee
 	bal, nonce, ok := a.fetchCanonicalAddressState(ctx, from)
@@ -118,7 +138,109 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	campaignID := "campaign-pool-" + time.Now().UTC().Format("20060102t150405") + fmt.Sprintf("%06d", time.Now().Nanosecond()/1000)
 
-	// 1. Pay the hub escrow address on chain.
+	// Record the intent, including the payer nonce and campaign-scoped memo, before
+	// submitting payment. A crash after submit then resumes this campaign instead of
+	// minting a new id and paying the hub again.
+	if err := a.savePoolOrderMirror(ctx, campaignID, audit, "", nonce, orderJSON); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "pool_order_intent_failed",
+			"could not record the pool order before payment", nil)
+		return
+	}
+	txHash, err := a.payOrRecoverPoolOrder(ctx, base, campaignID, from, orderJSON, audit)
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, "payment_submit_failed", err.Error(),
+			map[string]any{"campaign_id": campaignID})
+		return
+	}
+	a.finishPaidPoolOrder(w, ctx, base, campaignID, txHash, orderJSON)
+}
+
+// inFlightPoolOrder returns the newest pool order that is still waiting to be paid or claimed.
+// An unpaid intent (empty funding_tx_hash) is in-flight so a retry reuses the campaign id.
+func (a *app) inFlightPoolOrder(ctx context.Context, owner string) (campaignID, txHash string, orderJSON []byte, ok bool) {
+	if a == nil || a.db == nil {
+		return "", "", nil, false
+	}
+	owner = strings.TrimSpace(owner)
+	rows, err := a.db.QueryContext(ctx, `
+		SELECT id, COALESCE(config_json,'{}') FROM fuzz_campaigns
+		 WHERE owner_ref = ? ORDER BY created_at DESC LIMIT 32`, owner)
+	if err != nil {
+		return "", "", nil, false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, cfgRaw string
+		if err := rows.Scan(&id, &cfgRaw); err != nil {
+			return "", "", nil, false
+		}
+		cfg := parseMapJSON(cfgRaw)
+		if !truthy(cfg["pool_claim_pending"]) {
+			continue
+		}
+		stored := []byte(toString(cfg["pool_claim_order"]))
+		if len(stored) == 0 {
+			continue
+		}
+		return strings.TrimSpace(id), strings.TrimSpace(toString(cfg["funding_tx_hash"])), stored, true
+	}
+	return "", "", nil, false
+}
+
+// payOrRecoverPoolOrder pays the hub for campaignID, or adopts a transfer already
+// submitted with that campaign's memo. The memo is the payment idempotency key.
+func (a *app) payOrRecoverPoolOrder(ctx context.Context, base, campaignID, from string, orderJSON []byte, audit securityAuditRequest) (string, error) {
+	cfg := a.poolOrderConfig(ctx, campaignID)
+	if tx := strings.TrimSpace(toString(cfg["funding_tx_hash"])); tx != "" {
+		return tx, nil
+	}
+	hub, err := a.fetchHubPoolEscrowInfo(ctx, base)
+	if err != nil {
+		return "", err
+	}
+	memo := hub.MemoPrefix + campaignID
+	nonceRaw := strings.TrimSpace(toString(cfg["funding_nonce"]))
+	nonce := asUint64(cfg["funding_nonce"])
+	if nonceRaw != "" {
+		if hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, nonce, memo, hub.Address); lookErr != nil {
+			return "", lookErr
+		} else if found {
+			if err := a.savePoolOrderMirror(ctx, campaignID, audit, hash, nonce, orderJSON); err != nil {
+				return "", err
+			}
+			return hash, nil
+		}
+	}
+
+	price := chain.HMCToUnits(audit.BudgetHMC)
+	fee := chain.DefaultTransferMinFee
+	bal, nextNonce, ok := a.fetchCanonicalAddressState(ctx, from)
+	if !ok {
+		return "", fmt.Errorf("could not read the on-chain balance")
+	}
+	if nonceRaw == "" {
+		nonce = nextNonce
+		if hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, nonce, memo, hub.Address); lookErr != nil {
+			return "", lookErr
+		} else if found {
+			if err := a.savePoolOrderMirror(ctx, campaignID, audit, hash, nonce, orderJSON); err != nil {
+				return "", err
+			}
+			return hash, nil
+		}
+	} else if nextNonce != nonce {
+		// The stored slot was consumed. Paying a new nonce without seeing this memo
+		// can debit the wallet twice if the first submit actually landed.
+		return "", fmt.Errorf("payment nonce already used; not paying campaign %s again", campaignID)
+	}
+	if bal < price+fee {
+		return "", fmt.Errorf("%s costs %.8f HMC (+%.8f network fee); this wallet has %.8f HMC", audit.DigPackage,
+			chain.UnitsToHMC(price), chain.UnitsToHMC(fee), chain.UnitsToHMC(bal))
+	}
+	if err := a.savePoolOrderMirror(ctx, campaignID, audit, "", nonce, orderJSON); err != nil {
+		return "", err
+	}
+
 	tx := chain.TransferTx{
 		TxType:        "transfer_v1",
 		SigAlg:        chain.TransferSigAlgEd25519,
@@ -128,31 +250,139 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 		FeeUnits:      fee,
 		Nonce:         nonce,
 		TimestampUnix: time.Now().Unix(),
-		Memo:          hub.MemoPrefix + campaignID,
+		Memo:          memo,
 		PubKeyEd25519: strings.TrimSpace(a.signer.PublicKeyHex()),
 	}
 	tx.ChainID = a.txChainIDForSigning(ctx)
 	canon, err := tx.CanonicalBytes()
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "invalid_tx_encoding", err.Error(), nil)
-		return
+		return "", err
 	}
 	tx.SigEd25519 = strings.TrimSpace(a.signer.SignHex(canon))
 	raw, _ := json.Marshal(tx)
 	txHash, submitStatus, err := a.relayOrdersFundTransfer(ctx, base, raw)
 	if err != nil || txHash == "" {
-		writeAPIError(w, http.StatusBadGateway, "payment_submit_failed", fmt.Sprint(err), map[string]any{"status": submitStatus})
-		return
+		if hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, nonce, memo, hub.Address); lookErr == nil && found {
+			_ = a.savePoolOrderMirror(ctx, campaignID, audit, hash, nonce, orderJSON)
+			return hash, nil
+		}
+		if err == nil {
+			err = fmt.Errorf("payment submit failed (%s)", submitStatus)
+		}
+		return "", err
 	}
 	log.Printf("orders pool order: %s paid %.8f HMC to hub escrow (tx %s)", logsafe.ID(campaignID), chain.UnitsToHMC(price), logsafe.ID(txHash))
-	// Record the paid order before waiting/claiming: if this request dies (timeout, restart,
-	// hub briefly down) the auto runner resumes the claim instead of leaving the money unclaimed.
-	// The request itself claims now; keep the auto runner's resume off this order meanwhile.
+	if err := a.savePoolOrderMirror(ctx, campaignID, audit, txHash, nonce, orderJSON); err != nil {
+		return "", err
+	}
+	return txHash, nil
+}
+
+func (a *app) poolOrderConfig(ctx context.Context, campaignID string) map[string]any {
+	if a == nil || a.db == nil {
+		return map[string]any{}
+	}
+	var cfgRaw string
+	_ = a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgRaw)
+	return parseMapJSON(cfgRaw)
+}
+
+func matchPoolOrderFunding(txs []chain.TransferStatusRow, memo, to string) string {
+	memo = strings.TrimSpace(memo)
+	to = strings.TrimSpace(to)
+	for _, tx := range txs {
+		st := strings.ToLower(strings.TrimSpace(tx.Status))
+		if st == "rejected" || st == "failed" {
+			continue
+		}
+		if strings.TrimSpace(tx.Memo) != memo {
+			continue
+		}
+		if to != "" && !strings.EqualFold(strings.TrimSpace(tx.To), to) {
+			continue
+		}
+		if h := strings.TrimSpace(tx.TxHash); h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+// lookupPoolOrderFunding finds a not-rejected transfer for this campaign memo.
+// A lookup error is fail-closed: paying again without knowing whether the first
+// submit landed can debit the wallet twice.
+func (a *app) lookupPoolOrderFunding(ctx context.Context, base, from string, nonce uint64, memo, to string) (string, bool, error) {
+	if hash, err := a.fetchCanonicalPoolFundingByNonce(ctx, base, from, nonce, memo, to); err == nil {
+		if hash != "" {
+			return hash, true, nil
+		}
+	} else if a.chain != nil && a.canonicalBaseIsSelfNode(base) {
+		txs, localErr := a.chain.TransfersByFromNonce(ctx, from, nonce)
+		if localErr != nil {
+			return "", false, fmt.Errorf("canonical payment lookup failed")
+		}
+		if hash := matchPoolOrderFunding(txs, memo, to); hash != "" {
+			return hash, true, nil
+		}
+		return "", false, nil
+	} else {
+		return "", false, fmt.Errorf("canonical payment lookup failed")
+	}
+	if a.chain != nil && a.canonicalBaseIsSelfNode(base) {
+		txs, localErr := a.chain.TransfersByFromNonce(ctx, from, nonce)
+		if localErr == nil {
+			if hash := matchPoolOrderFunding(txs, memo, to); hash != "" {
+				return hash, true, nil
+			}
+		}
+	}
+	return "", false, nil
+}
+
+func (a *app) fetchCanonicalPoolFundingByNonce(ctx context.Context, base, from string, nonce uint64, memo, to string) (string, error) {
+	u := strings.TrimRight(base, "/") + "/api/tx/by-nonce?from=" + url.QueryEscape(from) + "&nonce=" + fmt.Sprintf("%d", nonce)
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(8 * time.Second).Do(req)
+	var parsed map[string]any
+	if err == nil && resp != nil {
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode == http.StatusOK {
+			_ = json.Unmarshal(body, &parsed)
+		} else {
+			err = fmt.Errorf("canonical by-nonce HTTP %d", resp.StatusCode)
+		}
+	}
+	if parsed == nil {
+		curlCtx, curlCancel := context.WithTimeout(ctx, 8*time.Second)
+		parsed, err = fetchJSONViaCurl(curlCtx, u, nil)
+		curlCancel()
+		if err != nil {
+			return "", fmt.Errorf("canonical payment lookup failed")
+		}
+	}
+	raw, _ := json.Marshal(parsed["txs"])
+	var txs []chain.TransferStatusRow
+	_ = json.Unmarshal(raw, &txs)
+	return matchPoolOrderFunding(txs, memo, to), nil
+}
+
+// finishPaidPoolOrder waits for inclusion and claims the hub escrow for an already-paid campaign.
+func (a *app) finishPaidPoolOrder(w http.ResponseWriter, ctx context.Context, base, campaignID, txHash string, orderJSON []byte) {
+	hub, err := a.fetchHubPoolEscrowInfo(ctx, base)
+	if err != nil {
+		writeAPIError(w, http.StatusConflict, "pool_orders_unavailable", err.Error()+" — run the scan locally instead",
+			map[string]any{"campaign_id": campaignID, "tx_hash": txHash})
+		return
+	}
 	a.holdPoolMirrorSync(campaignID, 10*time.Minute)
 	defer a.holdPoolMirrorSync(campaignID, 0)
-	a.insertPoolOrderMirror(ctx, campaignID, audit, txHash, nil, orderJSON)
 
-	// 2. Wait until it is in a block (the hub only accepts included payments).
 	included := false
 	for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline) && !included; {
 		if m, ferr := a.fetchCanonicalTransferMap(ctx, base, txHash); ferr == nil && m != nil {
@@ -161,7 +391,7 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 				included = true
 				continue
 			case "rejected", "failed":
-				writeAPIError(w, http.StatusBadGateway, "payment_rejected", fmt.Sprint("payment rejected: ", m["reject_code"]), map[string]any{"tx_hash": txHash})
+				writeAPIError(w, http.StatusBadGateway, "payment_rejected", fmt.Sprint("payment rejected: ", m["reject_code"]), map[string]any{"tx_hash": txHash, "campaign_id": campaignID})
 				return
 			}
 		}
@@ -177,7 +407,6 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Signed claim → the hub opens the escrow and puts the campaign on the pool.
 	res, status, err := a.claimHubPoolEscrow(ctx, base, hub.Path, campaignID, txHash, orderJSON)
 	if err != nil {
 		if poolClaimTerminal(err) {
@@ -255,8 +484,17 @@ func (a *app) claimHubPoolEscrow(ctx context.Context, base, path, campaignID, tx
 // insertPoolOrderMirror keeps a local row so the dashboard lists the order; progress and
 // findings come from the coordinator (owner secret), money lives on the hub.
 func (a *app) insertPoolOrderMirror(ctx context.Context, campaignID string, audit securityAuditRequest, txHash string, hubRes map[string]any, orderJSON []byte) {
+	_ = hubRes
+	if err := a.savePoolOrderMirror(ctx, campaignID, audit, txHash, 0, orderJSON); err != nil {
+		log.Printf("orders pool order: local mirror %s: %v", logsafe.ID(campaignID), err)
+	}
+}
+
+// savePoolOrderMirror inserts the local intent, or updates a still-pending row so an
+// empty funding hash recorded before payment can pick up the submitted tx.
+func (a *app) savePoolOrderMirror(ctx context.Context, campaignID string, audit securityAuditRequest, txHash string, nonce uint64, orderJSON []byte) error {
 	if a.db == nil {
-		return
+		return fmt.Errorf("pool order store unavailable")
 	}
 	cfg := map[string]any{
 		"pool_claim_pending": true,
@@ -268,23 +506,72 @@ func (a *app) insertPoolOrderMirror(ctx context.Context, campaignID string, audi
 		"guard_pack":         audit.GuardPack,
 		"budget_hmc":         audit.BudgetHMC,
 		"funding_tx_hash":    txHash,
+		"funding_nonce":      nonce,
 	}
 	sum := map[string]any{
 		"execution":            "pool",
 		"pool_register_status": "claim_pending",
 		"payment":              "paid on chain to the hub escrow",
 	}
-	_ = hubRes
+	if strings.TrimSpace(txHash) == "" {
+		sum["payment"] = "payment pending for this campaign"
+	}
 	now := time.Now().Unix()
-	_, err := a.db.ExecContext(ctx,
+	res, err := a.db.ExecContext(ctx,
 		`INSERT OR IGNORE INTO fuzz_campaigns
 		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
 		 VALUES (?, 'property', 'planned', ?, '', ?, '', '', ?, ?, ?, ?, '', 0, ?, ?, 0)`,
 		campaignID, audit.Title, strings.TrimSpace(a.signer.Address()), audit.BudgetRuns, audit.BudgetSeconds,
 		marshalMapJSON(cfg), marshalMapJSON(sum), now, now)
 	if err != nil {
-		log.Printf("orders pool order: local mirror %s: %v", logsafe.ID(campaignID), err)
+		return err
 	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	var cfgRaw, sumRaw string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}'), COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgRaw, &sumRaw); err != nil {
+		return err
+	}
+	existing, existingSum := parseMapJSON(cfgRaw), parseMapJSON(sumRaw)
+	if !truthy(existing["pool_claim_pending"]) {
+		return fmt.Errorf("pool order %s is no longer pending", campaignID)
+	}
+	for k, v := range cfg {
+		if k == "funding_tx_hash" && strings.TrimSpace(txHash) == "" {
+			continue
+		}
+		if k == "funding_nonce" && nonce == 0 && strings.TrimSpace(toString(existing["funding_nonce"])) != "" && toString(existing["funding_nonce"]) != "0" {
+			continue
+		}
+		existing[k] = v
+	}
+	if strings.TrimSpace(txHash) != "" {
+		existingSum["payment"] = "paid on chain to the hub escrow"
+	}
+	_, err = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=?, summary_json=? WHERE id=? AND status IN ('planned','running')`,
+		marshalMapJSON(existing), marshalMapJSON(existingSum), campaignID)
+	return err
+}
+
+func (a *app) recordPoolOrderFundingHash(ctx context.Context, campaignID, txHash string) error {
+	if a.db == nil || strings.TrimSpace(txHash) == "" {
+		return fmt.Errorf("pool order funding hash missing")
+	}
+	var cfgRaw, sumRaw string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}'), COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgRaw, &sumRaw); err != nil {
+		return err
+	}
+	cfg, sum := parseMapJSON(cfgRaw), parseMapJSON(sumRaw)
+	cfg["funding_tx_hash"] = strings.TrimSpace(txHash)
+	sum["payment"] = "paid on chain to the hub escrow"
+	_, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=?, summary_json=? WHERE id=?`,
+		marshalMapJSON(cfg), marshalMapJSON(sum), campaignID)
+	return err
 }
 
 // poolEscrowMirrorCampaign is a customer-side row for a hub-funded pool order: never register
@@ -336,12 +623,24 @@ func (a *app) resumePoolOrderClaim(campaignID string, cfg map[string]any) {
 	base := strings.TrimRight(strings.TrimSpace(a.canonicalChainBaseURL()), "/")
 	txHash := strings.TrimSpace(toString(cfg["funding_tx_hash"]))
 	orderJSON := []byte(toString(cfg["pool_claim_order"]))
-	if base == "" || txHash == "" || len(orderJSON) == 0 {
+	if base == "" || len(orderJSON) == 0 {
 		return
 	}
 	hub, err := a.fetchHubPoolEscrowInfo(ctx, base)
 	if err != nil {
 		return
+	}
+	if txHash == "" {
+		from := ""
+		if a.signer != nil {
+			from = strings.TrimSpace(a.signer.Address())
+		}
+		hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, asUint64(cfg["funding_nonce"]), hub.MemoPrefix+campaignID, hub.Address)
+		if lookErr != nil || !found {
+			return
+		}
+		txHash = hash
+		_ = a.recordPoolOrderFundingHash(ctx, campaignID, txHash)
 	}
 	res, _, err := a.claimHubPoolEscrow(ctx, base, hub.Path, campaignID, txHash, orderJSON)
 	if err != nil {

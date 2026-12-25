@@ -38,11 +38,12 @@ var (
 	ordersProofNonceSchemaDB *sql.DB
 )
 
-// ordersOwnerProofRequireV2 rejects legacy v1 proofs when
-// ORDERS_OWNER_PROOF_REQUIRE_V2 is set truthy. Default off, so deploying v2 changes
-// nothing until the whole fleet signs v2 and the operator opts in.
+// ordersOwnerProofRequireV2 rejects legacy v1 proofs by default. A v1 proof
+// signs only owner+timestamp, is not bound to method/path, and is replayable
+// for 300s. Set ORDERS_OWNER_PROOF_REQUIRE_V2=0 only if a live client still
+// cannot sign v2.
 func ordersOwnerProofRequireV2() bool {
-	return envBool("ORDERS_OWNER_PROOF_REQUIRE_V2", false)
+	return envBool("ORDERS_OWNER_PROOF_REQUIRE_V2", true)
 }
 
 // --- v1 (legacy): owner + ts only. Replayable across endpoints; kept for rollout. ---
@@ -363,10 +364,11 @@ func ensureOrdersPoolProofNonceSchema(db *sql.DB) error {
 }
 
 // verifyWalletOwnerProof verifies that the wallet `owner` itself signed the proof on r.
-// A v2 proof (nonce header present) is bound to r's method+path; a v1 proof is accepted
-// only while ORDERS_OWNER_PROOF_REQUIRE_V2 is off. It returns the nonce to consume (empty
-// for v1), or an error. It does not consume the nonce — the caller does, after it has
-// decided this is the signer it will act on.
+// A v2 proof (nonce header present) is bound to r's method+path; a missing-nonce
+// v1 proof is rejected unless ORDERS_OWNER_PROOF_REQUIRE_V2 is explicitly off.
+// It returns the nonce to consume (empty for v1), or an error. It does not
+// consume the nonce — the caller does, after it has decided this is the signer
+// it will act on.
 func (a *app) verifyWalletOwnerProof(r *http.Request, owner string) (nonce string, err error) {
 	pub, sig, ts := ordersPoolOwnerProofFromRequest(r)
 	// ordersPoolOwnerRef collapses long→short before this helper runs; re-check the

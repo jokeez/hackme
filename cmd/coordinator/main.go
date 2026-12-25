@@ -212,6 +212,9 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if !allowCoordPublicGET(w, r) {
+			return
+		}
 		resp := lanpool.RealNetworkStats(reg, "", lanpool.LocalMining{})
 		if !coordPublishRouteOK(r, token) || strings.TrimSpace(r.URL.Query().Get("details")) != "1" {
 			resp = lanpool.RedactPublicNetworkStats(resp)
@@ -256,6 +259,9 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "worker_id": id})
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		if !allowCoordPublicGET(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]string{"ok": "coordinator"})
 	})

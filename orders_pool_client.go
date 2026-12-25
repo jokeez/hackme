@@ -94,7 +94,7 @@ func (a *app) tryCustomerPoolDigViaHub(w http.ResponseWriter, r *http.Request, r
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "encode failed", nil)
 		return true
 	}
-	a.proxyOrdersPoolHub(w, r.Context(), "/api/orders/pool/dig", body)
+	a.proxyOrdersPoolHub(w, r, "/api/orders/pool/dig", body)
 	return true
 }
 
@@ -110,15 +110,24 @@ func (a *app) tryCustomerPoolHuntViaHub(w http.ResponseWriter, r *http.Request, 
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "encode failed", nil)
 		return true
 	}
-	a.proxyOrdersPoolHub(w, r.Context(), "/api/orders/pool/hunt", body)
+	a.proxyOrdersPoolHub(w, r, "/api/orders/pool/hunt", body)
 	return true
 }
 
-func (a *app) proxyOrdersPoolHub(w http.ResponseWriter, ctx context.Context, path string, body []byte) {
+func (a *app) proxyOrdersPoolHub(w http.ResponseWriter, r *http.Request, path string, body []byte) {
+	ctx := context.Background()
+	if r != nil {
+		ctx = r.Context()
+	}
 	hdr, err := a.customerPoolAuthHeaders(http.MethodPost, path)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "pool_unavailable", err.Error(), nil)
 		return
+	}
+	if r != nil {
+		if k := strings.TrimSpace(r.Header.Get(idempotencyHeader)); k != "" {
+			hdr.Set(idempotencyHeader, k)
+		}
 	}
 	base := ordersHubURL()
 	url := base + path

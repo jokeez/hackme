@@ -119,8 +119,8 @@ func TestStampHuntProvenOnSubmitKeepsAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := db.Exec(`INSERT INTO fuzz_work_items(campaign_id, input_n, status, lease_owner, created_at, updated_at)
-		VALUES(?,?,?,?,?,?)`, cid, 1, "leased", "worker-stamp", 1, 1)
+	res, err := db.Exec(`INSERT INTO fuzz_work_items(campaign_id, input_n, status, lease_owner, lease_until, created_at, updated_at)
+		VALUES(?,?,?,?,?,?,?)`, cid, 1, "leased", "worker-stamp", 9999999999, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +143,63 @@ func TestStampHuntProvenOnSubmitKeepsAudit(t *testing.T) {
 	_ = db.QueryRow(`SELECT hunt_proven_edges, hunt_proven_seeds FROM fuzz_work_items WHERE id=?`, itemID).Scan(&edges, &seeds)
 	if edges != 2 || seeds != 3 {
 		t.Fatalf("foreign stamp overwrote: edges=%d seeds=%d", edges, seeds)
+	}
+}
+
+func TestStampHuntProvenOnSubmitRejectsExpiredLease(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "stamp-expired.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := &Service{DB: db}
+	cid := "camp-stamp-expired"
+	_, err = db.Exec(`INSERT INTO fuzz_campaigns(id, campaign_type, title, status, config_json, created_at)
+		VALUES(?,?,?,?,?,1)`, cid, "hunt", "t", "running", `{"work_kind":"hunt_shard"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := db.Exec(`INSERT INTO fuzz_work_items(campaign_id, input_n, status, lease_owner, lease_until, created_at, updated_at)
+		VALUES(?,?,?,?,?,?,?)`, cid, 1, "leased", "worker-stamp", 9999999999, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemID, _ := res.LastInsertId()
+	svc.stampHuntProvenOnSubmit(context.Background(), cid, itemID, "worker-stamp",
+		leaseProvenTrack{ProvenEdges: 4, SeedsAccepted: 5, CrashesOK: 1}, hunt.EngineLibFuzzer, "live")
+	var edges, seeds, crashes int
+	var eng, ver, status, owner string
+	if err := db.QueryRow(`SELECT hunt_proven_edges, hunt_proven_seeds, hunt_proven_crashes,
+		COALESCE(hunt_proven_engine,''), COALESCE(hunt_proven_engine_ver,''),
+		status, COALESCE(lease_owner,'')
+		FROM fuzz_work_items WHERE id=?`, itemID).Scan(&edges, &seeds, &crashes, &eng, &ver, &status, &owner); err != nil {
+		t.Fatal(err)
+	}
+	if edges != 4 || seeds != 5 || crashes != 1 || eng != hunt.EngineLibFuzzer || ver != "live" {
+		t.Fatalf("live stamp edges=%d seeds=%d crashes=%d eng=%q ver=%q", edges, seeds, crashes, eng, ver)
+	}
+	if _, err := db.Exec(`UPDATE fuzz_work_items SET lease_until=? WHERE id=? AND status='leased'`, time.Now().Unix()-5, itemID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT status, COALESCE(lease_owner,'') FROM fuzz_work_items WHERE id=?`, itemID).Scan(&status, &owner); err != nil {
+		t.Fatal(err)
+	}
+	if status != "leased" || owner != "worker-stamp" {
+		t.Fatalf("precondition: status=%q owner=%q", status, owner)
+	}
+	svc.stampHuntProvenOnSubmit(context.Background(), cid, itemID, "worker-stamp",
+		leaseProvenTrack{ProvenEdges: 99, SeedsAccepted: 99, CrashesOK: 9}, hunt.EngineLibFuzzer, "expired")
+	if err := db.QueryRow(`SELECT hunt_proven_edges, hunt_proven_seeds, hunt_proven_crashes,
+		COALESCE(hunt_proven_engine,''), COALESCE(hunt_proven_engine_ver,''), status
+		FROM fuzz_work_items WHERE id=?`, itemID).Scan(&edges, &seeds, &crashes, &eng, &ver, &status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "leased" {
+		t.Fatalf("reclaim must not have changed status, got %q", status)
+	}
+	if edges != 4 || seeds != 5 || crashes != 1 || eng != hunt.EngineLibFuzzer || ver != "live" {
+		t.Fatalf("expired lease stamped hunt_proven_*: edges=%d seeds=%d crashes=%d eng=%q ver=%q", edges, seeds, crashes, eng, ver)
 	}
 }
 

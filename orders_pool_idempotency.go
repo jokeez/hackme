@@ -42,6 +42,43 @@ const (
 
 var errNoIdempotencyKey = errors.New("no idempotency key")
 
+// poolCreateIdempotencyFromRequest requires a stable Idempotency-Key, or a
+// client-stable campaign id when the header is absent. Hub Dig/Hunt retries
+// without either of those open a second paid campaign.
+func poolCreateIdempotencyFromRequest(r *http.Request, owner, clientCampaignID string) (string, error) {
+	keyHash, err := idempotencyKeyFromRequest(r, owner)
+	if err == nil {
+		return keyHash, nil
+	}
+	if !errors.Is(err, errNoIdempotencyKey) {
+		return "", err
+	}
+	id := strings.TrimSpace(clientCampaignID)
+	if id == "" {
+		return "", errNoIdempotencyKey
+	}
+	raw := "cid-" + strings.ToLower(id)
+	if len(raw) < idempotencyMinKeyLen {
+		raw += "-stable"
+	}
+	if len(raw) > idempotencyMaxKeyLen {
+		raw = raw[:idempotencyMaxKeyLen]
+	}
+	clone := r.Clone(r.Context())
+	clone.Header = r.Header.Clone()
+	clone.Header.Set(idempotencyHeader, raw)
+	return idempotencyKeyFromRequest(clone, owner)
+}
+
+func writePoolCreateIdempotencyRequired(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoIdempotencyKey) {
+		writeAPIError(w, http.StatusBadRequest, "idempotency_key_required",
+			"Idempotency-Key or a client-stable campaign id is required", nil)
+		return
+	}
+	writeAPIError(w, http.StatusBadRequest, "bad_idempotency_key", err.Error(), nil)
+}
+
 // idempotencyKeyFromRequest reads and validates the header. The key is hashed with the
 // owner so the stored value cannot be used to probe another tenant.
 func idempotencyKeyFromRequest(r *http.Request, owner string) (string, error) {

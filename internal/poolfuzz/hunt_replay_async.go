@@ -254,7 +254,9 @@ func (s *Service) HuntReplayStatus(ctx context.Context, campaignID string, itemI
 	return out, nil
 }
 
-func (s *Service) enqueueHuntReplay(ctx context.Context, req SubmitRequest, inputN uint64, now int64) (SubmitOutcome, error) {
+func (s *Service) enqueueHuntReplay(ctx context.Context, req SubmitRequest, inputN uint64) (SubmitOutcome, error) {
+	// Use the clock at enqueue, not the submit-start timestamp captured before eval.
+	now := time.Now().Unix()
 	miner := strings.TrimSpace(req.MinerAddress)
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -689,6 +691,9 @@ type finalizeHuntSubmitParams struct {
 }
 
 func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitParams) error {
+	// Hunt finalize and replay can outlive the lease/start clock. Fence the
+	// completing UPDATE with the time at finalize, not the frozen start stamp.
+	p.now = time.Now().Unix()
 	sem := fuzzengine.ParseCheckSemantics(p.cfg)
 	hasWasm := false
 	miner := strings.TrimSpace(p.req.MinerAddress)

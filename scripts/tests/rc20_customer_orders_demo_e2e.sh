@@ -267,19 +267,27 @@ log "hub_prepaid_after_fund=$PRE_BEFORE"
 
 # 3) Dig via customer local security-audit (proxies to hub when pool+hub URL)
 log "Dig Start budget=$BUDGET_HMC pool_distributed"
+DIG_IDEM="rc20-demo-$STAMP"
+DIG_CID="campaign-rc20-demo-$STAMP"
 DIG_BODY=$(python3 -c "import json; print(json.dumps({
   'title': 'rc20-demo-$STAMP',
+  'campaign_id': '$DIG_CID',
   'dig_package': 'scan',
   'guard_pack': 'overflow_smoke',
   'budget_hmc': $BUDGET_HMC,
   'pool_distributed': True,
 }))")
-curl "${FUND_ARGS[@]}" -d "$DIG_BODY" "$BASE_LOCAL/api/security-audit" \
+curl "${FUND_ARGS[@]}" -H "Idempotency-Key: $DIG_IDEM" -d "$DIG_BODY" "$BASE_LOCAL/api/security-audit" \
   >"$OUT/dig.json" 2>"$OUT/dig.err" || true
-# some builds use POST body field names differently — retry minimal
+# some builds use POST body field names differently — retry the same key and campaign id
 if ! python3 -c 'import json; j=json.load(open("'"$OUT/dig.json"'")); assert j.get("ok") or j.get("campaign_id") or j.get("campaign")' 2>/dev/null; then
   log "dig first response: $(head -c 240 "$OUT/dig.json")"
-  curl "${FUND_ARGS[@]}" -d "$DIG_BODY" "$BASE_LOCAL/api/fuzz/campaigns" \
+  curl "${FUND_ARGS[@]}" -H "Idempotency-Key: $DIG_IDEM" -d "$DIG_BODY" "$BASE_LOCAL/api/security-audit" \
+    >"$OUT/dig.json" 2>"$OUT/dig.err" || true
+fi
+if ! python3 -c 'import json; j=json.load(open("'"$OUT/dig.json"'")); assert j.get("ok") or j.get("campaign_id") or j.get("campaign")' 2>/dev/null; then
+  log "dig retry response: $(head -c 240 "$OUT/dig.json")"
+  curl "${FUND_ARGS[@]}" -H "Idempotency-Key: $DIG_IDEM" -d "$DIG_BODY" "$BASE_LOCAL/api/fuzz/campaigns" \
     >"$OUT/dig.json" 2>"$OUT/dig.err" || die "dig failed"
 fi
 CID=$(python3 -c 'import json; j=json.load(open("'"$OUT/dig.json"'")); print(j.get("campaign_id") or (j.get("campaign") or {}).get("id") or "")')

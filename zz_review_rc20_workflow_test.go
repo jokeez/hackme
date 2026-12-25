@@ -75,7 +75,7 @@ func TestReviewRC20CreateReturnsAuthoritativeReportURL(t *testing.T) {
 	defer hub.Close()
 	a := reviewRC20Customer(t, hub.URL)
 	w := httptest.NewRecorder()
-	a.proxyOrdersPoolHub(w, context.Background(), "/api/orders/pool/dig", []byte(`{"title":"review"}`))
+	a.proxyOrdersPoolHub(w, httptest.NewRequest(http.MethodPost, "/api/security-audit", nil), "/api/orders/pool/dig", []byte(`{"title":"review"}`))
 	if w.Code != http.StatusOK {
 		t.Fatalf("HTTP %d: %s", w.Code, w.Body.String())
 	}

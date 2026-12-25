@@ -1797,6 +1797,10 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 	} else {
 		return SubmitOutcome{}, requireActiveSubmitLease(lease, workerID, now)
 	}
+	// Test hook: expire the lease after the start check and before eval/complete.
+	if submitEvalHook != nil {
+		submitEvalHook()
+	}
 
 	cfgJSON := ""
 	_ = s.DB.QueryRowContext(ctx, `SELECT config_json FROM fuzz_campaigns WHERE id=?`, req.CampaignID).Scan(&cfgJSON)
@@ -1888,7 +1892,7 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 		}
 		// Coverage engine CLEAN/crash: sync verify (no L1 async mutator replay).
 		if !engineMode && huntReplayAsyncEnabled() && poolDistributed(cfg) {
-			out, err := s.enqueueHuntReplay(ctx, req, inputN, now)
+			out, err := s.enqueueHuntReplay(ctx, req, inputN)
 			return out, err
 		}
 		var err error
@@ -1925,6 +1929,7 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 				}
 			}
 			noteHuntEnginePay(kind, fullPay)
+			now = time.Now().Unix()
 			if err := s.finalizeHuntSubmit(ctx, finalizeHuntSubmitParams{
 				req: req, cfg: cfg, inputN: inputN, expectedU: expectedU, expectedB: expectedB,
 				pass: pass, recordFinding: recordFinding, findingU: findingU, findingB: findingB,
@@ -1954,6 +1959,7 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 			}
 			noteHuntEnginePay(legacyKind, legacyFull)
 		}
+		now = time.Now().Unix()
 		if err := s.finalizeHuntSubmit(ctx, finalizeHuntSubmitParams{
 			req: req, cfg: cfg, inputN: inputN, expectedU: expectedU, expectedB: expectedB,
 			pass: pass, recordFinding: recordFinding, findingU: findingU, findingB: findingB,
@@ -2064,6 +2070,8 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 	if workerID == "" {
 		return SubmitOutcome{}, fmt.Errorf("poolfuzz: worker_id required")
 	}
+	// Completing UPDATE must use the clock at finish, not the frozen start timestamp.
+	now = time.Now().Unix()
 	var outcome SubmitOutcome
 	err = s.withCampaignSettle(req.CampaignID, func() error {
 		// H03: only the active lease owner may complete work (no pending/empty-owner harvest).

@@ -126,7 +126,9 @@ Requires Dig `dig_package` (`scan`/`starter`/`audit`/`pro`/`deep`/`enterprise`) 
    `hackme-orders-pool-owner-v2`, then the normalized owner address, the HTTP method,
    the request path, a hex nonce, and the unix timestamp, each on its own line. The
    nonce goes in `X-Hackme-Orders-Owner-Nonce` (16–128 hex chars). v1 (owner + timestamp
-   only) is still accepted while `ORDERS_OWNER_PROOF_REQUIRE_V2` is off. Hub opens escrow from **tenant prepaid**, mints `hubv1`,
+   only) is rejected by default; set `ORDERS_OWNER_PROOF_REQUIRE_V2=0` only if a live
+   client still cannot sign v2. Hub Dig/Hunt also require `Idempotency-Key` or a
+   client-stable campaign id. Hub opens escrow from **tenant prepaid**, mints `hubv1`,
    registers on coordinator. Customer does **not** open local escrow.
 3. Package price is fee-from-price (e.g. 60 = 54 escrow + 6 fee). Cancel/finalize unused
    escrow → Orders prepaid (not on-chain wallet).
