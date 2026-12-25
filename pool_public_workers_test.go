@@ -77,8 +77,8 @@ func TestRedactPublicWorkStats(t *testing.T) {
 		if _, ok := m["last_client_ip"]; ok {
 			t.Fatal("ip leaked")
 		}
-		if m["payout_address"] != "HMC-abc" {
-			t.Fatalf("row=%v", m)
+		if _, ok := m["payout_address"]; ok {
+			t.Fatal("payout_address leaked")
 		}
 	}
 }
@@ -156,7 +156,7 @@ func TestApplyWorkStatsPoolFieldsHashrateLane(t *testing.T) {
 func TestRedactPublicWorkStatsActiveRigs(t *testing.T) {
 	ws := map[string]any{
 		"active_rigs": []any{
-			map[string]any{"worker_id": "worker-bob-vps-ru", "name": "worker-bob-vps-ru", "hashrate_gh_s": 2.0, "last_client_ip": "198.51.100.4"},
+			map[string]any{"worker_id": "worker-bob-vps-ru", "name": "worker-bob-vps-ru", "hashrate_gh_s": 2.0, "last_client_ip": "198.51.100.4", "payout_address": "HMC-abc"},
 		},
 	}
 	redactPublicWorkStats(ws)
@@ -168,6 +168,9 @@ func TestRedactPublicWorkStatsActiveRigs(t *testing.T) {
 	}
 	if _, ok := row["last_client_ip"]; ok {
 		t.Fatalf("ip must be stripped: %v", row)
+	}
+	if _, ok := row["payout_address"]; ok {
+		t.Fatal("payout_address leaked")
 	}
 }
 

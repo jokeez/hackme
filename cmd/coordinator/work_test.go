@@ -1416,8 +1416,11 @@ func TestPublicStatsRedactsClientIP(t *testing.T) {
 	if st.LastClientIP != "" {
 		t.Fatalf("public stats leaked last_client_ip: %+v", st)
 	}
-	if st.PayoutAddress != "HMC-pub" || st.PayoutHMC != 1 {
-		t.Fatalf("public payout fields should remain: %+v", st)
+	if st.PayoutAddress != "" {
+		t.Fatal("public stats leaked payout_address")
+	}
+	if st.PayoutHMC != 1 {
+		t.Fatalf("public payout_hmc should remain: %+v", st)
 	}
 	if pub["workers_keys"] != "pseudonym_v1" {
 		t.Fatalf("workers_keys=%v", pub["workers_keys"])
@@ -1426,6 +1429,9 @@ func TestPublicStatsRedactsClientIP(t *testing.T) {
 	workers, _ = priv["workers"].(map[string]workerPayoutStat)
 	if workers["rig-1"].LastClientIP != "203.0.113.9" {
 		t.Fatalf("details=1 should keep last_client_ip for admin: %+v", workers["rig-1"])
+	}
+	if workers["rig-1"].PayoutAddress != "HMC-pub" {
+		t.Fatalf("details=1 should keep payout_address for settlement: %+v", workers["rig-1"])
 	}
 }
 

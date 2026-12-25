@@ -9,15 +9,15 @@ import (
 func TestRedactPublicActiveRigsPseudonymizesIDs(t *testing.T) {
 	out := map[string]any{
 		"active_rigs": []any{
-			map[string]any{"worker_id": "worker-alice-laptop", "name": "worker-alice-laptop", "hashrate_gh_s": 1.5, "ip": "203.0.113.7"},
+			map[string]any{"worker_id": "worker-alice-laptop", "name": "worker-alice-laptop", "hashrate_gh_s": 1.5, "ip": "203.0.113.7", "payout_address": "HMC-abc"},
 			map[string]any{"worker_id": "", "name": "x"},
 		},
 	}
 	redactPublicActiveRigs(out)
 	raw, _ := json.Marshal(out)
 	s := string(raw)
-	if strings.Contains(s, "alice") || strings.Contains(s, "203.0.113.7") {
-		t.Fatalf("raw id or ip leaked: %s", s)
+	if strings.Contains(s, "alice") || strings.Contains(s, "203.0.113.7") || strings.Contains(s, "payout_address") {
+		t.Fatalf("raw id, ip, or payout address leaked: %s", s)
 	}
 	rows := out["active_rigs"].([]any)
 	if len(rows) != 1 {

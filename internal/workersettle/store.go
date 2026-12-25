@@ -261,10 +261,10 @@ func (s *Store) MigrateFromJSON(ctx context.Context, jsonPath string) (bool, err
 INSERT INTO settle_workers (worker_id, settled_hmc, settled_sup, settled_units, settled_sup_units, session_anchor_hmc, session_anchor_sup, session_anchor_units, session_anchor_sup_units, payout_address, last_tx_hash, last_settle_unix, pending_json, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(worker_id) DO UPDATE SET
-  settled_hmc=excluded.settled_hmc,
-  settled_sup=excluded.settled_sup,
-  settled_units=excluded.settled_units,
-  settled_sup_units=excluded.settled_sup_units,
+  settled_hmc=MAX(settle_workers.settled_hmc, excluded.settled_hmc),
+  settled_sup=MAX(settle_workers.settled_sup, excluded.settled_sup),
+  settled_units=MAX(settle_workers.settled_units, excluded.settled_units),
+  settled_sup_units=MAX(settle_workers.settled_sup_units, excluded.settled_sup_units),
   session_anchor_hmc=excluded.session_anchor_hmc,
   session_anchor_sup=excluded.session_anchor_sup,
   session_anchor_units=excluded.session_anchor_units,

@@ -37,7 +37,7 @@ func redactPublicActiveRigs(out map[string]any) {
 		cp := make(map[string]any, len(row))
 		for k, v := range row {
 			switch k {
-			case "ip", "client_ip", "last_client_ip":
+			case "ip", "client_ip", "last_client_ip", "payout_address", "last_tx_hash":
 				continue
 			}
 			cp[k] = v
@@ -119,6 +119,10 @@ func publicWorkersMap(workers map[string]workerPayoutStat) map[string]workerPayo
 			out[key] = merged
 			continue
 		}
+		out[key] = st
+	}
+	for key, st := range out {
+		st.PayoutAddress = ""
 		out[key] = st
 	}
 	return out

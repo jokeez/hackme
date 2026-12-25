@@ -16,6 +16,11 @@ import (
 const (
 	defaultShareDivisor = uint64(1024)
 	maxSharesPerSubmit  = 128
+	// maxShareNoncesPerSubmit bounds how many nonces one submit may present.
+	// The accepted-share cap alone does not stop a list of invalid in-range
+	// nonces, and each of those costs a Blake3 hash while the coordinator mutex
+	// is held. 512 leaves room above the 128 accepted cap for duplicates.
+	maxShareNoncesPerSubmit = 512
 	// targetSharesPerLease: lease-scaled share difficulty so a full honest lease
 	// yields ~this many shares (fair vs RTT-bound tiny leases that always hit the cap).
 	targetSharesPerLease = uint64(32)
@@ -172,6 +177,9 @@ func validateShareNonces(shares []uint64, base, batch, shareMod uint64, formulaV
 	end := base + batch
 	if end < base {
 		end = ^uint64(0)
+	}
+	if len(shares) > maxShareNoncesPerSubmit {
+		shares = shares[:maxShareNoncesPerSubmit]
 	}
 	for _, n := range shares {
 		if len(accepted) >= maxSharesPerSubmit {

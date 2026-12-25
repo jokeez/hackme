@@ -52,7 +52,7 @@ func redactPublicActiveRigRows(ws map[string]any) {
 		cp := make(map[string]any, len(row))
 		for k, v := range row {
 			switch k {
-			case "ip", "client_ip", "last_client_ip":
+			case "ip", "client_ip", "last_client_ip", "payout_address", "last_tx_hash":
 				continue
 			}
 			cp[k] = v
@@ -308,7 +308,7 @@ func redactPublicWorkStats(ws map[string]any) {
 		cp := make(map[string]any, len(m))
 		for k, v := range m {
 			switch k {
-			case "last_client_ip", "client_ip", "ip":
+			case "last_client_ip", "client_ip", "ip", "payout_address", "last_tx_hash":
 				continue
 			default:
 				cp[k] = v

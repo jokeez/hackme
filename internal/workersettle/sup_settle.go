@@ -81,6 +81,23 @@ func RunSUP(ctx context.Context, cfg Config) (Result, error) {
 	}
 	defer store.Close()
 
+	// Same first-migration guard as RunHMC. RunSUP used to advance settled_sup
+	// while migrated_from_json was still 0, so a later HMC migrate could write a
+	// stale JSON watermark over the live SUP total and the next pass paid again.
+	if _, err := store.MigrateFromJSON(ctx, cfg.StateJSON); err != nil {
+		if !os.IsNotExist(err) && !strings.Contains(err.Error(), "migrate json missing") {
+			return out, fmt.Errorf("migrate: %w", err)
+		}
+		if _, stErr := os.Stat(cfg.StateJSON); os.IsNotExist(stErr) {
+			_ = os.WriteFile(cfg.StateJSON, []byte(`{"workers":{},"meta":{"last_force_unix":0}}`), 0o600)
+			if _, err2 := store.MigrateFromJSON(ctx, cfg.StateJSON); err2 != nil {
+				return out, fmt.Errorf("migrate: %w", err2)
+			}
+		} else {
+			return out, fmt.Errorf("migrate: %w", err)
+		}
+	}
+
 	stats, err := fetchWorkStats(ctx, client, cfg.CoordURL, cfg.CoordAdminToken)
 	if err != nil {
 		return out, fmt.Errorf("coord stats: %w", err)

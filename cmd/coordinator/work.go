@@ -1894,7 +1894,7 @@ func (m *workManager) markSubmitOutcome(workerID, ipKey, reason string, now int6
 		// and a legit miner whose client still signs with a rotated-away key hits
 		// this on every retry, so this reason must never land in a strike bucket
 		// (it would temp-ban the miner's own IP).
-	case "batch_size_too_large", "impossible_found_rate":
+	case "batch_size_too_large", "impossible_found_rate", "share_nonces_too_many":
 		workerStrike = true
 		ipStrike = true
 	default:
@@ -2618,6 +2618,12 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 	if rec.WorkerID != req.WorkerID {
 		m.rejectedSubmits++
 		return false, "range_leased_to_another_worker", 0, "", false
+	}
+	if len(req.ShareNonces) > maxShareNoncesPerSubmit {
+		// Bound the list before signature work and before Blake3 share checks.
+		// The HTTP handler already rejects this without taking m.mu.
+		m.rejectedSubmits++
+		return false, "share_nonces_too_many", 0, "", false
 	}
 	if wid := strings.TrimSpace(req.WorkID); wid != "" && wid != buildWorkID(req.WorkerID, req.BaseNonce, req.BatchSize) {
 		m.rejectedSubmits++
@@ -4535,6 +4541,19 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 			return
 		}
 		req.WorkerID = workerID
+		if len(req.ShareNonces) > maxShareNoncesPerSubmit {
+			// Reject before submit() takes the coordinator mutex. Do not worker-strike
+			// here: the signature has not been checked yet.
+			wm.recordDrop("share_nonces_too_many")
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":        false,
+				"worker_id": workerID,
+				"reason":    "share_nonces_too_many",
+			})
+			return
+		}
 		start := time.Now()
 		wm.ingressInFlight.Add(1)
 		accepted, reason, payout, signerAddr, signedSubmit := wm.submit(req)
