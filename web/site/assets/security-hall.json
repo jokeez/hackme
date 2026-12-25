@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -11,47 +11,83 @@
     "period": "2026-12",
     "period_label": "December 2026",
     "limit_hmc": 500,
-    "spent_hmc": 90,
-    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15 (90 of 500). The pool-escrow takeover is High, 80 HMC, and the Forex omitted hunt_engine pay path is High, 50 HMC, both outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again."
+    "spent_hmc": 170,
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25 (170 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again."
   },
   "stats": {
-    "total_paid_hmc": 2755,
-    "researchers": 12,
-    "reports_accepted": 97
+    "total_paid_hmc": 2955,
+    "researchers": 13,
+    "reports_accepted": 99
   },
   "researchers": [
+    {
+      "id": "sen",
+      "name": "sen",
+      "handle": "sen",
+      "total_paid_hmc": 85,
+      "findings": [
+        {
+          "title": "JSON migration could roll back the SUP settlement watermark",
+          "severity": "high",
+          "paid_hmc": 60,
+          "date": "2026-12-25",
+          "reported": "2026-12-25",
+          "commit": "693f58dc",
+          "txid": "1146ac71a890eb01375ee61ac83da2d6ea2e1b0938e33567a08e72d52fab6317",
+          "payout_address": "HMC-971770c5a7de15a48b70463ea68b6daaef830cca5f536eb0eaf9013f745b9191",
+          "note": "High, with the stated cutover order: RunSUP advanced settled_sup before the first JSON migration, then MigrateFromJSON wrote the older JSON watermark over the live total and the next pass could pay the difference again. Fixed: RunSUP runs the same first-migration guard as the HMC settler, and the watermark keeps the higher of the database value and the JSON value. Paid 60 HMC → tx 1146ac71… @664409."
+        },
+        {
+          "title": "Invalid share nonces were hashed while the coordinator mutex was held",
+          "severity": "medium",
+          "paid_hmc": 25,
+          "date": "2026-12-25",
+          "reported": "2026-12-25",
+          "commit": "693f58dc",
+          "txid": "dc712ae80ac76aef92735ed7130a9b1fba663c68757a535e6341d85aea65be1c",
+          "payout_address": "HMC-971770c5a7de15a48b70463ea68b6daaef830cca5f536eb0eaf9013f745b9191",
+          "note": "Medium: validateShareNonces capped only accepted shares at 128, so a long list of invalid in-range nonces was still checked under the global coordinator mutex. Fixed: a submit with more than 512 share nonces is rejected as share_nonces_too_many before that lock and before the Blake3 checks. Paid 25 HMC → tx dc712ae8… @664410."
+        }
+      ]
+    },
     {
       "id": "kriptodh",
       "name": "Kriptodh",
       "handle": "Kriptodh",
-      "total_paid_hmc": 0,
+      "total_paid_hmc": 115,
       "findings": [
         {
           "title": "Accepted Hunt replay was dropped when the campaign closed",
           "severity": "high",
-          "paid_hmc": 0,
-          "date": "2026-12-24",
+          "paid_hmc": 60,
+          "date": "2026-12-25",
           "reported": "2026-12-24",
           "commit": "5db58e2f",
-          "note": "High: wall-clock and coverage-stall close treated replay_pending as finished work, so a Hunt crash accepted before the deadline could be cancelled or left unpaid. Progress also omitted replay_pending from work_leased, and pause, zombie repair, near-done force-complete, and lease-churn could drop the same accepted replay. Fixed: replay_pending stays live until finalize, close waits for that work, and an accepted crash can finish after complete or pause. Payout pending."
+          "txid": "268942ebc6dd0762ca00fa5e4b64ae7475d07aafd2267ef7fdb5e28dff06ec6d",
+          "payout_address": "HMC-2f0e4af2167981e3",
+          "note": "High: wall-clock and coverage-stall close treated replay_pending as finished work, so a Hunt crash accepted before the deadline could be cancelled or left unpaid. Progress also omitted replay_pending from work_leased, and pause, zombie repair, near-done force-complete, and lease-churn could drop the same accepted replay. Fixed: replay_pending stays live until finalize, close waits for that work, and an accepted crash can finish after complete or pause. Paid 60 HMC → tx 268942eb… @664288."
         },
         {
           "title": "Auth-empty settle drain closed escrow while a shard was still live",
           "severity": "medium",
-          "paid_hmc": 0,
-          "date": "2026-12-24",
+          "paid_hmc": 25,
+          "date": "2026-12-25",
           "reported": "2026-12-24",
           "commit": "5db58e2f",
-          "note": "Medium: when the publish-token settle pull returned 403 and the admin outbox count was empty, close returned without checking leased or replay_pending work. An empty outbox is not proof that the shard has finished. Fixed: the auth-empty path refuses close while coordinator progress still shows live work, and refuses if that check fails. Payout pending."
+          "txid": "4d140528c810a43e46b712a24804e6f3f99baf868a55ccae494454db58a5340a",
+          "payout_address": "HMC-2f0e4af2167981e3",
+          "note": "Medium: when the publish-token settle pull returned 403 and the admin outbox count was empty, close returned without checking leased or replay_pending work. An empty outbox is not proof that the shard has finished. Fixed: the auth-empty path refuses close while coordinator progress still shows live work, and refuses if that check fails. Paid 25 HMC → tx 4d140528… @664289."
         },
         {
           "title": "Hunt finalize inserted a finding before the work-item update",
           "severity": "medium",
-          "paid_hmc": 0,
-          "date": "2026-12-24",
+          "paid_hmc": 30,
+          "date": "2026-12-25",
           "reported": "2026-12-24",
           "commit": "5db58e2f",
-          "note": "Medium: finalizeHuntSubmit inserted the finding before the guarded work-item UPDATE. If the shard was already cancelled, the UPDATE matched no row, the call returned state changed, and the finding stayed with no settle outbox. Fixed: the finding is written only after the UPDATE succeeds, and a cancelled shard records nothing. Payout pending."
+          "txid": "4569c8eaa0f98c2d4539b7fa281b78929e88ce908c725dadd86e3073541e707d",
+          "payout_address": "HMC-2f0e4af2167981e3",
+          "note": "Medium: finalizeHuntSubmit inserted the finding before the guarded work-item UPDATE. If the shard was already cancelled, the UPDATE matched no row, the call returned state changed, and the finding stayed with no settle outbox. Fixed: the finding is written only after the UPDATE succeeds, and a cancelled shard records nothing. Paid 30 HMC → tx 4569c8ea… @664290."
         }
       ]
     },

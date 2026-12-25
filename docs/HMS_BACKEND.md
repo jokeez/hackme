@@ -1,6 +1,6 @@
 # HMS backend (committed)
 
-> **Prelaunch, but not absent from the hub.** The lane is **not enabled**: `HACKME_HMS_LANE_ENABLED` is unset on `hackme.tech` and nothing circulates — one holder (the treasury), one transaction ever, and that is the genesis mint itself with a zero fee. What *is* on the hub, checked 2026-12-04: `hackme-hms-coordinator` has been running since 2026-11-27, `/api/hms/economics` answers, and the chain carries the 105,000 HMS genesis float. This page used to say HMS was "not deployed" on the hub, which was wrong and hid a running service. Use it for local dev; the lane itself opens on a dedicated host.
+> **Prelaunch, but not absent from the hub.** The lane is **not enabled**: `HACKME_HMS_LANE_ENABLED` is unset on `hackme.tech` and nothing circulates — one holder (the treasury), one transaction ever, and that is the genesis mint itself with a zero fee. What *is* on the hub, checked 2026-12-25: `hackme-hms-coordinator` is running, public `/api/hms/pool/stats` answers, and after the epoch-rollover deploy the live epoch is no longer stuck at 1 (epoch 3, unsealed, 0 storage workers, payouts off). The chain still carries the 105,000 HMS genesis float. Use this page for local dev; the lane itself opens on a dedicated host.
 
 Production HMS lane code lives in the **main repo** (not only `adapters/hms/`).
 

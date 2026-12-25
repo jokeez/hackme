@@ -6,7 +6,7 @@
 
 *(Superseded: the 2026-11-17 verdict recommended shipping an `rc21` first. That cut was dropped; its package has been removed from the apt repo, which now serves `rc20` only.)*
 
-Channel today: `0.1.0-rc20` (`scripts/release/CURRENT_VERSION`).
+Channel at the time of this log: `0.1.0-rc20`. Current published channel is `0.1.1` (`scripts/release/CURRENT_VERSION`).
 
 ## Fixed in this hardening pass (do not regress)
 

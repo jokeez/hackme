@@ -62,7 +62,7 @@ bin/minersign -gen-seed   # → HACKME_MINER_ED25519_SEED_HEX + HMC- address
 ## Path A — Linux desktop (dev)
 
 ```bash
-# Edit .env.desktop: WORKER_PAYOUT_MAP=worker-$(hostname -s)=HMC-your16hex
+# Edit .env.desktop: WORKER_PAYOUT_MAP=worker-$(hostname -s)=HMC-your16or64hex
 bash scripts/ops/start_pool_miner.sh
 ```
 

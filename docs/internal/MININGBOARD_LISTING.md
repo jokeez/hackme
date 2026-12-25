@@ -2,6 +2,7 @@
 
 Submit HackMe (HMC) to [MiningBoard](https://miningboard.com/en/pools) pool directory.  
 **Status:** **LISTED** (MiningBoard email 2026-11-04 UTC) — HMC + HackMe Official Pool.  
+Live MiningBoard coin page still showed **block reward 0.01 HMC** on 2026-12-25. That is the v1 reward through block 549,999. Economics v2 has paid **0.1 HMC**/block since block 550,000. Ask MiningBoard to refresh the coin page; do not treat 0.01 as the live reward.
 Live pages: https://miningboard.com/pools/hackme.tech · https://miningboard.com/mining/hackme  
 Site badge/links: https://hackme.tech/contacts.html (self-hosted brand-kit SVGs under `web/site/assets/partners/`).
 

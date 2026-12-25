@@ -78,19 +78,27 @@ func (s *Service) QueueFuzzSettleForBlock(ctx context.Context, eventID, kind, ca
 		switch status {
 		case "pending":
 			out.Pending = true
+			return out, nil
 		case "rejected":
-			out.Reject = reject
+			// escrow_closed is not terminal: a reopen can make the same event payable.
+			// Other rejects stay terminal so a depleted or already-paid event is not
+			// submitted again under the same hash.
+			if reject != "escrow_closed" {
+				out.Reject = reject
+				return out, nil
+			}
 		default:
 			out.Pending = true
+			return out, nil
 		}
-		return out, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
-		 VALUES (?,?,?,?,?, 'pending', '') ON CONFLICT(tx_hash) DO NOTHING`,
+		 VALUES (?,?,?,?,?, 'pending', '')
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='pending', reject_code='', received_at=excluded.received_at
+		   WHERE economy_pool.status='rejected' AND economy_pool.reject_code='escrow_closed'`,
 		hash, BlockTxFuzzSettle, string(raw), strings.TrimSpace(minerAddress), time.Now().Unix()); err != nil {
 		return out, err
 	}

@@ -32,7 +32,7 @@ HackMe is a mining network where rigs run fuzzing jobs ordered by developers —
 **[Research](https://hackme.tech/research.html)** ·
 **[Docs](docs/INDEX.md)**
 
-Development storage note: schema v19 adds local-only escrow intent/reservation tables; v20 adds an inert canonical receipt table to the main chain store; v21 adds inert owner-bound pending admission metadata; v22 adds a local selection/cancel handshake; v23 adds a local receipt-reconciliation journal. The latter two are main-store-only and unconnected to production callers. None of these changes live escrow admission or activates new consensus rules; see the [migration status and recovery limits](docs/design/escrow-reservation-migration.md).
+Live store schema is **30**. Open-v2 admission is live from block **645000**; close, settle, and reopen v2 are live from block **655311**. That is not a claim that escrow v2 is complete: see the [close/settle contract](docs/design/escrow-close-v2-contract.md) and the [migration status](docs/design/escrow-reservation-migration.md).
 
 </div>
 

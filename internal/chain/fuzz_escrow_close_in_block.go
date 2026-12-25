@@ -111,7 +111,9 @@ func (s *Service) queueEscrowReopenV2Tx(ctx context.Context, tx *sql.Tx, campaig
 	bt := BlockTx{Kind: escrowReopenV2Kind, Body: raw}
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
-		 VALUES (?,?,?,?,?, 'pending', '') ON CONFLICT(tx_hash) DO NOTHING`,
+		 VALUES (?,?,?,?,?, 'pending', '')
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='pending', reject_code='', received_at=excluded.received_at
+		   WHERE economy_pool.status='rejected'`,
 		bt.HashHex(), escrowReopenV2Kind, string(raw), body.DebitAddress, time.Now().Unix())
 	return true, err
 }
@@ -151,9 +153,15 @@ func insertEconomyPoolTx(ctx context.Context, tx *sql.Tx, kind string, body any,
 		return err
 	}
 	bt := BlockTx{Kind: kind, Body: raw}
+	// A rejected identical body must be retryable. The hash is the kind plus the
+	// body, so a later reopen with the same unpaid remainder would otherwise sit
+	// behind the earlier reject and never enter a block. Included rows are deleted,
+	// and a pending row stays pending.
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO economy_pool (tx_hash, kind, body_json, from_address, received_at, status, reject_code)
-		 VALUES (?,?,?,?,?, 'pending', '') ON CONFLICT(tx_hash) DO NOTHING`,
+		 VALUES (?,?,?,?,?, 'pending', '')
+		 ON CONFLICT(tx_hash) DO UPDATE SET status='pending', reject_code='', received_at=excluded.received_at
+		   WHERE economy_pool.status='rejected'`,
 		bt.HashHex(), kind, string(raw), strings.TrimSpace(from), time.Now().Unix())
 	return err
 }

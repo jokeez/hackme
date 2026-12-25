@@ -408,7 +408,10 @@
       .filter((x) => x.paid > 0)
       .sort((a, b) => b.paid - a.paid)
       .map((x) => x.r);
-    const monthSpent = monthResearchers.reduce((a, r) => a + periodPaid(r, period), 0);
+    const monthSpent =
+      data.budget && typeof data.budget.spent_hmc === "number"
+        ? data.budget.spent_hmc
+        : monthResearchers.reduce((a, r) => a + periodPaid(r, period), 0);
 
     STATE = { researchers, period, lifetime };
 
