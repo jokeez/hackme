@@ -161,6 +161,9 @@ func (c *Coordinator) readVerifiedMarketChunkFile(workerID, chunkID string) ([]b
 	for _, p := range []string{
 		filepathJoinMarket(marketStorageRoot(), workerID, chunkID+".dat"),
 		filepathJoinMarket(marketDataRoot(), workerID, chunkID+".dat"),
+		// Documented local worker dir. Same-host bring-up keeps the chunk
+		// there, not under the coordinator market roots.
+		filepathJoinMarket(filepath.Join("data", "hms-storage"), workerID, chunkID+".dat"),
 	} {
 		if p == "" {
 			continue

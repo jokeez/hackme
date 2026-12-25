@@ -49,14 +49,14 @@ func main() {
 	listen := strings.TrimSpace(os.Getenv("HACKME_STORAGE_LISTEN"))
 	advertise := strings.TrimSpace(os.Getenv("HACKME_STORAGE_ENDPOINT_URL"))
 
-	pub, priv, err := ed25519.GenerateKey(nil)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	pub, priv, err := loadOrCreateStorageKey(dir)
 	if err != nil {
 		log.Fatal(err)
 	}
 	pubHex := hex.EncodeToString(pub)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		log.Fatal(err)
-	}
 
 	reg := map[string]any{
 		"worker_id": workerID, "pubkey_hex": pubHex, "quota_gb": quotaGB,
@@ -80,10 +80,7 @@ func main() {
 	// Demo chunk only when explicitly enabled (empty-dir auto-seed is lab-only).
 	demo := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_STORAGE_DEMO")))
 	if demo == "1" || demo == "true" || demo == "yes" || demo == "on" {
-		entries, _ := os.ReadDir(dir)
-		if len(entries) == 0 {
-			seedChunk(coord, token, workerID, dir, "chunk-demo-1")
-		}
+		seedChunk(coord, token, workerID, dir, "chunk-demo-1")
 	}
 
 	tick := time.NewTicker(30 * time.Second)
@@ -143,14 +140,18 @@ func serveChunkPush(listen, dir, pushToken, workerID string) {
 }
 
 func seedChunk(coord, token, workerID, dir, chunkID string) {
-	data := make([]byte, 4096)
-	_, _ = randRead(data)
 	path := filepath.Join(dir, chunkID+".dat")
-	_ = os.WriteFile(path, data, 0o600)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		data = make([]byte, 4096)
+		_, _ = randRead(data)
+		_ = os.WriteFile(path, data, 0o600)
+	}
 	sum := sha256.Sum256(data)
 	_ = postJSON(coord+"/api/storage/chunk", token, map[string]any{
 		"chunk_id": chunkID, "worker_id": workerID,
 		"ciphertext_sha256": hex.EncodeToString(sum[:]),
+		"ciphertext_hex":    hex.EncodeToString(data),
 		"size":              len(data),
 	}, nil)
 	log.Printf("seeded demo chunk %s", chunkID)
@@ -189,6 +190,29 @@ func runChallenge(coord, token, workerID, dir string, priv ed25519.PrivateKey, p
 		return
 	}
 	log.Printf("proof ok chunk=%s offset=%d", chunkID, offset)
+}
+
+func loadOrCreateStorageKey(dir string) (ed25519.PublicKey, ed25519.PrivateKey, error) {
+	path := filepath.Join(dir, "worker_ed25519.seed")
+	if raw, err := os.ReadFile(path); err == nil {
+		seed, decErr := hex.DecodeString(strings.TrimSpace(string(raw)))
+		if decErr != nil || len(seed) != ed25519.SeedSize {
+			return nil, nil, fmt.Errorf("storage key %s is not a %d-byte seed", path, ed25519.SeedSize)
+		}
+		_ = os.Chmod(path, 0o600)
+		priv := ed25519.NewKeyFromSeed(seed)
+		return priv.Public().(ed25519.PublicKey), priv, nil
+	} else if !os.IsNotExist(err) {
+		return nil, nil, err
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := os.WriteFile(path, []byte(hex.EncodeToString(priv.Seed())+"\n"), 0o600); err != nil {
+		return nil, nil, err
+	}
+	return pub, priv, nil
 }
 
 func sectorProof(ciphertext []byte, offset uint64) [32]byte {

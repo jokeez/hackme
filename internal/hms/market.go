@@ -477,6 +477,12 @@ func (c *Coordinator) UploadOrderChunk(orderID, uploadToken string, chunkIndex i
 	}, nil
 }
 
+// StoreAssignedChunk keeps a coordinator copy of a worker-registered chunk so
+// later PoSt challenges can compute the expected sector proof.
+func (c *Coordinator) StoreAssignedChunk(workerID, chunkID string, ciphertext []byte) error {
+	return c.writeMarketChunkFile(workerID, chunkID, ciphertext)
+}
+
 func (c *Coordinator) writeMarketChunkFile(workerID, chunkID string, ciphertext []byte) error {
 	if err := c.pushChunkToWorkerEndpoint(workerID, chunkID, ciphertext); err != nil {
 		if requireRemotePush() {

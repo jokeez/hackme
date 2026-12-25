@@ -134,7 +134,7 @@ func RegisterHTTP(mux *http.ServeMux, coord *Coordinator, adminToken, workerToke
 	})
 
 	mux.HandleFunc("/api/storage/chunk", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || !auth(r, false) {
+		if r.Method != http.MethodPost || !auth(r, true) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -142,6 +142,7 @@ func RegisterHTTP(mux *http.ServeMux, coord *Coordinator, adminToken, workerToke
 			ChunkID          string `json:"chunk_id"`
 			WorkerID         string `json:"worker_id"`
 			CiphertextSHA256 string `json:"ciphertext_sha256"`
+			CiphertextHex    string `json:"ciphertext_hex"`
 			Size             uint64 `json:"size"`
 			ErasureMetaHex   string `json:"erasure_meta_hex"`
 		}
@@ -162,6 +163,22 @@ func RegisterHTTP(mux *http.ServeMux, coord *Coordinator, adminToken, workerToke
 		if err := coord.AssignChunk(req.ChunkID, req.WorkerID, ct, req.Size, meta); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
+		}
+		if rawHex := strings.TrimSpace(req.CiphertextHex); rawHex != "" {
+			raw, decErr := hex.DecodeString(rawHex)
+			if decErr != nil || uint64(len(raw)) != req.Size {
+				http.Error(w, "ciphertext_hex does not match size", http.StatusBadRequest)
+				return
+			}
+			sum := sha256.Sum256(raw)
+			if !hmac.Equal(sum[:], ct) {
+				http.Error(w, "ciphertext_hex hash mismatch", http.StatusBadRequest)
+				return
+			}
+			if err := coord.StoreAssignedChunk(req.WorkerID, req.ChunkID, raw); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 		}
 		writeJSON(w, map[string]any{"ok": true})
 	})

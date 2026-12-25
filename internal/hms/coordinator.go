@@ -84,8 +84,9 @@ func (c *Coordinator) tickEpoch() error {
 		return err
 	}
 	if now >= ep.SealEndUnix && ep.Sealed == 0 {
-		// epoch ended without seal — payouts stay off until next epoch seals
-		return nil
+		// Missed seal: payouts stay off. Do not return here — the rollover
+		// below is what opens the next epoch after one more epoch duration.
+		_, _ = c.db.Exec(`UPDATE hms_epochs SET payouts_enabled=0 WHERE epoch_id=?`, ep.EpochID)
 	}
 	if now >= ep.SealEndUnix && ep.Sealed == 1 {
 		_, _ = c.db.Exec(`UPDATE hms_epochs SET payouts_enabled=1 WHERE epoch_id=?`, ep.EpochID)
@@ -345,7 +346,10 @@ func (c *Coordinator) IssueChallenge(workerID string) (map[string]any, error) {
 	}
 	offset = sectorOffset(size, ob)
 	binding := ProofBinding(ep.EpochID, workerID, chunkID, offset, ct)
-	var sectorExpected []byte
+	// Empty blob, never nil: sector_proof_expected is BLOB NOT NULL, and a
+	// nil slice is stored as SQL NULL. The coordinator may not hold the
+	// worker's file; the challenge still has to be issuable.
+	sectorExpected := []byte{}
 	ctBytes, readErr := c.readVerifiedMarketChunkFile(workerID, chunkID)
 	if readErr == nil && len(ctBytes) > 0 {
 		sector := SectorProofFromCiphertext(ctBytes, offset)
