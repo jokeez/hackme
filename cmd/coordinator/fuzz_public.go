@@ -6,10 +6,10 @@ import (
 	"strings"
 )
 
-// writeFuzzPublicError logs the raw store/service error and returns a constant client reason.
+// writeFuzzPublicError quotes diagnostic fields onto one log line and returns a constant client reason.
 func writeFuzzPublicError(w http.ResponseWriter, status int, kind, reason string, err error) {
 	if err != nil {
-		log.Printf("coordinator %s: %v", kind, err)
+		log.Printf("coordinator kind=%q error=%q", kind, err.Error())
 	}
 	if strings.TrimSpace(reason) == "" {
 		reason = kind + " failed"
