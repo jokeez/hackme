@@ -553,6 +553,9 @@ func TestBuildLibFuzzerImportReusesDedicatedCacheWithoutClang(t *testing.T) {
 	if err := os.Symlink(outside, bin); err != nil {
 		t.Fatal(err)
 	}
+	if libFuzzerCacheMatchesClone(root, id, bin) {
+		t.Fatal("a cache with no clone rev must not count as current")
+	}
 	if _, _, err := BuildLibFuzzerImport(context.Background(), root, id); err == nil {
 		t.Fatal("symlink cache bin must not skip clang")
 	}
@@ -1347,6 +1350,58 @@ func TestLibFuzzerRespawnContinuesAfterASANCrash(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(corpus, "uaf.bin"))
 	if err != nil || string(got) != uaf {
 		t.Fatalf("corpus seed not restored: %q err=%v", got, err)
+	}
+}
+
+func TestLibFuzzerCacheMatchesCloneRev(t *testing.T) {
+	root := t.TempDir()
+	id := "jsmn"
+	clone := filepath.Join(root, ".cache", "oss-cve-clones", id)
+	if err := os.MkdirAll(clone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = clone
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=hunt", "GIT_AUTHOR_EMAIL=hunt@example.invalid",
+			"GIT_COMMITTER_NAME=hunt", "GIT_COMMITTER_EMAIL=hunt@example.invalid",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init")
+	if err := os.WriteFile(filepath.Join(clone, "jsmn.h"), []byte("int a;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "jsmn.h")
+	git("commit", "-m", "old")
+	bin := LibFuzzerImportBinPath(root, id)
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("dedicated"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	head := catalogCloneHEAD(root, id)
+	if head == "" {
+		t.Fatal("fixture clone has no HEAD")
+	}
+	if err := os.WriteFile(libFuzzerBinRevPath(bin), []byte(head+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !libFuzzerCacheMatchesClone(root, id, bin) {
+		t.Fatal("matching rev should reuse the cache")
+	}
+	if err := os.WriteFile(filepath.Join(clone, "jsmn.h"), []byte("int b;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "jsmn.h")
+	git("commit", "-m", "new")
+	if libFuzzerCacheMatchesClone(root, id, bin) {
+		t.Fatal("a binary built from the previous clone must be rebuilt")
 	}
 }
 

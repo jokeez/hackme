@@ -601,12 +601,18 @@ func checkoutCloneRef(ctx context.Context, dest, ref string) error {
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
+	// A crashed fetch leaves index.lock or shallow.lock behind. cjson kept a
+	// lock from 2026-10-11 and cyaml kept shallow.lock from 2026-11-05, so every
+	// later refresh failed and Hunt kept compiling the old tree. A live git
+	// command holds these locks for seconds; one older than ten minutes is abandoned.
+	clearStaleGitLocks(dest)
 	refs := []string{ref}
 	if ref == "master" {
 		refs = append(refs, "main")
 	} else if ref == "main" {
 		refs = append(refs, "master")
 	}
+	var fetchErr error
 	for _, r := range refs {
 		r, err := gitutil.SanitizeRef(r)
 		if err != nil {
@@ -614,24 +620,75 @@ func checkoutCloneRef(ctx context.Context, dest, ref string) error {
 		}
 		fetch := exec.CommandContext(checkCtx, "git", "-C", dest, "fetch", "--depth", "1", "origin", r)
 		gitutil.IsolateCmd(fetch)
-		_ = fetch.Run()
-		// Checkout a branch/tag/commit — do not use "--" (pathspec) before the ref.
-		co := exec.CommandContext(checkCtx, "git", "-C", dest, "checkout", "--force", r)
-		gitutil.IsolateCmd(co)
-		if co.Run() == nil {
-			return nil
+		fetchOut, ferr := fetch.CombinedOutput()
+		if ferr != nil {
+			fetchErr = fmt.Errorf("git fetch %s: %w (%s)", r, ferr, strings.TrimSpace(string(fetchOut)))
+			continue
 		}
-	}
-	// Prefer an independent short timeout: checkCtx may already be expired under
-	// parallel fetch load, which would falsely report "no valid ref".
-	revCtx, revCancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer revCancel()
-	rev := exec.CommandContext(revCtx, "git", "-C", dest, "rev-parse", "HEAD")
-	gitutil.IsolateCmd(rev)
-	if rev.Run() == nil {
+		// A branch fetch updates FETCH_HEAD. Checking out the local branch name
+		// leaves the clone on the commit from the first shallow clone, and a
+		// failed fetch used to succeed anyway because HEAD still resolved.
+		// Hunt then compiled sources the catalog no longer matched.
+		co := exec.CommandContext(checkCtx, "git", "-C", dest, "checkout", "--force", "FETCH_HEAD")
+		gitutil.IsolateCmd(co)
+		coOut, cerr := co.CombinedOutput()
+		if cerr != nil {
+			return fmt.Errorf("git checkout FETCH_HEAD for %s: %w (%s)", r, cerr, strings.TrimSpace(string(coOut)))
+		}
 		return nil
 	}
+	// Catalog refs drift. mpack is still pinned to master while the repository
+	// default is develop, and the old HEAD fallback hid that by never moving.
+	// A missing branch falls back to the remote default. A commit pin does not.
+	if branchRef(ref) {
+		fetch := exec.CommandContext(checkCtx, "git", "-C", dest, "fetch", "--depth", "1", "origin")
+		gitutil.IsolateCmd(fetch)
+		fetchOut, ferr := fetch.CombinedOutput()
+		if ferr != nil {
+			if fetchErr != nil {
+				return fetchErr
+			}
+			return fmt.Errorf("git fetch default branch: %w (%s)", ferr, strings.TrimSpace(string(fetchOut)))
+		}
+		co := exec.CommandContext(checkCtx, "git", "-C", dest, "checkout", "--force", "FETCH_HEAD")
+		gitutil.IsolateCmd(co)
+		coOut, cerr := co.CombinedOutput()
+		if cerr != nil {
+			return fmt.Errorf("git checkout default FETCH_HEAD: %w (%s)", cerr, strings.TrimSpace(string(coOut)))
+		}
+		return nil
+	}
+	if fetchErr != nil {
+		return fetchErr
+	}
 	return fmt.Errorf("git checkout %s in %s: no valid ref", ref, dest)
+}
+
+func branchRef(ref string) bool {
+	switch ref {
+	case "master", "main", "develop", "dev":
+		return true
+	default:
+		return false
+	}
+}
+
+func clearStaleGitLocks(dest string) {
+	gitDir := filepath.Join(dest, ".git")
+	ents, err := os.ReadDir(gitDir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".lock") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) <= 10*time.Minute {
+			continue
+		}
+		_ = os.Remove(filepath.Join(gitDir, e.Name()))
+	}
 }
 
 func buildTimeout(t Target) time.Duration {

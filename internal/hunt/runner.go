@@ -55,6 +55,10 @@ func LocalRunWithConfig(ctx context.Context, opts LocalRunOptions) (*fuzzupstrea
 	}
 	ApplyHuntMutatorDict(cfg, opts.TargetID)
 	ApplySanitizerDefaults(cfg, pkgKey)
+	ApplyCoverageEngineDefaults(cfg, pkgKey)
+	if HuntEngineFromConfig(cfg) != EngineByte {
+		return localCatalogCoverageTick(ctx, opts.RepoRoot, opts.TargetID, cfg, opts.TimeLimitSec)
+	}
 	if _, err := MergeLibFuzzerSeedCorpus(cfg, opts.RepoRoot, opts.TargetID); err != nil {
 		return nil, err
 	}

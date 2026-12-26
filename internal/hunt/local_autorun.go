@@ -82,6 +82,35 @@ func LocalAutorunTick(ctx context.Context, repoRoot string, cfg map[string]any, 
 		return st, nil, nil
 	}
 
+	if !IsInventoryHunt(cfg) && HuntEngineFromConfig(cfg) != EngineByte {
+		// Catalog coverage Hunt is a wall, not a byte-iteration budget. Counting
+		// libFuzzer execs against the 200k overnight budget would finish an 8h
+		// Standard run after the first tick.
+		tickWall := localInventoryTickWallSec
+		if wallSec > 0 && st.StartedAt > 0 {
+			if left := int64(wallSec) - (now - st.StartedAt); left < int64(tickWall) {
+				tickWall = int(left)
+			}
+		}
+		if tickWall <= 0 {
+			st.Completed = true
+			return st, nil, nil
+		}
+		rep, err := localCatalogCoverageTick(ctx, repoRoot, targetID, cfg, tickWall)
+		if err != nil {
+			return st, nil, err
+		}
+		st.IterationsDone += rep.Iterations
+		st.CrashesFound += len(rep.Crashes)
+		if st.Verdict != "CVE_CANDIDATE" {
+			st.Verdict = rep.Verdict
+		}
+		st.LastTickAt = now
+		if wallSec > 0 && time.Now().Unix()-st.StartedAt >= int64(wallSec) {
+			st.Completed = true
+		}
+		return st, rep, nil
+	}
 	if IsInventoryHunt(cfg) {
 		// Customer's own harness: wall-clock libFuzzer sessions, budget = package time limit.
 		tickWall := localInventoryTickWallSec

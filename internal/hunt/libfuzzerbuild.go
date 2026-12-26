@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"hackme/internal/fuzzupstream"
+	"hackme/internal/gitutil"
 	"hackme/internal/logsafe"
 )
 
@@ -148,6 +149,64 @@ func libFuzzerBinKindPath(binPath string) string {
 	return binPath + ".kind"
 }
 
+func libFuzzerBinRevPath(binPath string) string {
+	return binPath + ".rev"
+}
+
+func catalogCloneGitPresent(repoRoot, targetID string) bool {
+	dir := fuzzupstream.CloneDirForTarget(repoRoot, targetID)
+	if dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// catalogCloneHEAD is the commit the cached fuzzer must have been built from.
+// A missing clone or a non-hex rev is not a match.
+func catalogCloneHEAD(repoRoot, targetID string) string {
+	dir := fuzzupstream.CloneDirForTarget(repoRoot, targetID)
+	if dir == "" || !catalogCloneGitPresent(repoRoot, targetID) {
+		return ""
+	}
+	cmd := exec.Command("git", "-C", dir, "rev-parse", "HEAD")
+	gitutil.IsolateCmd(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	rev := strings.TrimSpace(string(out))
+	if len(rev) < 7 || len(rev) > 64 {
+		return ""
+	}
+	for _, c := range rev {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return ""
+		}
+	}
+	return rev
+}
+
+func libFuzzerCacheMatchesClone(repoRoot, targetID, binPath string) bool {
+	head := catalogCloneHEAD(repoRoot, targetID)
+	if head == "" {
+		return false
+	}
+	b, err := ReadRegularCorpusFileUnder(filepath.Dir(binPath), libFuzzerBinRevPath(binPath), 80)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(b)) == head
+}
+
+func stampLibFuzzerBinRev(repoRoot, targetID, binPath string) {
+	head := catalogCloneHEAD(repoRoot, targetID)
+	if head == "" {
+		return
+	}
+	_ = writeFileBeneath(filepath.Dir(binPath), libFuzzerBinRevPath(binPath), []byte(head+"\n"), 0o644)
+}
+
 func readLibFuzzerBinKind(binPath string) string {
 	// The sidecar sits next to a cache binary the worker reuses. A planted
 	// symlink used to be followed with no size cap, so the kind check could
@@ -200,17 +259,16 @@ func BuildLibFuzzerImport(ctx context.Context, repoRoot, targetID string) (binPa
 	targetID = id
 	binPath = LibFuzzerImportBinPath(repoRoot, targetID)
 	harness := DedicatedLibFuzzerHarness(repoRoot, targetID)
-	// Fast path: later shards must not LookPath("clang") or parse the manifest.
-	if harness != "" && cachedDedicatedLibFuzzerBin(binPath) {
+	clonePresent := catalogCloneGitPresent(repoRoot, targetID)
+	// Fixture caches have no clone. A real catalog clone is refreshed below
+	// before this binary can be reused.
+	if !clonePresent && harness != "" && cachedDedicatedLibFuzzerBin(binPath) {
 		return binPath, "", nil
 	}
 	unlock := lockLibFuzzerImport(binPath)
 	defer unlock()
-	if harness != "" && cachedDedicatedLibFuzzerBin(binPath) {
+	if !clonePresent && harness != "" && cachedDedicatedLibFuzzerBin(binPath) {
 		return binPath, "", nil
-	}
-	if _, err := exec.LookPath("clang"); err != nil {
-		return "", "", fmt.Errorf("hunt: libfuzzer import: clang required")
 	}
 	manifest, err := fuzzupstream.LoadManifest(repoRoot)
 	if err != nil {
@@ -220,9 +278,18 @@ func BuildLibFuzzerImport(ctx context.Context, repoRoot, targetID string) (binPa
 	if err != nil {
 		return "", "", err
 	}
+	if _, err := fuzzupstream.EnsureClone(ctx, repoRoot, t); err != nil {
+		return "", "", err
+	}
+	if harness != "" && cachedDedicatedLibFuzzerBin(binPath) && libFuzzerCacheMatchesClone(repoRoot, targetID, binPath) {
+		return binPath, "", nil
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		return "", "", fmt.Errorf("hunt: libfuzzer import: clang required")
+	}
 	if st, err := os.Lstat(binPath); err == nil && st.Mode().IsRegular() && st.Size() > 0 && harness == "" {
 		// An in-process build needs no stdin binary at all; the fork wrapper does.
-		if inprocMarkerPresent(binPath) {
+		if inprocMarkerPresent(binPath) && libFuzzerCacheMatchesClone(repoRoot, targetID, binPath) {
 			return binPath, "", nil
 		}
 		// A cached fork wrapper is not worth keeping when the driver can run
@@ -243,6 +310,7 @@ func BuildLibFuzzerImport(ctx context.Context, repoRoot, targetID string) (binPa
 		if err := buildDedicatedLibFuzzer(ctx, repoRoot, t, harness, binPath); err != nil {
 			return "", "", err
 		}
+		stampLibFuzzerBinRev(repoRoot, targetID, binPath)
 		return binPath, "", nil
 	}
 	// No hand-written harness: build the catalog's own stdin driver in-process rather
@@ -251,6 +319,7 @@ func BuildLibFuzzerImport(ctx context.Context, repoRoot, targetID string) (binPa
 	if driver := fuzzupstream.DriverSourcePath(repoRoot, t); InprocStdinDriverSupported(driver) {
 		if _, cerr := fuzzupstream.EnsureClone(ctx, repoRoot, t); cerr == nil {
 			if berr := buildInprocStdinLibFuzzer(ctx, repoRoot, t, driver, binPath); berr == nil {
+				stampLibFuzzerBinRev(repoRoot, targetID, binPath)
 				return binPath, "", nil
 			} else {
 				log.Printf("hunt libfuzzer: in-process build failed for %s, falling back to the fork wrapper: %s",
@@ -267,6 +336,7 @@ func BuildLibFuzzerImport(ctx context.Context, repoRoot, targetID string) (binPa
 	}
 	// Drop a stale in-process marker so the wrapper is not mistaken for one later.
 	_ = os.Remove(inprocMarkerPath(binPath))
+	stampLibFuzzerBinRev(repoRoot, targetID, binPath)
 	return binPath, stdinBin, nil
 }
 
@@ -1796,6 +1866,9 @@ func CachedInprocLibFuzzerBin(repoRoot, targetID string) (string, bool) {
 	if !cachedDedicatedLibFuzzerBin(binPath) {
 		return "", false
 	}
+	if !libFuzzerCacheMatchesClone(repoRoot, id, binPath) {
+		return "", false
+	}
 	return binPath, true
 }
 
@@ -1808,12 +1881,6 @@ func BuildInprocLibFuzzerForTarget(ctx context.Context, repoRoot, targetID strin
 	id, ok := fuzzupstream.SanitizeCatalogID(targetID)
 	if !ok {
 		return "", fmt.Errorf("hunt: inproc build: invalid target id %q", targetID)
-	}
-	if bin, ready := CachedInprocLibFuzzerBin(repoRoot, id); ready {
-		return bin, nil
-	}
-	if _, err := exec.LookPath("clang"); err != nil {
-		return "", fmt.Errorf("hunt: inproc build: clang required")
 	}
 	manifest, err := fuzzupstream.LoadManifest(repoRoot)
 	if err != nil {
@@ -1836,8 +1903,12 @@ func BuildInprocLibFuzzerForTarget(ctx context.Context, repoRoot, targetID strin
 	if bin, ready := CachedInprocLibFuzzerBin(repoRoot, id); ready {
 		return bin, nil
 	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		return "", fmt.Errorf("hunt: inproc build: clang required")
+	}
 	if err := buildInprocStdinLibFuzzer(ctx, repoRoot, t, driver, binPath); err != nil {
 		return "", err
 	}
+	stampLibFuzzerBinRev(repoRoot, id, binPath)
 	return binPath, nil
 }
