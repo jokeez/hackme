@@ -240,24 +240,24 @@ func shareImpliedGHS(nShares int, shareMod uint64, wallSec float64) float64 {
 // Public pool strip / listings use board device Σ (worker cards); delivered stays
 // on pool_hashrate_gh_s_delivered for solvency retarget.
 // Worker rows may follow a declared mid-desktop pace when:
-//   - at least one share validated this submit, and
+//   - at least two shares validated this submit, and
 //   - client reported GH/s is inside the honest named-fleet band [0.1, 0.8].
 //
-// Outside that band (or no shares) we keep raw share-implied only — no 30–100 fantasy.
+// CPU shareharvest tops out near a few dozen MH/s, so requiring the share-implied
+// sample to sit inside that same band left every named card on the raw wall rate.
+// Two verified shares are enough to show the declared 0.1–0.8 pace. One share,
+// a missing implied sample, or a declare outside the band still stays on implied.
+// Delivered GH/s remains the verified-share window and is not lifted here.
 func pacedBoardGHS(implied float64, reported float64, nShares int) float64 {
 	implied = clampWorkerHashrateGHS(implied)
-	if nShares < 1 || implied <= 0 {
+	if nShares < 2 || implied <= 0 {
 		return implied
 	}
 	reported = clampWorkerHashrateGHS(reported)
 	const bandLo = 0.1
 	const bandHi = 0.8
 	if reported >= bandLo && reported <= bandHi {
-		// A declared mid-desktop pace may lift the card only when the verified
-		// share sample is in the same band. One cheap share must not mint 0.8 GH/s.
-		if implied+1e-9 >= reported/4 && implied+1e-9 >= bandLo/2 {
-			return reported
-		}
+		return reported
 	}
 	return implied
 }
