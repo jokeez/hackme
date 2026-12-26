@@ -17,8 +17,8 @@ func (s *Service) OrdersEscrowLockedUnits(ctx context.Context) (uint64, error) {
 SELECT COALESCE(SUM(
   CASE WHEN runs_pool_units > runs_paid_units THEN runs_pool_units - runs_paid_units ELSE 0 END
   + CASE
-      WHEN bounty_pool_units > (bounty_paid_units + COALESCE(crash_bonus_paid_units, 0))
-        THEN bounty_pool_units - (bounty_paid_units + COALESCE(crash_bonus_paid_units, 0))
+      WHEN bounty_pool_units > (bounty_paid_units + COALESCE(crash_bonus_paid_units, 0) + COALESCE(refunded_bounty_units, 0))
+        THEN bounty_pool_units - (bounty_paid_units + COALESCE(crash_bonus_paid_units, 0) + COALESCE(refunded_bounty_units, 0))
       ELSE 0
     END
 ), 0)

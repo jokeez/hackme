@@ -72,11 +72,14 @@ func (s *Service) projectOneEscrowReopenV2(ctx context.Context, operationID, cam
 	debited := 0
 	payer = strings.TrimSpace(payer)
 	if credited == 1 && debit > 0 && payer != "" {
-		if err := s.debitOrdersPrepaidTx(ctx, tx, payer, debit); err != nil {
+		// Spend only prepaid that other campaigns are not holding. This
+		// campaign's queued reopen hold is excluded and released after the debit.
+		if err := s.debitReopenPrepaidTx(ctx, tx, campaignID, payer, debit); err != nil {
 			return err
 		}
 		debited = 1
-		_, _ = tx.ExecContext(ctx, `DELETE FROM local_fuzz_escrow_reservations WHERE campaign_id=? AND resource_kind='prepaid'`, campaignID)
+	} else if err := s.deleteCampaignPrepaidReservationTx(ctx, tx, campaignID); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_reopen_projections(operation_id,campaign_id,payer_address,debit_units,prepaid_debited,block_index) VALUES(?,?,?,?,?,?)`,
 		operationID, campaignID, payer, debit, debited, height); err != nil {

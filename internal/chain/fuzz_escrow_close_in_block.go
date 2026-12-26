@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -92,16 +93,18 @@ func (s *Service) queueEscrowReopenV2Tx(ctx context.Context, tx *sql.Tx, campaig
 		return false, err
 	}
 	if code != "" {
-		return false, nil
+		return false, fmt.Errorf("escrow reopen v2: ledger %s", code)
 	}
-	var prepaidDebited int
-	_ = tx.QueryRowContext(ctx, `SELECT prepaid_debited FROM local_fuzz_escrow_projections WHERE campaign_id=?`, campaignID).Scan(&prepaidDebited)
-	if prepaidDebited == 1 {
-		key := OrdersPrepaidNormalizeAddr(row.payerAddress)
-		var bal uint64
-		_ = tx.QueryRowContext(ctx, `SELECT COALESCE(balance_units,0) FROM orders_prepaid WHERE address=?`, key).Scan(&bal)
-		if bal < need {
-			return false, nil
+	claimed, found, err := s.localPrepaidClaimTx(ctx, tx, campaignID)
+	if err != nil {
+		return false, err
+	}
+	// A missing projection is not a self-funded close. Hold prepaid when this
+	// node recorded the tenant debit, and also when the close projection has
+	// not landed yet but the open stored a payer.
+	if strings.TrimSpace(row.payerAddress) != "" && (!found || claimed) {
+		if err := s.holdReopenPrepaidTx(ctx, tx, campaignID, row.payerAddress, need); err != nil {
+			return false, err
 		}
 	}
 	body := escrowreopenv2.Body{
