@@ -4,10 +4,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"hackme/internal/lanpool"
+	"hackme/internal/store"
 	"hackme/internal/worksubmit"
 )
 
@@ -97,6 +99,30 @@ func TestWorkerLeaseCallerIgnoresRegistryIPAfterRestart(t *testing.T) {
 	}
 	if wm.workerLeaseCallerOK("lease-owner", "203.0.113.10") {
 		t.Fatal("registry IP must not override the IP bound by the first corpus caller")
+	}
+}
+
+func TestClaimPossessionRestoresClientIPAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "claim-ip.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	wm := &workManager{hybridSignerStrict: true, worker: map[string]workerPayoutStat{}, claimNonceSeen: map[string]uint64{}}
+	wm.attachDedupDB(db)
+	wm.noteWorkerClientIP("victim-rig", "203.0.113.10")
+	wm.persistWorkerAccrual("victim-rig", true)
+
+	wm2 := &workManager{hybridSignerStrict: true, worker: map[string]workerPayoutStat{}, claimNonceSeen: map[string]uint64{}}
+	wm2.attachDedupDB(db)
+	_, reason := wm2.checkClaimPossession("victim-rig", "", "", "", 0, 1000, "poh", "198.51.100.7")
+	if reason != "claim_signature_required" {
+		t.Fatalf("restart must keep the recorded claim IP, got %q", reason)
+	}
+	_, reason = wm2.checkClaimPossession("victim-rig", "", "", "", 0, 1000, "poh", "203.0.113.10")
+	if reason != "" {
+		t.Fatalf("same IP after restart must stay compatible: %q", reason)
 	}
 }
 

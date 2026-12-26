@@ -235,6 +235,21 @@ func TestAttachPoHOrderIdempotentExists(t *testing.T) {
 	}
 }
 
+func TestAttachPoHOrderRejectsCustomerStampBelowReward(t *testing.T) {
+	wm := &workManager{ordersProbeURL: "http://127.0.0.1:9"}
+	t.Setenv("HACKME_COORDINATOR_ORDERS_ADMIN_TOKEN", "tok")
+	out := wm.attachPoHOrderFromFuzzConfig("c-under", map[string]any{
+		"attach_poh_order":         true,
+		"wasm_check_hex":           sandbox.MinimalGateWasmHex,
+		"poh_reward_hmc":           0.05,
+		"poh_target_solves":        2,
+		"poh_customer_charged_hmc": 0.05,
+	})
+	if out["reason"] != "poh_reward_unpaid" {
+		t.Fatalf("want unpaid reject, got %v", out)
+	}
+}
+
 func TestAttachPoHOrderSkippedWhenFlagOff(t *testing.T) {
 	wm := &workManager{ordersProbeURL: "http://127.0.0.1:9"}
 	out := wm.attachPoHOrderFromFuzzConfig("c1", map[string]any{

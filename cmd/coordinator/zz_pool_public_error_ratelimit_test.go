@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hackme/internal/poolfuzz"
 	"hackme/internal/store"
@@ -78,13 +79,7 @@ func TestCoordinatorPublicGETRateLimit(t *testing.T) {
 	resetCoordPublicGETLimiter()
 	t.Cleanup(resetCoordPublicGETLimiter)
 	mux := ordersPublishMux(t)
-	var last *httptest.ResponseRecorder
-	for i := 0; i < coordPublicGETPerSec+1; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/campaigns/list?limit=1", nil)
-		req.RemoteAddr = "203.0.113.90:9"
-		last = httptest.NewRecorder()
-		mux.ServeHTTP(last, req)
-	}
+	last := burstPublicGET(t, mux, "203.0.113.90:9", "")
 	if last.Code != http.StatusTooManyRequests {
 		t.Fatalf("want 429 after public GET burst, got %d %s", last.Code, last.Body.String())
 	}
@@ -113,14 +108,7 @@ func TestCoordinatorPublicGETRateLimitUsesForwardedClientIP(t *testing.T) {
 	t.Cleanup(func() { trustClientForwardedFor = prevTrust })
 
 	mux := ordersPublishMux(t)
-	var last *httptest.ResponseRecorder
-	for i := 0; i < coordPublicGETPerSec+1; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/campaigns/list?limit=1", nil)
-		req.RemoteAddr = "127.0.0.1:9"
-		req.Header.Set("X-Real-IP", "203.0.113.92")
-		last = httptest.NewRecorder()
-		mux.ServeHTTP(last, req)
-	}
+	last := burstPublicGET(t, mux, "127.0.0.1:9", "203.0.113.92")
 	if last.Code != http.StatusTooManyRequests {
 		t.Fatalf("proxied public IP must use the 20 req/s cap, got %d %s", last.Code, last.Body.String())
 	}
@@ -154,4 +142,28 @@ func TestCoordinatorPublicGETLimitDoesNotCoverWorkerPOST(t *testing.T) {
 			t.Fatalf("%s must not use the public GET limiter, got %d %s", path, rec.Code, rec.Body.String())
 		}
 	}
+}
+
+// burstPublicGET keeps issuing public list GETs until the per-second cap answers 429.
+// A burst that straddles a Unix second used to reset the counter and flake under -race.
+func burstPublicGET(t *testing.T, mux http.Handler, remote, realIP string) *httptest.ResponseRecorder {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	var last *httptest.ResponseRecorder
+	for time.Now().Before(deadline) {
+		req := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/campaigns/list?limit=1", nil)
+		req.RemoteAddr = remote
+		if realIP != "" {
+			req.Header.Set("X-Real-IP", realIP)
+		}
+		last = httptest.NewRecorder()
+		mux.ServeHTTP(last, req)
+		if last.Code == http.StatusTooManyRequests {
+			return last
+		}
+	}
+	if last == nil {
+		t.Fatal("public GET burst sent no request")
+	}
+	return last
 }

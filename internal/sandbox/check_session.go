@@ -83,7 +83,7 @@ func (s *CheckSession) OutcomeInput(ctx context.Context, input []byte) (CheckOut
 			input = []byte{0}
 		}
 		input = clampCheckInput(input)
-		if err := s.restore(); err != nil {
+		if err := s.restore(ctx); err != nil {
 			return CheckOutcome{}, err
 		}
 		if s.mem == nil || !s.mem.Write(8, input) {
@@ -113,7 +113,7 @@ func (s *CheckSession) Outcome(ctx context.Context, n uint64) (CheckOutcome, err
 	if s.fnI64 == nil {
 		return CheckOutcome{}, errors.New("sandbox: missing check export")
 	}
-	if err := s.restore(); err != nil {
+	if err := s.restore(ctx); err != nil {
 		return CheckOutcome{}, err
 	}
 	res, err := s.call(ctx, s.fnI64, n)
@@ -123,16 +123,19 @@ func (s *CheckSession) Outcome(ctx context.Context, n uint64) (CheckOutcome, err
 	return CheckOutcome{OK: len(res) > 0 && res[0] != 0, EdgeBitmap: ReadCovBitmap(s.mem)}, nil
 }
 
-func (s *CheckSession) restore() (err error) {
+func (s *CheckSession) restore(ctx context.Context) (err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if s.reopenEachCall {
 		s.drop()
-		return s.reopen(context.Background())
+		return s.reopen(ctx)
 	}
 	if s.mem == nil || len(s.snap) == 0 {
 		// No snapshot: a later exec must not see memory left by the previous input.
 		if s.mod != nil {
 			s.drop()
-			return s.reopen(context.Background())
+			return s.reopen(ctx)
 		}
 		return nil
 	}
@@ -144,7 +147,7 @@ func (s *CheckSession) restore() (err error) {
 	}()
 	if s.mem.Size() != uint32(len(s.snap)) {
 		s.drop()
-		return s.reopen(context.Background())
+		return s.reopen(ctx)
 	}
 	if !s.mem.Write(0, s.snap) {
 		return errors.New("sandbox: memory restore failed")

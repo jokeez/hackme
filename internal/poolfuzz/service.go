@@ -2241,7 +2241,10 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 			// One-shot unique-crash micro-bonus (does not close the confirmed-native bounty).
 			// Crash-class only — detector/property noise must not skim the bonus pool.
 			// workItemID=0 so outbox dedupes campaign-wide (first crash wins).
-			canaryHit, _ := s.workItemIsCanary(ctx, req.CampaignID, req.ItemID)
+			canaryHit, canaryErr := s.workItemIsCanary(ctx, req.CampaignID, req.ItemID)
+			if canaryErr != nil {
+				return canaryErr
+			}
 			if novelFinding && !canaryHit && miner != "" && fuzzengine.IsCrashClass(findingType) {
 				if _, err := s.Settler.PayCrashBonus(ctx, req.CampaignID, miner, 0, 0); err != nil {
 					// already paid / depleted / closed are non-fatal for the submit path
@@ -2322,7 +2325,10 @@ func (s *Service) flushPendingSettles(ctx context.Context, campaignID string, it
 	}
 	if findSt == "pending" || findSt == "queued" {
 		sev := strings.TrimSpace(findSev)
-		canary, _ := s.workItemIsCanary(ctx, campaignID, itemID)
+		canary, canaryErr := s.workItemIsCanary(ctx, campaignID, itemID)
+		if canaryErr != nil {
+			return canaryErr
+		}
 		if canary {
 			// An honest canary hit proves the worker ran the seed. It is not a
 			// customer finding and must not mint PayFinding.
@@ -2713,7 +2719,9 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 			}
 		}
 	}
-	if isCanary, _ := s.workItemIsCanary(ctx, req.CampaignID, req.ItemID); isCanary {
+	if isCanary, canaryErr := s.workItemIsCanary(ctx, req.CampaignID, req.ItemID); canaryErr != nil {
+		return "", "", "", fmt.Errorf("poolfuzz: canary lookup: %w", canaryErr)
+	} else if isCanary {
 		detailMap["is_canary"] = true
 		detailMap["source"] = "pool_fuzz_canary_v1"
 	}

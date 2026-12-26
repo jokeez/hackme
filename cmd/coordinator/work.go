@@ -1527,13 +1527,15 @@ func (m *workManager) seedWorkerClientIPIfEmpty(workerID, ip string) {
 		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	st, ok := m.worker[workerID]
 	if !ok || strings.TrimSpace(st.LastClientIP) != "" {
+		m.mu.Unlock()
 		return
 	}
 	st.LastClientIP = ip
 	m.worker[workerID] = st
+	m.mu.Unlock()
+	go m.persistWorkerAccrual(workerID, true)
 }
 
 func (m *workManager) noteWorkerClientIP(workerID, ip string) {
@@ -1544,16 +1546,20 @@ func (m *workManager) noteWorkerClientIP(workerID, ip string) {
 	}
 	now := time.Now().Unix()
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	st, ok := m.worker[workerID]
 	if !ok {
 		st = workerPayoutStat{}
 	}
+	prev := strings.TrimSpace(st.LastClientIP)
 	st.LastClientIP = ip
 	if st.LastSeenUnix == 0 {
 		st.LastSeenUnix = now
 	}
 	m.worker[workerID] = st
+	m.mu.Unlock()
+	if prev != ip {
+		go m.persistWorkerAccrual(workerID, true)
+	}
 }
 
 // touchWorkerSeen refreshes last_seen for fuzz claim/submit heartbeats (PoH submit path
@@ -2201,6 +2207,8 @@ func (m *workManager) checkClaimPossession(workerID, pubHex, sigHex, alg string,
 	if m == nil {
 		return false, ""
 	}
+	// A restart or a pruned memory row must not reopen the first unsigned claim.
+	m.prefetchWorkerAccrual(workerID)
 	sigHex = strings.TrimSpace(sigHex)
 	pubHex = strings.TrimSpace(pubHex)
 	if sigHex != "" {
@@ -2276,6 +2284,7 @@ func (m *workManager) workerLeaseCallerOK(workerID, ip string) bool {
 	}
 	workerID = strings.TrimSpace(workerID)
 	ip = strings.TrimSpace(ip)
+	m.prefetchWorkerAccrual(workerID)
 	m.mu.Lock()
 	last := ""
 	if st, ok := m.worker[workerID]; ok {
@@ -4392,6 +4401,7 @@ func (m *workManager) stats(includeDetails bool) map[string]any {
 	// Current rebuild only. Incrementing across rebuilds turned a stable
 	// conflict into a counter that climbed on every stats poll.
 	m.fleetAddressConflicts = foldConflicts
+	out["fleet_address_conflicts"] = foldConflicts
 	if !includeDetails {
 		before := len(workers)
 		workers = filterPublicOfflineWorkers(workers, now, coordinatorPublicOfflineSec())
