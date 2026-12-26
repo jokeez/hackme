@@ -143,11 +143,29 @@ func TestStatusCapturingWriterReadsCampaignIDFromLargeHuntBody(t *testing.T) {
 
 func TestHubHuntCreateRetryDoesNotDebitTwice(t *testing.T) {
 	a, owner := hubPoolCreateApp(t)
-	seedDir := hunt.LibFuzzerSeedDir(strings.TrimSpace(os.Getenv("HACKME_REPO_ROOT")), "jsmn")
+	// This is an accounting/HTTP replay test, not a native compiler test.
+	// Use the embedded catalog and an inert published-harness fixture under a
+	// temporary root. Nothing here executes the harness or disables sandboxing.
+	root := t.TempDir()
+	t.Setenv("HACKME_REPO_ROOT", root)
+	hash, err := hunt.CatalogHarnessHash(root, "jsmn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := hunt.SafeCacheFile(root, "hunt-harness", hash, "bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cachePath, []byte("retry-accounting-harness-fixture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seedDir := hunt.LibFuzzerSeedDir(root, "jsmn")
 	if err := os.MkdirAll(seedDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(seedDir) })
 	for i := 0; i < 40; i++ {
 		name := filepath.Join(seedDir, fmt.Sprintf("lf-retry-%02d.bin", i))
 		payload := []byte(fmt.Sprintf(`{"retry":%d,"pad":"%s"}`, i, strings.Repeat("p", 180)))
