@@ -354,8 +354,6 @@ func (a *app) fetchCanonicalPoolFundingByNonce(ctx context.Context, base, from s
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode == http.StatusOK {
 			_ = json.Unmarshal(body, &parsed)
-		} else {
-			err = fmt.Errorf("canonical by-nonce HTTP %d", resp.StatusCode)
 		}
 	}
 	if parsed == nil {

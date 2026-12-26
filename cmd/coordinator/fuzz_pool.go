@@ -2069,7 +2069,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			sub.EngineVersion = strings.TrimSpace(it.EngineVersion)
 			out, err := pf.SubmitWithOutcome(r.Context(), sub)
 			if err != nil {
-				log.Printf("coordinator submit_batch: %v", err)
+				log.Printf("coordinator submit_batch error=%q", err.Error())
 				row["error"] = fuzzSubmitPublicReason(err)
 				results = append(results, row)
 				continue
