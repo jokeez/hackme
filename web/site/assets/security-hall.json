@@ -16,8 +16,8 @@
   },
   "stats": {
     "total_paid_hmc": 2955,
-    "researchers": 14,
-    "reports_accepted": 136
+    "researchers": 16,
+    "reports_accepted": 149
   },
   "researchers": [
     {
@@ -1102,8 +1102,8 @@
     },
     {
       "id": "hishashi",
-      "name": "Hishashi",
-      "handle": "Hishashi",
+      "name": "Hishashi27",
+      "handle": "Hishashi27",
       "total_paid_hmc": 0,
       "findings": [
         {
@@ -1114,6 +1114,139 @@
           "reported": "2026-12-25",
           "commit": "3c32417a",
           "note": "37 accepted private reports. The pool, claim, corpus, and settlement fixes are in the public tree. Payout is 0 HMC for now."
+        },
+        {
+          "title": "Pool Dig could open a PoH order without charging the customer",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "High: a tenant prepaid Dig could attach a PoH order whose reward was debited from the hub wallet, and the prepaid check counted one reward instead of reward times target solves. Fixed: when the create actually opens that order, prepaid must cover the full PoH cost, the customer is debited that amount, and coordinator attach refuses a reward above the charged stamp. A publish-scoped register that strips attach is not charged. Payout is 0 HMC for now."
+        },
+        {
+          "title": "A cancelled pool escrow could refund more than the customer funded",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "High: an overpayment refund could already be queued or paid, and a later cancel of a rejected v2 open queued the full funded amount again. Fixed: every refund queue counts amounts already paid and still queued, and cannot exceed funded units. Payout is 0 HMC for now."
+        },
+        {
+          "title": "An uncapped SUP or HMS memo could stall later block tiers",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "High: SUP and HMS transfers had no memo cap, so a large memo could exceed the committed-set envelope and keep later entries from landing. Fixed: memo is capped at 256 bytes, oversized envelopes are rejected at submit, and a pending oversized row is marked rejected instead of staying in the producer set. Historical included transfers are unchanged. Payout is 0 HMC for now."
+        },
+        {
+          "title": "A canary hit could pay a customer finding bounty",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "High: a canary work item was stamped is_canary but could still mint PayFinding and a crash bonus. Hunt async submit also skipped the canary-miss check. Fixed: an honest canary hit can still pay the run, it does not pay a customer finding or crash bonus, and a CLEAN Hunt canary is rejected before async replay. Payout is 0 HMC for now."
+        },
+        {
+          "title": "Hunt harness sync could adopt a coordinator blob that did not match the local artifact",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "High: the early harness probe copied the remote SHA and marked the harness attached without comparing a pinned attestation or the local inventory bytes. Fixed: a remote blob that disagrees with a pinned attestation is refused, and an inventory artifact must match the coordinator bytes. A catalog hash may keep an already published bind when no pin disagrees. Payout is 0 HMC for now."
+        }
+      ]
+    },
+    {
+      "id": "nio",
+      "name": "Nio",
+      "handle": "Nio",
+      "total_paid_hmc": 0,
+      "findings": [
+        {
+          "title": "A WASM element segment could declare more entries than the section held",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "Medium: the element pre-parser checked segment count and section size, not each segment's inner init count. A child out-of-memory after validation had started was treated as transient, and the bytes ABI probe compiled untrusted modules in process. Fixed: inner counts are parsed and capped, a post-marker child OOM is quarantined, and the ABI probe reads the export section only. DM-02, DM-03, and DM-04 were already fixed on main before this review. Payout is 0 HMC for now."
+        },
+        {
+          "title": "Check WASM validation reused one instance name and quarantined the collision",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "Medium: ValidateCheckWasm instantiated as a name derived only from the module hash, and any instantiate error was quarantined, including a name collision from a concurrent validate. Fixed: instance names include a serial, and a name collision is not treated as a hostile module. Payout is 0 HMC for now."
+        },
+        {
+          "title": "A reused check session restored memory but not mutable globals or tables",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "Medium: CheckSession restored linear memory between inputs. A mutable global or table could carry state from the previous input into the next check. Fixed: those modules are reinstantiated before the next exec. Payout is 0 HMC for now."
+        },
+        {
+          "title": "Fleet settlement picked the owner from one GPU row instead of the summed address",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "High: fleet owner selection compared a single row's payout units. A foreign sibling with one larger row could eject a multi-GPU fleet onto a fresh export key. Fixed: the owner is the payout address with the largest summed unpaid units. Payout is 0 HMC for now."
+        },
+        {
+          "title": "Sequential SUP settlement read the payer nonce before the previous transfer cleared",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "Medium: RunSUP fetched balance and nonce, then waited for the pool, so the next worker could reuse a nonce the in-flight send already consumed. Fixed: the wait happens before the payer state is read. Payout is 0 HMC for now."
+        },
+        {
+          "title": "A heartbeat could rebind a worker IP used by claim and lease checks",
+          "severity": "high",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "High: after a rig went idle, a heartbeat could rewrite the registry IP, and claim and lease checks fell back to that registry IP. Fixed: the heartbeat registry is not a security identity. The recorded submit or claim IP stays the binding. Payout is 0 HMC for now."
+        },
+        {
+          "title": "A heartbeat could declare share_accepted and inflate the peer share count",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "Medium: POST /api/push_work passed the client's share_accepted flag into the peer registry. Fixed: the HTTP heartbeat clears that flag. Only a verified submit can mark a share accepted. Payout is 0 HMC for now."
+        }
+      ]
+    },
+    {
+      "id": "ifauzeee",
+      "name": "ifauzeee",
+      "handle": "ifauzeee",
+      "total_paid_hmc": 0,
+      "findings": [
+        {
+          "title": "fleet_address_conflicts counted stats rebuilds instead of current conflicts",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-26",
+          "reported": "2026-12-26",
+          "commit": "29870eba",
+          "note": "Medium: the public stats rebuild incremented fleet_address_conflicts on every poll, so the counter climbed even when the conflict set did not change. Fixed: the field is the conflict count from the current rebuild. Found-audit stays in log mode. The expectation-model, IPv6 rate key, lease-cap default, and heartbeat metric notes were not accepted as paid findings. Payout is 0 HMC for now."
         }
       ]
     }
