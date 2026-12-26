@@ -79,18 +79,20 @@ func (s *Service) projectOneEscrowCloseV2(ctx context.Context, operationID, camp
 	payer = strings.TrimSpace(payer)
 	if prepaidDebited == 1 && refund > 0 && payer != "" {
 		// Credit the prepaid key stored on the open. The on-chain debit account
-		// stays whatever the close kernel already credited.
+		// stays whatever the close kernel already credited. The refund stays
+		// spendable; a later reopen reserves the runs amount only while queued.
 		if err := s.creditOrdersPrepaidTx(ctx, tx, payer, refund); err != nil {
 			return err
 		}
 		credited = 1
-		if row, code, lerr := s.loadEscrowV2Ledger(ctx, tx, campaignID); lerr == nil && code == "" {
-			if left := row.runsLeft(); left > 0 {
-				key := OrdersPrepaidNormalizeAddr(payer)
-				_, _ = tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_reservations(campaign_id,resource_kind,address,units) VALUES(?,?,?,?)
- ON CONFLICT(campaign_id,resource_kind,address) DO UPDATE SET units=excluded.units`,
-					campaignID, "prepaid", key, left)
-			}
+	}
+	pending, err := pendingEscrowReopenCampaignsTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, queued := pending[campaignID]; !queued {
+		if err := s.deleteCampaignPrepaidReservationTx(ctx, tx, campaignID); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_close_projections(operation_id,campaign_id,payer_address,refund_units,prepaid_credited,block_index) VALUES(?,?,?,?,?,?)`,
