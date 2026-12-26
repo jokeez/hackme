@@ -11,11 +11,11 @@
     "period": "2026-12",
     "period_label": "December 2026",
     "limit_hmc": 500,
-    "spent_hmc": 170,
-    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25 (170 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again."
+    "spent_hmc": 480,
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25 (170 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (480 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762."
   },
   "stats": {
-    "total_paid_hmc": 2955,
+    "total_paid_hmc": 3935,
     "researchers": 16,
     "reports_accepted": 149
   },
@@ -1104,61 +1104,427 @@
       "id": "hishashi",
       "name": "Hishashi27",
       "handle": "Hishashi27",
-      "total_paid_hmc": 0,
+      "total_paid_hmc": 980,
       "findings": [
-        {
-          "title": "Private reports on the mining pool, coordinator, and settlement paths",
-          "severity": "high",
-          "paid_hmc": 0,
-          "date": "2026-12-26",
-          "reported": "2026-12-25",
-          "commit": "3c32417a",
-          "note": "37 accepted private reports. The pool, claim, corpus, and settlement fixes are in the public tree. Payout is 0 HMC for now."
-        },
         {
           "title": "Pool Dig could open a PoH order without charging the customer",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 70,
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "High: a tenant prepaid Dig could attach a PoH order whose reward was debited from the hub wallet, and the prepaid check counted one reward instead of reward times target solves. Fixed: when the create actually opens that order, prepaid must cover the full PoH cost, the customer is debited that amount, and coordinator attach refuses a reward above the charged stamp. A publish-scoped register that strips attach is not charged. Payout is 0 HMC for now."
+          "note": "High: a tenant prepaid Dig could attach a PoH order whose reward was debited from the hub wallet, and the prepaid check counted one reward instead of reward times target solves. Fixed: when the create actually opens that order, prepaid must cover the full PoH cost, the customer is debited that amount, and coordinator attach refuses a reward above the charged stamp. A publish-scoped register that strips attach is not charged. Paid 70 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
         },
         {
           "title": "A cancelled pool escrow could refund more than the customer funded",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 80,
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "High: an overpayment refund could already be queued or paid, and a later cancel of a rejected v2 open queued the full funded amount again. Fixed: every refund queue counts amounts already paid and still queued, and cannot exceed funded units. Payout is 0 HMC for now."
+          "note": "High: an overpayment refund could already be queued or paid, and a later cancel of a rejected v2 open queued the full funded amount again. Fixed: every refund queue counts amounts already paid and still queued, and cannot exceed funded units. Paid 80 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
         },
         {
           "title": "An uncapped SUP or HMS memo could stall later block tiers",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 40,
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "High: SUP and HMS transfers had no memo cap, so a large memo could exceed the committed-set envelope and keep later entries from landing. Fixed: memo is capped at 256 bytes, oversized envelopes are rejected at submit, and a pending oversized row is marked rejected instead of staying in the producer set. Historical included transfers are unchanged. Payout is 0 HMC for now."
+          "note": "High: SUP and HMS transfers had no memo cap, so a large memo could exceed the committed-set envelope and keep later entries from landing. Fixed: memo is capped at 256 bytes, oversized envelopes are rejected at submit, and a pending oversized row is marked rejected instead of staying in the producer set. Historical included transfers are unchanged. Paid 40 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
         },
         {
           "title": "A canary hit could pay a customer finding bounty",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 60,
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "High: a canary work item was stamped is_canary but could still mint PayFinding and a crash bonus. Hunt async submit also skipped the canary-miss check. Fixed: an honest canary hit can still pay the run, it does not pay a customer finding or crash bonus, and a CLEAN Hunt canary is rejected before async replay. Payout is 0 HMC for now."
+          "note": "High: a canary work item was stamped is_canary but could still mint PayFinding and a crash bonus. Hunt async submit also skipped the canary-miss check. Fixed: an honest canary hit can still pay the run, it does not pay a customer finding or crash bonus, and a CLEAN Hunt canary is rejected before async replay. Paid 60 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
         },
         {
           "title": "Hunt harness sync could adopt a coordinator blob that did not match the local artifact",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 50,
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "High: the early harness probe copied the remote SHA and marked the harness attached without comparing a pinned attestation or the local inventory bytes. Fixed: a remote blob that disagrees with a pinned attestation is refused, and an inventory artifact must match the coordinator bytes. A catalog hash may keep an already published bind when no pin disagrees. Payout is 0 HMC for now."
+          "note": "High: the early harness probe copied the remote SHA and marked the harness attached without comparing a pinned attestation or the local inventory bytes. Fixed: a remote blob that disagrees with a pinned attestation is refused, and an inventory artifact must match the coordinator bytes. A catalog hash may keep an already published bind when no pin disagrees. Paid 50 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "CheckSession dropped memory above 4 MiB and recorded a false high finding",
+          "severity": "high",
+          "paid_hmc": 50,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "High: CheckSession refused linear memory above 4 MiB, so a supported guard with more pages failed every exec and the coordinator recorded that infrastructure error as a crash-class finding paid from customer escrow. Fixed: the snapshot cap matches the page limit, a missing snapshot re-instantiates, and harness traps are not recorded as findings. Paid 50 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Reopen-v2 could re-lock a runs pool the tenant had already spent",
+          "severity": "high",
+          "paid_hmc": 60,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "High: close-v2 credited the prepaid refund with no hold, so reopen-v2 could re-lock the runs pool from custody after the tenant had spent that refund. Fixed: close projection records a local reservation for the unpaid runs pool, and reopen is not queued when prepaid cannot cover the re-lock. The historical kernels are unchanged. Paid 60 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Padded order creates could starve settlement and escrow finalize",
+          "severity": "high",
+          "paid_hmc": 50,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "High: padded order_create entries could fill the committed economy set and hide settle and finalize rows, and admission ignored pending pool debits. Fixed: new manifests keep only the order schema fields, admission counts pending debits, and the loader reads settlement and close ranks before creates. Bodies already in blocks are not rewritten. Paid 50 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "The Telegram operator bot followed redirects with the admin token",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: the Telegram operator bot followed redirects while sending the node admin token. Fixed: the client refuses redirects, matching the other admin-token clients. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Crash briefs could quote operator files outside the source root",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: crash briefs resolved sanitizer frame paths without containment, so a frame outside the source root could quote an operator file. Fixed: resolve and frame selection keep only paths inside the source root. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Finalize could close a native-gated campaign before the finding was confirmed",
+          "severity": "high",
+          "paid_hmc": 60,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "High: a native-gated finding that was not yet confirmed left the campaign looking clear, so finalize could refund the bounty pool and a later confirmation could not pay. Fixed: submit stamps native_pending, and finalize and hub close refuse while that stamp remains. Paid 60 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "A tenant could ACK settle rows with a self-signed receipt",
+          "severity": "high",
+          "paid_hmc": 70,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "High: orders-publish settle ACK accepted a MAC whose key is held by the tenant, so unpaid work could be marked applied and the escrow refunded. Fixed: the coordinator asks the hub whether that event is already on the ledger and refuses the ACK otherwise. Paid 70 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "P2P token-failure and ban maps grew without a cap",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: P2P token-failure and ban maps grew per source address with no cap. Fixed: failure insertion prunes expired bans and resets the fail map at the same key ceiling used by the rate limiter. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "A declared hashrate could mint a hybrid worker card from one share",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: a declared 0.1 to 0.8 GH/s pace could replace a tiny verified sample and mint a full hybrid worker card. Fixed: a declared pace lifts the card only when the verified sample is in the same neighbourhood. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "A reused baseline lease could keep a found-audit exemption",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: expired lease reuse left the previous order flag and issue time in place, so a reused baseline lease could keep a WASM-order found-audit exemption. Fixed: reuse clears the order flag and stamps a fresh issue time. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "An unverified-height peer could make a follower retain padded unsigned blocks",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: best-peer selection trusted self-reported height, and block fetch kept raw peer JSON including padding. Fixed: fetch drops a block above the wire cap, staging stores the re-encoded block, and a peer whose window stages nothing is demoted. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Unordered pool-budget persistence could reopen the daily emission cap",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: pool-day persistence wrote accrued totals from unordered goroutines, so a restart could restore a lower accrued total. Fixed: writes keep the greater accrued value and clip count. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Public global metrics published rig labels the sibling routes withheld",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: GET /api/global/metrics copied network stats without the public redactor. Fixed: a public caller gets blank IPs, pseudonym rig ids, and no top-miner list. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Splitting one budget across many campaigns captured the claim round-robin",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: customer-tier claim round-robin counted campaign ids, so one owner could split a minimum budget into many rows and take most fleet claims. Fixed: the scheduler round-robins owners, then campaigns of the chosen owner. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "A spoofed owner_ref could import another customer's corpus",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: corpus import and export trusted config.owner_ref. Fixed: registration overwrites that field with the verified campaign owner, and import and export bind the namespace to that owner. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Publish queue_depth could front-load a huge work-item insert",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: publish accepted queue_depth up to 10000 and inserted one row at a time. Fixed: publish strips that field, EnsureWorkItems ignores a depth above 128, and the batch is inserted in one transaction. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Lease churn could force-complete a short Scan campaign at birth",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: lease-churn force-complete used a stall window longer than a Scan budget, so a fresh short campaign was force-completable from birth. Fixed: the time branch waits until the budget has actually elapsed. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "An integrator token could read every other tenant's order manifests",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "d1cbba63",
+          "note": "Medium: GET /api/tasks treated any valid integrator token as a details credential and returned other tenants' payer refs and raw manifests. Fixed: details require the admin secret. Integrator tokens can still create orders. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "by-wallet linked a payout address to offline workers and hidden accrual",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: by-wallet returned workers for a payout address with no offline cutoff. Fixed: it applies the same public offline filter as the worker board. An online worker is still returned under the pseudonym, because the dashboard lookup uses this route. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Worker-token progress returned another customer's title and finding counts",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: campaign progress accepted the shared worker token and returned the customer title plus finding counters the public list already hid. Fixed: non-owner progress returns the marketplace title and omits findings. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "One discovered peer could fill every P2P slot from one prefix",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: discovered peers had a global cap and no per-prefix cap. Fixed: when discovery is on, learned peers are capped at 16 per IPv4 /24 or IPv6 /64. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "A found reported after the tip moved still counted as audit evidence",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: a found reported after the tip moved was dropped for minting, while share pay continued and the dropped hit was still credited as a reported block. Fixed: a stale found no longer counts as audit evidence. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Public network stats published raw worker ids and rig names",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: public network stats published raw worker_id and rig name. Fixed: public responses use the same pseudonym as the worker board and still strip IPs. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "A Scan customer could keep a client exec count far above the Scan price",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: a Scan customer could keep a client-supplied exec_per_unit and make pool miners run far more checks than the Scan price pays for. Fixed: pool exec clamps an explicit Scan tier or dig_package=scan to one check per unit. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Corpus routes accepted a public worker id on an expired lease",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: corpus, catalog seed pull, and catalog publish trusted a public worker id and a leased status, including an expired lease. Fixed: those routes require lease_until in the future and the worker's recorded client IP. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Mempool crowding left no higher-fee replacement for the same nonce",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: a pending transfer blocked the same sender nonce even when the replacement paid a higher fee. Fixed: the same sender and nonce may replace a pending transfer only with a strictly higher fee. An equal or lower fee still conflicts. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "The proof bundle returned a sealed campaign's raw config",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: the proof-bundle route returned raw config, description, summary, and findings for a campaign whose report route already applied the customer seal. Fixed: proof-bundle runs the same seal redaction. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "The CI gate could pass a campaign that never ran",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: the CI gate could pass a campaign with no verified runs, and it did not fail closed on incomplete, cancelled, pending-finding, or sync-failed verdicts. Fixed: those verdicts fail the gate, and runs_done of zero fails. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Baseline diff could include another customer's findings",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: baseline diff loaded config.base_campaign_id with no owner check. Fixed: the base campaign must belong to the same owner, and an empty owner is refused. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "push_work let a worker-token holder rewrite another rig",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: push_work trusted a declared worker id and client share totals. Fixed: a live rig stays bound to the client IP that registered it, client share totals are ignored, and hashrate is capped. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Catalog publish accepted unproven seeds and evicted the proven cache",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: catalog publish wrote unproven lease seeds into the shared cache and evicted the oldest units at the cap. Fixed: publish refuses eviction, and one publish may add at most 16 new units. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Canonical settlement published raw worker ids and settled amounts",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: the public canonical settlement route published raw worker ids and settled amounts. Fixed: public responses re-key to pseudonym_v1. Desktop merge maps a pseudonym back to the local id before applying settled amounts. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "A planted shard count could advertise a price the escrow would not pay",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: marketplace per-shard price used config.budget_shards when that field was at least 8. Fixed: the public quote uses budget_runs, publish clamps budget_shards to budget_runs, and a planted exec_per_unit is stripped. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Marketplace cache could hide campaigns after a limit=1 request",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: the public campaign list stored whatever limit the first caller asked for, so a limit=1 response could hide later campaigns for the cache TTL. Fixed: the cache stores the full public window and slices to the caller's limit. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Unsigned claims could spend another worker's claim-rate bucket",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: claim checked the presented public key and did not require a signature, so a shared worker token could burn another worker's claim-rate bucket. Fixed: updated workers sign the claim. An unsigned claim is accepted only from the client IP already recorded for that worker. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "Blocked fleet-base submits burned the daily payout budget",
+          "severity": "medium",
+          "paid_hmc": 10,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "Medium: a blocked bare-base submit still moved the share-price EMA and charged the UTC-day pool budget before the credit guard dropped the payout. Fixed: observe and budget run only when that credit is kept. Paid 10 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
+        },
+        {
+          "title": "An earlier fleet sibling could reopen a paid lifetime accrual",
+          "severity": "high",
+          "paid_hmc": 80,
+          "date": "2026-12-26",
+          "reported": "2026-12-25",
+          "commit": "99cd45dd",
+          "note": "High: fleet export folded -gpuN rows onto one settler id. An earlier-sorting sibling with another payout address could take that slot and eject the member that already held the lifetime accrual, so HMC and SUP could be paid again. Fixed: the lifetime member folds first, and a later sibling exports under its own id. Paid 80 HMC in the single 980 HMC transfer → tx c7a0e133… @667762.",
+          "txid": "c7a0e13309d0f3fb2947b06b2a3576a8b30e53f3e1bd682925df500b49185674"
         }
       ]
     },
