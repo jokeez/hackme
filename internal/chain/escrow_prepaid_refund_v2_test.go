@@ -188,6 +188,30 @@ func TestEscrowReopenV2UnderfundedDoesNotQueueV1(t *testing.T) {
 	}
 }
 
+func TestEscrowCloseV2ProjectionCreditsWhenPendingReopenBodyIsUnreadable(t *testing.T) {
+	activateCloseV2ForPrepaidTest(t)
+	const tenant = "HMC-3333333333333333"
+	svc, db, open := projectAcceptedSetup(t, "close-v2-bad-pending", tenant, true)
+	ctx := context.Background()
+	if _, err := svc.projectEscrowAcceptedV2(ctx, open.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	closeBody := closeBodyLive(t, svc, open, "close-v2-bad-pending-close")
+	before := prepaidUnits(t, svc, tenant)
+	if got := runEscrowCloseV2(t, svc, 6, closeBody); got.Outcome != "accepted" {
+		t.Fatalf("close %+v", got)
+	}
+	if _, err := db.Exec(`INSERT INTO economy_pool(tx_hash,kind,body_json,from_address,received_at,status,reject_code) VALUES('bad-reopen',?,'{','',1,'pending','')`, escrowReopenV2Kind); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.projectEscrowCloseAcceptedV2(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := prepaidUnits(t, svc, tenant); got != before+closeBody.RefundUnits {
+		t.Fatalf("refund blocked by unreadable pending reopen: %d want %d", got, before+closeBody.RefundUnits)
+	}
+}
+
 func TestEscrowCloseV2ProjectionKeepsQueuedReopenHold(t *testing.T) {
 	activateCloseV2ForPrepaidTest(t)
 	const tenant = "HMC-3333333333333333"

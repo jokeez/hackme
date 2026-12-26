@@ -86,13 +86,14 @@ func (s *Service) projectOneEscrowCloseV2(ctx context.Context, operationID, camp
 		}
 		credited = 1
 	}
-	pending, err := pendingEscrowReopenCampaignsTx(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if _, queued := pending[campaignID]; !queued {
-		if err := s.deleteCampaignPrepaidReservationTx(ctx, tx, campaignID); err != nil {
-			return err
+	pending, pendingErr := pendingEscrowReopenCampaignsTx(ctx, tx)
+	// A malformed pending reopen must not block the prepaid refund. Keep the
+	// hold until recovery can prove that no reopen is queued.
+	if pendingErr == nil {
+		if _, queued := pending[campaignID]; !queued {
+			if err := s.deleteCampaignPrepaidReservationTx(ctx, tx, campaignID); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO local_fuzz_escrow_close_projections(operation_id,campaign_id,payer_address,refund_units,prepaid_credited,block_index) VALUES(?,?,?,?,?,?)`,
