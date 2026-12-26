@@ -245,6 +245,10 @@ func main() {
 		if body.IP == "" {
 			body.IP = clientIPKey(r)
 		}
+		// shares_accepted on a heartbeat is client-declared. Only the verified
+		// submit path may set ShareAccepted. Clear both the flag and any count
+		// the peer row would otherwise treat as proof of work.
+		body.ShareAccepted = nil
 		if err := reg.Upsert(peerRemoteAddr(r), body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

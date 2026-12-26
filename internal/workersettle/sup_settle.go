@@ -233,6 +233,12 @@ func RunSUP(ctx context.Context, cfg Config) (Result, error) {
 		if !ShouldSettle(d.DeltaUnits, minUnits, false, 0) || d.DeltaUnits == 0 {
 			continue
 		}
+		// Sequential sends share one payer nonce. Read balance and nonce only after
+		// the previous transfer has left the pool, then the next worker cannot reuse
+		// a nonce that the in-flight send already consumed.
+		if sent > 0 && cfg.Sequential {
+			_ = waitSUPPoolClear(ctx, client, cfg.ChainBase, cfg.TxWaitSec)
+		}
 		bal, nonce, err := fetchSUPState(ctx, client, cfg.ChainBase, payer)
 		if err != nil {
 			lg.Printf("sup: ERROR %s: payer state: %v", wid, err)
@@ -242,9 +248,6 @@ func RunSUP(ctx context.Context, cfg Config) (Result, error) {
 		if pay == 0 {
 			lg.Printf("sup: ERROR %s: settlement wallet SUP %s too low", wid, fmtUnits(bal))
 			continue
-		}
-		if sent > 0 && cfg.Sequential {
-			_ = waitSUPPoolClear(ctx, client, cfg.ChainBase, cfg.TxWaitSec)
 		}
 		if err := store.SetPendingSUPUnits(ctx, wid, toAddr, pay, int64(nonce)); err != nil {
 			lg.Printf("sup: ERROR intent %s: %v", wid, err)

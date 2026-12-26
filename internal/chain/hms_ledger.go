@@ -158,6 +158,9 @@ func ValidateHmsTransferShape(tx HmsTransferTx) (code, msg string) {
 	if !FitsSQLiteBindUint64(tx.Nonce) || !FitsSQLiteBindUint64(tx.AmountUnits) || !FitsSQLiteBindUint64(tx.FeeUnits) {
 		return "invalid_amount", "nonce/amount/fee out of supported range"
 	}
+	if len(tx.Memo) > maxTransferMemoBytes {
+		return "memo_too_long", "memo must be <= 256 bytes"
+	}
 	return "", ""
 }
 
@@ -601,6 +604,9 @@ func (s *Service) SubmitHmsTransferTx(ctx context.Context, tx HmsTransferTx) (st
 		return "", "internal_error", err
 	}
 	raw, _ := json.Marshal(tx)
+	if transferEnvelopeTooLarge(BlockTxHmsTransfer, raw) {
+		return "", "tx_too_large", errors.New("encoded HMS transfer exceeds the block envelope cap")
+	}
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO hms_tx_pool (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, received_at, status, reject_code)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '')`,
@@ -778,7 +784,7 @@ func (s *Service) loadPendingHmsForBlock(ctx context.Context, limit int) ([]pend
 		limit = DefaultHMSTransferMaxBatch
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT tx_hash, tx_json FROM hms_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC LIMIT ?`, limit)
+		`SELECT tx_hash, tx_json FROM hms_tx_pool WHERE status='pending' ORDER BY fee_units DESC, received_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -793,7 +799,14 @@ func (s *Service) loadPendingHmsForBlock(ctx context.Context, limit int) ([]pend
 		if json.Unmarshal([]byte(raw), &tx) != nil {
 			continue
 		}
+		if len(tx.Memo) > maxTransferMemoBytes || transferEnvelopeTooLarge(BlockTxHmsTransfer, []byte(raw)) {
+			_, _ = s.db.ExecContext(ctx, `UPDATE hms_tx_pool SET status='rejected', reject_code='oversized' WHERE tx_hash=? AND status='pending'`, h)
+			continue
+		}
 		out = append(out, pendingHms{hash: h, tx: tx})
+		if len(out) >= limit {
+			break
+		}
 	}
 	return out, rows.Err()
 }

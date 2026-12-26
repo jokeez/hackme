@@ -1414,7 +1414,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		if sig == "" {
 			sig = strings.TrimSpace(req.MinerSigEd)
 		}
-		signedClaim, reasonPoss := wm.checkClaimPossession(workerID, pub, sig, req.MinerSigAlg, req.ClaimNonce, 1, "fuzz", ipKey)
+		_, reasonPoss := wm.checkClaimPossession(workerID, pub, sig, req.MinerSigAlg, req.ClaimNonce, 1, "fuzz", ipKey)
 		if reasonPoss != "" {
 			wm.recordDrop(reasonPoss)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1494,9 +1494,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": reasonCharge})
 			return
 		}
-		if signedClaim {
-			wm.noteWorkerClientIP(workerID, ipKey)
-		}
+		wm.noteWorkerClientIP(workerID, ipKey)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(fuzzClaimPayload(workerID, work))
 	})
@@ -1568,7 +1566,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		if batchSig > uint64(poolfuzz.MaxBatchClaimSubmit) {
 			batchSig = uint64(poolfuzz.MaxBatchClaimSubmit)
 		}
-		signedClaim, reasonPoss := wm.checkClaimPossession(workerID, pub, sig, req.MinerSigAlg, req.ClaimNonce, batchSig, "fuzz", ipKey)
+		_, reasonPoss := wm.checkClaimPossession(workerID, pub, sig, req.MinerSigAlg, req.ClaimNonce, batchSig, "fuzz", ipKey)
 		if reasonPoss != "" {
 			wm.recordDrop(reasonPoss)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1647,9 +1645,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				wm.recordDrop(reasonCharge)
 				break
 			}
-			if signedClaim {
-				wm.noteWorkerClientIP(workerID, ipKey)
-			}
+			wm.noteWorkerClientIP(workerID, ipKey)
 			items = append(items, fuzzClaimPayload(workerID, work))
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

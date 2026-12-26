@@ -1892,6 +1892,13 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 		}
 		// Coverage engine CLEAN/crash: sync verify (no L1 async mutator replay).
 		if !engineMode && huntReplayAsyncEnabled() && poolDistributed(cfg) {
+			// A CLEAN canary must be rejected before the async queue. The replay
+			// worker never saw the sync miss check, so a miss could be marked done.
+			if req.CheckResult == 0 && strings.TrimSpace(req.Trap) == "" {
+				if err := s.rejectCanaryMissIfNeeded(ctx, cfg, req, expectedU, expectedB); err != nil {
+					return SubmitOutcome{}, err
+				}
+			}
 			out, err := s.enqueueHuntReplay(ctx, req, inputN)
 			return out, err
 		}
@@ -2234,7 +2241,8 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 			// One-shot unique-crash micro-bonus (does not close the confirmed-native bounty).
 			// Crash-class only — detector/property noise must not skim the bonus pool.
 			// workItemID=0 so outbox dedupes campaign-wide (first crash wins).
-			if novelFinding && miner != "" && fuzzengine.IsCrashClass(findingType) {
+			canaryHit, _ := s.workItemIsCanary(ctx, req.CampaignID, req.ItemID)
+			if novelFinding && !canaryHit && miner != "" && fuzzengine.IsCrashClass(findingType) {
 				if _, err := s.Settler.PayCrashBonus(ctx, req.CampaignID, miner, 0, 0); err != nil {
 					// already paid / depleted / closed are non-fatal for the submit path
 					low := strings.ToLower(err.Error())
@@ -2314,7 +2322,16 @@ func (s *Service) flushPendingSettles(ctx context.Context, campaignID string, it
 	}
 	if findSt == "pending" || findSt == "queued" {
 		sev := strings.TrimSpace(findSev)
-		if huntBountyEligible(cfg, sev) {
+		canary, _ := s.workItemIsCanary(ctx, campaignID, itemID)
+		if canary {
+			// An honest canary hit proves the worker ran the seed. It is not a
+			// customer finding and must not mint PayFinding.
+			if _, err := s.DB.ExecContext(ctx,
+				`UPDATE fuzz_work_items SET settle_finding_status='paid' WHERE campaign_id=? AND id=? AND settle_finding_status IN ('pending','queued')`,
+				campaignID, itemID); err != nil {
+				return err
+			}
+		} else if huntBountyEligible(cfg, sev) {
 			res, err := s.Settler.PayFinding(ctx, campaignID, miner, sev, itemID, findOutbox)
 			if err != nil {
 				return fmt.Errorf("poolfuzz: settle finding: %w", err)

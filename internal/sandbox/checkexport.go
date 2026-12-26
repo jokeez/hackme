@@ -352,10 +352,16 @@ func ValidateCheckWasm(ctx context.Context, wasm []byte) error {
 		quarantineWasm(key, "compile wasm failed")
 		return fmt.Errorf("sandbox: compile wasm: %w", err)
 	}
-	mod, err := rt.InstantiateModule(validateCtx, compiled, wazero.NewModuleConfig().WithName("chk-"+key[:12]))
+	// Unique names: the compile mutex is released before instantiate, so two
+	// validates of the same bytes must not share "chk-"+key. A name collision
+	// is not a hostile module and must not quarantine honest bytecode.
+	instID := atomic.AddUint64(&checkInstSerial, 1)
+	mod, err := rt.InstantiateModule(validateCtx, compiled, wazero.NewModuleConfig().WithName(fmt.Sprintf("chk-%s-%d", key[:12], instID)))
 	if err != nil {
 		_ = compiled.Close(validateCtx)
-		quarantineWasm(key, "instantiate wasm failed")
+		if !wasmInstantiateNameCollision(err) {
+			quarantineWasm(key, "instantiate wasm failed")
+		}
 		return fmt.Errorf("sandbox: instantiate wasm: %w", err)
 	}
 	exports := mod.ExportedFunctionDefinitions()
@@ -787,17 +793,14 @@ func WasmExportsCheckBytes(ctx context.Context, wasm []byte) bool {
 	if err := rejectWasmHostileSections(wasm); err != nil {
 		return false
 	}
-	stripped, err := stripWasmCustomSections(wasm)
-	if err != nil {
+	_ = ctx
+	return wasmModuleExportsName(wasm, "check_bytes")
+}
+
+func wasmInstantiateNameCollision(err error) bool {
+	if err == nil {
 		return false
 	}
-	rt := wazero.NewRuntimeWithConfig(ctx, newCheckRuntimeConfig())
-	defer rt.Close(ctx)
-	cm, err := rt.CompileModule(ctx, stripped)
-	if err != nil {
-		return false
-	}
-	defer cm.Close(ctx)
-	_, ok := cm.ExportedFunctions()["check_bytes"]
-	return ok
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "already instantiated") || strings.Contains(low, "module name") && strings.Contains(low, "already")
 }

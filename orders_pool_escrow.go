@@ -106,6 +106,7 @@ func (a *app) ensureOrdersPoolEscrowTable(ctx context.Context) error {
 		"refund_memo TEXT NOT NULL DEFAULT ''",
 		"refund_sent_units INTEGER NOT NULL DEFAULT 0",
 		"refund_sent_at INTEGER NOT NULL DEFAULT 0",
+		"refund_paid_units INTEGER NOT NULL DEFAULT 0",
 	} {
 		if _, aerr := a.db.ExecContext(ctx, `ALTER TABLE orders_pool_escrow ADD COLUMN `+col); aerr != nil &&
 			!strings.Contains(strings.ToLower(aerr.Error()), "duplicate column") {
@@ -448,25 +449,90 @@ func (a *app) handleOrdersPoolEscrow(w http.ResponseWriter, r *http.Request) {
 }
 
 // queueOrdersPoolRefund adds units to the pending refund for a funded campaign.
+// Paid refunds, the still-queued amount, and this add cannot exceed funded_units.
 func (a *app) queueOrdersPoolRefund(ctx context.Context, campaignID string, units uint64, why string) {
 	if units == 0 || a.db == nil {
 		return
 	}
+	if err := a.ensureOrdersPoolEscrowTable(ctx); err != nil {
+		log.Printf("orders pool escrow: queue refund schema %s: %v", logsafe.ID(campaignID), err)
+		return
+	}
+	paid, err := a.poolRefundPaidUnits(ctx, campaignID)
+	if err != nil {
+		log.Printf("orders pool escrow: refund paid lookup %s: %v", logsafe.ID(campaignID), err)
+		return
+	}
 	res, err := a.db.ExecContext(ctx,
 		// A refund already in flight keeps its state: the tick subtracts only what that transfer
-		// carried and sends the rest afterwards.
-		`UPDATE orders_pool_escrow SET refund_units = refund_units + ?, refund_error='',
-		        refund_status = CASE WHEN refund_status IN ('sent','sending') THEN refund_status ELSE 'pending' END
-		  WHERE campaign_id=?`,
-		units, campaignID)
+		// carried and sends the rest afterwards. refund_units still includes the in-flight amount.
+		`UPDATE orders_pool_escrow SET
+		        refund_units = refund_units + MIN(?, CASE
+		          WHEN funded_units > ? + refund_units THEN funded_units - ? - refund_units
+		          ELSE 0 END),
+		        refund_error='',
+		        refund_status = CASE
+		          WHEN refund_status IN ('sent','sending') THEN refund_status
+		          WHEN funded_units > ? + refund_units THEN 'pending'
+		          ELSE refund_status END
+		  WHERE campaign_id=? AND funded_units > ? + refund_units`,
+		units, paid, paid, paid, campaignID, paid)
 	if err != nil {
 		log.Printf("orders pool escrow: queue refund %s: %v", logsafe.ID(campaignID), err)
 		return
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
-		log.Printf("orders pool escrow: refund %s HMC queued for %s (%s)",
-			strconv.FormatFloat(chain.UnitsToHMC(units), 'f', 8, 64), logsafe.ID(campaignID), why)
+		log.Printf("orders pool escrow: refund queued for %s (%s)", logsafe.ID(campaignID), why)
 	}
+}
+
+// poolRefundPaidUnits is the lifetime amount already included for this campaign.
+// refund_units drops after inclusion, so a later full-funding refund must also
+// count transfers that already landed.
+func (a *app) poolRefundPaidUnits(ctx context.Context, campaignID string) (uint64, error) {
+	var stored uint64
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(refund_paid_units,0) FROM orders_pool_escrow WHERE campaign_id=?`, campaignID).Scan(&stored); err != nil {
+		return 0, err
+	}
+	if a.signer == nil {
+		return stored, nil
+	}
+	prefix := ordersPoolRefundMemoPrefix + campaignID + ":"
+	from := strings.TrimSpace(a.signer.Address())
+	rows, err := a.db.QueryContext(ctx,
+		`SELECT amount_units, tx_json, status FROM tx_history WHERE from_address=? AND tx_json LIKE ?`,
+		from, "%"+prefix+"%")
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var scanned uint64
+	for rows.Next() {
+		var amount uint64
+		var js, st string
+		if rows.Scan(&amount, &js, &st) != nil {
+			continue
+		}
+		st = strings.ToLower(strings.TrimSpace(st))
+		if st != "included" && st != "applied" && st != "confirmed" {
+			continue
+		}
+		var m struct {
+			Memo string `json:"memo"`
+		}
+		if json.Unmarshal([]byte(js), &m) != nil || !strings.HasPrefix(strings.TrimSpace(m.Memo), prefix) {
+			continue
+		}
+		scanned += amount
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if scanned > stored {
+		_, _ = a.db.ExecContext(ctx, `UPDATE orders_pool_escrow SET refund_paid_units=? WHERE campaign_id=? AND refund_paid_units<?`, scanned, campaignID, scanned)
+		return scanned, nil
+	}
+	return stored, nil
 }
 
 // ordersPoolRefundOnClose queues the unspent escrow of a customer-funded campaign after the
@@ -489,18 +555,26 @@ func (a *app) ordersPoolRefundOnClose(ctx context.Context, campaignID string) {
 	}
 	left := row.RunsPoolHMC + row.BountyPoolHMC - row.RunsPaidHMC - row.BountyPaidHMC - row.CrashBonusPaidHMC
 	units := chain.HMCToUnits(left)
+	paid, perr := a.poolRefundPaidUnits(ctx, campaignID)
+	if perr != nil {
+		log.Printf("orders pool escrow: close-refund paid lookup %s: %v", logsafe.ID(campaignID), perr)
+		return
+	}
 	res, err := a.db.ExecContext(ctx, `
 		UPDATE orders_pool_escrow
 		   SET closed_queued=1,
-		       refund_units = refund_units + ?,
+		       refund_units = refund_units + MIN(?, CASE
+		         WHEN funded_units > ? + refund_units THEN funded_units - ? - refund_units
+		         ELSE 0 END),
 		       refund_error='',
 		       refund_status = CASE
 		         WHEN ? = 0 THEN refund_status
 		         WHEN refund_status IN ('sent','sending') THEN refund_status
-		         ELSE 'pending'
+		         WHEN funded_units > ? + refund_units THEN 'pending'
+		         ELSE refund_status
 		       END
 		 WHERE campaign_id=? AND closed_queued=0`,
-		units, units, campaignID)
+		units, paid, paid, units, paid, campaignID)
 	if err != nil {
 		log.Printf("orders pool escrow: close-refund %s: %v", logsafe.ID(campaignID), err)
 		return
@@ -534,7 +608,19 @@ func (a *app) ordersPoolRefundRejectedV2(ctx context.Context, campaignID string)
 	if err := a.db.QueryRowContext(ctx, `SELECT funded_units FROM orders_pool_escrow WHERE campaign_id=? AND closed_queued=0`, campaignID).Scan(&funded); err != nil || funded == 0 {
 		return
 	}
-	a.queueOrdersPoolRefund(ctx, campaignID, funded, "v2 open rejected")
+	var queued, paid uint64
+	_ = a.db.QueryRowContext(ctx, `SELECT COALESCE(refund_units,0), COALESCE(refund_paid_units,0) FROM orders_pool_escrow WHERE campaign_id=?`, campaignID).Scan(&queued, &paid)
+	if paidUnits, err := a.poolRefundPaidUnits(ctx, campaignID); err == nil {
+		paid = paidUnits
+	}
+	remain := uint64(0)
+	if funded > paid+queued {
+		remain = funded - paid - queued
+	}
+	if remain > 0 {
+		a.queueOrdersPoolRefund(ctx, campaignID, remain, "v2 open rejected")
+	}
+	a.refundTenantPoHCharge(ctx, campaignID)
 	_, _ = a.db.ExecContext(ctx, `UPDATE orders_pool_escrow SET closed_queued=1 WHERE campaign_id=? AND closed_queued=0`, campaignID)
 }
 
@@ -678,9 +764,10 @@ func (a *app) ordersPoolRefundTick(ctx context.Context) {
 				// Subtract only what this transfer carried; anything queued meanwhile stays.
 				_, _ = a.db.ExecContext(ctx, `UPDATE orders_pool_escrow
 					SET refund_units = CASE WHEN refund_units > ? THEN refund_units - ? ELSE 0 END,
+					    refund_paid_units = refund_paid_units + ?,
 					    refund_status = CASE WHEN refund_units > ? THEN 'pending' ELSE 'done' END,
 					    refund_seq = refund_seq + 1, refund_memo='', refund_sent_units=0, refund_tx=''
-					WHERE campaign_id=? AND refund_tx=?`, p.sentUnits, p.sentUnits, p.sentUnits, p.campaign, p.tx)
+					WHERE campaign_id=? AND refund_tx=?`, p.sentUnits, p.sentUnits, p.sentUnits, p.sentUnits, p.campaign, p.tx)
 				log.Printf("orders pool escrow: refund for %s included (%s)", logsafe.ID(p.campaign), logsafe.ID(p.tx[:16]))
 			case "rejected", "failed":
 				// Not applied: the same memo/amount goes out again on a later tick.

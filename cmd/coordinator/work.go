@@ -2254,13 +2254,14 @@ func (m *workManager) checkClaimPossession(workerID, pubHex, sigHex, alg string,
 	m.mu.Unlock()
 	last = bindableWorkerIP(last)
 	ip = canonicalWorkerIP(ip)
-	if last == "" && m.peerReg != nil {
-		last = bindableWorkerIP(m.peerReg.IP(workerID))
-		if last != "" {
-			m.seedWorkerClientIPIfEmpty(workerID, last)
-		}
+	// Heartbeat registry IP is not an identity. A peer can rebind that row
+	// after the rig goes idle, so an unsigned claim must not inherit it.
+	// The first unsigned claim may proceed and the successful claim records
+	// the caller IP. After that, a different IP must sign.
+	if last == "" {
+		return false, ""
 	}
-	if last != "" && (ip == "" || last != ip) {
+	if ip == "" || last != ip {
 		return false, "claim_signature_required"
 	}
 	return false, ""
@@ -2283,13 +2284,13 @@ func (m *workManager) workerLeaseCallerOK(workerID, ip string) bool {
 	m.mu.Unlock()
 	last = bindableWorkerIP(last)
 	ip = canonicalWorkerIP(ip)
-	if last == "" && m.peerReg != nil {
-		last = bindableWorkerIP(m.peerReg.IP(workerID))
-		if last != "" {
-			m.seedWorkerClientIPIfEmpty(workerID, last)
-		}
-	}
+	// Do not fall back to the heartbeat registry. An idle rebind would let a
+	// different peer authorize corpus writes for this worker id.
 	if last == "" {
+		if ip == "" {
+			return false
+		}
+		m.noteWorkerClientIP(workerID, ip)
 		return true
 	}
 	// A recorded owner IP must match. An empty caller IP is not the owner.
@@ -4293,6 +4294,11 @@ func (m *workManager) stats(includeDetails bool) map[string]any {
 	// member onto a fresh export key (SettledUnits=0, second HMC and SUP payout).
 	fleetOwner := map[string]string{}
 	fleetOwnerUnits := map[string]uint64{}
+	// Owner is the payout address with the largest summed unpaid units, not the
+	// single largest GPU row. A foreign sibling with one fat row must not eject
+	// a multi-GPU fleet whose members each hold less but together hold more.
+	addrUnits := map[string]map[string]uint64{}
+	addrOwner := map[string]map[string]string{}
 	for id, row := range m.worker {
 		base := fleetBaseWorkerID(id)
 		if id == base {
@@ -4301,10 +4307,31 @@ func (m *workManager) stats(includeDetails bool) map[string]any {
 		if !workerStatHasUnpaidAccrual(row) {
 			continue
 		}
-		if row.PayoutUnits > fleetOwnerUnits[base] || (row.PayoutUnits == fleetOwnerUnits[base] && (fleetOwner[base] == "" || id < fleetOwner[base])) {
-			fleetOwnerUnits[base] = row.PayoutUnits
-			fleetOwner[base] = id
+		addr := strings.TrimSpace(row.PayoutAddress)
+		if addrUnits[base] == nil {
+			addrUnits[base] = map[string]uint64{}
+			addrOwner[base] = map[string]string{}
 		}
+		addrUnits[base][addr] += row.PayoutUnits
+		if prev := addrOwner[base][addr]; prev == "" || id < prev {
+			addrOwner[base][addr] = id
+		}
+	}
+	for base, byAddr := range addrUnits {
+		var bestAddr string
+		var bestUnits uint64
+		var bestID string
+		for addr, units := range byAddr {
+			id := addrOwner[base][addr]
+			if units > bestUnits || (units == bestUnits && (bestID == "" || id < bestID)) {
+				bestUnits = units
+				bestAddr = addr
+				bestID = id
+			}
+		}
+		_ = bestAddr
+		fleetOwnerUnits[base] = bestUnits
+		fleetOwner[base] = bestID
 	}
 	sort.SliceStable(foldKeys, func(i, j int) bool {
 		ki, kj := foldKeys[i], foldKeys[j]
@@ -4323,6 +4350,7 @@ func (m *workManager) stats(includeDetails bool) map[string]any {
 		}
 		return ki < kj
 	})
+	var foldConflicts uint64
 	for _, k := range foldKeys {
 		v := m.worker[k]
 		st := v
@@ -4352,15 +4380,18 @@ func (m *workManager) stats(includeDetails bool) map[string]any {
 		// the same as m.worker[base]. Mismatching members export under their own id.
 		if base != k && shouldExportFleetMemberSeparately(m.worker[base], workers[base], st) {
 			workers[k] = st
-			m.fleetAddressConflicts++
+			foldConflicts++
 			continue
 		}
 		var conflict bool
 		workers[base], conflict = mergeWorkerStat(workers[base], st)
 		if conflict {
-			m.fleetAddressConflicts++
+			foldConflicts++
 		}
 	}
+	// Current rebuild only. Incrementing across rebuilds turned a stable
+	// conflict into a counter that climbed on every stats poll.
+	m.fleetAddressConflicts = foldConflicts
 	if !includeDetails {
 		before := len(workers)
 		workers = filterPublicOfflineWorkers(workers, now, coordinatorPublicOfflineSec())
@@ -4494,10 +4525,7 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 		}
 		ipKey := clientIPKey(r)
 		now := time.Now().Unix()
-		if reg != nil {
-			wm.seedWorkerClientIPIfEmpty(workerID, bindableWorkerIP(reg.IP(workerID)))
-		}
-		signedClaim, reasonPoss := wm.checkClaimPossession(workerID, req.MinerPubKey, req.MinerSig, req.MinerSigAlg, req.ClaimNonce, req.BatchSize, "poh", ipKey)
+		_, reasonPoss := wm.checkClaimPossession(workerID, req.MinerPubKey, req.MinerSig, req.MinerSigAlg, req.ClaimNonce, req.BatchSize, "poh", ipKey)
 		if reasonPoss != "" {
 			wm.recordDrop(reasonPoss)
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -4627,9 +4655,7 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 			})
 			return
 		}
-		if signedClaim {
-			wm.noteWorkerClientIP(workerID, ipKey)
-		}
+		wm.noteWorkerClientIP(workerID, ipKey)
 		mode := wm.schedulerModeNow()
 		taskClass := "baseline"
 		if mode == "orders" {

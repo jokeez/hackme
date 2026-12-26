@@ -231,7 +231,8 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	// key is capped in HMC per day and the cap cannot be applied until the order's budget
 	// is known. The publish token was already required above, so an unauthenticated
 	// caller never reaches the decoder.
-	delegateKey, ok := a.verifyOrdersPoolDigProof(w, r, owner, req.BudgetHMC)
+	delegateSpend := req.BudgetHMC + securityAuditPoHCostHMC(req)
+	delegateKey, ok := a.verifyOrdersPoolDigProof(w, r, owner, delegateSpend)
 	if !ok {
 		return
 	}
@@ -278,7 +279,7 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	now = time.Now()
 	created := rec.campaignID()
 	if delegateKey != "" {
-		if err := recordDelegateUse(r.Context(), a.db, delegateKey, owner, created, req.BudgetHMC, now); err != nil {
+		if err := recordDelegateUse(r.Context(), a.db, delegateKey, owner, created, delegateSpend, now); err != nil {
 			// The order exists; failing to log it would let the cap be exceeded, so say so
 			// loudly rather than silently. There is no response left to change.
 			log.Printf("orders pool dig: delegate use not recorded for %s: %v",

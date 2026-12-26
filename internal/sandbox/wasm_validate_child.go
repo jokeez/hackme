@@ -217,14 +217,17 @@ func wasmValidateTransientFailure(msg string) bool {
 		"start wasm-validate child",
 		"wasm-validate child infra",
 		"no sandbox marker",
-		"outofmemory",
-		"out of memory",
 		"error in initialization",
 		"cuinit",
 	} {
 		if strings.Contains(low, needle) {
 			return true
 		}
+	}
+	// OOM before the child marker is host capacity (CUDA init, missing helper).
+	// OOM after the child started validating is the module, and must quarantine.
+	if strings.Contains(low, "out of memory") || strings.Contains(low, "outofmemory") {
+		return !strings.Contains(low, "child failed")
 	}
 	return false
 }

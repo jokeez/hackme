@@ -18,6 +18,7 @@ import (
 	"hackme/internal/fuzzescrow"
 	"hackme/internal/fuzzingcli"
 	"hackme/internal/pathsafe"
+	"hackme/internal/poolsync"
 	"hackme/internal/sandbox"
 )
 
@@ -97,6 +98,90 @@ func (a *app) handleSecurityAudit(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) serveSecurityAuditPoolHub(w http.ResponseWriter, r *http.Request, req securityAuditRequest, owner string) {
 	a.serveSecurityAudit(w, r, req, owner)
+}
+
+// refundTenantPoHCharge returns a prepaid PoH debit when the campaign never
+// kept a live order. The stamp is cleared first so a retry cannot credit twice.
+func (a *app) refundTenantPoHCharge(ctx context.Context, campaignID string) {
+	if a == nil || a.db == nil || a.chain == nil {
+		return
+	}
+	var owner, cfgJSON, status string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(owner_ref,''), COALESCE(config_json,''), COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&owner, &cfgJSON, &status); err != nil {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(status), "cancelled") {
+		return
+	}
+	var cfg map[string]any
+	if json.Unmarshal([]byte(cfgJSON), &cfg) != nil || cfg == nil {
+		return
+	}
+	charged, _ := cfg["poh_customer_charged_hmc"].(float64)
+	if charged <= 0 {
+		return
+	}
+	delete(cfg, "poh_customer_charged_hmc")
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return
+	}
+	res, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=? AND config_json=?`, string(raw), campaignID, cfgJSON)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return
+	}
+	_ = a.chain.CreditOrdersPrepaid(ctx, owner, chain.HMCToUnits(charged))
+}
+
+// poolRegisterKeepsPoHAttach is true when coordinator register is not
+// publish-scoped. A publish token strips attach flags, so the PoH order is
+// never created and the customer must not be charged for it.
+func poolRegisterKeepsPoHAttach() bool {
+	pub := strings.TrimSpace(poolsync.OrdersPublishToken())
+	if pub == "" {
+		return true
+	}
+	admin := strings.TrimSpace(poolsync.CoordinatorAdminToken())
+	return admin != "" && pub == admin
+}
+
+// securityAuditPoHCostHMC is reward × target solves after the same floors
+// serveSecurityAudit applies. Delegate caps and prepaid checks use this total.
+func securityAuditPoHCostHMC(req securityAuditRequest) float64 {
+	create := true
+	if req.CreatePoHOrder != nil {
+		create = *req.CreatePoHOrder
+	}
+	if !create {
+		return 0
+	}
+	if poolSyncCoordinatorConfigured() && !poolRegisterKeepsPoHAttach() {
+		return 0
+	}
+	target := req.TargetSolves
+	if target < 1 {
+		target = 1
+	}
+	diff := req.DifficultyScore
+	if diff < chain.MinDifficultyScore {
+		diff = 10
+	}
+	reward := req.RewardHMC
+	minReward := float64(diff) * chain.RewardPerDifficultyUnit
+	if reward+1e-12 < minReward {
+		reward = minReward
+	}
+	if reward <= 0 {
+		reward = minReward
+	}
+	minPerSolve := chain.MinOrderPrepaidHMC / float64(target)
+	if reward+1e-12 < minPerSolve {
+		reward = minPerSolve
+	}
+	return reward * float64(target)
 }
 
 // serveSecurityAudit creates the order + campaign + escrow for an already
@@ -661,31 +746,57 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	// Prepaid path: /api/orders/pool/dig with tenant prepaid.
 	// Chain-funded path: /api/orders/pool-escrow — money already on hub wallet.
 	useTenantPrepaid := hubOwner != "" && !req.poolOrderChainFunded
+	pohCostHMC := 0.0
+	// Publish-scoped coordinator register strips attach flags, so that path never
+	// opens the PoH order. Charge the customer only when this create will actually
+	// fund the order: locally on the hub, or via an admin coordinator attach.
+	pohWillOpen := createPoH && (!attachPoolPoH || poolRegisterKeepsPoHAttach())
+	if pohWillOpen {
+		pohCostHMC = chain.UnitsToHMC(chain.HMCToUnits(rewardHMC) * uint64(targetSolves))
+	}
+	pohCharged := false
 	if useTenantPrepaid {
-		spendNeed := escrowBudgetHMC
-		if deferredPoHManifest != nil {
-			spendNeed += rewardHMC
-		}
+		spendNeed := escrowBudgetHMC + pohCostHMC
 		if fundErr := a.ensureOrdersPrepaidForBudget(r.Context(), hubOwner, spendNeed); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
 		}
+		if pohCostHMC > 0 {
+			if err := a.chain.DebitOrdersPrepaidAvailable(r.Context(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves)); err != nil {
+				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
+				writeAPIError(w, http.StatusPaymentRequired, "insufficient_prepaid", "prepaid does not cover the PoH reward", nil)
+				return
+			}
+			pohCharged = true
+			cfgMap["poh_customer_charged_hmc"] = chain.UnitsToHMC(chain.HMCToUnits(rewardHMC) * uint64(targetSolves))
+			if _, err := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(cfgMap), campaignID); err != nil {
+				_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
+				writeAPIError(w, http.StatusInternalServerError, "campaign_failed", "poh charge stamp failed", nil)
+				return
+			}
+		}
 		if a.finishEscrowV2ClientOpen(w, r, campaignID, hubOwner, escrowBudgetHMC, budgetRuns, escrowSplit, chain.FeeAssetHMC, "property", title, "", orderID, reportToken, reportTokenHashHex, cfgMap) {
+			if pohCharged {
+				if _, err := a.getFuzzCampaign(r.Context(), campaignID); err != nil {
+					_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+				}
+			}
 			return
 		}
 		var openErr error
 		escrow, openErr = openFuzzEscrowForOwnerRetry(r.Context(), a.chain, campaignID, hubOwner, escrowBudgetHMC, budgetRuns, escrowSplit)
 		if openErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
+			if pohCharged {
+				_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+			}
 			writeFuzzEscrowFailed(w, openErr)
 			return
 		}
 	} else {
-		spendNeed := escrowBudgetHMC
-		if deferredPoHManifest != nil {
-			spendNeed += rewardHMC
-		}
+		spendNeed := escrowBudgetHMC + pohCostHMC
 		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), spendNeed); fundErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
@@ -708,6 +819,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	cfg = marshalMapJSON(cfgMap)
 	if _, err := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, campaignID); err != nil {
 		a.rollbackNewCampaignEscrow(r.Context(), campaignID)
+		if pohCharged {
+			_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+		}
 		writeAPIError(w, http.StatusInternalServerError, "campaign_failed", "escrow budget stamp failed", map[string]any{"detail": err.Error()})
 		return
 	}
@@ -799,6 +913,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 				budgetRuns, budgetSeconds, claimBudget, cfgMap)
 			if regErr != nil {
 				a.rollbackNewCampaignEscrow(r.Context(), campaignID)
+				if pohCharged {
+					_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+				}
 				writeAPIError(w, http.StatusBadGateway, "pool_sync_failed", regErr.Error(), map[string]any{"rolled_back": true})
 				return
 			}

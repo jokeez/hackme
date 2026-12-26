@@ -154,13 +154,14 @@ func TestAttachPoHOrderFromFuzzConfig(t *testing.T) {
 	t.Setenv("HACKME_COORDINATOR_ORDERS_ADMIN_TOKEN", "tok")
 	wm := &workManager{ordersProbeURL: srv.URL}
 	cfg := map[string]any{
-		"attach_poh_order":     true,
-		"wasm_check_hex":       sandbox.MinimalGateWasmHex,
-		"poh_order_id":         "order-attach-test-1",
-		"poh_reward_hmc":       0.05,
-		"poh_target_solves":    1,
-		"poh_difficulty_score": 10,
-		"poh_payer_ref":        "test:attach",
+		"attach_poh_order":         true,
+		"wasm_check_hex":           sandbox.MinimalGateWasmHex,
+		"poh_order_id":             "order-attach-test-1",
+		"poh_reward_hmc":           0.05,
+		"poh_target_solves":        1,
+		"poh_difficulty_score":     10,
+		"poh_payer_ref":            "test:attach",
+		"poh_customer_charged_hmc": 0.05,
 	}
 	out := wm.attachPoHOrderFromFuzzConfig("campaign-attach-test-1", cfg)
 	if out["ok"] != true {
@@ -193,11 +194,13 @@ func TestAttachPoHOrderUsesExplicitPoHWasm(t *testing.T) {
 	t.Setenv("HACKME_COORDINATOR_ORDERS_ADMIN_TOKEN", "tok")
 	wm := &workManager{ordersProbeURL: srv.URL}
 	out := wm.attachPoHOrderFromFuzzConfig("c-explicit", map[string]any{
-		"attach_poh_order":   true,
-		"wasm_check_hex":     sandbox.MinimalGateWasmHex, // Dig/minimal must be ignored
-		"poh_wasm_check_hex": sandbox.DefaultPoHOrderGateWasmHex(),
-		"poh_order_id":       "order-explicit-1",
-		"poh_reward_hmc":     0.05,
+		"attach_poh_order":         true,
+		"wasm_check_hex":           sandbox.MinimalGateWasmHex, // Dig/minimal must be ignored
+		"poh_wasm_check_hex":       sandbox.DefaultPoHOrderGateWasmHex(),
+		"poh_order_id":             "order-explicit-1",
+		"poh_reward_hmc":           0.05,
+		"poh_target_solves":        1,
+		"poh_customer_charged_hmc": 0.05,
 	})
 	if out["ok"] != true {
 		t.Fatalf("attach failed: %v", out)
@@ -220,9 +223,12 @@ func TestAttachPoHOrderIdempotentExists(t *testing.T) {
 	t.Setenv("HACKME_COORDINATOR_ORDERS_ADMIN_TOKEN", "tok")
 	wm := &workManager{ordersProbeURL: srv.URL}
 	out := wm.attachPoHOrderFromFuzzConfig("c1", map[string]any{
-		"create_poh_order": true,
-		"wasm_check_hex":   sandbox.MinimalGateWasmHex,
-		"poh_order_id":     "order-x",
+		"create_poh_order":         true,
+		"wasm_check_hex":           sandbox.MinimalGateWasmHex,
+		"poh_order_id":             "order-x",
+		"poh_reward_hmc":           0.05,
+		"poh_target_solves":        1,
+		"poh_customer_charged_hmc": 0.05,
 	})
 	if out["ok"] != true || out["reason"] != "already_exists" {
 		t.Fatalf("want already_exists ok: %v", out)

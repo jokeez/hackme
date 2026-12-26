@@ -876,7 +876,8 @@ func (s *Service) finalizeHuntSubmit(ctx context.Context, p finalizeHuntSubmitPa
 			if err := s.flushPendingSettles(ctx, p.req.CampaignID, p.req.ItemID, p.cfg); err != nil {
 				return fmt.Errorf("poolfuzz: settle flush: %w", err)
 			}
-			if novelFinding && miner != "" && fuzzengine.IsCrashClass(findingType) {
+			canaryHit, _ := s.workItemIsCanary(ctx, p.req.CampaignID, p.req.ItemID)
+			if novelFinding && !canaryHit && miner != "" && fuzzengine.IsCrashClass(findingType) {
 				if _, err := s.Settler.PayCrashBonus(ctx, p.req.CampaignID, miner, 0, 0); err != nil {
 					low := strings.ToLower(err.Error())
 					if !strings.Contains(low, "already paid") && !strings.Contains(low, "depleted") && !strings.Contains(low, "closed") {

@@ -144,6 +144,14 @@ const (
 	maxCommittedSetBytes = 2 << 20 // 2 MiB
 )
 
+// transferEnvelopeTooLarge reports whether a marshalled transfer body would exceed
+// the per-entry committed envelope cap. Admission uses this so one SUP/HMS memo
+// cannot sit pending forever and stall later tiers.
+func transferEnvelopeTooLarge(kind string, body []byte) bool {
+	n, err := encodedBlockTxSize(BlockTx{Kind: kind, Body: body})
+	return err != nil || n > maxEncodedBlockTxBytes
+}
+
 // encodedBlockTxSize is the byte length of the committed envelope exactly as encodeCommittedSet
 // marshals it — the size that counts against the block byte budget.
 func encodedBlockTxSize(bt BlockTx) (int, error) {
