@@ -148,14 +148,16 @@ func main() {
 	corpusHealth := map[string]any{
 		"ok":                  true,
 		"source":              "hunt_local_soak",
-		"seed_count":          rawInputs,
+		"seed_count":          rep.CorpusSize,
+		"crash_inputs":        rawInputs,
 		"rare_family_seeds":   rare,
 		"hot_family_seeds":    hot,
 		"unique_signatures":   len(bySig),
 		"unique_stack_frames": len(byStack),
 		"diversity":           diversity,
 		"iterations":          rep.Iterations,
-		"note":                "Local soak proxy — cite finding_families; not fleet pool_corpus rarity.",
+		"driver":              rep.Driver,
+		"note":                "seed_count is the coverage corpus. Crash families stay in finding_families.",
 	}
 
 	result := map[string]any{
@@ -168,7 +170,9 @@ func main() {
 		"verdict":              rep.Verdict,
 		"iterations":           rep.Iterations,
 		"crashes":              len(rep.Crashes),
-		"unique_inputs":        len(rep.Crashes),
+		"corpus_size":          rep.CorpusSize,
+		"driver":               rep.Driver,
+		"unique_inputs":        rep.CorpusSize,
 		"unique_signatures":    len(bySig),
 		"unique_stack_frames":  len(byStack),
 		"elapsed_sec":          elapsed,

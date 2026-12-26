@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/hackme-wasm-check 
 FROM debian:bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-       ca-certificates curl bash jq python3 bubblewrap \
+       ca-certificates curl bash jq python3 git bubblewrap clang libclang-rt-dev \
   && rm -rf /var/lib/apt/lists/*
 RUN install -d /opt/hackme /opt/hackme/bin /opt/hackme/logs
 COPY --from=build /out/hackme /opt/hackme/hackme

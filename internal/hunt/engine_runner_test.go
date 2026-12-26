@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -263,7 +264,30 @@ func TestCatalogInprocWaitKeepsGoingWhileSlotHeld(t *testing.T) {
 
 func TestWaitForCatalogInprocUsesCachedBinary(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".cache", "oss-cve-clones", "jsmn"), 0o755); err != nil {
+	clone := filepath.Join(dir, ".cache", "oss-cve-clones", "jsmn")
+	if err := os.MkdirAll(clone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = clone
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=hunt", "GIT_AUTHOR_EMAIL=hunt@example.invalid",
+			"GIT_COMMITTER_NAME=hunt", "GIT_COMMITTER_EMAIL=hunt@example.invalid",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init")
+	if err := os.WriteFile(filepath.Join(clone, "jsmn.h"), []byte("/* fixture */\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "jsmn.h")
+	git("commit", "-m", "fixture")
+	head, err := exec.Command("git", "-C", clone, "rev-parse", "HEAD").Output()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if catalogClonePresent(dir, "../jsmn") {
@@ -283,6 +307,9 @@ func TestWaitForCatalogInprocUsesCachedBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(inprocMarkerPath(bin), []byte("jsmn\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(libFuzzerBinRevPath(bin), head, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

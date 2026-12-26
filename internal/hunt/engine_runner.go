@@ -257,8 +257,22 @@ func runLibFuzzerEngineShard(ctx context.Context, repoRoot, targetID string, wal
 	// Defense: empty claim seeds → pull L2 pack cache / tiny boots so TLV targets are not
 	// stuck with only "{}" starters on miners that never saw seed_byte_corpus.
 	if seeded == 0 {
+		recoverStarvedCorpus(repoRoot, targetID, corpusDir)
 		if n, _ := countCorpusFilesUnder(corpusDir, corpusDir); n == 0 {
 			_ = seedPersistentCorpus(repoRoot, targetID, corpusDir)
+		}
+	}
+	// Refresh the catalog clone before a cached binary is trusted. A cache hit
+	// used to skip git fetch, so a months-old checkout kept getting fuzzed.
+	if strings.TrimSpace(opts.PinPath) == "" {
+		if manifest, merr := fuzzupstream.LoadManifest(repoRoot); merr == nil {
+			if target, terr := manifest.TargetByID(targetID); terr == nil {
+				if _, cerr := fuzzupstream.EnsureClone(ctx, repoRoot, target); cerr != nil {
+					out.Err = cerr.Error()
+					out.SkippedReason = "clone_refresh"
+					return out
+				}
+			}
 		}
 	}
 	sess := LibFuzzerSessionOpts{
@@ -598,6 +612,7 @@ func runAFLPPEngineShard(ctx context.Context, repoRoot, targetID string, wall in
 	_ = pruneCorpusDirUnder(persist, persist, defaultMaxPersistentCorpus)
 	afterPersist, _ := countCorpusFilesUnder(persist, persist)
 	out.CorpusAfter = afterPersist
+	out.Execs = readAFLExecs(outDir)
 	if afterPersist > beforePersist {
 		out.NewCorpus = afterPersist - beforePersist
 	} else {
@@ -822,6 +837,34 @@ func listFiles(root, dir string, max int) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+// readAFLExecs reads execs_done from the AFL++ stats file. The local Hunt
+// report used to show iterations 0 after a full AFL wall because the shard
+// never copied that counter.
+func readAFLExecs(outDir string) int {
+	for _, rel := range []string{filepath.Join("default", "fuzzer_stats"), "fuzzer_stats"} {
+		b, err := os.ReadFile(filepath.Join(outDir, rel))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "execs_done") {
+				continue
+			}
+			_, val, ok := strings.Cut(line, ":")
+			if !ok {
+				continue
+			}
+			n := 0
+			fmt.Sscanf(strings.TrimSpace(val), "%d", &n)
+			if n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 func collectCrashArtifacts(root, dir string, max int) []string {

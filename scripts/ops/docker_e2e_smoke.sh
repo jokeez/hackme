@@ -35,6 +35,14 @@ ADMIN="$E2E_TOKEN"
 WORKER="$E2E_WORKER_TOKEN"
 PUBLISH="$E2E_PUBLISH_TOKEN"
 
+# The helper lives on the host. Inside the container the same secret rides curl
+# stdin, because desktop mutating routes only accept the call on loopback.
+docker_curl_token() {
+  local cid="$1" token="$2"
+  shift 2
+  printf 'header = "X-Hackme-Admin-Token: %s"\n' "$token" | docker exec -i "$cid" curl --config - "$@"
+}
+
 cleanup() {
   if [[ "${HACKME_E2E_KEEP:-0}" == "1" ]]; then
     echo "[e2e] KEEP=1 — leaving stack up (node=$NODE_URL coord=$COORD_URL)"
@@ -167,7 +175,7 @@ echo "[e2e] spendable_hmc=$wbal"
 echo "[e2e] POST /api/tasks (developer/admin PoH order; via container loopback — desktop CSRF gate)"
 task_body='{"id":"e2e-order-'"$(date +%s)"'","kind":"synthetic_poh_v1","reward_hmc":0.05,"difficulty_score":1,"target_solves":1,"wasm_check_hex":"0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b","payer_ref":"e2e"}'
 # Host→published-port is not loopback inside the container (docker NAT); desktop mutating routes need 127.0.0.1.
-code="$(docker exec -i "$cid" hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o /tmp/e2e-tasks.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/tasks" \
+code="$(docker_curl_token "$cid" "$ADMIN" -sS -o /tmp/e2e-tasks.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/tasks" \
  -H "Content-Type: application/json" \
  -d "$task_body")"
 docker exec "$cid" cat /tmp/e2e-tasks.json >"$resp"
@@ -204,7 +212,7 @@ print(json.dumps({
   "wasm_check_hex": "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041010b",
 }))
 ')"
-code="$(docker exec -i "$cid" hackme_curl_token "X-Hackme-Admin-Token" "$ADMIN" -sS -o /tmp/e2e-audit.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/security-audit" \
+code="$(docker_curl_token "$cid" "$ADMIN" -sS -o /tmp/e2e-audit.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/security-audit" \
  -H "Content-Type: application/json" \
  -H "Idempotency-Key: $CAMPAIGN_ID" \
  -d "$audit_body")"

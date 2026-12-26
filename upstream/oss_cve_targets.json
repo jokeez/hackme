@@ -1118,7 +1118,7 @@
     {
       "id": "mpack",
       "repo": "https://github.com/ludocode/mpack",
-      "ref": "master",
+      "ref": "develop",
       "title": "ludocode/mpack · MessagePack reader",
       "driver": "mpack_stdin",
       "deep_driver": "mpack_deep_stdin",
