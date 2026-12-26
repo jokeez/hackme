@@ -18,6 +18,9 @@ const (
 	DefaultTransferMinFee   = uint64(1000)
 	DefaultTransferMaxBatch = 256
 	TransferSigAlgEd25519   = "ed25519"
+	// maxTransferMemoBytes is the HMC/SUP/HMS memo cap. JSON escaping can expand
+	// a longer memo past the committed-set envelope budget.
+	maxTransferMemoBytes = 256
 )
 
 type TransferTx struct {
@@ -186,7 +189,7 @@ func ValidateTransferShape(tx TransferTx) (code, msg string) {
 	if !FitsSQLiteBindUint64(tx.Nonce) || !FitsSQLiteBindUint64(tx.AmountUnits) || !FitsSQLiteBindUint64(tx.FeeUnits) {
 		return "invalid_amount", "nonce/amount/fee out of supported range"
 	}
-	if len(tx.Memo) > 256 {
+	if len(tx.Memo) > maxTransferMemoBytes {
 		return "invalid_memo", "memo too long"
 	}
 	return transferTimestampWindow(tx.TimestampUnix, time.Now().Unix())
@@ -234,7 +237,7 @@ func (s *Service) validateTransferTx(ctx context.Context, tx TransferTx, q query
 	if !FitsSQLiteBindUint64(tx.Nonce) || !FitsSQLiteBindUint64(tx.AmountUnits) || !FitsSQLiteBindUint64(tx.FeeUnits) {
 		return "invalid_amount", "nonce/amount/fee out of supported range"
 	}
-	if len(tx.Memo) > 256 {
+	if len(tx.Memo) > maxTransferMemoBytes {
 		return "invalid_memo", "memo too long"
 	}
 	if code, msg := transferTimestampWindow(tx.TimestampUnix, asOf); code != "" {

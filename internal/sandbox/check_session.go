@@ -25,6 +25,9 @@ type CheckSession struct {
 	sem     chan struct{}
 	held    bool
 	perCall time.Duration
+	// reopenEachCall is set when the module has a table or a mutable global.
+	// Restoring linear memory alone would leak those slots into the next input.
+	reopenEachCall bool
 }
 
 // SetPerCall is the budget for one exec. Zero keeps the sandbox default.
@@ -121,6 +124,10 @@ func (s *CheckSession) Outcome(ctx context.Context, n uint64) (CheckOutcome, err
 }
 
 func (s *CheckSession) restore() (err error) {
+	if s.reopenEachCall {
+		s.drop()
+		return s.reopen(context.Background())
+	}
 	if s.mem == nil || len(s.snap) == 0 {
 		// No snapshot: a later exec must not see memory left by the previous input.
 		if s.mod != nil {
@@ -184,6 +191,7 @@ func (s *CheckSession) drop() {
 	s.fnBytes = nil
 	s.fnI64 = nil
 	s.snap = nil
+	s.reopenEachCall = false
 }
 
 func (s *CheckSession) reopen(ctx context.Context) error {
@@ -220,6 +228,7 @@ func (s *CheckSession) reopen(ctx context.Context) error {
 		return err
 	}
 	s.mod = mod
+	s.reopenEachCall = wasmNeedsFreshInstance(s.wasm)
 	s.fnBytes = mod.ExportedFunction("check_bytes")
 	s.fnI64 = mod.ExportedFunction("check")
 	if s.fnBytes == nil && s.fnI64 == nil {

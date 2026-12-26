@@ -54,6 +54,9 @@ func (s *Service) flushDeferredBounties(ctx context.Context) error {
 		if !huntBountyEligible(cfg, severity) {
 			continue
 		}
+		if strings.Contains(detailJSON, `"is_canary":true`) || strings.Contains(detailJSON, `"is_canary": true`) {
+			continue
+		}
 		miner, itemID := minerAndItemFromFindingDetail(detailJSON)
 		if miner == "" {
 			// Only the work item that produced this finding — never another finding's miner.

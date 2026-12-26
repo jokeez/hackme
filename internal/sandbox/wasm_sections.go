@@ -436,13 +436,217 @@ func rejectWasmElementSection(body []byte) error {
 	if int(count) > remain {
 		return errors.New("sandbox: wasm vector count exceeds section bytes")
 	}
-	if remain > maxWasmElemEntries*8 && count > 0 {
-		// Bound total element payload loosely; child RLIMIT is the backstop.
-		if remain > maxWasmElementSectionBytes {
-			return errors.New("sandbox: wasm element section too large")
+	// The segment count alone is not enough. wazero allocates from each
+	// segment's inner init-vector length before checking that the section
+	// still has those bytes, so an inflated inner count is an OOM even when
+	// the outer segment count is small.
+	var total uint32
+	for i := uint32(0); i < count; i++ {
+		n, err := skipWasmElementSegment(body, &pos)
+		if err != nil {
+			return err
+		}
+		if n > maxWasmElemEntries {
+			return errors.New("sandbox: wasm element segment too large")
+		}
+		total += n
+		if total > maxWasmElemEntries {
+			return errors.New("sandbox: wasm element entries too many")
 		}
 	}
 	return nil
+}
+
+func skipWasmElementSegment(body []byte, pos *int) (uint32, error) {
+	flags, err := readU32LEB(body, pos)
+	if err != nil {
+		return 0, err
+	}
+	// MVP and bulk-memory flag 0 share the same layout: table 0, offset expr,
+	// then a vector of function indices. Flags 1..7 are the reference-types form.
+	if flags > 7 {
+		return 0, errors.New("sandbox: malformed wasm element segment")
+	}
+	switch flags {
+	case 0, 4:
+		if err := skipWasmInitExpr(body, pos); err != nil {
+			return 0, err
+		}
+	case 2, 6:
+		if _, err := readU32LEB(body, pos); err != nil { // table index
+			return 0, err
+		}
+		if err := skipWasmInitExpr(body, pos); err != nil {
+			return 0, err
+		}
+	}
+	if flags >= 1 && flags <= 3 {
+		if *pos >= len(body) {
+			return 0, errors.New("sandbox: malformed wasm element segment")
+		}
+		*pos++ // elemkind
+	}
+	if flags >= 5 {
+		if *pos >= len(body) {
+			return 0, errors.New("sandbox: malformed wasm element segment")
+		}
+		*pos++ // reftype
+	}
+	n, err := readU32LEB(body, pos)
+	if err != nil {
+		return 0, err
+	}
+	if n > maxWasmElemEntries {
+		return 0, errors.New("sandbox: wasm element segment too large")
+	}
+	if flags >= 4 {
+		for i := uint32(0); i < n; i++ {
+			if err := skipWasmInitExpr(body, pos); err != nil {
+				return 0, err
+			}
+		}
+		return n, nil
+	}
+	if int(n) > len(body)-*pos {
+		return 0, errors.New("sandbox: wasm element count exceeds section bytes")
+	}
+	for i := uint32(0); i < n; i++ {
+		if _, err := readU32LEB(body, pos); err != nil {
+			return 0, err
+		}
+	}
+	return n, nil
+}
+
+func skipWasmInitExpr(body []byte, pos *int) error {
+	// Check-gate init exprs are a const or global.get plus end. Cap the walk
+	// so a missing 0x0b cannot scan the rest of a hostile section forever.
+	const maxExpr = 16
+	for i := 0; i < maxExpr; i++ {
+		if *pos >= len(body) {
+			return errors.New("sandbox: malformed wasm init expr")
+		}
+		op := body[*pos]
+		*pos++
+		switch op {
+		case 0x0b:
+			return nil
+		case 0x41, 0x42, 0x23: // i32.const, i64.const, global.get
+			if _, err := readU32LEB(body, pos); err != nil {
+				return err
+			}
+		case 0x43: // f32.const
+			if *pos+4 > len(body) {
+				return errors.New("sandbox: malformed wasm init expr")
+			}
+			*pos += 4
+		case 0x44: // f64.const
+			if *pos+8 > len(body) {
+				return errors.New("sandbox: malformed wasm init expr")
+			}
+			*pos += 8
+		default:
+			return errors.New("sandbox: unsupported wasm init expr")
+		}
+	}
+	return errors.New("sandbox: wasm init expr too long")
+}
+
+// wasmModuleExportsName reports an export name from the export section only.
+// ABI detection must not compile untrusted bytes in-process.
+func wasmModuleExportsName(wasm []byte, want string) bool {
+	if len(wasm) < 8 {
+		return false
+	}
+	pos := 8
+	for pos < len(wasm) {
+		sectionID := wasm[pos]
+		pos++
+		size, err := readU32LEB(wasm, &pos)
+		if err != nil || pos+int(size) > len(wasm) {
+			return false
+		}
+		body := wasm[pos : pos+int(size)]
+		pos += int(size)
+		if sectionID != 7 {
+			continue
+		}
+		p := 0
+		count, err := readU32LEB(body, &p)
+		if err != nil || count > maxWasmExportCount {
+			return false
+		}
+		for i := uint32(0); i < count; i++ {
+			nameLen, err := readU32LEB(body, &p)
+			if err != nil || int(nameLen) > len(body)-p {
+				return false
+			}
+			name := string(body[p : p+int(nameLen)])
+			p += int(nameLen)
+			if p >= len(body) {
+				return false
+			}
+			p++ // kind
+			if _, err := readU32LEB(body, &p); err != nil {
+				return false
+			}
+			if name == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// wasmNeedsFreshInstance is true when a reused instance could leak mutable
+// globals or table slots into the next check. Linear memory alone is not enough.
+func wasmNeedsFreshInstance(wasm []byte) bool {
+	if len(wasm) < 8 {
+		return false
+	}
+	pos := 8
+	for pos < len(wasm) {
+		sectionID := wasm[pos]
+		pos++
+		size, err := readU32LEB(wasm, &pos)
+		if err != nil || pos+int(size) > len(wasm) {
+			return true
+		}
+		body := wasm[pos : pos+int(size)]
+		pos += int(size)
+		switch sectionID {
+		case 4: // table
+			p := 0
+			n, err := readU32LEB(body, &p)
+			if err != nil {
+				return true
+			}
+			if n > 0 {
+				return true
+			}
+		case 6: // global
+			p := 0
+			n, err := readU32LEB(body, &p)
+			if err != nil {
+				return true
+			}
+			for i := uint32(0); i < n; i++ {
+				if p+1 >= len(body) {
+					return true
+				}
+				p++ // valtype
+				mut := body[p]
+				p++
+				if mut != 0 {
+					return true
+				}
+				if err := skipWasmInitExpr(body, &p); err != nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func readU32LEB(data []byte, pos *int) (uint32, error) {

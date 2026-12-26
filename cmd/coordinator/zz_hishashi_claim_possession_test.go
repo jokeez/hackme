@@ -47,7 +47,7 @@ func TestClaimPossessionAcceptsFreshSignatureAndRejectsReplay(t *testing.T) {
 	}
 }
 
-func TestClaimPossessionUsesRegistryIPAfterRestart(t *testing.T) {
+func TestClaimPossessionIgnoresRegistryIPAfterRestart(t *testing.T) {
 	reg := lanpool.NewRegistry()
 	if err := reg.Upsert("203.0.113.10:9", lanpool.PushWorkBody{WorkerID: "victim-rig", HashrateGHS: 1}); err != nil {
 		t.Fatal(err)
@@ -59,8 +59,13 @@ func TestClaimPossessionUsesRegistryIPAfterRestart(t *testing.T) {
 		peerReg:            reg,
 	}
 	_, reason := wm.checkClaimPossession("victim-rig", "", "", "", 0, 1000, "poh", "198.51.100.7")
+	if reason != "" {
+		t.Fatalf("registry IP must not decide an unsigned first claim: %q", reason)
+	}
+	wm.worker["victim-rig"] = workerPayoutStat{LastClientIP: "203.0.113.10"}
+	_, reason = wm.checkClaimPossession("victim-rig", "", "", "", 0, 1000, "poh", "198.51.100.7")
 	if reason != "claim_signature_required" {
-		t.Fatalf("registry IP must block a foreign unsigned claim after restart: %q", reason)
+		t.Fatalf("rebound registry IP must not override the recorded submit IP: %q", reason)
 	}
 }
 
@@ -77,21 +82,21 @@ func TestClaimPossessionIgnoresLoopbackRegistryIP(t *testing.T) {
 	}
 	_, reason := wm.checkClaimPossession("victim-rig", "", "", "", 0, 1000, "poh", "203.0.113.10")
 	if reason != "" {
-		t.Fatalf("loopback proxy IP must not lock an unsigned claim: %q", reason)
+		t.Fatalf("loopback registry IP must not lock an unsigned first claim: %q", reason)
 	}
 }
 
-func TestWorkerLeaseCallerUsesRegistryIPAfterRestart(t *testing.T) {
+func TestWorkerLeaseCallerIgnoresRegistryIPAfterRestart(t *testing.T) {
 	reg := lanpool.NewRegistry()
 	if err := reg.Upsert("203.0.113.10:9", lanpool.PushWorkBody{WorkerID: "lease-owner", HashrateGHS: 1}); err != nil {
 		t.Fatal(err)
 	}
 	wm := &workManager{worker: map[string]workerPayoutStat{}, peerReg: reg}
-	if wm.workerLeaseCallerOK("lease-owner", "198.51.100.9") {
-		t.Fatal("registry IP must block a foreign corpus caller after restart")
+	if !wm.workerLeaseCallerOK("lease-owner", "198.51.100.9") {
+		t.Fatal("first corpus caller binds its own IP when none is recorded")
 	}
-	if !wm.workerLeaseCallerOK("lease-owner", "203.0.113.10") {
-		t.Fatal("lease owner IP from the registry must pass")
+	if wm.workerLeaseCallerOK("lease-owner", "203.0.113.10") {
+		t.Fatal("registry IP must not override the IP bound by the first corpus caller")
 	}
 }
 

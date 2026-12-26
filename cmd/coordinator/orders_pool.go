@@ -769,6 +769,12 @@ func (m *workManager) attachPoHOrderFromFuzzConfig(campaignID string, cfg map[st
 	if target < 1 {
 		target = 1
 	}
+	charged := configFloat(cfg, "poh_customer_charged_hmc")
+	if charged <= 0 || reward*float64(target) > charged+1e-9 {
+		out["reason"] = "poh_reward_unpaid"
+		out["skipped"] = false
+		return out
+	}
 	diff := configInt(cfg, "poh_difficulty_score", "difficulty_score")
 	if diff < 1 {
 		diff = 10

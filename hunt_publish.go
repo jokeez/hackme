@@ -134,8 +134,23 @@ func (a *app) syncHuntHarnessToCoordinator(ctx context.Context, cfg map[string]a
 	// Catalog / re-place: coordinator GET/HEAD 200 means miners can fetch already.
 	// Skip POST upload so we do not burn Orders publish rate (shared with register).
 	if ok, remoteSHA := poolsync.CoordinatorHarnessProbe(ctx, coord, token, hash); ok {
-		if remoteSHA != "" {
-			cfg["harness_content_sha256"] = strings.ToLower(remoteSHA)
+		remoteSHA = strings.ToLower(strings.TrimSpace(remoteSHA))
+		pinned := strings.ToLower(strings.TrimSpace(toString(cfg["harness_content_sha256"])))
+		if pinned != "" && remoteSHA != "" && pinned != remoteSHA {
+			return fmt.Errorf("hunt harness sync: coordinator blob %s does not match pinned attestation %s", remoteSHA, pinned)
+		}
+		if data, err := hunt.GetHarnessArtifact(ctx, a.db, hash); err == nil && len(data) > 0 && remoteSHA != "" {
+			sum := sha256.Sum256(data)
+			localSHA := hex.EncodeToString(sum[:])
+			if localSHA != remoteSHA && !huntCatalogSource(cfg) {
+				return fmt.Errorf("hunt harness sync: harness_hash %s already bound to different binary (coordinator %s != local %s)", hash, remoteSHA, localSHA)
+			}
+			if localSHA != remoteSHA && huntCatalogSource(cfg) && pinned != "" && pinned != remoteSHA {
+				return fmt.Errorf("hunt harness sync: catalog bind %s disagrees with pinned attestation %s", remoteSHA, pinned)
+			}
+		}
+		if remoteSHA != "" && (pinned == "" || pinned == remoteSHA) {
+			cfg["harness_content_sha256"] = remoteSHA
 		}
 		cfg["harness_pool_attached"] = true
 		cfg["harness_published"] = true

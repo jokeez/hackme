@@ -162,6 +162,11 @@ func ValidateSupTransferShape(tx SupTransferTx) (code, msg string) {
 	if !FitsSQLiteBindUint64(tx.Nonce) || !FitsSQLiteBindUint64(tx.AmountUnits) || !FitsSQLiteBindUint64(tx.FeeUnits) {
 		return "invalid_amount", "nonce/amount/fee out of supported range"
 	}
+	// HMC caps memo at 256. An uncapped SUP memo can expand under JSON escaping
+	// past the committed-set budget and stall every later tier.
+	if len(tx.Memo) > maxTransferMemoBytes {
+		return "memo_too_long", "memo must be <= 256 bytes"
+	}
 	return "", ""
 }
 
@@ -715,6 +720,9 @@ func (s *Service) SubmitSupTransferTx(ctx context.Context, tx SupTransferTx) (st
 		return "", "internal_error", err
 	}
 	raw, _ := json.Marshal(tx)
+	if transferEnvelopeTooLarge(BlockTxSupTransfer, raw) {
+		return "", "tx_too_large", errors.New("encoded SUP transfer exceeds the block envelope cap")
+	}
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO sup_tx_pool (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, received_at, status, reject_code)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '')`,
@@ -917,6 +925,12 @@ func (s *Service) loadPendingSupForBlock(ctx context.Context, limit int) ([]pend
 		}
 		var tx SupTransferTx
 		if json.Unmarshal([]byte(raw), &tx) != nil {
+			continue
+		}
+		if len(tx.Memo) > maxTransferMemoBytes || transferEnvelopeTooLarge(BlockTxSupTransfer, []byte(raw)) {
+			// A pre-cap row must not stay pending: an oversized envelope stalls the
+			// committed-set prefix and every later tier.
+			_, _ = s.db.ExecContext(ctx, `UPDATE sup_tx_pool SET status='rejected', reject_code='oversized' WHERE tx_hash=? AND status='pending'`, h)
 			continue
 		}
 		candidates = append(candidates, pendingSup{hash: h, tx: tx})

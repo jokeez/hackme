@@ -141,6 +141,40 @@ func (s *Service) debitOrdersPrepaidAvailableTx(ctx context.Context, tx *sql.Tx,
 	return s.debitOrdersPrepaidTx(ctx, tx, ownerAddr, units)
 }
 
+// DebitOrdersPrepaidAvailable spends unreserved tenant prepaid. Used when a
+// pool Dig attaches a PoH order that the hub wallet would otherwise fund alone.
+func (s *Service) DebitOrdersPrepaidAvailable(ctx context.Context, ownerAddr string, units uint64) error {
+	if units == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.debitOrdersPrepaidAvailableTx(ctx, tx, ownerAddr, units); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// CreditOrdersPrepaid returns tenant prepaid after a create that already debited
+// the customer fails before the order is accepted.
+func (s *Service) CreditOrdersPrepaid(ctx context.Context, ownerAddr string, units uint64) error {
+	if units == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.creditOrdersPrepaidTx(ctx, tx, ownerAddr, units); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Service) debitOrdersPrepaidTx(ctx context.Context, tx *sql.Tx, ownerAddr string, units uint64) error {
 	ownerAddr = OrdersPrepaidNormalizeAddr(ownerAddr)
 	if ownerAddr == "" {
