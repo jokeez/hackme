@@ -41,13 +41,19 @@ func TestFleetAddressConflictsCountsCurrentRebuildOnly(t *testing.T) {
 		active:          make(map[workKey]leaseRecord),
 		dropReasonCount: map[string]uint64{},
 	}
-	_ = wm.stats(true)
+	firstOut := wm.stats(true)
 	first := wm.fleetAddressConflicts
-	_ = wm.stats(true)
+	secondOut := wm.stats(true)
 	if first == 0 {
 		t.Fatal("expected a conflict on the split fleet")
 	}
 	if wm.fleetAddressConflicts != first {
 		t.Fatalf("conflict counter grew across rebuilds: %d then %d", first, wm.fleetAddressConflicts)
+	}
+	if got, _ := firstOut["fleet_address_conflicts"].(uint64); got != first {
+		t.Fatalf("stats response conflicts=%v want %d", firstOut["fleet_address_conflicts"], first)
+	}
+	if got, _ := secondOut["fleet_address_conflicts"].(uint64); got != first {
+		t.Fatalf("second stats response conflicts=%v want %d", secondOut["fleet_address_conflicts"], first)
 	}
 }

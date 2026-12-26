@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"hackme/internal/fuzzengine"
 	"hackme/internal/fuzzescrow"
 	"hackme/internal/fuzzingcli"
+	"hackme/internal/logsafe"
 	"hackme/internal/pathsafe"
 	"hackme/internal/poolsync"
 	"hackme/internal/sandbox"
@@ -133,7 +135,34 @@ func (a *app) refundTenantPoHCharge(ctx context.Context, campaignID string) {
 	if n, _ := res.RowsAffected(); n != 1 {
 		return
 	}
-	_ = a.chain.CreditOrdersPrepaid(ctx, owner, chain.HMCToUnits(charged))
+	if err := a.creditOrdersPrepaidRetry(ctx, owner, chain.HMCToUnits(charged)); err != nil {
+		// Put the stamp back so a later cancel can retry the credit.
+		_, _ = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=? AND config_json=?`, cfgJSON, campaignID, string(raw))
+		log.Printf("orders pool: poh prepaid refund %s: %v", logsafe.ID(campaignID), err)
+	}
+}
+
+// creditOrdersPrepaidRetry returns prepaid after a create that already debited.
+// A single ignored credit left the customer charged with no campaign to cancel.
+func (a *app) creditOrdersPrepaidRetry(ctx context.Context, owner string, units uint64) error {
+	if a == nil || a.chain == nil || units == 0 {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var err error
+	for attempt := 0; attempt < 4; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt*40) * time.Millisecond)
+		}
+		err = a.chain.CreditOrdersPrepaid(ctx, owner, units)
+		if err == nil {
+			return nil
+		}
+	}
+	log.Printf("orders prepaid: credit failed owner=%s units=%d: %v", logsafe.ID(owner), units, err)
+	return err
 }
 
 // poolRegisterKeepsPoHAttach is true when coordinator register is not
@@ -771,7 +800,7 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 			pohCharged = true
 			cfgMap["poh_customer_charged_hmc"] = chain.UnitsToHMC(chain.HMCToUnits(rewardHMC) * uint64(targetSolves))
 			if _, err := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(cfgMap), campaignID); err != nil {
-				_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+				_ = a.creditOrdersPrepaidRetry(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
 				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 				writeAPIError(w, http.StatusInternalServerError, "campaign_failed", "poh charge stamp failed", nil)
 				return
@@ -779,8 +808,10 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 		}
 		if a.finishEscrowV2ClientOpen(w, r, campaignID, hubOwner, escrowBudgetHMC, budgetRuns, escrowSplit, chain.FeeAssetHMC, "property", title, "", orderID, reportToken, reportTokenHashHex, cfgMap) {
 			if pohCharged {
-				if _, err := a.getFuzzCampaign(r.Context(), campaignID); err != nil {
-					_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+				if c, err := a.getFuzzCampaign(r.Context(), campaignID); err != nil {
+					_ = a.creditOrdersPrepaidRetry(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+				} else if strings.EqualFold(strings.TrimSpace(c.Status), "cancelled") {
+					a.refundTenantPoHCharge(r.Context(), campaignID)
 				}
 			}
 			return
@@ -790,7 +821,7 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 		if openErr != nil {
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
 			if pohCharged {
-				_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+				_ = a.creditOrdersPrepaidRetry(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
 			}
 			writeFuzzEscrowFailed(w, openErr)
 			return
@@ -820,7 +851,7 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	if _, err := a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, campaignID); err != nil {
 		a.rollbackNewCampaignEscrow(r.Context(), campaignID)
 		if pohCharged {
-			_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+			_ = a.creditOrdersPrepaidRetry(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
 		}
 		writeAPIError(w, http.StatusInternalServerError, "campaign_failed", "escrow budget stamp failed", map[string]any{"detail": err.Error()})
 		return
@@ -829,6 +860,9 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	c, err := a.getFuzzCampaign(r.Context(), campaignID)
 	if err != nil {
 		a.rollbackNewCampaignEscrow(r.Context(), campaignID)
+		if pohCharged {
+			_ = a.creditOrdersPrepaidRetry(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+		}
 		writeAPIError(w, http.StatusInternalServerError, "load_failed", "campaign created but readback failed", nil)
 		return
 	}
@@ -914,7 +948,7 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 			if regErr != nil {
 				a.rollbackNewCampaignEscrow(r.Context(), campaignID)
 				if pohCharged {
-					_ = a.chain.CreditOrdersPrepaid(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
+					_ = a.creditOrdersPrepaidRetry(context.Background(), hubOwner, chain.HMCToUnits(rewardHMC)*uint64(targetSolves))
 				}
 				writeAPIError(w, http.StatusBadGateway, "pool_sync_failed", regErr.Error(), map[string]any{"rolled_back": true})
 				return

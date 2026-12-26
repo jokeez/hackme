@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/fuzzingcli"
 	"hackme/internal/logsafe"
 	"hackme/internal/netutil"
 	"hackme/internal/poolsync"
@@ -231,6 +232,14 @@ func (a *app) handleOrdersPoolDig(w http.ResponseWriter, r *http.Request) {
 	// key is capped in HMC per day and the cap cannot be applied until the order's budget
 	// is known. The publish token was already required above, so an unauthenticated
 	// caller never reaches the decoder.
+	// Package defaults land later in serveSecurityAudit. Apply the PoH flag
+	// here so a scan package is not charged a delegate cap for an order it will not open.
+	if req.CreatePoHOrder == nil && strings.TrimSpace(req.DepthTier) == "" && strings.TrimSpace(req.DigPackage) != "" {
+		if pkg, perr := fuzzingcli.B2BPackageFor(req.DigPackage); perr == nil {
+			v := pkg.CreatePoHOrder
+			req.CreatePoHOrder = &v
+		}
+	}
 	delegateSpend := req.BudgetHMC + securityAuditPoHCostHMC(req)
 	delegateKey, ok := a.verifyOrdersPoolDigProof(w, r, owner, delegateSpend)
 	if !ok {
@@ -606,6 +615,7 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 					writeAPIError(w, http.StatusConflict, "pending_locked", cerr.Error(), nil)
 					return
 				}
+				a.refundTenantPoHCharge(r.Context(), campaignID)
 				writeJSON(w, map[string]any{
 					"ok":          true,
 					"campaign_id": campaignID,
@@ -631,6 +641,7 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 				writeAPIError(w, http.StatusConflict, "pending_locked", cerr.Error(), nil)
 				return
 			}
+			a.refundTenantPoHCharge(r.Context(), campaignID)
 			writeJSON(w, map[string]any{
 				"ok":          true,
 				"campaign_id": campaignID,
@@ -669,6 +680,7 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusConflict, "cancel_failed", "campaign left awaiting_launch before cancel", nil)
 			return
 		}
+		a.refundTenantPoHCharge(r.Context(), campaignID)
 		writeJSON(w, map[string]any{
 			"ok":          true,
 			"campaign_id": campaignID,
@@ -679,6 +691,9 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if curStatus == "cancelled" || curStatus == "completed" {
+		if curStatus == "cancelled" {
+			a.refundTenantPoHCharge(r.Context(), campaignID)
+		}
 		escrow := a.retryTerminalEscrowClose(r.Context(), campaignID, curStatus)
 		prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
 		writeJSON(w, map[string]any{
@@ -713,6 +728,9 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 				statusOut = strings.ToLower(strings.TrimSpace(c2.Status))
 			}
 		}
+	}
+	if statusOut == "cancelled" {
+		a.refundTenantPoHCharge(r.Context(), campaignID)
 	}
 
 	prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)

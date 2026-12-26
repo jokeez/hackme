@@ -535,6 +535,15 @@ func skipWasmInitExpr(body []byte, pos *int) error {
 			if _, err := readU32LEB(body, pos); err != nil {
 				return err
 			}
+		case 0xd0: // ref.null
+			if *pos >= len(body) {
+				return errors.New("sandbox: malformed wasm init expr")
+			}
+			*pos++ // reftype
+		case 0xd2: // ref.func
+			if _, err := readU32LEB(body, pos); err != nil {
+				return err
+			}
 		case 0x43: // f32.const
 			if *pos+4 > len(body) {
 				return errors.New("sandbox: malformed wasm init expr")
@@ -586,11 +595,14 @@ func wasmModuleExportsName(wasm []byte, want string) bool {
 			if p >= len(body) {
 				return false
 			}
+			kind := body[p]
 			p++ // kind
 			if _, err := readU32LEB(body, &p); err != nil {
 				return false
 			}
-			if name == want {
+			// Only a function export selects the ABI. A memory or global that
+			// reuses the name must not turn a check(i64) guard into check_bytes.
+			if name == want && kind == 0 {
 				return true
 			}
 		}

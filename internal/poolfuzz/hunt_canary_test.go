@@ -72,9 +72,11 @@ func TestHuntCanaryMissRejectsFakeClean(t *testing.T) {
 	}
 
 	cfg := map[string]any{
-		"work_kind":        "hunt_shard",
-		"canary_input_hex": "deadbeef",
-		"check_semantics":  "native_crash",
+		"work_kind":            "hunt_shard",
+		"canary_input_hex":     "deadbeef",
+		"check_semantics":      "native_crash",
+		"iterations_per_shard": 1,
+		"hunt_corpus_guided":   false,
 	}
 	req := SubmitRequest{
 		CampaignID: cid, ItemID: itemID,
@@ -83,6 +85,22 @@ func TestHuntCanaryMissRejectsFakeClean(t *testing.T) {
 	err = svc.rejectCanaryMissIfNeeded(ctx, cfg, req, 0, []byte{0xde, 0xad, 0xbe, 0xef})
 	if err == nil || !strings.Contains(err.Error(), "canary_miss") {
 		t.Fatalf("want canary_miss on Hunt CLEAN, got %v", err)
+	}
+	guided := map[string]any{
+		"work_kind":            "hunt_shard",
+		"canary_input_hex":     "deadbeef",
+		"check_semantics":      "native_crash",
+		"iterations_per_shard": 1,
+		"hunt_corpus_guided":   true,
+	}
+	if err := svc.rejectCanaryMissIfNeeded(ctx, guided, req, 0, []byte{0xde, 0xad, 0xbe, 0xef}); err != nil {
+		t.Fatalf("guided shard that did not execute the canary bytes must not be a miss: %v", err)
+	}
+	t.Setenv("HACKME_HUNT_COVERAGE_ENGINE", "1")
+	engineReq := req
+	engineReq.HuntEngine = "libfuzzer"
+	if err := svc.rejectCanaryMissIfNeeded(ctx, guided, engineReq, 0, []byte{0xde, 0xad, 0xbe, 0xef}); err == nil || !strings.Contains(err.Error(), "canary_miss") {
+		t.Fatalf("coverage engine that was given the canary seed must miss on CLEAN, got %v", err)
 	}
 	req.CheckResult = 1
 	req.Trap = "hunt_crash:heap-buffer-overflow"

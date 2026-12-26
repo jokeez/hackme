@@ -48,7 +48,11 @@ func (a *app) publishHuntHarnessForConfig(ctx context.Context, cfg map[string]an
 		return nil
 	}
 	// Already attached to a pool-published inventory harness (Windows OOTB) — no local blob.
+	// Still re-check the coordinator bytes against the pinned content SHA before miners fetch them.
 	if attached, _ := cfg["harness_pool_attached"].(bool); attached {
+		if err := a.syncHuntHarnessToCoordinator(ctx, cfg); err != nil {
+			return err
+		}
 		cfg["harness_published"] = true
 		cfg["harness_fetch_path"] = hunt.HarnessFetchURL(hash)
 		if strings.TrimSpace(toString(cfg["harness_publish_note"])) == "" {

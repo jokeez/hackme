@@ -58,6 +58,12 @@ func (s *Service) flushDeferredBounties(ctx context.Context) error {
 			continue
 		}
 		miner, itemID := minerAndItemFromFindingDetail(detailJSON)
+		if itemID > 0 {
+			canary, canaryErr := s.workItemIsCanary(ctx, campaignID, itemID)
+			if canaryErr != nil || canary {
+				continue
+			}
+		}
 		if miner == "" {
 			// Only the work item that produced this finding — never another finding's miner.
 			miner = s.workItemMinerAddress(ctx, campaignID, itemID)

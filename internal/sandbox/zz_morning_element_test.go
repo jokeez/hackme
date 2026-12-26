@@ -67,6 +67,16 @@ func TestWasmExportsCheckBytesReadsExportSection(t *testing.T) {
 	if !wasmModuleExportsName(raw, "check") {
 		t.Fatal("minimal gate must export check")
 	}
+	// Export section only: memory named check_bytes, kind 2.
+	mem := []byte{
+		0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+		0x07, 0x0f, 0x01, 0x0b,
+		'c', 'h', 'e', 'c', 'k', '_', 'b', 'y', 't', 'e', 's',
+		0x02, 0x00,
+	}
+	if wasmModuleExportsName(mem, "check_bytes") {
+		t.Fatal("a memory export named check_bytes is not the bytes ABI")
+	}
 }
 
 func TestChildOOMAfterMarkerIsNotTransient(t *testing.T) {

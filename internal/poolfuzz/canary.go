@@ -1,6 +1,7 @@
 package poolfuzz
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/hunt"
 	"hackme/internal/sandbox"
 )
 
@@ -266,6 +268,15 @@ func (s *Service) rejectCanaryMissIfNeeded(ctx context.Context, cfg map[string]a
 		if req.CheckResult != 0 && (strings.HasPrefix(trap, "hunt_crash:") || strings.HasPrefix(trap, "hunt_sanitizer:")) {
 			return nil
 		}
+		// Corpus-guided and mutating shards do not execute the locked canary
+		// bytes. CLEAN is a miss only when this shard actually ran those bytes.
+		ran, err := s.huntShardExecutedCanary(ctx, cfg, req, expectedB)
+		if err != nil {
+			return err
+		}
+		if !ran {
+			return nil
+		}
 		return fmt.Errorf("poolfuzz: canary_miss: Hunt CLEAN missed known crash seed")
 	}
 	// Dig: worker already claimed a finding/crash — handled on full-replay path.
@@ -301,4 +312,58 @@ func (s *Service) rejectCanaryMissIfNeeded(ctx context.Context, cfg map[string]a
 		return fmt.Errorf("poolfuzz: canary_miss: CLEAN submit missed known challenge input")
 	}
 	return nil
+}
+
+// huntShardExecutedCanary reports whether this Hunt submit actually ran the locked
+// canary bytes. Byte replay follows replayInputForExec. A coverage engine also
+// runs the claim seed and the corpus snapshot, which is where the canary is planted.
+func (s *Service) huntShardExecutedCanary(ctx context.Context, cfg map[string]any, req SubmitRequest, expectedB []byte) (bool, error) {
+	_, canary, _ := huntCanaryPayload(cfg)
+	if len(canary) == 0 {
+		canary = expectedB
+	}
+	if len(canary) == 0 || s == nil || s.DB == nil {
+		return false, nil
+	}
+	seeds, err := s.loadCorpusSnapshot(ctx, req.CampaignID, req.ItemID)
+	if err != nil {
+		return false, err
+	}
+	if huntEngineSubmitMode(req) {
+		if bytes.Equal(expectedB, canary) {
+			return true, nil
+		}
+		for _, seed := range seeds {
+			if bytes.Equal(seed.InputBytes, canary) {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	var inputN uint64
+	if err := s.DB.QueryRowContext(ctx, `SELECT input_n FROM fuzz_work_items WHERE id=? AND campaign_id=?`, req.ItemID, req.CampaignID).Scan(&inputN); err != nil {
+		return false, err
+	}
+	iter := hunt.ShardIterationsPer(cfg)
+	if iter < 1 {
+		iter = 1
+	}
+	// Same rule as hunt.replayInputForExec: mutating or guided shards ignore the
+	// locked claim bytes and re-derive every exec. A plain shard replays the lock.
+	derived := req.CampaignID != "" && (hunt.ShardSegmentMutating(cfg) || hunt.HuntCorpusGuided(cfg))
+	for exec := 0; exec < iter; exec++ {
+		var in []byte
+		switch {
+		case derived:
+			in = hunt.ShardSegmentExecInput(req.CampaignID, inputN, uint64(exec), cfg, seeds)
+		case len(expectedB) > 0:
+			in = expectedB
+		case req.CampaignID != "":
+			in = hunt.ShardSegmentExecInput(req.CampaignID, inputN, uint64(exec), cfg, seeds)
+		}
+		if bytes.Equal(in, canary) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

@@ -168,21 +168,35 @@ func CoordinatorHarnessProbe(ctx context.Context, coordURL, token, hash string) 
 				continue
 			}
 			sha := strings.TrimSpace(res.Header.Get("X-Hackme-Content-SHA256"))
-			n, _ := io.Copy(io.Discard, io.LimitReader(res.Body, 64<<20))
+			var body []byte
+			var n int64
+			if method == http.MethodGet {
+				body, _ = io.ReadAll(io.LimitReader(res.Body, 64<<20))
+				n = int64(len(body))
+			} else {
+				n, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<20))
+			}
 			_ = res.Body.Close()
 			cancel()
 			if res.StatusCode != http.StatusOK {
 				continue
 			}
-			// HEAD: presence + content sha header is enough (no body).
+			// HEAD without a content hash is not enough to adopt the blob.
+			// Fall through to GET and hash the bytes.
 			if method == http.MethodHead {
-				if sha != "" || res.ContentLength > 0 {
+				if sha != "" {
 					return true, sha
 				}
 				continue
 			}
 			if n > 0 {
-				return true, sha
+				sum := sha256.Sum256(body)
+				got := hex.EncodeToString(sum[:])
+				// A header that disagrees with the bytes is not an attestation.
+				if sha != "" && !strings.EqualFold(sha, got) {
+					continue
+				}
+				return true, got
 			}
 		}
 	}

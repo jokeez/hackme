@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"hackme/internal/chain"
 	"hackme/internal/netutil"
 	"hackme/internal/sandbox"
 )
@@ -770,7 +771,17 @@ func (m *workManager) attachPoHOrderFromFuzzConfig(campaignID string, cfg map[st
 		target = 1
 	}
 	charged := configFloat(cfg, "poh_customer_charged_hmc")
-	if charged <= 0 || reward*float64(target) > charged+1e-9 {
+	needUnits := chain.HMCToUnits(reward) * uint64(target)
+	chargedUnits := chain.HMCToUnits(charged)
+	// Publish-scoped register never reaches this attach. A customer campaign
+	// that did must show a prepaid stamp that covers reward × target in units.
+	// An admin register with no stamp is operator-funded from the hub wallet.
+	if configTruthy(cfg, "orders_publish") && (chargedUnits == 0 || needUnits > chargedUnits) {
+		out["reason"] = "poh_reward_unpaid"
+		out["skipped"] = false
+		return out
+	}
+	if chargedUnits > 0 && needUnits > chargedUnits {
 		out["reason"] = "poh_reward_unpaid"
 		out["skipped"] = false
 		return out

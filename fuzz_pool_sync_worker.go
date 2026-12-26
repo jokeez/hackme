@@ -432,6 +432,7 @@ func (a *app) poolFallbackToLocal(ctx context.Context, id, reason string) {
 				log.Printf("pool sync: paid pool order %s refused by the pool (%s) — cancelled, refund follows", logsafe.ID(id), reason)
 				_ = a.pushPoolCampaignStatus(ctx, id, "cancelled")
 				a.tryCloseFuzzEscrowForStatus(ctx, id, "cancelled")
+				a.refundTenantPoHCharge(ctx, id)
 			}
 		}
 		return

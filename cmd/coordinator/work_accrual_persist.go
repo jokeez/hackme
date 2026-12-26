@@ -62,6 +62,7 @@ func migrateWorkerAccrualTable(db *sql.DB) error {
 		return err
 	}
 	_, _ = db.Exec(`ALTER TABLE worker_accrual ADD COLUMN payout_units INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE worker_accrual ADD COLUMN last_client_ip TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`UPDATE worker_accrual SET payout_units = CAST(ROUND(payout_hmc * 100000000) AS INTEGER) WHERE payout_units = 0 AND payout_hmc > 0`)
 	_, _ = db.Exec(workerAccrualJournalTable)
 	_, _ = db.Exec(workerAccrualRevokedTable)
@@ -77,7 +78,8 @@ func (m *workManager) loadWorkerAccruals() {
 	rows, err := m.dedupDB.Query(`
 SELECT a.worker_id, a.accepted_ranges, a.accepted_hits, a.accepted_attempts,
        a.payout_hmc, COALESCE(a.payout_units,0), a.payout_sup, a.payout_address, a.signed_submits,
-       a.last_ghs, a.peak_ghs, a.last_seen_unix, a.last_poh_seen_unix, a.last_fuzz_seen_unix
+       a.last_ghs, a.peak_ghs, a.last_seen_unix, a.last_poh_seen_unix, a.last_fuzz_seen_unix,
+       COALESCE(a.last_client_ip,'')
 FROM worker_accrual a
 LEFT JOIN worker_accrual_revoked r ON r.worker_id = a.worker_id
 WHERE r.worker_id IS NULL`)
@@ -99,7 +101,8 @@ WHERE r.worker_id IS NULL`)
 		var st workerPayoutStat
 		if err := rows.Scan(&id, &st.AcceptedRanges, &st.AcceptedHits, &st.AcceptedAtt,
 			&st.PayoutHMC, &st.PayoutUnits, &st.PayoutSUP, &addr, &st.SignedSubmits,
-			&st.LastHashrateGHS, &st.PeakHashrateGHS, &st.LastSeenUnix, &st.LastPoHSeenUnix, &st.LastFuzzSeenUnix); err != nil {
+			&st.LastHashrateGHS, &st.PeakHashrateGHS, &st.LastSeenUnix, &st.LastPoHSeenUnix, &st.LastFuzzSeenUnix,
+			&st.LastClientIP); err != nil {
 			log.Printf("worker accrual scan: %v", err)
 			continue
 		}
@@ -114,7 +117,12 @@ WHERE r.worker_id IS NULL`)
 		}
 		st.PayoutHMC = chain.UnitsToHMC(st.PayoutUnits)
 		// Prefer any already-warm in-memory row (tests); else restore durable.
+		// A warm row that has not yet learned the client IP still takes the durable bind.
 		if cur, ok := m.worker[id]; ok && (cur.PayoutHMC > 0 || cur.AcceptedAtt > 0) {
+			if strings.TrimSpace(cur.LastClientIP) == "" && strings.TrimSpace(st.LastClientIP) != "" {
+				cur.LastClientIP = st.LastClientIP
+				m.worker[id] = cur
+			}
 			continue
 		}
 		if m.shareStrict {
@@ -156,11 +164,13 @@ func (m *workManager) fetchDurableAccrual(workerID string) (workerPayoutStat, bo
 	err := m.dedupDB.QueryRow(`
 SELECT accepted_ranges, accepted_hits, accepted_attempts,
        payout_hmc, COALESCE(payout_units,0), payout_sup, payout_address, signed_submits,
-       last_ghs, peak_ghs, last_seen_unix, last_poh_seen_unix, last_fuzz_seen_unix
+       last_ghs, peak_ghs, last_seen_unix, last_poh_seen_unix, last_fuzz_seen_unix,
+       COALESCE(last_client_ip,'')
 FROM worker_accrual WHERE worker_id=?`, workerID).Scan(
 		&st.AcceptedRanges, &st.AcceptedHits, &st.AcceptedAtt,
 		&st.PayoutHMC, &st.PayoutUnits, &st.PayoutSUP, &addr, &st.SignedSubmits,
-		&st.LastHashrateGHS, &st.PeakHashrateGHS, &st.LastSeenUnix, &st.LastPoHSeenUnix, &st.LastFuzzSeenUnix)
+		&st.LastHashrateGHS, &st.PeakHashrateGHS, &st.LastSeenUnix, &st.LastPoHSeenUnix, &st.LastFuzzSeenUnix,
+		&st.LastClientIP)
 	if err != nil {
 		return st, false
 	}
@@ -542,8 +552,8 @@ func (m *workManager) persistWorkerAccrual(workerID string, force bool) {
 INSERT INTO worker_accrual (
   worker_id, accepted_ranges, accepted_hits, accepted_attempts,
   payout_hmc, payout_units, payout_sup, payout_address, signed_submits,
-  last_ghs, peak_ghs, last_seen_unix, last_poh_seen_unix, last_fuzz_seen_unix, updated_at
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  last_ghs, peak_ghs, last_seen_unix, last_poh_seen_unix, last_fuzz_seen_unix, last_client_ip, updated_at
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(worker_id) DO UPDATE SET
   accepted_ranges=excluded.accepted_ranges,
   accepted_hits=excluded.accepted_hits,
@@ -564,12 +574,15 @@ ON CONFLICT(worker_id) DO UPDATE SET
   last_seen_unix=excluded.last_seen_unix,
   last_poh_seen_unix=excluded.last_poh_seen_unix,
   last_fuzz_seen_unix=excluded.last_fuzz_seen_unix,
+  -- An empty snap must not erase a bind already recorded for this worker.
+  last_client_ip=CASE WHEN excluded.last_client_ip != '' THEN excluded.last_client_ip ELSE worker_accrual.last_client_ip END,
   updated_at=excluded.updated_at
 WHERE excluded.accepted_attempts >= worker_accrual.accepted_attempts
   AND excluded.payout_units >= worker_accrual.payout_units
 `, workerID, snap.AcceptedRanges, snap.AcceptedHits, snap.AcceptedAtt,
 		hmcMirror, pu, snap.PayoutSUP, strings.TrimSpace(snap.PayoutAddress), snap.SignedSubmits,
-		snap.LastHashrateGHS, snap.PeakHashrateGHS, snap.LastSeenUnix, snap.LastPoHSeenUnix, snap.LastFuzzSeenUnix, now)
+		snap.LastHashrateGHS, snap.PeakHashrateGHS, snap.LastSeenUnix, snap.LastPoHSeenUnix, snap.LastFuzzSeenUnix,
+		strings.TrimSpace(snap.LastClientIP), now)
 	if err != nil {
 		log.Printf("worker accrual persist id=%s err=%v", sanitizeLogToken(workerID), err)
 		m.noteAccrualUnpersisted(workerID)

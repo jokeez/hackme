@@ -1121,6 +1121,7 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 				writeAPIError(w, http.StatusConflict, "escrow_close_pending", err.Error(), nil)
 				return
 			}
+			a.refundTenantPoHCharge(r.Context(), campaignID)
 			writeJSON(w, map[string]any{"ok": true, "campaign_id": campaignID, "status": "cancelled", "pending": false, "spendable": false, "escrow": nil})
 			return
 		}
