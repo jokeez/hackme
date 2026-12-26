@@ -332,7 +332,7 @@
                 </div>
                 <p class="hof-detail-finding-title">${esc(f.title || "Finding")}</p>
                 <div class="hof-detail-finding-meta">
-                  <span>Paid ${esc(f.date || "—")}</span>
+                  <span>${Number(f.paid_hmc) > 0 ? "Paid" : "Fixed"} ${esc(f.date || "—")}</span>
                   ${reported}
                   <span>${fixLinkHtml(f)}</span>
                 </div>

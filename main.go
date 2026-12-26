@@ -460,6 +460,8 @@ func main() {
 	// from the hub without changing the block hash.
 	if envBool("HACKME_SKIP_WALLET_REBIND", false) {
 		log.Printf("wallet signer rebind skipped (HACKME_SKIP_WALLET_REBIND=1)")
+	} else if envBool("HACKME_P2P_SYNC_STATE_REPLAY_ENABLED", false) {
+		log.Printf("wallet signer rebind skipped (follower state replay)")
 	} else if err := ch.RebindWalletToSigner(context.Background()); err != nil {
 		log.Printf("wallet signer rebind skipped: %v", err)
 	}

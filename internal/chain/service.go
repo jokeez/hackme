@@ -101,9 +101,31 @@ func NewWithSigner(db *sql.DB, signer *nodecrypto.Signer) *Service {
 	return s
 }
 
+// walletRebindDisabled is true on a follower witness. A witness that opens a
+// copy of the hub ledger has its own signing key; moving the hub wallet balance
+// onto that key splits account state from the committed blocks.
+func walletRebindDisabled() bool {
+	if envFlag("HACKME_SKIP_WALLET_REBIND") {
+		return true
+	}
+	return envFlag("HACKME_P2P_SYNC_STATE_REPLAY_ENABLED")
+}
+
+func envFlag(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 // RebindWalletToSigner aligns primary wallet ownership with the active signer.
 // It migrates wallet units from old wallet account to signer account atomically.
 func (s *Service) RebindWalletToSigner(ctx context.Context) error {
+	if walletRebindDisabled() {
+		return nil
+	}
 	if s.signer == nil {
 		return nil
 	}
