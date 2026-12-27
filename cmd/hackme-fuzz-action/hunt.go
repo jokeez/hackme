@@ -146,7 +146,7 @@ func runHuntRegress(g GateOptions, baselineID, title, label, publishLabel, markd
 		HeadRepo:     os.Getenv("HFA_HEAD_REPO"),
 		BaseRepo:     os.Getenv("HFA_BASE_REPO"),
 	}); err != nil {
-		fmt.Fprintln(stderr, "error:", err)
+		fmt.Fprintln(stderr, "error:", strings.Replace(err.Error(), "publish", "hunt-regress", 1))
 		return 2
 	}
 	if strings.TrimSpace(os.Getenv(ciTokenEnv)) == "" {

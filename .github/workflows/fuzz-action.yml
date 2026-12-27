@@ -254,6 +254,60 @@ jobs:
           curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr \
             | jq -e '.hunt_calls == 0 and .dig_calls == 0' >/dev/null
 
+  hunt-regress-engine:
+    # pull_request cannot pass the Hunt start guard, so this job drives the
+    # built engine against the stub with a spoofed workflow_dispatch event.
+    # The YAML refuse job above still proves a real PR never starts Hunt.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Start the stub node
+        run: |
+          set -euo pipefail
+          go run -tags ciactionstub ./scripts/tests/ci-action-stub -listen 127.0.0.1:8099 -outcome pass &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:8099/stub/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/stub/ready
+
+      - name: Hunt regression against the stub
+        env:
+          GITHUB_EVENT_NAME: workflow_dispatch
+          HACKME_CI_TOKEN: stub-ci-token
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/hackme-fuzz-action" ./cmd/hackme-fuzz-action
+          "$RUNNER_TEMP/hackme-fuzz-action" -mode hunt-regress \
+            -hackme-url http://127.0.0.1:8099 -baseline-id ci-hunt-smoke-lua-pay \
+            -gate-poll 1s -gate-timeout 30s -markdown-out /tmp/hunt.md -github-output /tmp/hunt.out
+          grep -q 'gate-pass=true' /tmp/hunt.out
+          grep -q 'frozen-corpus smoke' /tmp/hunt.md
+          grep -q 'not a proof' /tmp/hunt.md
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr \
+            | jq -e '.hunt_calls == 1 and .dig_calls == 0' >/dev/null
+
+      - name: Missing baseline fails closed and sends nothing more
+        env:
+          GITHUB_EVENT_NAME: workflow_dispatch
+          HACKME_CI_TOKEN: stub-ci-token
+        run: |
+          set -euo pipefail
+          code=0
+          "$RUNNER_TEMP/hackme-fuzz-action" -mode hunt-regress \
+            -hackme-url http://127.0.0.1:8099 -baseline-id '' \
+            -gate-poll 1s -gate-timeout 5s || code=$?
+          test "$code" = 2
+          curl -fsS http://127.0.0.1:8099/stub/calls | jq -e '.hunt_calls == 1' >/dev/null
+
   hunt-regress-yaml:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

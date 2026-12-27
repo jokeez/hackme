@@ -198,6 +198,9 @@ func TestHuntRegressFailClosed(t *testing.T) {
 			if code != tc.want {
 				t.Fatalf("exit=%d want %d: %s", code, tc.want, errb.String())
 			}
+			if tc.name == "fork PR" && !strings.Contains(errb.String(), "hunt-regress never runs for PRs from forks") {
+				t.Fatalf("fork refusal should name hunt-regress: %s", errb.String())
+			}
 			if tc.want == 2 && f.calls.Load() != 0 {
 				t.Fatal("refused hunt-regress must not POST /api/ci/hunt")
 			}
