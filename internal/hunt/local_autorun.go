@@ -178,7 +178,11 @@ func HuntRunOptionsFromConfig(cfg map[string]any) fuzzupstream.HuntRunOptions {
 	if cfg != nil {
 		opts.MutatorDict = fuzzengine.ParseMutatorDict(cfg)
 	}
-	opts.PersistentBatch = PersistentBatchEnabled()
+	// Local byte Hunt must cage harness execs the same way coordinator prove
+	// does. Persistent batch is a bare process stream and is not used here.
+	opts.Runner = IsolatedHarnessRunner()
+	opts.FailClosed = true
+	opts.PersistentBatch = false
 	return opts
 }
 

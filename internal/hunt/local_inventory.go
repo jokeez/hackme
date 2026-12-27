@@ -56,12 +56,8 @@ func localInventoryTick(ctx context.Context, repoRoot string, cfg map[string]any
 		PinPath:     pin,
 		SourceRel:   src,
 	})
-	if !res.Ran && len(res.CrashFiles) == 0 && res.SkippedReason != "" && res.SkippedReason != "lf_wall_short" {
-		msg := res.SkippedReason
-		if res.Err != "" {
-			msg += ": " + res.Err
-		}
-		return nil, fmt.Errorf("hunt local: libFuzzer did not run (%s) — run install_hunt_engines.sh --desktop", msg)
+	if err := localCoverageTickIncomplete(res); err != nil {
+		return nil, fmt.Errorf("hunt local: libFuzzer did not run (%s) — run install_hunt_engines.sh --desktop", err)
 	}
 	rep := &fuzzupstream.HuntReport{
 		TargetID:   targetID,
@@ -79,9 +75,9 @@ func localInventoryTick(ctx context.Context, repoRoot string, cfg map[string]any
 		bin = b
 	}
 	for _, f := range res.CrashFiles {
-		data, err := os.ReadFile(f)
+		data, err := ReadRegularCorpusFile(f, 1<<20)
 		if err != nil || len(data) == 0 {
-			continue
+			return nil, fmt.Errorf("hunt local: crash artifact unreadable")
 		}
 		cf := fuzzupstream.CrashFinding{
 			TargetID: targetID,
