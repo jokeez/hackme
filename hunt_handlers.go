@@ -517,14 +517,10 @@ func (a *app) handleHuntCampaignRunLocal(w http.ResponseWriter, r *http.Request,
 		writeAPIError(w, http.StatusInternalServerError, "hunt_run_failed", err.Error(), nil)
 		return
 	}
-	_, _ = a.db.ExecContext(r.Context(),
-		`UPDATE fuzz_campaigns SET status='running', started_at=CASE WHEN started_at=0 THEN ? ELSE started_at END, summary_json=? WHERE id=? AND status IN ('planned','running')`,
-		time.Now().Unix(), marshalMapJSON(map[string]any{
-			"hunt_local_run": true,
-			"verdict":        rep.Verdict,
-			"iterations":     rep.Iterations,
-			"crashes":        len(rep.Crashes),
-		}), campaignID)
+	if err := a.persistHuntLocalReport(r.Context(), campaignID, cfg, c.Summary, rep); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "hunt_run_persist_failed", err.Error(), nil)
+		return
+	}
 	writeJSON(w, map[string]any{"ok": true, "report": rep})
 }
 

@@ -2,7 +2,8 @@
 
 Status: **live treasury orders path passed; shipped `0.1.1` wallet login
 passed.** A 2026-12-18 identity-fix rollout and smoke are recorded below.
-Live treasury long-address E2E ran on 2026-12-22. The published `0.1.1`
+Live treasury long-address E2E ran on 2026-12-22 and was re-proved on the
+orders/pool path on 2026-12-27 against hub `0.1.1`. The published `0.1.1`
 wallet fetched the live long challenge over HTTP/1.1 and signed it. Escrow/orders
 v2 kind activation stays a separate stage. Open-v2 height `645000` is live.
 Close/settle/reopen v2 is live from height `655311`. This gate is not a claim
@@ -83,6 +84,15 @@ Progress:
   `hackme_0.1.1_linux.tar.gz` (`74148e7a…`) started as version `0.1.1` commit
   `f3d6555b7913`, signed the live long challenge, and returned a long-address
   login fragment. The published `0.1.0` archives keep their original hashes.
+- **Live treasury orders re-prove (2026-12-27):** the same pool script funded a
+  distinct long account from treasury, confirmed with the long Owner-Ref, refused
+  a forged prefix, registered Dig `campaign-pool-long-e2e-20261227t162644z` on
+  the short prepaid key, picked up 64/64 runs, and refunded unused prepaid to
+  that short key after close. Short chain balance stayed 0. Hub and witness
+  escrow closed to payer `HMC-407fe66c06da36f0` with debit treasury. The first
+  cancel raced campaign completion (`escrow_close_pending`); retry closed it.
+  Exchange login/deposit/trade/withdraw was not re-run in this pass. This is
+  still not a claim that escrow/orders v2 is complete.
 
 ## Why this was a separate gate
 
@@ -112,9 +122,10 @@ Progress:
 
 The 2026-12-18 rollout and post-deploy smoke are recorded here. The 2026-12-22
 live treasury run closed the orders and exchange money path. The shipped
-`0.1.1` wallet closed the remaining HTTP/1.1 login check. Keep the checks above
-as the regression bar if address handling changes again. This is not a claim
-that escrow v2 is complete.
+`0.1.1` wallet closed the remaining HTTP/1.1 login check. The 2026-12-27 run
+re-proved the live orders/pool long-address path on hub `0.1.1`. Keep the checks
+above as the regression bar if address handling changes again. This is not a
+claim that escrow v2 is complete.
 
 ## Product preference
 

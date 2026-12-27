@@ -255,3 +255,57 @@ func TestASANCoverageProofPathUnchangedOnMSANReport(t *testing.T) {
 		t.Fatal("ASAN Hunt sanitizer must not be msan")
 	}
 }
+
+func TestPersistHuntLocalMSANReportStoresTriageAndCompletes(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	const camp = "hunt-msan-run-local-persist"
+	const token = "hunt-msan-run-local-token"
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	cfg := map[string]any{
+		"campaign_type":          "hunt",
+		"upstream_target_id":     "jsmn",
+		"hunt_package":           "hunt_msan",
+		"hunt_sanitizer":         "msan",
+		"hunt_sanitizer_profile": "msan",
+		"triage_only":            true,
+		"coverage_proven":        false,
+	}
+	cfgJSON, _ := json.Marshal(cfg)
+	if _, err := db.ExecContext(context.Background(),
+		`UPDATE fuzz_campaigns SET campaign_type='hunt', status='running', config_json=?, summary_json=? WHERE id=?`,
+		string(cfgJSON), `{}`, camp); err != nil {
+		t.Fatal(err)
+	}
+	rep := &fuzzupstream.HuntReport{
+		TargetID:   "jsmn",
+		Verdict:    "MSAN_TRIAGE",
+		Iterations: 59,
+		Crashes: []fuzzupstream.CrashFinding{{
+			Title:            "jsmn",
+			InputHex:         hex.EncodeToString([]byte("msan-seed")),
+			SanitizerClass:   "msan",
+			SanitizerSubtype: "use-of-uninitialized-value",
+			Tail:             "MemorySanitizer: use-of-uninitialized-value",
+		}},
+	}
+	if err := a.persistHuntLocalReport(context.Background(), camp, cfg, map[string]any{}, rep); err != nil {
+		t.Fatal(err)
+	}
+	var status, summary string
+	if err := db.QueryRow(`SELECT status, summary_json FROM fuzz_campaigns WHERE id=?`, camp).Scan(&status, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" {
+		t.Fatalf("status=%q", status)
+	}
+	if !strings.Contains(summary, `"verdict":"MSAN_TRIAGE"`) {
+		t.Fatalf("summary=%s", summary)
+	}
+	var findingType, severity string
+	if err := db.QueryRow(`SELECT finding_type, severity FROM fuzz_findings WHERE campaign_id=?`, camp).Scan(&findingType, &severity); err != nil {
+		t.Fatal(err)
+	}
+	if findingType != "sanitizer_informational" || severity != "info" {
+		t.Fatalf("persisted MSAN hit as %s/%s", findingType, severity)
+	}
+}

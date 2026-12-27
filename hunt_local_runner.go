@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"hackme/internal/fuzzartifacts"
 	"hackme/internal/fuzzengine"
@@ -149,4 +150,51 @@ func (a *app) insertHuntLocalCrash(ctx context.Context, campaignID string, cf fu
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		findingID, campaignID, findingType, severity, title, inputSHA, artifactPath, repro, marshalMapJSON(detail), now)
 	return err
+}
+
+// persistHuntLocalReport stores run-local crashes the same way autorun does.
+// Without this, a paid local MSAN replay could return hits while the customer
+// report still showed zero findings. MSAN corpus replay is one shot, so a
+// successful MSAN run-local also completes the campaign and closes escrow.
+func (a *app) persistHuntLocalReport(ctx context.Context, campaignID string, cfg, summary map[string]any, rep *fuzzupstream.HuntReport) error {
+	if a == nil || a.db == nil || rep == nil {
+		return fmt.Errorf("hunt local report missing")
+	}
+	now := time.Now().Unix()
+	msanLane := hunt.IsMSANHunt(cfg)
+	for _, cf := range rep.Crashes {
+		if err := a.insertHuntLocalCrash(ctx, campaignID, cf, now, msanLane); err != nil {
+			return err
+		}
+	}
+	if summary == nil {
+		summary = map[string]any{}
+	}
+	summary["hunt_local_run"] = true
+	summary["verdict"] = rep.Verdict
+	summary["iterations"] = rep.Iterations
+	summary["crashes"] = len(rep.Crashes)
+	summary["runs_done"] = rep.Iterations
+	status := "running"
+	completedAt := int64(0)
+	if msanLane {
+		status = "completed"
+		completedAt = now
+		summary["hunt_local_done"] = true
+	}
+	_, err := a.db.ExecContext(ctx,
+		`UPDATE fuzz_campaigns
+		 SET status=?,
+		     started_at=CASE WHEN started_at=0 THEN ? ELSE started_at END,
+		     summary_json=?,
+		     completed_at=CASE WHEN ?='completed' AND completed_at=0 THEN ? ELSE completed_at END
+		 WHERE id=? AND status IN ('planned','running')`,
+		status, now, marshalMapJSON(summary), status, completedAt, campaignID)
+	if err != nil {
+		return err
+	}
+	if msanLane {
+		a.tryCloseFuzzEscrowForStatus(ctx, campaignID, "completed")
+	}
+	return nil
 }
