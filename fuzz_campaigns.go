@@ -408,7 +408,8 @@ func (a *app) requireFuzzReportAccess(w http.ResponseWriter, r *http.Request, ca
 	var tokenHash string
 	err := a.db.QueryRowContext(r.Context(), `SELECT report_token_hash FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&tokenHash)
 	if err == sql.ErrNoRows {
-		writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
+		// Same 401 as a bad token: a missing-id 404 is a campaign-id oracle.
+		writeAPIError(w, http.StatusUnauthorized, "report_token_invalid", "invalid report token", nil)
 		return false
 	}
 	if err != nil {
