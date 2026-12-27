@@ -15,6 +15,8 @@ This is **not** a proof that two versions or two implementations are equivalent.
   - stable observable output mismatch when a harness actually prints output
 - Timeouts and exec failures **fail closed**. They are not CLEAN and not a match.
 - Worker `worker_report` is ignored. Payable or customer-facing divergence cannot come from a worker self-report.
+- Caller-supplied `inputs_hex` / `corpus_dir` are capped at 32 unique inputs, 64 KiB each, 2 MiB total. Overflow is rejected; later inputs are not dropped and then sold as a complete smoke.
+- Default catalog seeds (when neither `inputs_hex` nor `corpus_dir` is set) take the first 12 non-empty product seeds. That sample is a smoke, not a full-corpus replay.
 
 Default Hunt stays ASAN coverage-guided (`hunt_lite` / `hunt_standard` / `hunt_heavy`). Dig and hunt-regress are unchanged.
 

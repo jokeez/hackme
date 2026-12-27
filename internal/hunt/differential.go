@@ -465,9 +465,6 @@ func loadDiffHexInputs(hexes []string) ([]regressFile, error) {
 	out := make([]regressFile, 0, len(hexes))
 	total := 0
 	for _, h := range hexes {
-		if len(out) >= diffMaxFiles {
-			break
-		}
 		h = strings.TrimSpace(h)
 		if h == "" {
 			continue
@@ -484,8 +481,11 @@ func loadDiffHexInputs(hexes []string) ([]regressFile, error) {
 		if _, ok := seen[sha]; ok {
 			continue
 		}
+		if len(out) >= diffMaxFiles {
+			return nil, fmt.Errorf("hunt diff: inputs_hex exceeds %d unique inputs", diffMaxFiles)
+		}
 		if total+len(raw) > diffMaxTotalBytes {
-			break
+			return nil, fmt.Errorf("hunt diff: inputs_hex exceeds %d total bytes", diffMaxTotalBytes)
 		}
 		seen[sha] = struct{}{}
 		total += len(raw)
@@ -531,7 +531,14 @@ func loadDiffCorpusDir(dir string) ([]regressFile, error) {
 		return nil, fmt.Errorf("hunt diff: %w", err)
 	}
 	if len(files) > diffMaxFiles {
-		files = files[:diffMaxFiles]
+		return nil, fmt.Errorf("hunt diff: corpus_dir exceeds %d unique inputs", diffMaxFiles)
+	}
+	total := 0
+	for _, f := range files {
+		total += len(f.bytes)
+	}
+	if total > diffMaxTotalBytes {
+		return nil, fmt.Errorf("hunt diff: corpus_dir exceeds %d total bytes", diffMaxTotalBytes)
 	}
 	return files, nil
 }
