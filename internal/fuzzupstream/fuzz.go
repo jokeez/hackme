@@ -110,11 +110,16 @@ func runLibFuzzerOnce(ctx context.Context, bin string, input []byte, opts RunInp
 }
 
 func harnessExecEnv(opts RunInputOpts) []string {
+	ubsan := "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"
+	if opts.UBSANContinue {
+		// Match pool libFuzzer walls <=600 and afl-showmap: UBSan prints, process exits 0.
+		ubsan = "UBSAN_OPTIONS=halt_on_error=0:print_stacktrace=0"
+	}
 	return []string{
 		"PATH=/usr/bin:/bin",
 		"ASAN_OPTIONS=" + asanOptions(opts.DetectLeaks),
 		"MSAN_OPTIONS=halt_on_error=1:print_stats=0:abort_on_error=1",
-		"UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
+		ubsan,
 		"HOME=/tmp",
 	}
 }

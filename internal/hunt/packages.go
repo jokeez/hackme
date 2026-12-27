@@ -48,6 +48,19 @@ func Packages() []PackageInfo {
 			Summary:            fmt.Sprintf("Pool ASAN Heavy · %ds leases · max shard depth · CLEAN ≠ CVE", PoolEngineLeaseSecHeavy),
 			EscrowSplit:        fuzzescrow.EscrowSplit5050,
 		},
+		{
+			Key:                RegressPackageKey,
+			Title:              "Hunt Regression",
+			BudgetHMC:          0,
+			BudgetShards:       0,
+			IterationsPerShard: 0,
+			LocalBudgetIters:   0,
+			LocalTimeLimitSec:  90,
+			MinPerShard:        0,
+			WallHours:          "seconds to a few minutes",
+			Summary:            "Local CI replay of a frozen corpus. Fails only on a new crash-class bucket. CLEAN is a smoke of those inputs, not a proof the repository is safe.",
+			EscrowSplit:        "none",
+		},
 	}
 }
 

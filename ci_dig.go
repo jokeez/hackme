@@ -10,8 +10,9 @@ package main
 // caps survive a restart. Results are read with the per-campaign report token
 // returned in the response — the CI token itself reads nothing.
 //
-// Not reachable with this token: Hunt, settle, wasm_path / code compile,
-// public proof, SUP burn, client budgets, any admin route. prepaid hubv1 +
+// Not reachable with this token: pool Hunt, settle, wasm_path / code compile,
+// public proof, SUP burn, client budgets, any admin route. Hunt regression
+// replay is a separate route, POST /api/ci/hunt. prepaid hubv1 +
 // escrow_fingerprint still apply on the pool publish path (Orders attaches
 // them); the CI token only answers "who may ask this Orders node".
 //

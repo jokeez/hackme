@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/fuzzupstream"
 	"hackme/internal/hunt"
 	"hackme/internal/logsafe"
 )
@@ -394,6 +395,9 @@ func WorkerSupportsHuntEngine(advertised []string, want string) bool {
 // A cached afl-cc binary is a stat inside BuildTargetAFL — no git fetch, no compiler.
 var resolveCoverageHarness = hunt.ResolveCoverageHarness
 
+// showmapCoverageBitmap is coordinator afl-showmap. Tests replace it.
+var showmapCoverageBitmap = hunt.ShowmapCoverageBitmap
+
 // proveBudget caps coordinator showmap/replay work on one corpus_delta.
 // Seeds past the budget stay stored. Pay rules are unchanged for edges that
 // were actually proven. Override: HACKME_HUNT_ENGINE_PROVE_BUDGET_MS (1s–30s).
@@ -485,7 +489,7 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 			continue
 		}
 		n++
-		executed, crashed, _, xerr := huntEngineSeedExec(ctx, s, campaignID, cfg, b)
+		executed, crashed, trap, xerr := huntEngineSeedExec(ctx, s, campaignID, cfg, b)
 		if xerr != nil {
 			// Infra / slot pressure: fail closed for this seed (no novelty pay).
 			continue
@@ -495,7 +499,10 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 		}
 		// Crash novelty is paid via CrashesOK / ASAN finding path — still record
 		// coverage for CLEAN executions only so crash uploads cannot double-dip edges.
-		if crashed {
+		// Informational UBSan/LSan still ran the input. Standard pool walls keep
+		// UBSAN halt_on_error=0, so a ubiquitous upstream runtime error must not
+		// skip showmap and floor-pay every shard.
+		if crashed && !huntProveInformationalTrap(trap) {
 			continue
 		}
 		u := seed.Input
@@ -505,7 +512,7 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 		// H1: require real showmap bitmap from instrumented (or best-effort) harness.
 		var edgeBitmap []byte
 		if covHarness != "" {
-			edgeBitmap, _ = hunt.ShowmapCoverageBitmap(ctx, covHarness, b)
+			edgeBitmap, _ = showmapCoverageBitmap(ctx, covHarness, b)
 		}
 		if !fuzzengine.BitmapHasCoverageSignal(edgeBitmap) {
 			// No structural fallback for pay — CLEAN without map → floor.
@@ -536,6 +543,17 @@ func (s *Service) recordProvenShowmap(ctx context.Context, campaignID string, ed
 	bucket := int(binary.BigEndian.Uint32(sum[:4]) & 0x7fffffff)
 	_, err := s.coverageBucketNew(ctx, campaignID, "proven_edge", bucket, now)
 	return err
+}
+
+// huntProveInformationalTrap is true when replay halted on UBSan/LSan hygiene.
+// Those executions still have a showmap; security crashes stay off the edge path.
+func huntProveInformationalTrap(trap string) bool {
+	info, ok := fuzzupstream.ParseHuntTrap(trap)
+	if !ok || info.Security {
+		return false
+	}
+	class := strings.ToLower(strings.TrimSpace(info.Class))
+	return class == "ubsan" || class == "lsan"
 }
 
 // huntEngineSeedExec runs one seed through the Hunt ASAN harness (ExecPer=1).
@@ -575,6 +593,7 @@ func defaultHuntEngineSeedExec(ctx context.Context, s *Service, campaignID strin
 		MaxInput:             maxB,
 		ExecPer:              1,
 		Config:               cfg,
+		CoverageProve:        true,
 	})
 	if err != nil {
 		return false, false, "", err

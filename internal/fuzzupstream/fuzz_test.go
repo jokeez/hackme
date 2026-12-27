@@ -293,6 +293,50 @@ exit 1
 	}
 }
 
+func TestRunInputDetailedUBSANContinueKeepsClean(t *testing.T) {
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("clang required")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "ub.c")
+	if err := os.WriteFile(src, []byte(`
+int main(void) {
+	int *p = 0;
+	int *q = p + 0;
+	return q == 0 ? 0 : 1;
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "ub")
+	cmd := exec.Command(clang, "-fsanitize=undefined", "-fno-omit-frame-pointer", "-g", "-O0", "-o", bin, src)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile: %v\n%s", err, out)
+	}
+
+	crash, info, _, err := RunInputDetailed(context.Background(), bin, []byte("x"), DefaultRunInputOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !crash || info.Class != "ubsan" || info.Security {
+		t.Fatalf("halt_on_error=1 UBSan must classify as informational crash: crash=%v info=%+v", crash, info)
+	}
+	if trap := FormatHuntTrap(info); trap != "hunt_sanitizer:ubsan/null-deref" && !strings.HasPrefix(trap, "hunt_sanitizer:ubsan/") {
+		t.Fatalf("trap=%q", trap)
+	}
+
+	opts := DefaultRunInputOpts()
+	opts.UBSANContinue = true
+	crash, info, _, err = RunInputDetailed(context.Background(), bin, []byte("x"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if crash || info.Class != "" {
+		t.Fatalf("coverage-prove UBSan continue must stay CLEAN: crash=%v info=%+v", crash, info)
+	}
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()

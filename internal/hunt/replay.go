@@ -54,6 +54,10 @@ type ReplayShardOpts struct {
 	Input                []byte
 	MaxInput             int
 	ExecPer              int
+	// CoverageProve is coordinator showmap eligibility replay. Pool libFuzzer
+	// walls <=600 keep UBSAN halt_on_error=0, and short walls keep detect_leaks=0.
+	// Crash confirmation leaves this false so informational findings still halt.
+	CoverageProve bool
 	// OnExecProgress is invoked after each ASAN exec (and before/after crash trim).
 	// Coordinators use this to heartbeat async replay jobs so stale reclaim cannot
 	// steal a still-running verifier under load.
@@ -182,6 +186,13 @@ func ReplayShard(ctx context.Context, opts ReplayShardOpts) (ReplayShardResult, 
 	runOpts := RunInputOptsFromConfig(cfg)
 	if opts.MaxInput > 0 {
 		runOpts.MaxInput = opts.MaxInput
+	}
+	if opts.CoverageProve {
+		// Coverage proof must observe the same CLEAN/halt policy as the worker
+		// wall and showmap. ASAN abort_on_error stays on so security crashes
+		// still skip edge pay.
+		runOpts.UBSANContinue = true
+		runOpts.DetectLeaks = false
 	}
 	// Coordinator prove: always cage customer harnesses (never bare RunInputDetailed).
 	runOpts.Runner = IsolatedHarnessRunner()

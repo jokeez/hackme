@@ -82,6 +82,12 @@ func TestDepthSummaryForConfig(t *testing.T) {
 
 func TestPackageSummariesMatchLeaseConstants(t *testing.T) {
 	for _, p := range Packages() {
+		if p.Key == RegressPackageKey {
+			if p.BudgetHMC != 0 || p.EscrowSplit != "none" {
+				t.Fatalf("regression package must stay local and unpaid: %+v", p)
+			}
+			continue
+		}
 		want := strconv.Itoa(PoolEngineLeaseSecForPackage(p.Key)) + "s"
 		if !strings.Contains(p.Summary, want) {
 			t.Fatalf("%s summary %q missing %s", p.Key, p.Summary, want)
