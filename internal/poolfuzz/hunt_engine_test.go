@@ -619,6 +619,90 @@ func TestProveHuntCorpusSeedEdgesInformationalTrapStillShowmaps(t *testing.T) {
 	}
 }
 
+func TestProveHuntCorpusSeedEdgesPaysUniqueBitmapNotFingerprint(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "prove-unique.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	prevExec := huntEngineSeedExec
+	prevResolve := resolveCoverageHarness
+	prevShow := showmapCoverageBitmap
+	t.Cleanup(func() {
+		huntEngineSeedExec = prevExec
+		resolveCoverageHarness = prevResolve
+		showmapCoverageBitmap = prevShow
+	})
+	resolveCoverageHarness = func(context.Context, string, string, ...hunt.CoverageHarnessOpts) (string, bool, error) {
+		return "/tmp/hunt-cov-harness", true, nil
+	}
+	huntEngineSeedExec = func(context.Context, *Service, string, map[string]any, []byte) (bool, bool, string, error) {
+		return true, false, "", nil
+	}
+
+	// Same peak index/value, different maps: the 257-slot fingerprint collides,
+	// the coordinator bitmap hash does not.
+	first := []byte{0, 5, 0, 1}
+	second := []byte{0, 5, 1, 0}
+	if !fuzzengine.BitmapHasCoverageSignal(first) || !fuzzengine.BitmapHasCoverageSignal(second) {
+		t.Fatal("fixture bitmap has no coverage signal")
+	}
+	edgeA, _ := fuzzengine.CoverageBucketsForExec(nil, 0, []byte("a"), first)
+	edgeB, _ := fuzzengine.CoverageBucketsForExec(nil, 0, []byte("b"), second)
+	if edgeA != edgeB {
+		t.Fatalf("fixture fingerprints diverged: %d vs %d", edgeA, edgeB)
+	}
+
+	showmapCoverageBitmap = func(_ context.Context, _ string, input []byte) ([]byte, error) {
+		if string(input) == "second" {
+			return append([]byte(nil), second...), nil
+		}
+		return append([]byte(nil), first...), nil
+	}
+	cfg := map[string]any{"campaign_type": "hunt", "hunt_engine": "libfuzzer", "upstream_target_id": "lua"}
+	svc := &Service{DB: db}
+
+	n, err := svc.ProveHuntCorpusSeedEdges(context.Background(), "c-unique", cfg, []fuzzengine.PoolCorpusSeed{
+		{InputBytes: []byte("first")},
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("first unique bitmap must prove, n=%d", n)
+	}
+
+	n, err = svc.ProveHuntCorpusSeedEdges(context.Background(), "c-unique", cfg, []fuzzengine.PoolCorpusSeed{
+		{InputBytes: []byte("second")},
+	}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("new bitmap with the same fingerprint must still prove, n=%d", n)
+	}
+
+	n, err = svc.ProveHuntCorpusSeedEdges(context.Background(), "c-unique", cfg, []fuzzengine.PoolCorpusSeed{
+		{InputBytes: []byte("second")},
+	}, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("replayed bitmap must not pay again, n=%d", n)
+	}
+
+	var proven int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_coverage_seen WHERE campaign_id=? AND kind=?`, "c-unique", "proven_edge").Scan(&proven); err != nil {
+		t.Fatal(err)
+	}
+	if proven != 2 {
+		t.Fatalf("want 2 unique proven bitmaps, got %d", proven)
+	}
+}
+
 func TestProveHuntCorpusSeedEdgesStopsAtBudget(t *testing.T) {
 	prevBudget := proveBudget
 	prevExec := huntEngineSeedExec

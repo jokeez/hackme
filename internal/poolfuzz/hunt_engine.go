@@ -519,14 +519,16 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 			_ = instrumented
 			continue
 		}
-		newEdge, _, cerr := s.recordCoverage(ctx, campaignID, cfg, u, b, edgeBitmap, now)
-		if cerr != nil {
+		// Keep the coarse edge/path buckets for scheduling and reports.
+		// Pay novelty is the unique coordinator bitmap, not the 257-slot fingerprint.
+		if _, _, cerr := s.recordCoverage(ctx, campaignID, cfg, u, b, edgeBitmap, now); cerr != nil {
 			return provenEdges, cerr
 		}
-		if err := s.recordProvenShowmap(ctx, campaignID, edgeBitmap, now); err != nil {
+		novel, err := s.recordProvenShowmap(ctx, campaignID, edgeBitmap, now)
+		if err != nil {
 			return provenEdges, err
 		}
-		if newEdge {
+		if novel {
 			provenEdges++
 		}
 	}
@@ -535,14 +537,14 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 
 // recordProvenShowmap stores one coordinator showmap under kind proven_edge.
 // The bucket is a hash of the bitmap, not the 257-value fingerprint space.
-func (s *Service) recordProvenShowmap(ctx context.Context, campaignID string, edgeBitmap []byte, now int64) error {
+// novel is true only when this campaign has not stored that bitmap hash yet.
+func (s *Service) recordProvenShowmap(ctx context.Context, campaignID string, edgeBitmap []byte, now int64) (bool, error) {
 	if s == nil || s.DB == nil || !fuzzengine.BitmapHasCoverageSignal(edgeBitmap) {
-		return nil
+		return false, nil
 	}
 	sum := sha256.Sum256(edgeBitmap)
 	bucket := int(binary.BigEndian.Uint32(sum[:4]) & 0x7fffffff)
-	_, err := s.coverageBucketNew(ctx, campaignID, "proven_edge", bucket, now)
-	return err
+	return s.coverageBucketNew(ctx, campaignID, "proven_edge", bucket, now)
 }
 
 // huntProveInformationalTrap is true when replay halted on UBSan/LSan hygiene.
