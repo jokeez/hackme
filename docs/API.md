@@ -114,7 +114,7 @@ Repo + **coverage-guided** ASAN Hunt on the **local node** (admin). Escrow is **
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets plus explicit **Hunt MSAN** (`hunt_msan`, 40 HMC). Default Hunt stays ASAN. Differential is admin-only (`POST /api/hunt/differential`) and is not listed as a paid package. |
+| GET | `/api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets. Unauthenticated callers do not see admin-only SKUs such as `hunt_msan`. Admin token lists the explicit **Hunt MSAN** triage SKU (`hunt_msan`, 40 HMC). Default Hunt stays ASAN. Differential is admin-only (`POST /api/hunt/differential`) and is not listed as a paid package. |
 | GET | `/api/hunt/targets` | Curated OSS catalog from `upstream/oss_cve_targets.json` (C/C++ + `language=rust`). |
 | POST | `/api/hunt/inventory` | Admin: scan local path for `LLVMFuzzerTestOneInput` / Rust `fuzz_target!`; returns targets + `build_hints`. |
 | POST | `/api/hunt/pack-suggest` | Admin: Dig/Hunt pack hints for one path. |
