@@ -475,21 +475,27 @@ func loadRegressionCorpus(dir string) ([]regressFile, error) {
 	seen := map[string]struct{}{}
 	total := 0
 	for _, name := range names {
-		if len(out) >= regressMaxFiles {
-			break
-		}
 		path := filepath.Join(resolved, name)
 		raw, err := ReadRegularCorpusFileUnder(resolved, path, regressMaxFileBytes)
 		if err != nil {
-			continue
+			// Empty placeholders are not replay inputs. Anything else —
+			// oversized, unreadable, symlink, escape — must not be skipped:
+			// a truncated freeze/replay can complete CLEAN without the omitted seed.
+			if strings.Contains(err.Error(), "hunt corpus: empty") {
+				continue
+			}
+			return nil, fmt.Errorf("hunt regress: corpus file %s: %w", name, err)
 		}
 		sum := sha256.Sum256(raw)
 		sha := hex.EncodeToString(sum[:])
 		if _, ok := seen[sha]; ok {
 			continue
 		}
+		if len(out) >= regressMaxFiles {
+			return nil, fmt.Errorf("hunt regress: corpus exceeds %d files", regressMaxFiles)
+		}
 		if total+len(raw) > regressMaxTotalBytes {
-			break
+			return nil, fmt.Errorf("hunt regress: corpus exceeds %d bytes", regressMaxTotalBytes)
 		}
 		seen[sha] = struct{}{}
 		total += len(raw)

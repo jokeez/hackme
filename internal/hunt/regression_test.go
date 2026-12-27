@@ -1,7 +1,9 @@
 package hunt
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,6 +155,62 @@ func TestFreezeRegressionBaselineRejectsSymlinkEscape(t *testing.T) {
 		ID: "symlink-escape", TargetID: "demo", HarnessSource: "catalog",
 	}, link); err == nil {
 		t.Fatal("symlink corpus_dir outside repo/data must be rejected")
+	}
+}
+
+func TestFreezeRegressionBaselineRejectsOverflowAndUnreadable(t *testing.T) {
+	data := t.TempDir()
+	repo := t.TempDir()
+	corpus := filepath.Join(data, "src-corpus")
+	if err := os.Mkdir(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 65; i++ {
+		name := filepath.Join(corpus, fmt.Sprintf("s%02d", i))
+		if err := os.WriteFile(name, []byte(fmt.Sprintf("seed-%d", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := FreezeRegressionBaseline(data, repo, RegressionBaseline{
+		ID: "overflow-1", TargetID: "demo", HarnessSource: "catalog",
+	}, corpus); err == nil {
+		t.Fatal("65 unique corpus files must fail closed instead of freezing a 64-file subset")
+	}
+
+	small := filepath.Join(data, "small-corpus")
+	if err := os.Mkdir(small, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(small, "ok"), []byte("seed-ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(small, "big"), bytes.Repeat([]byte("A"), regressMaxFileBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FreezeRegressionBaseline(data, repo, RegressionBaseline{
+		ID: "oversize-1", TargetID: "demo", HarnessSource: "catalog",
+	}, small); err == nil {
+		t.Fatal("oversized corpus file must fail closed instead of being skipped")
+	}
+
+	linked := filepath.Join(data, "link-corpus")
+	if err := os.Mkdir(linked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(linked, "ok"), []byte("seed-ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(outside, []byte("host-secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(linked, "planted")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FreezeRegressionBaseline(data, repo, RegressionBaseline{
+		ID: "symlink-file-1", TargetID: "demo", HarnessSource: "catalog",
+	}, linked); err == nil {
+		t.Fatal("symlink corpus file must fail closed instead of being skipped")
 	}
 }
 
