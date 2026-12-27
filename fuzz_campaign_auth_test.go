@@ -69,6 +69,19 @@ func TestFuzzReportTokenBypassRejected(t *testing.T) {
 	}
 }
 
+func fuzzReportErrorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode report error: %v body=%s", err, rec.Body.String())
+	}
+	code, _ := body["code"].(string)
+	if code == "" {
+		code, _ = body["error"].(string)
+	}
+	return code
+}
+
 func TestFuzzReportMissingCampaignDoesNot404WithoutToken(t *testing.T) {
 	a, _ := newWalletTestApp(t)
 	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-auth-test")
@@ -77,6 +90,34 @@ func TestFuzzReportMissingCampaignDoesNot404WithoutToken(t *testing.T) {
 	a.handleFuzzCampaigns(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("missing campaign without token: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := fuzzReportErrorCode(t, rec); got != "report_token_invalid" {
+		t.Fatalf("missing campaign code=%q want report_token_invalid", got)
+	}
+}
+
+func TestFuzzReportEmptyHashMatchesMissingCampaign(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-auth-test")
+	const camp = "legacy-empty-report-hash"
+	now := time.Now().Unix()
+	if _, err := a.db.ExecContext(context.Background(),
+		`INSERT INTO fuzz_campaigns
+		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		 VALUES (?, 'hunt', 'completed', 'legacy', '', '', '', '', 64, 0, '{}', '{}', '', 0, ?, 0, ?)`,
+		camp, now, now); err != nil {
+		t.Fatal(err)
+	}
+
+	missing := httptest.NewRecorder()
+	a.handleFuzzCampaigns(missing, httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/missing-auth-oracle/report?format=json", nil))
+	empty := httptest.NewRecorder()
+	a.handleFuzzCampaigns(empty, httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/report?format=json", nil))
+	if missing.Code != http.StatusUnauthorized || empty.Code != http.StatusUnauthorized {
+		t.Fatalf("missing=%d empty=%d", missing.Code, empty.Code)
+	}
+	if got, want := fuzzReportErrorCode(t, empty), fuzzReportErrorCode(t, missing); got != want || got != "report_token_invalid" {
+		t.Fatalf("empty-hash code=%q missing code=%q want both report_token_invalid", got, want)
 	}
 }
 

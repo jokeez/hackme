@@ -418,7 +418,9 @@ func (a *app) requireFuzzReportAccess(w http.ResponseWriter, r *http.Request, ca
 	}
 	tokenHash = strings.TrimSpace(strings.ToLower(tokenHash))
 	if tokenHash == "" {
-		writeAPIError(w, http.StatusUnauthorized, "report_token_required", "report token required", nil)
+		// Legacy campaigns without a hash used to answer report_token_required,
+		// which distinguished them from missing ids and hashed campaigns.
+		writeAPIError(w, http.StatusUnauthorized, "report_token_invalid", "invalid report token", nil)
 		return false
 	}
 	got := reportTokenHash(extractReportToken(r))
