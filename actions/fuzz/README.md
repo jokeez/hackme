@@ -142,9 +142,10 @@ jobs:
 ```
 
 The job fails closed on a missing token or baseline, HTTP 401/404/409, an
-incomplete replay, or a new crash-class. CLEAN is frozen-corpus smoke of those
-inputs, not a proof that the repository is safe. Freeze stays admin-only
-(`POST /api/hunt/regression/baseline`).
+incomplete replay, or a new crash-class, even if `fail-on-reject` is false.
+CLEAN is frozen-corpus smoke of those inputs, not a proof that the repository
+is safe. Freeze stays admin-only (`POST /api/hunt/regression/baseline`).
+Default mode stays Dig dry-run.
 
 ## Publish mode (phase 2, preview)
 
@@ -338,9 +339,9 @@ reads nothing: results come from the per-campaign report token in the create res
 | `guard-pack` | | Pack config (input mode, seeds, budgets) applied to your wasm, or run as-is. |
 | `package` | preset/pack default, else `scan` | `scan` · `audit` · `deep`. |
 | `title` | | Campaign title (control chars stripped, 120 chars max). |
-| `mode` | `dry-run` | `dry-run`, `gate` or `publish` (see above). |
+| `mode` | `dry-run` | `dry-run`, `gate`, `publish` or `hunt-regress` (see above). |
 | `comment` | `true` | Keep a sticky PR comment updated. |
-| `fail-on-reject` | `true` | Fail the job when the gate rejects the wasm or it doesn't build. |
+| `fail-on-reject` | `true` | Fail the job when the gate rejects the wasm or it doesn't build. `hunt-regress` always fails the job on a nonzero result. |
 | `hackme-url` | | Gate/publish: node base URL (https). |
 | `ci-token` | | Publish: scoped Orders CI token (from a secret). |
 | `publish-label` | | Publish: PR label that opts a same-repo PR in. |

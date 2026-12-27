@@ -107,7 +107,7 @@ inputs:
     required: false
     default: "true"
   fail-on-reject:
-    description: Fail the job when the wasm is rejected (dry-run) or the gate does not pass (gate).
+    description: Fail the job when the wasm is rejected (dry-run) or the gate does not pass (gate/publish). hunt-regress always fails the job on a nonzero result.
     required: false
     default: "true"
   github-token:
@@ -384,7 +384,7 @@ runs:
         fi
         case "$HFA_CODE" in
           0) echo "$ok" ;;
-          1) if [ "$HFA_FAIL_ON_REJECT" = "true" ]; then
+          1) if [ "$HFA_MODE" = hunt-regress ] || [ "$HFA_FAIL_ON_REJECT" = "true" ]; then
                echo "::error title=HackMe Dig::$bad"
                exit 1
              fi
