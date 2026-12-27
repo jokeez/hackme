@@ -37,10 +37,10 @@ Distributed **coverage-guided Hunt** — not an OSS-Fuzz replacement, and **not*
 3. After a CLEAN harness exec, coordinator runs **`afl-showmap -b`** on an **afl-cc + ASAN** instrumented catalog harness when available; for **custom inventory** Hunt it materializes the published harness by `harness_hash` / `content_sha256` (non-instrumented ASAN → empty showmap is an honest floor). Structural/fingerprint buckets alone **never** unlock PayRun.
 4. Inventory create stamps `showmap_instrumented` / `hunt_edge_pay` (`showmap` \| `floor_only`) so customers see when edge PayRun needs afl-cc (ASAN crashes still pay).
 5. Settle:
-   - **Full PayRun** — showmap-proven new edges and/or ASAN crash
-   - **Floor** — CLEAN without proven map delta
+   - **Full PayRun** — a coordinator showmap bitmap this campaign has not stored yet, and/or an ASAN crash. The 257-slot scheduling fingerprint is not the pay key.
+   - **Floor** — CLEAN without a new coordinator bitmap
 
-Cap: `HACKME_HUNT_ENGINE_PROVE_MAX` default **16** seeds per delta window (extra seeds store, may not all count toward edges).
+Cap: `HACKME_HUNT_ENGINE_PROVE_MAX` default **32** seeds per delta window (extra seeds store, may not all count toward edges).
 
 ## Soft-skip / byte fallback
 

@@ -24,7 +24,7 @@
 
 | Pool | Share | Pays when |
 |------|-------|-----------|
-| **Runs / shards** | **50%** | Verified Hunt submit settle (`PayFuzzRun`): **full** on showmap-proven new edges and/or ASAN crash; **floor** on CLEAN without proven map delta. Structural/fingerprint ≠ pay. Worker `edges_touched` untrusted. |
+| **Runs / shards** | **50%** | Verified Hunt submit settle (`PayFuzzRun`): **full** on a new coordinator `afl-showmap` bitmap and/or ASAN crash; **floor** on CLEAN without a new coordinator bitmap. Structural/fingerprint ≠ pay. Worker `edges_touched` untrusted. |
 | **Bounty** | **50%** | First **crash-class** finding with **native repro + challenge pass** |
 | **Crash bonus** | **≤1% of bounty pool**, cap **0.05 HMC** | First **unique crash-class** input (`PayFuzzCrashBonus`) — does **not** close main bounty |
 
