@@ -111,6 +111,24 @@ func TestDetectLeaksEnabledDefault(t *testing.T) {
 	}
 }
 
+func TestHarnessExecEnvUBSANContinue(t *testing.T) {
+	halt := harnessExecEnv(DefaultRunInputOpts())
+	if !containsAll(strings.Join(halt, "\n"), "UBSAN_OPTIONS=halt_on_error=1") {
+		t.Fatalf("crash replay must halt on UBSan: %v", halt)
+	}
+	cont := harnessExecEnv(RunInputOpts{UBSANContinue: true})
+	joined := strings.Join(cont, "\n")
+	if !containsAll(joined, "UBSAN_OPTIONS=halt_on_error=0") {
+		t.Fatalf("coverage prove must keep UBSan from aborting: %v", cont)
+	}
+	if strings.Contains(joined, "UBSAN_OPTIONS=halt_on_error=1") {
+		t.Fatalf("coverage prove still halted UBSan: %v", cont)
+	}
+	if !containsAll(joined, "abort_on_error=1") {
+		t.Fatalf("ASAN abort must stay on so security crashes still skip edges: %v", cont)
+	}
+}
+
 func TestAsanOptionsDetectLeaks(t *testing.T) {
 	if !containsAll(asanOptions(true), "detect_leaks=1") {
 		t.Fatal(asanOptions(true))

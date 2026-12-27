@@ -138,6 +138,13 @@ func writeCorpusObject(kind, id string, data []byte) (marker []byte, err error) 
 	return []byte(corpusObjMarkerPrefix + id), nil
 }
 
+// HydrateCorpusBytes returns inline corpus bytes, or the object-store payload
+// behind an @obj marker. A missing object is an error so callers never export
+// the marker as if it were the customer input.
+func HydrateCorpusBytes(stored []byte) ([]byte, error) {
+	return readCorpusObject(stored)
+}
+
 func readCorpusObject(stored []byte) ([]byte, error) {
 	if !isCorpusObjMarker(stored) {
 		return stored, nil

@@ -35,6 +35,58 @@ func TestEnsureHarnessBinaryCached(t *testing.T) {
 	}
 }
 
+func TestReplayShardCoverageProveLuaUBSanDoesNotHalt(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang required")
+	}
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
+	root := RepoRoot()
+	hash, err := CatalogHarnessHash(root, "lua")
+	if err != nil {
+		t.Skip(err)
+	}
+	bin, err := EnsureHarnessBinary(context.Background(), root, "lua", hash)
+	if err != nil {
+		t.Skip(err)
+	}
+	input := []byte("return 1\n")
+	// Probe whether this cached harness actually raises the lua pointer-overflow UB.
+	probe := exec.Command(bin)
+	probe.Stdin = strings.NewReader(string(input))
+	probe.Env = append(os.Environ(),
+		"ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:halt_on_error=1:symbolize=0",
+		"UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
+	)
+	out, runErr := probe.CombinedOutput()
+	ubsan := strings.Contains(string(out), "runtime error:") && strings.Contains(string(out), "null pointer")
+	if runErr == nil || !ubsan {
+		t.Skip("cached lua harness does not halt on the ltable pointer-overflow UB")
+	}
+
+	rep, err := ReplayShard(context.Background(), ReplayShardOpts{
+		RepoRoot: root, TargetID: "lua", HarnessHash: hash,
+		Input: input, MaxInput: 256, ExecPer: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Crash || !strings.HasPrefix(rep.Trap, "hunt_sanitizer:ubsan/") {
+		t.Fatalf("crash-confirm replay must still see UBSan halt: crash=%v trap=%q", rep.Crash, rep.Trap)
+	}
+
+	rep, err = ReplayShard(context.Background(), ReplayShardOpts{
+		RepoRoot: root, TargetID: "lua", HarnessHash: hash,
+		Input: input, MaxInput: 256, ExecPer: 1, CoverageProve: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Crash {
+		t.Fatalf("coverage-prove replay must stay CLEAN on informational UBSan: trap=%q", rep.Trap)
+	}
+}
+
 func TestReplayShardCleanInput(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")

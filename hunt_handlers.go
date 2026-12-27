@@ -43,6 +43,8 @@ func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleHuntCampaignOneShot(w, r)
 	case path == "campaigns" && r.Method == http.MethodPost:
 		a.handleHuntCampaignCreate(w, r)
+	case path == "regression/baseline" && r.Method == http.MethodPost:
+		a.handleHuntRegressionBaseline(w, r)
 	case strings.HasSuffix(path, "/run-local") && r.Method == http.MethodPost:
 		id := strings.TrimSuffix(path, "/run-local")
 		a.handleHuntCampaignRunLocal(w, r, id)

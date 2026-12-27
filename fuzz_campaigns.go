@@ -499,6 +499,20 @@ func (a *app) handleFuzzCampaigns(w http.ResponseWriter, r *http.Request) {
 			a.handleFuzzCampaignCorpusRetention(w, r, campaignID)
 			return
 		}
+		if len(parts) >= 3 && parts[2] == "export" {
+			if r.Method != http.MethodGet {
+				writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
+				return
+			}
+			if !a.requireFuzzReportAccess(w, r, campaignID, "corpus_export") {
+				return
+			}
+			if a.maybeProxyHubPoolFuzzGET(w, r, campaignID, "/api/fuzz/campaigns/"+campaignID+"/corpus/export") {
+				return
+			}
+			a.handleFuzzCampaignCorpusExport(w, r, campaignID)
+			return
+		}
 		if r.Method != http.MethodGet {
 			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
 			return
@@ -507,6 +521,18 @@ func (a *app) handleFuzzCampaigns(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.handleFuzzCampaignCorpus(w, r, campaignID)
+	case "coverage":
+		if r.Method != http.MethodGet {
+			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
+			return
+		}
+		if !a.requireFuzzReportAccess(w, r, campaignID, "coverage") {
+			return
+		}
+		if a.maybeProxyHubPoolFuzzGET(w, r, campaignID, "/api/fuzz/campaigns/"+campaignID+"/coverage") {
+			return
+		}
+		a.handleFuzzCampaignCoverageExport(w, r, campaignID)
 	case "crashes":
 		if r.Method != http.MethodGet {
 			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
@@ -2179,6 +2205,14 @@ func (a *app) handleFuzzCampaignPulse(w http.ResponseWriter, r *http.Request, ca
 	}
 	newEdges := intFromAny(c.Summary["new_edges"])
 	newPaths := intFromAny(c.Summary["new_paths"])
+	if strings.EqualFold(strings.TrimSpace(c.CampaignType), "hunt") {
+		// Hunt pulse coverage is coordinator proven_edge rows only.
+		// summary new_edges / coverage_proven_edges are not a customer map.
+		newEdges = 0
+		if cov, err := a.campaignCoverageCounts(r.Context(), campaignID); err == nil {
+			newEdges = intFromAny(cov["proven_edges"])
+		}
+	}
 	firstCrashSec := intFromAny(c.Summary["time_to_first_crash_sec"])
 	progressPct := 0.0
 	if c.BudgetRuns > 0 && runsDone > 0 {
@@ -2487,14 +2521,17 @@ func (a *app) handleFuzzCampaignDiff(w http.ResponseWriter, r *http.Request, cam
 }
 
 func (a *app) campaignCoverageCounts(ctx context.Context, campaignID string) (map[string]any, error) {
-	var edges, paths int
+	var edges, paths, proven int
 	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_coverage_seen WHERE campaign_id=? AND kind='edge'`, campaignID).Scan(&edges); err != nil {
 		return nil, err
 	}
 	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_coverage_seen WHERE campaign_id=? AND kind='path'`, campaignID).Scan(&paths); err != nil {
 		return nil, err
 	}
-	return map[string]any{"edges": edges, "paths": paths}, nil
+	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_coverage_seen WHERE campaign_id=? AND kind='proven_edge'`, campaignID).Scan(&proven); err != nil {
+		return nil, err
+	}
+	return map[string]any{"edges": edges, "paths": paths, "proven_edges": proven}, nil
 }
 
 func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Request, campaignID string) {
@@ -3019,6 +3056,14 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			"No verified runs yet (runs_done=0) — progress sync missing or campaign not started; not a clean bill of health.",
 		}, recommendations...)
 	}
+	if nc, nh, ns, ncount, nv, ok := huntRegressGateOverride(c, crashCrit, crashHigh, crashScore, crashCount, verdict); ok {
+		crashCrit, crashHigh, crashScore, crashCount, verdict = nc, nh, ns, ncount, nv
+		if verdict == "clean" {
+			recommendations = append([]string{
+				"No new crash-class bucket on the frozen corpus. Known baseline crashes, if any, stay in the report and do not fail this gate.",
+			}, recommendations...)
+		}
+	}
 	if runsDone >= 10_000 {
 		confidence = "high"
 	} else if runsDone >= 500 {
@@ -3028,9 +3073,27 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 	}
 	edges := intFromAny(c.Summary["new_edges"])
 	paths := intFromAny(c.Summary["new_paths"])
+	coverageProven := false
+	huntCampaign := strings.EqualFold(strings.TrimSpace(c.CampaignType), "hunt")
+	if huntCampaign {
+		// Never sell summary new_edges or structural buckets on a Hunt report.
+		edges = 0
+		coverageProven = false
+	}
 	if cov, err := a.campaignCoverageCounts(ctx, campaignID); err == nil {
-		if e, ok := cov["edges"].(int); ok && e > edges {
-			edges = e
+		if huntCampaign {
+			// Hunt customer coverage is coordinator-proven showmap only.
+			// Structural edge buckets and worker edges_touched stay off the report.
+			if p, ok := cov["proven_edges"].(int); ok {
+				edges = p
+				coverageProven = p > 0
+			} else {
+				edges = 0
+			}
+		} else {
+			if e, ok := cov["edges"].(int); ok && e > edges {
+				edges = e
+			}
 		}
 		if p, ok := cov["paths"].(int); ok && p > paths {
 			paths = p
@@ -3051,6 +3114,12 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			humanSummary += fmt.Sprintf(" · %d sanitizer hygiene", hygieneCount)
 		}
 		assuranceNote = "Hunt report: coordinator-replayed native harness shards. CLEAN means no qualifying crash-class finding in this budget. It is not a CVE claim and not a proof of security. Sanitizer hygiene rows are informational."
+		if huntRegressCampaign(c.Config) {
+			newN := intFromAny(c.Summary["hunt_regress_new_crashes"])
+			knownN := intFromAny(c.Summary["hunt_regress_known_crashes"])
+			humanSummary = fmt.Sprintf("%d frozen inputs replayed · %d new crash-class · %d known baseline crash-class", runsDone, newN, knownN)
+			assuranceNote = "Hunt regression replays a frozen corpus on the current harness. Pass means no new crash-class bucket versus the baseline. Known baseline crashes stay in the report and do not fail the gate. CLEAN is a smoke of those inputs, not a proof that the repository is safe."
+		}
 		digDepthCard = buildHuntSKUCard(c.Config)
 	} else {
 		humanSummary = buildDigHumanSummary(c.Config, runsDone, edges, paths, crashCount, crashCrit)
@@ -3202,6 +3271,8 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			"runs_done":               runsDone,
 			"coverage_edges":          edges,
 			"coverage_paths":          paths,
+			"coverage_proven":         coverageProven,
+			"worker_edges_trusted":    false,
 			"confidence":              confidence,
 			"assurance_note":          assuranceNote,
 			"human_summary":           humanSummary,

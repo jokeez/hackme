@@ -3,6 +3,7 @@ package poolfuzz
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -485,6 +486,136 @@ func TestProveHuntCorpusSeedEdgesRequiresHarnessExec(t *testing.T) {
 	}
 	if n != 0 {
 		t.Fatalf("crash seeds must not count as edge prove, got %d", n)
+	}
+}
+
+func TestHuntProveInformationalTrapKeepsCoverage(t *testing.T) {
+	if !huntProveInformationalTrap("hunt_sanitizer:ubsan/null-deref") {
+		t.Fatal("UBSan hygiene must still be eligible for showmap")
+	}
+	if !huntProveInformationalTrap("hunt_sanitizer:lsan/direct-leak") {
+		t.Fatal("LSan hygiene must still be eligible for showmap")
+	}
+	if huntProveInformationalTrap("hunt_crash:heap-buffer-overflow") {
+		t.Fatal("ASAN crash must stay off the edge path")
+	}
+	if huntProveInformationalTrap("hunt_crash:test") {
+		t.Fatal("security crash trap must stay off the edge path")
+	}
+	if huntProveInformationalTrap("") {
+		t.Fatal("empty trap is not informational")
+	}
+	if huntProveInformationalTrap("hunt_sanitizer:msan/uninitialized-value") {
+		t.Fatal("MSAN is not an ASAN coverage-prove exception")
+	}
+	if huntProveInformationalTrap("hunt_sanitizer:signal/needs_triage") {
+		t.Fatal("signal trap must stay off the edge path")
+	}
+	if huntProveInformationalTrap("hunt_crash:unknown") {
+		t.Fatal("unknown crash trap must stay off the edge path")
+	}
+}
+
+func TestProveHuntCorpusSeedEdgesInformationalTrapStillShowmaps(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "prove-ubsan.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	prevExec := huntEngineSeedExec
+	prevResolve := resolveCoverageHarness
+	prevShow := showmapCoverageBitmap
+	t.Cleanup(func() {
+		huntEngineSeedExec = prevExec
+		resolveCoverageHarness = prevResolve
+		showmapCoverageBitmap = prevShow
+	})
+	resolveCoverageHarness = func(context.Context, string, string, ...hunt.CoverageHarnessOpts) (string, bool, error) {
+		return "/tmp/hunt-cov-harness", true, nil
+	}
+	showCalls := 0
+	showmapCoverageBitmap = func(context.Context, string, []byte) ([]byte, error) {
+		showCalls++
+		return []byte{0, 1, 0, 2}, nil
+	}
+	cfg := map[string]any{"campaign_type": "hunt", "hunt_engine": "libfuzzer", "upstream_target_id": "lua"}
+	seeds := []fuzzengine.PoolCorpusSeed{{InputBytes: []byte("return 1")}}
+	svc := &Service{DB: db}
+
+	huntEngineSeedExec = func(context.Context, *Service, string, map[string]any, []byte) (bool, bool, string, error) {
+		return true, true, "hunt_sanitizer:ubsan/null-deref", nil
+	}
+	n, err := svc.ProveHuntCorpusSeedEdges(context.Background(), "c-ubsan", cfg, seeds, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if showCalls != 1 {
+		t.Fatalf("UBSan hygiene must still showmap, calls=%d", showCalls)
+	}
+	if n != 1 {
+		t.Fatalf("UBSan hygiene with bitmap must prove an edge, n=%d", n)
+	}
+
+	showCalls = 0
+	huntEngineSeedExec = func(context.Context, *Service, string, map[string]any, []byte) (bool, bool, string, error) {
+		return true, true, "hunt_sanitizer:lsan/direct-leak", nil
+	}
+	n, err = svc.ProveHuntCorpusSeedEdges(context.Background(), "c-lsan", cfg, seeds, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if showCalls != 1 || n != 1 {
+		t.Fatalf("LSan hygiene must still prove coverage: calls=%d n=%d", showCalls, n)
+	}
+
+	showCalls = 0
+	huntEngineSeedExec = func(context.Context, *Service, string, map[string]any, []byte) (bool, bool, string, error) {
+		return true, true, "hunt_crash:heap-buffer-overflow", nil
+	}
+	n, err = svc.ProveHuntCorpusSeedEdges(context.Background(), "c-asan", cfg, seeds, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if showCalls != 0 || n != 0 {
+		t.Fatalf("security crash must skip showmap: calls=%d n=%d", showCalls, n)
+	}
+
+	showCalls = 0
+	huntEngineSeedExec = func(context.Context, *Service, string, map[string]any, []byte) (bool, bool, string, error) {
+		return true, true, "", nil
+	}
+	n, err = svc.ProveHuntCorpusSeedEdges(context.Background(), "c-empty-trap", cfg, seeds, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if showCalls != 0 || n != 0 {
+		t.Fatalf("empty trap crash must fail closed: calls=%d n=%d", showCalls, n)
+	}
+
+	showCalls = 0
+	huntEngineSeedExec = func(context.Context, *Service, string, map[string]any, []byte) (bool, bool, string, error) {
+		return true, true, "hunt_sanitizer:signal/needs_triage", nil
+	}
+	n, err = svc.ProveHuntCorpusSeedEdges(context.Background(), "c-signal", cfg, seeds, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if showCalls != 0 || n != 0 {
+		t.Fatalf("signal trap must skip showmap: calls=%d n=%d", showCalls, n)
+	}
+
+	showCalls = 0
+	huntEngineSeedExec = func(context.Context, *Service, string, map[string]any, []byte) (bool, bool, string, error) {
+		return false, false, "", errors.New("poolfuzz: hunt replay slot")
+	}
+	n, err = svc.ProveHuntCorpusSeedEdges(context.Background(), "c-infra", cfg, seeds, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if showCalls != 0 || n != 0 {
+		t.Fatalf("infra error must fail closed: calls=%d n=%d", showCalls, n)
 	}
 }
 

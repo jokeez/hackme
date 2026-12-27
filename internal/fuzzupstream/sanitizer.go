@@ -19,6 +19,11 @@ type RunInputOpts struct {
 	MaxInput    int
 	DetectLeaks bool
 	Runner      HarnessRunner
+	// UBSANContinue keeps the process alive after undefined behavior
+	// (halt_on_error=0). Coverage-prove oneshots set this so a CLEAN worker
+	// execution is not classified as a crash. Crash confirmation leaves it
+	// false and keeps halt_on_error=1. Zero value preserves the halt default.
+	UBSANContinue bool
 }
 
 // SanitizerInfo is a classified sanitizer signal from harness stderr.

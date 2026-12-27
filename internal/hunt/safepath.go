@@ -163,6 +163,30 @@ func fsMkdirAll(p string, perm os.FileMode) error {
 	return os.MkdirAll(safe, perm)
 }
 
+// fsMkdir creates p exclusively after pathsafe Allow+MatchString (CodeQL path-injection barrier).
+// Unlike MkdirAll, an existing directory is reported as os.ErrExist.
+func fsMkdir(p string, perm os.FileMode) error {
+	safe, err := guardPathSink(p)
+	if err != nil {
+		return err
+	}
+	if !pathsafe.AbsRE.MatchString(safe) {
+		return fmt.Errorf("hunt: path rejected by allowlist")
+	}
+	return os.Mkdir(safe, perm)
+}
+
+func fsRemoveAll(p string) error {
+	safe, err := guardPathSink(p)
+	if err != nil {
+		return err
+	}
+	if !pathsafe.AbsRE.MatchString(safe) {
+		return fmt.Errorf("hunt: path rejected by allowlist")
+	}
+	return os.RemoveAll(safe)
+}
+
 func fsOpenFileCreateExcl(p string, perm os.FileMode) (*os.File, error) {
 	safe, err := guardPathSink(p)
 	if err != nil {
