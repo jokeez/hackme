@@ -239,3 +239,76 @@ func TestAllowedCampaignTypeHunt(t *testing.T) {
 		t.Fatal("hunt must be allowed")
 	}
 }
+
+func TestHuntRunLocalCampaignID(t *testing.T) {
+	id, ok := huntRunLocalCampaignID("campaigns/hunt-jsmn-1/run-local")
+	if !ok || id != "hunt-jsmn-1" {
+		t.Fatalf("documented path: id=%q ok=%v", id, ok)
+	}
+	for _, path := range []string{
+		"hunt-jsmn-1/run-local",
+		"campaigns/run-local",
+		"campaigns//run-local",
+		"campaigns/hunt-jsmn-1/extra/run-local",
+		"run-local",
+	} {
+		if got, ok := huntRunLocalCampaignID(path); ok {
+			t.Fatalf("path %q should be rejected, got %q", path, got)
+		}
+	}
+}
+
+func TestHuntCampaignRunLocalDocumentedRoute(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hunt-admin-test")
+	const camp = "hunt-run-local-route"
+	if _, err := db.Exec(
+		`INSERT INTO fuzz_campaigns (id, campaign_type, status, title, budget_runs, config_json, summary_json, created_at)
+		 VALUES (?, 'hunt', 'cancelled', 't', 64, '{"upstream_target_id":"jsmn"}', '{}', 1)`, camp); err != nil {
+		t.Fatal(err)
+	}
+
+	unauth := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns/"+camp+"/run-local", nil)
+	unauthRec := httptest.NewRecorder()
+	a.handleHuntAPI(unauthRec, unauth)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth status=%d body=%s", unauthRec.Code, unauthRec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns/"+camp+"/run-local", nil)
+	req.Header.Set("X-Hackme-Admin-Token", "hunt-admin-test")
+	rec := httptest.NewRecorder()
+	a.handleHuntAPI(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("documented run-local status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["code"] != "campaign_terminal" {
+		t.Fatalf("documented run-local code=%v body=%s", resp["code"], rec.Body.String())
+	}
+
+	missing := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns/missing-hunt-run-local/run-local", nil)
+	missing.Header.Set("X-Hackme-Admin-Token", "hunt-admin-test")
+	missingRec := httptest.NewRecorder()
+	a.handleHuntAPI(missingRec, missing)
+	if missingRec.Code != http.StatusNotFound {
+		t.Fatalf("missing campaign status=%d body=%s", missingRec.Code, missingRec.Body.String())
+	}
+	if err := json.Unmarshal(missingRec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["error"] != "campaign not found" {
+		t.Fatalf("missing campaign error=%v", resp["error"])
+	}
+
+	legacy := httptest.NewRequest(http.MethodPost, "/api/hunt/"+camp+"/run-local", nil)
+	legacy.Header.Set("X-Hackme-Admin-Token", "hunt-admin-test")
+	legacyRec := httptest.NewRecorder()
+	a.handleHuntAPI(legacyRec, legacy)
+	if legacyRec.Code != http.StatusNotFound {
+		t.Fatalf("undocumented path status=%d body=%s", legacyRec.Code, legacyRec.Body.String())
+	}
+}

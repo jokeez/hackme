@@ -46,7 +46,11 @@ func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 	case path == "regression/baseline" && r.Method == http.MethodPost:
 		a.handleHuntRegressionBaseline(w, r)
 	case strings.HasSuffix(path, "/run-local") && r.Method == http.MethodPost:
-		id := strings.TrimSuffix(path, "/run-local")
+		id, ok := huntRunLocalCampaignID(path)
+		if !ok {
+			writeAPIError(w, http.StatusNotFound, "not_found", "unknown hunt route", nil)
+			return
+		}
 		a.handleHuntCampaignRunLocal(w, r, id)
 	default:
 		writeAPIError(w, http.StatusNotFound, "not_found", "unknown hunt route", nil)
@@ -415,6 +419,27 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		}
 	}
 	writeJSON(w, resp)
+}
+
+// huntRunLocalCampaignID extracts {id} from the documented path
+// campaigns/{id}/run-local. The previous TrimSuffix left "campaigns/{id}",
+// which cleanFuzzID rewrote to "campaigns-{id}" and 404'd a real campaign.
+func huntRunLocalCampaignID(path string) (string, bool) {
+	path = strings.Trim(path, "/")
+	if !strings.HasSuffix(path, "/run-local") {
+		return "", false
+	}
+	rest := strings.TrimSuffix(path, "/run-local")
+	rest = strings.Trim(rest, "/")
+	const prefix = "campaigns/"
+	if !strings.HasPrefix(rest, prefix) {
+		return "", false
+	}
+	id := strings.TrimPrefix(rest, prefix)
+	if id == "" || strings.Contains(id, "/") {
+		return "", false
+	}
+	return id, true
 }
 
 func (a *app) handleHuntCampaignRunLocal(w http.ResponseWriter, r *http.Request, campaignID string) {
