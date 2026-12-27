@@ -2,6 +2,7 @@ package fuzzupstream
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,5 +47,24 @@ func TestHuntWithOptionsRecordsDictAndCorpus(t *testing.T) {
 	}
 	if rep.Verdict != "CLEAN" {
 		t.Fatalf("verdict=%s", rep.Verdict)
+	}
+}
+
+func TestHuntWithOptionsFailClosedOnRunnerError(t *testing.T) {
+	bin := "/bin/true"
+	if _, err := os.Stat(bin); err != nil {
+		t.Skip("no /bin/true")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rep, err := HuntWithOptions(ctx, ".", Target{ID: "mpack", Title: "t"}, bin,
+		[][]byte{[]byte("{}")}, 8, 256, 3, HuntRunOptions{
+			FailClosed: true,
+			Runner: func(ctx context.Context, bin string, args []string, env []string, stdin []byte, wall time.Duration) (string, error) {
+				return "", errors.New("hunt isolate: bwrap required")
+			},
+		})
+	if err == nil {
+		t.Fatalf("isolate/exec failure must not return CLEAN: %+v", rep)
 	}
 }

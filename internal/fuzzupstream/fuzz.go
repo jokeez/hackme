@@ -288,6 +288,14 @@ type HuntRunOptions struct {
 	// drivers: see internal/fuzzupstream/persist.go for why customer harnesses
 	// keep the one-shot path, and for the measurements.
 	PersistentBatch bool
+	// Runner, when set, executes each harness input under the Hunt isolate.
+	// Persistent batch is refused on this path so customer/local Hunt never
+	// falls back to a bare exec.
+	Runner HarnessRunner
+	// FailClosed refuses a CLEAN verdict when any exec/isolate/timeout fails.
+	// Local Hunt sets this with Runner. OSS research Hunt keeps the historic
+	// "0 successful execs" floor unless FailClosed is set.
+	FailClosed bool
 }
 
 const defaultMaxCorpus = 512
@@ -309,6 +317,10 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 	}
 	if opts.MaxCorpus <= 0 {
 		opts.MaxCorpus = defaultMaxCorpus
+	}
+	if opts.Runner != nil {
+		opts.PersistentBatch = false
+		opts.FailClosed = true
 	}
 	start := time.Now()
 	rep := &HuntReport{
@@ -395,6 +407,7 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 			runOpts.MaxInput = maxInput
 		}
 		runOpts.DetectLeaks = opts.DetectLeaks
+		runOpts.Runner = opts.Runner
 
 		var (
 			input     []byte
@@ -520,6 +533,9 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 	rep.ElapsedSec = time.Since(start).Seconds()
 	rep.CorpusSize = len(live)
 	rep.CorpusSaved = saved
+	if execErrors > 0 && (opts.FailClosed || opts.Runner != nil) {
+		return rep, fmt.Errorf("fuzzupstream: hunt exec failed (%d infra errors, %d successful execs)", execErrors, rep.Iterations)
+	}
 	if rep.Iterations == 0 && execErrors > 0 {
 		return rep, fmt.Errorf("fuzzupstream: hunt produced 0 successful execs (%d infra errors)", execErrors)
 	}

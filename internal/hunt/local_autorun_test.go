@@ -28,4 +28,22 @@ func TestHuntRunOptionsFromConfig(t *testing.T) {
 	if !opts.DetectLeaks || len(opts.MutatorDict) == 0 {
 		t.Fatalf("opts=%+v", opts)
 	}
+	if opts.Runner == nil || !opts.FailClosed || opts.PersistentBatch {
+		t.Fatalf("local byte Hunt must isolate and fail closed: %+v", opts)
+	}
+}
+
+func TestLocalCoverageTickIncompleteRejectsShortWall(t *testing.T) {
+	if err := localCoverageTickIncomplete(EngineShardResult{Ran: false, SkippedReason: "lf_wall_short"}); err == nil {
+		t.Fatal("lf_wall_short must not become a CLEAN local Hunt tick")
+	}
+	if err := localCoverageTickIncomplete(EngineShardResult{Ran: false}); err == nil {
+		t.Fatal("a skipped coverage tick with no reason must fail closed")
+	}
+	if err := localCoverageTickIncomplete(EngineShardResult{Ran: true}); err != nil {
+		t.Fatalf("a completed wall must proceed: %v", err)
+	}
+	if err := localCoverageTickIncomplete(EngineShardResult{Ran: false, CrashFiles: []string{"crash-1"}}); err != nil {
+		t.Fatalf("crash files must still be classified: %v", err)
+	}
 }

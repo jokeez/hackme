@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -45,18 +44,8 @@ func localCatalogCoverageTick(ctx context.Context, repoRoot, targetID string, cf
 		Engine:   engine,
 		WallSec:  wallSec,
 	})
-	if !res.Ran && len(res.CrashFiles) == 0 {
-		msg := res.SkippedReason
-		if res.Err != "" {
-			if msg != "" {
-				msg += ": "
-			}
-			msg += res.Err
-		}
-		if msg == "" {
-			msg = "engine did not run"
-		}
-		return nil, fmt.Errorf("hunt local: coverage engine did not run (%s)", msg)
+	if err := localCoverageTickIncomplete(res); err != nil {
+		return nil, fmt.Errorf("hunt local: coverage engine did not run (%s)", err)
 	}
 	rep := &fuzzupstream.HuntReport{
 		TargetID:   target.ID,
@@ -88,9 +77,9 @@ func localCatalogCoverageTick(ctx context.Context, repoRoot, targetID string, cf
 		}
 	}
 	for _, f := range res.CrashFiles {
-		data, err := os.ReadFile(f)
+		data, err := ReadRegularCorpusFile(f, 1<<20)
 		if err != nil || len(data) == 0 {
-			continue
+			return nil, fmt.Errorf("hunt local: crash artifact unreadable")
 		}
 		cf := fuzzupstream.CrashFinding{
 			TargetID: target.ID,
@@ -134,6 +123,26 @@ func localCatalogCoverageTick(ctx context.Context, repoRoot, targetID string, cf
 		rep.Verdict = "INFORMATIONAL"
 	}
 	return rep, nil
+}
+
+// localCoverageTickIncomplete is true when a coverage wall neither ran nor
+// produced crash files. A short wall, isolate miss, or empty skip must not
+// become a CLEAN report.
+func localCoverageTickIncomplete(res EngineShardResult) error {
+	if res.Ran || len(res.CrashFiles) > 0 {
+		return nil
+	}
+	msg := res.SkippedReason
+	if res.Err != "" {
+		if msg != "" {
+			msg += ": "
+		}
+		msg += res.Err
+	}
+	if msg == "" {
+		msg = "engine did not run"
+	}
+	return fmt.Errorf("%s", msg)
 }
 
 // catalogLibFuzzerIsStub reports the fork-wrapper binary. The shard leaves
