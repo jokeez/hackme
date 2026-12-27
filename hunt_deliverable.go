@@ -172,7 +172,10 @@ func (a *app) loadCoordinatorCampaignCorpusUnits(ctx context.Context, campaignID
 
 func (a *app) proveCampaignCoverage(ctx context.Context, campaignID string, units []hunt.CorpusUnit) hunt.CoverageDeliverable {
 	if a.campaignUsesCoordinatorCorpus(ctx, campaignID) {
-		if cov, err := a.fetchCoordinatorCampaignCoverage(ctx, campaignID, units); err == nil && cov.Proven {
+		if cov, err := a.fetchCoordinatorCampaignCoverage(ctx, campaignID, units); err == nil {
+			// Pool Hunt coverage is the coordinator re-check, including an
+			// honest unproven result with seeds_checked. Local prove runs
+			// only when the coordinator fetch itself fails.
 			return cov
 		}
 		local := a.proveLocalCampaignCoverage(ctx, campaignID, units)
@@ -190,7 +193,7 @@ func (a *app) proveLocalCampaignCoverage(ctx context.Context, campaignID string,
 		return hunt.ProveCorpusCoverage(ctx, "", units)
 	}
 	target := strings.TrimSpace(toString(c.Config["upstream_target_id"]))
-	pctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	pctx, cancel := context.WithTimeout(ctx, hunt.DeliverableProveBudget+5*time.Second)
 	defer cancel()
 	harness := hunt.CoverageHarnessForDeliverable(pctx, a.repoRoot(), target, hunt.CoverageHarnessOpts{
 		HarnessHash:          strings.TrimSpace(toString(c.Config["harness_hash"])),
@@ -201,7 +204,7 @@ func (a *app) proveLocalCampaignCoverage(ctx context.Context, campaignID string,
 		TemplateAccept:       true,
 		ArtifactDB:           a.db,
 	})
-	return hunt.ProveCorpusCoverage(pctx, harness, units)
+	return hunt.CachedProveCorpusCoverage(pctx, harness, units)
 }
 
 func (a *app) fetchCoordinatorCampaignCoverage(ctx context.Context, campaignID string, units []hunt.CorpusUnit) (hunt.CoverageDeliverable, error) {

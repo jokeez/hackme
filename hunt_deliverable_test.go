@@ -388,6 +388,157 @@ func TestHuntCorpusExportPoolCampaignUsesCoordinatorSeeds(t *testing.T) {
 	}
 }
 
+func TestHuntPoolCoverageReturnsCoordinatorUnprovenSeedsChecked(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	asMintingHubDeliverable(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hub-admin-deliverable")
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin-deliverable")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_TOKEN", "worker-only")
+
+	const camp = "hunt-pool-unproven-coverage"
+	const token = "customer-report-token-pool-unproven"
+	const seed = "coordinator-unproven-seed"
+	seedHex := hex.EncodeToString([]byte(seed))
+	sum := sha256.Sum256([]byte(seed))
+	seedSHA := hex.EncodeToString(sum[:])
+	const honesty = "Coverage is unproven. Worker edges_touched is not a customer coverage map. The coordinator must re-run afl-showmap before this campaign can sell a coverage deliverable."
+
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Hackme-Admin-Token") != "coord-admin-deliverable" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Query().Get("id") != camp {
+			http.Error(w, "wrong campaign", http.StatusNotFound)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/fuzz/pool/campaigns/corpus":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "truncated": false,
+				"corpus": []map[string]any{{
+					"sha256": seedSHA, "size": len(seed), "crash": false, "input_hex": seedHex,
+				}},
+			})
+		case "/api/fuzz/pool/campaigns/coverage":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "proven": false, "proven_edges": 0,
+				"seeds_checked": 32, "seeds_with_signal": 32,
+				"worker_edges_trusted": false, "note": honesty,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`,
+		`{"upstream_target_id":"no-such-target","hunt_package":"hunt_standard","pool_distributed":true,"hub_pool":true}`,
+		camp); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	if _, err := db.Exec(
+		`INSERT INTO fuzz_coverage_seen (campaign_id, kind, bucket, first_seen_at) VALUES (?, 'proven_edge', 42, ?)`,
+		camp, now); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/coverage", nil)
+	req.Header.Set("X-Hackme-Report-Token", token)
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("coverage %d: %s", rec.Code, rec.Body.String())
+	}
+	var cov map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &cov); err != nil {
+		t.Fatal(err)
+	}
+	if cov["proven"] == true || cov["worker_edges_trusted"] != false {
+		t.Fatalf("unproven coordinator re-check sold as proven: %#v", cov)
+	}
+	if intFromAny(cov["seeds_checked"]) != 32 {
+		t.Fatalf("hub dropped coordinator seeds_checked: %#v", cov)
+	}
+	if intFromAny(cov["seeds_with_signal"]) != 32 {
+		t.Fatalf("hub dropped coordinator seeds_with_signal: %#v", cov)
+	}
+	if toString(cov["note"]) != honesty {
+		t.Fatalf("hub dropped coordinator honesty note: %#v", cov)
+	}
+	if intFromAny(cov["proven_edges"]) != 0 {
+		t.Fatalf("unproven coverage sold edges: %#v", cov)
+	}
+}
+
+func TestHuntPoolCoverageRejectsCoordinatorWorkerEdges(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	asMintingHubDeliverable(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hub-admin-deliverable")
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin-deliverable")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_TOKEN", "worker-only")
+
+	const camp = "hunt-pool-worker-edges"
+	const token = "customer-report-token-pool-worker-edges"
+	const seed = "worker-edge-seed"
+	seedHex := hex.EncodeToString([]byte(seed))
+	sum := sha256.Sum256([]byte(seed))
+	seedSHA := hex.EncodeToString(sum[:])
+
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("id") != camp {
+			http.Error(w, "wrong campaign", http.StatusNotFound)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/fuzz/pool/campaigns/corpus":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "truncated": false,
+				"corpus": []map[string]any{{
+					"sha256": seedSHA, "size": len(seed), "crash": false, "input_hex": seedHex,
+				}},
+			})
+		case "/api/fuzz/pool/campaigns/coverage":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "proven": true, "proven_edges": 99,
+				"seeds_checked": 1, "bitmap_sha256": "abcd",
+				"worker_edges_trusted": true, "note": "worker map",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`,
+		`{"upstream_target_id":"no-such-target","pool_distributed":true,"hub_pool":true}`,
+		camp); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/coverage", nil)
+	req.Header.Set("X-Hackme-Report-Token", token)
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("coverage %d: %s", rec.Code, rec.Body.String())
+	}
+	var cov map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &cov); err != nil {
+		t.Fatal(err)
+	}
+	if cov["proven"] == true || intFromAny(cov["proven_edges"]) == 99 || cov["worker_edges_trusted"] != false {
+		t.Fatalf("worker edges proved customer coverage: %#v", cov)
+	}
+}
+
 func TestHuntCorpusExportPoolCampaignIsolationAndSeal(t *testing.T) {
 	a, db := newWalletTestApp(t)
 	asMintingHubDeliverable(t)

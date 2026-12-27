@@ -130,4 +130,10 @@ func TestHuntDeliverableCoverageIgnoresWorkerEdges(t *testing.T) {
 	if cov["proven"] == true {
 		t.Fatalf("coverage proved without showmap: %#v", cov)
 	}
+	if cov["worker_edges_trusted"] != false {
+		t.Fatalf("trusted worker edges: %#v", cov)
+	}
+	if cov["proven_edges"] != float64(0) && cov["proven_edges"] != 0 {
+		t.Fatalf("stored proven_edge rows sold as proven_edges: %#v", cov)
+	}
 }
