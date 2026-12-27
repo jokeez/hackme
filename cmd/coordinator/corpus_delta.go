@@ -49,6 +49,61 @@ func corpusDeltaDecodeClass(err error) string {
 	return "decode"
 }
 
+type corpusPoPFields struct {
+	MinerPubKey   string `json:"miner_pubkey"`
+	MinerPubKeyEd string `json:"miner_pubkey_ed25519"`
+	MinerAddress  string `json:"miner_address"`
+	MinerSig      string `json:"miner_sig"`
+	MinerSigAlg   string `json:"miner_sig_alg"`
+	CorpusNonce   uint64 `json:"corpus_nonce"`
+}
+
+func writeCorpusJSON(w http.ResponseWriter, code int, body map[string]any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// requireCorpusPoP verifies hybrid proof-of-possession before any lease lookup.
+// Unsigned token+worker_id requests must not learn whether a lease is active.
+func requireCorpusPoP(w http.ResponseWriter, r *http.Request, adminToken string, wm *workManager, workerID, campaignID string, itemID int64, route string, payload any, pop corpusPoPFields) (payout, nonceAddr string, nonce uint64, ok bool) {
+	if adminToken != "" && coordPublishRouteOK(r, adminToken) {
+		return "", "", 0, true
+	}
+	if wm == nil {
+		return "", "", 0, true
+	}
+	pub := strings.TrimSpace(pop.MinerPubKey)
+	if pub == "" {
+		pub = strings.TrimSpace(pop.MinerPubKeyEd)
+	}
+	if okID, reasonID := wm.checkReleaseMinerIdentity(workerID, pub, pop.MinerAddress); !okID {
+		writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": reasonID})
+		return "", "", 0, false
+	}
+	signBody := poolfuzz.CanonicalCorpusBytes(poolfuzz.CorpusSignPayload{
+		Route: route, WorkerID: workerID, CampaignID: strings.TrimSpace(campaignID), ItemID: itemID,
+		CorpusNonce: pop.CorpusNonce, PayloadSHA256: poolfuzz.CorpusPayloadSHA256(payload),
+	})
+	okSig, reasonSig, payoutAddr := wm.validateFuzzCorpusSignature(fuzzSubmitAuth{
+		WorkerID: workerID, MinerAddress: pop.MinerAddress, MinerPubKey: pub,
+		MinerSig: pop.MinerSig, MinerSigAlg: pop.MinerSigAlg, SubmitNonce: pop.CorpusNonce,
+	}, signBody)
+	if !okSig {
+		wm.recordDrop("corpus_" + reasonSig)
+		writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": reasonSig})
+		return "", "", 0, false
+	}
+	if payoutAddr != "" {
+		if locked := strings.TrimSpace(wm.lockedPayoutAddress(workerID)); locked != "" && !strings.EqualFold(locked, payoutAddr) {
+			writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": "payout_locked"})
+			return "", "", 0, false
+		}
+	}
+	nonceAddr, _ = deriveAddressFromPubHex(pub)
+	return payoutAddr, nonceAddr, pop.CorpusNonce, true
+}
+
 // addCorpusDeltaRoute registers POST /api/fuzz/work/corpus_delta (worker-authed, lease-bound).
 func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, allowInsecure bool, wm *workManager, pf *poolfuzz.Service) {
 	if pf == nil {
@@ -80,6 +135,7 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 				Path       int    `json:"path"`
 			} `json:"seeds"`
 			Crashes []string `json:"crashes"` // base64 crash artifacts
+			corpusPoPFields
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			// Do not log the body: corpus_delta carries seed bytes. Content-Length and
@@ -99,20 +155,33 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
 			return
 		}
-		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
+		popSeeds := make([]poolfuzz.CorpusDeltaSeedSign, 0, len(req.Seeds))
+		for _, s := range req.Seeds {
+			popSeeds = append(popSeeds, poolfuzz.CorpusDeltaSeedSign{
+				InputU64: s.InputU64, InputBytes: s.InputBytes, Energy: s.Energy, Edge: s.Edge, Path: s.Path,
+			})
+		}
+		popCrashes := req.Crashes
+		if popCrashes == nil {
+			popCrashes = []string{}
+		}
+		popPayload := poolfuzz.CorpusDeltaSignBody{
+			Namespace: strings.TrimSpace(req.Namespace), HuntEngine: strings.TrimSpace(req.HuntEngine), EngineVersion: strings.TrimSpace(req.EngineVersion),
+			Seeds: popSeeds, Crashes: popCrashes,
+		}
+		payout, nonceAddr, nonce, popOK := requireCorpusPoP(w, r, adminToken, wm, workerID, req.CampaignID, req.ItemID, "corpus_delta", popPayload, req.corpusPoPFields)
+		if !popOK {
 			return
 		}
-		// SECURITY: the finding/bounty payout address is the one cryptographically
-		// locked to this worker at its signed claim — never req.miner_address. The
-		// route is authed only by the shared public worker token, and worker_id is
-		// public; without this bind a token holder could post a crash under another
-		// worker's id (requireResearchLease passes) and redirect its bounty to any
-		// address. Submit resolves the miner from the hybrid signature; corpus_delta
-		// has no signature, so it resolves from the locked payout instead.
-		boundMiner := strings.TrimSpace(wm.lockedPayoutAddress(workerID))
+		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
+			writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
+			return
+		}
+		// Payout is the hybrid-signed claim lock, never an unsigned request field.
+		boundMiner := strings.TrimSpace(payout)
+		if boundMiner == "" && wm != nil {
+			boundMiner = strings.TrimSpace(wm.lockedPayoutAddress(workerID))
+		}
 		seeds := make([]fuzzengine.PoolCorpusSeed, 0, len(req.Seeds))
 		for _, s := range req.Seeds {
 			var b []byte
@@ -170,6 +239,9 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			"crashes_rejected":  out.CrashesRejected,
 			"findings":          out.Findings,
 		})
+		if wm != nil {
+			wm.commitFuzzCorpusNonce(nonceAddr, nonce)
+		}
 	})
 	// Live pull while a catalog lease is still running. Same auth and lease
 	// check as corpus_delta. Inventory orders get an empty unchanged body.
@@ -190,6 +262,7 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			ItemID     int64  `json:"item_id"`
 			HaveGen    string `json:"have_gen"`
 			InputN     uint64 `json:"input_n"`
+			corpusPoPFields
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
@@ -200,10 +273,14 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
 			return
 		}
+		_, nonceAddr, nonce, popOK := requireCorpusPoP(w, r, adminToken, wm, workerID, req.CampaignID, req.ItemID, "catalog_seeds", poolfuzz.CatalogSeedsSignBody{
+			HaveGen: req.HaveGen, InputN: req.InputN,
+		}, req.corpusPoPFields)
+		if !popOK {
+			return
+		}
 		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
+			writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
 			return
 		}
 		gen, seeds, unchanged, err := pf.CatalogLeaseSeedWindow(r.Context(), workerID, strings.TrimSpace(req.CampaignID), req.ItemID, req.HaveGen, req.InputN)
@@ -235,6 +312,9 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			"generation": gen,
 			"seeds":      outSeeds,
 		})
+		if wm != nil {
+			wm.commitFuzzCorpusNonce(nonceAddr, nonce)
+		}
 	})
 	// Mid-wall share. Same auth and lease check as catalog_seeds. The handler
 	// only exports bytes into the catalog cache; it does not build or prove.
@@ -256,6 +336,7 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			Seeds      []struct {
 				InputBytes string `json:"input_bytes"`
 			} `json:"seeds"`
+			corpusPoPFields
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
@@ -266,10 +347,18 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
 			return
 		}
+		popSeeds := make([]poolfuzz.CatalogPublishSeedSign, 0, len(req.Seeds))
+		for _, s := range req.Seeds {
+			popSeeds = append(popSeeds, poolfuzz.CatalogPublishSeedSign{InputBytes: s.InputBytes})
+		}
+		_, nonceAddr, nonce, popOK := requireCorpusPoP(w, r, adminToken, wm, workerID, req.CampaignID, req.ItemID, "catalog_publish", poolfuzz.CatalogPublishSignBody{
+			Seeds: popSeeds,
+		}, req.corpusPoPFields)
+		if !popOK {
+			return
+		}
 		if wm != nil && !wm.workerLeaseCallerOK(workerID, clientIPKey(r)) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
+			writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": "lease_caller_mismatch"})
 			return
 		}
 		seeds := make([]fuzzengine.PoolCorpusSeed, 0, len(req.Seeds))
@@ -306,5 +395,8 @@ func addCorpusDeltaRoute(mux *http.ServeMux, adminToken, workerToken string, all
 			"skipped":   st.Skipped,
 			"capped":    st.Capped,
 		})
+		if wm != nil {
+			wm.commitFuzzCorpusNonce(nonceAddr, nonce)
+		}
 	})
 }

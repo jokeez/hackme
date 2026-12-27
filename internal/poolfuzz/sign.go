@@ -1,6 +1,8 @@
 package poolfuzz
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 )
@@ -54,3 +56,69 @@ func CanonicalReleaseBytes(p ReleaseSignPayload) []byte {
 	b, _ := json.Marshal(p)
 	return b
 }
+
+// CorpusSignPayload binds a corpus/catalog request to the worker key.
+// PayloadSHA256 covers the route body so a signature cannot be replayed onto
+// different seeds, crashes, or catalog bytes.
+type CorpusSignPayload struct {
+	Route         string `json:"route"`
+	WorkerID      string `json:"worker_id"`
+	CampaignID    string `json:"campaign_id"`
+	ItemID        int64  `json:"item_id"`
+	CorpusNonce   uint64 `json:"corpus_nonce"`
+	PayloadSHA256 string `json:"payload_sha256"`
+}
+
+// CanonicalCorpusBytes returns deterministic JSON for corpus/catalog PoP.
+func CanonicalCorpusBytes(p CorpusSignPayload) []byte {
+	p.Route = strings.TrimSpace(p.Route)
+	p.WorkerID = strings.TrimSpace(p.WorkerID)
+	p.CampaignID = strings.TrimSpace(p.CampaignID)
+	p.PayloadSHA256 = strings.ToLower(strings.TrimSpace(p.PayloadSHA256))
+	b, _ := json.Marshal(p)
+	return b
+}
+
+// CorpusPayloadSHA256 hashes the canonical route payload bound by CorpusSignPayload.
+func CorpusPayloadSHA256(v any) string {
+	b, _ := json.Marshal(v)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// CorpusDeltaSeedSign is the signed seed object for corpus_delta.
+type CorpusDeltaSeedSign struct {
+	InputU64   uint64 `json:"input_u64"`
+	InputBytes string `json:"input_bytes"`
+	Energy     int    `json:"energy"`
+	Edge       int    `json:"edge"`
+	Path       int    `json:"path"`
+}
+
+// CorpusDeltaSignBody is the payload hashed into a corpus_delta signature.
+type CorpusDeltaSignBody struct {
+	Namespace     string                `json:"namespace"`
+	HuntEngine    string                `json:"hunt_engine"`
+	EngineVersion string                `json:"engine_version"`
+	Seeds         []CorpusDeltaSeedSign `json:"seeds"`
+	Crashes       []string              `json:"crashes"`
+}
+
+// CatalogPublishSeedSign is one catalog_publish seed.
+type CatalogPublishSeedSign struct {
+	InputBytes string `json:"input_bytes"`
+}
+
+// CatalogPublishSignBody is the payload hashed into a catalog_publish signature.
+type CatalogPublishSignBody struct {
+	Seeds []CatalogPublishSeedSign `json:"seeds"`
+}
+
+// CatalogSeedsSignBody is the payload hashed into a catalog_seeds signature.
+type CatalogSeedsSignBody struct {
+	HaveGen string `json:"have_gen"`
+	InputN  uint64 `json:"input_n"`
+}
+
+// CorpusSnapshotSignBody is the empty payload hashed into a corpus_snapshot signature.
+type CorpusSnapshotSignBody struct{}

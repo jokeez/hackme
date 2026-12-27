@@ -202,3 +202,80 @@ func (m *workManager) commitFuzzReleaseNonce(derived string, releaseNonce uint64
 	m.acceptedSubmitNonces[nonceKey] = struct{}{}
 	m.lastSignedMiner = derived
 }
+
+// validateFuzzCorpusSignature is PoP for corpus_delta / catalog / snapshot.
+// Nonce lane is separate from submit and release.
+func (m *workManager) validateFuzzCorpusSignature(auth fuzzSubmitAuth, body []byte) (ok bool, reason string, payoutAddr string) {
+	addr := strings.TrimSpace(auth.MinerAddress)
+	if addr != "" && !validMinerPayoutAddress(addr) {
+		return false, "invalid_miner_address", ""
+	}
+	if m == nil || !m.hybridSignerEnabled {
+		if addr != "" {
+			return false, "hybrid_required_for_payout", ""
+		}
+		return true, "", ""
+	}
+	pubHex := strings.TrimSpace(auth.MinerPubKey)
+	sigHex := strings.TrimSpace(auth.MinerSig)
+	hasSig := !(pubHex == "" && sigHex == "" && auth.SubmitNonce == 0)
+	if !hasSig {
+		if addr != "" || m.hybridSignerStrict || m.claimRequirePubKey || m.hybridSignerEnabled {
+			return false, "signature_required", ""
+		}
+		return true, "", ""
+	}
+	if pubHex == "" || sigHex == "" || auth.SubmitNonce == 0 {
+		return false, "missing_signature_fields", ""
+	}
+	alg := strings.TrimSpace(strings.ToLower(auth.MinerSigAlg))
+	if alg == "" {
+		alg = "ed25519"
+	}
+	if alg != "ed25519" {
+		return false, "unsupported_sig_alg", ""
+	}
+	payout, nonceAddr, okAddr := fuzzPayoutAndNonce(pubHex, addr)
+	if !okAddr {
+		if _, validPub := deriveAddressFromPubHex(pubHex); !validPub {
+			return false, "invalid_pubkey", ""
+		}
+		return false, "pubkey_address_mismatch", ""
+	}
+	sig, err := hex.DecodeString(sigHex)
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return false, "invalid_signature", ""
+	}
+	pub, _ := hex.DecodeString(pubHex)
+	if !ed25519.Verify(ed25519.PublicKey(pub), body, sig) {
+		return false, "invalid_signature", ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	nonceKey := nonceAddr + ":fuzz-corpus:" + strconv.FormatUint(auth.SubmitNonce, 10)
+	if _, exists := m.acceptedSubmitNonces[nonceKey]; exists {
+		return false, "replay", ""
+	}
+	return true, "", payout
+}
+
+func (m *workManager) commitFuzzCorpusNonce(derived string, corpusNonce uint64) {
+	if m == nil || derived == "" || corpusNonce == 0 {
+		return
+	}
+	derived = payoutNonceAddr(derived)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.acceptedSubmitNonces == nil {
+		m.acceptedSubmitNonces = make(map[string]struct{})
+	}
+	nonceKey := derived + ":fuzz-corpus:" + strconv.FormatUint(corpusNonce, 10)
+	if len(m.acceptedSubmitNonces) >= m.maxDedupEntries && m.maxDedupEntries > 0 {
+		for k := range m.acceptedSubmitNonces {
+			delete(m.acceptedSubmitNonces, k)
+			break
+		}
+	}
+	m.acceptedSubmitNonces[nonceKey] = struct{}{}
+	m.lastSignedMiner = derived
+}

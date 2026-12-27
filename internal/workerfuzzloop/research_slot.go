@@ -3,6 +3,7 @@ package workerfuzzloop
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -85,6 +86,8 @@ type ResearchSlotRun struct {
 	HTTPClient *http.Client
 	Claim      ClaimResp
 	RepoRoot   string
+	Priv       ed25519.PrivateKey
+	PubHex     string
 }
 
 // researchLFRunner runs a bounded persistent LF session. Overridable in tests.
@@ -159,7 +162,7 @@ func MaybeRunResearchSlot(ctx context.Context, run ResearchSlotRun) ResearchSlot
 		cl = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 	}
 	accepted, findings, crashesRejected, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
-		run.Claim.CampaignID, run.Claim.ItemID, ns, deltas, crashes, "libfuzzer", hunt.LibFuzzerVersionHint())
+		run.Claim.CampaignID, run.Claim.ItemID, ns, deltas, crashes, "libfuzzer", hunt.LibFuzzerVersionHint(), run.Priv, run.PubHex)
 	if upErr != nil {
 		return ResearchSlotResult{
 			Ran: true, CorpusDeltas: len(deltas), Crashes: len(crashes),
@@ -356,7 +359,7 @@ func collectResearchDelta(dir string, before map[string]string, maxFiles int) (s
 	return seeds, crashes, nil
 }
 
-func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token, workerID, minerAddr, campaignID string, itemID int64, namespace string, seeds []fuzzengine.PoolCorpusSeed, crashes [][]byte, huntEngine, engineVersion string) (accepted, findings, crashesRejected int, err error) {
+func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token, workerID, minerAddr, campaignID string, itemID int64, namespace string, seeds []fuzzengine.PoolCorpusSeed, crashes [][]byte, huntEngine, engineVersion string, priv ed25519.PrivateKey, pubHex string) (accepted, findings, crashesRejected int, err error) {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	payloadSeeds := make([]map[string]any, 0, len(seeds))
 	for _, s := range seeds {
@@ -373,7 +376,7 @@ func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token
 		crashB64 = append(crashB64, base64.StdEncoding.EncodeToString(c))
 	}
 	marshal := func(seeds []map[string]any) ([]byte, error) {
-		return json.Marshal(map[string]any{
+		body := map[string]any{
 			"worker_id":      workerID,
 			"campaign_id":    campaignID,
 			"item_id":        itemID,
@@ -383,7 +386,25 @@ func uploadResearchCorpusDelta(ctx context.Context, cl *http.Client, base, token
 			"engine_version": strings.TrimSpace(engineVersion),
 			"seeds":          seeds,
 			"crashes":        crashB64,
-		})
+		}
+		signSeeds := make([]poolfuzz.CorpusDeltaSeedSign, 0, len(seeds))
+		for _, s := range seeds {
+			signSeeds = append(signSeeds, poolfuzz.CorpusDeltaSeedSign{
+				InputU64:   jsonU64(s["input_u64"]),
+				InputBytes: jsonString(s["input_bytes"]),
+				Energy:     jsonInt(s["energy"]),
+				Edge:       jsonInt(s["edge"]),
+				Path:       jsonInt(s["path"]),
+			})
+		}
+		if crashB64 == nil {
+			crashB64 = []string{}
+		}
+		attachCorpusPoP(body, "corpus_delta", workerID, campaignID, itemID, poolfuzz.CorpusDeltaSignBody{
+			Namespace: strings.TrimSpace(namespace), HuntEngine: strings.TrimSpace(huntEngine), EngineVersion: strings.TrimSpace(engineVersion),
+			Seeds: signSeeds, Crashes: crashB64,
+		}, priv, pubHex, minerAddr)
+		return json.Marshal(body)
 	}
 	body, err := marshal(payloadSeeds)
 	if err != nil {

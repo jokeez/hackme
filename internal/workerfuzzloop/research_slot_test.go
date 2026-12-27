@@ -227,7 +227,7 @@ func TestUploadCorpusDeltaRetriesTransient(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	acc, findings, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t")
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestUploadCorpusDeltaRetriesOneDroppedConnection(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	acc, findings, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t")
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestUploadCorpusDeltaDroppedConnectionStopsAfterOneRetry(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	acc, findings, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t")
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t", nil, "")
 	if err == nil || acc != 0 || findings != 0 || n != 2 {
 		t.Fatalf("dropped connection retried more than once: acc=%d findings=%d attempts=%d err=%v", acc, findings, n, err)
 	}
@@ -307,7 +307,7 @@ func TestUploadCorpusDeltaTrimsBodyToCoordinatorLimit(t *testing.T) {
 		seeds = append(seeds, fuzzengine.PoolCorpusSeed{Input: uint64(i + 1), InputBytes: bytes.Repeat([]byte{byte(i + 1)}, 60000), Energy: 2})
 	}
 	acc, _, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "camp", 7, "research:jsmn",
-		seeds, nil, "libfuzzer", "t")
+		seeds, nil, "libfuzzer", "t", nil, "")
 	if err != nil || acc != 1 {
 		t.Fatalf("trimmed upload failed: acc=%d err=%v", acc, err)
 	}
@@ -330,7 +330,7 @@ func TestUploadCorpusDeltaKeepsCrashWhenTrimmingSeeds(t *testing.T) {
 	}
 	crash := []byte("crash-artifact-keep")
 	_, _, rejected, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "camp", 7, "research:jsmn",
-		seeds, [][]byte{crash}, "libfuzzer", "t")
+		seeds, [][]byte{crash}, "libfuzzer", "t", nil, "")
 	if err != nil || rejected != 0 {
 		t.Fatalf("trimmed crash upload failed: rejected=%d err=%v", rejected, err)
 	}
@@ -349,7 +349,7 @@ func TestUploadCorpusDeltaReportsRejectedCrashes(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, _, rejected, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		nil, [][]byte{[]byte("crash-artifact")}, "libfuzzer", "t")
+		nil, [][]byte{[]byte("crash-artifact")}, "libfuzzer", "t", nil, "")
 	if err != nil || rejected != 1 {
 		t.Fatalf("rejected=%d err=%v", rejected, err)
 	}
@@ -361,7 +361,7 @@ func TestUploadCorpusDeltaErrorIncludesRequestBytes(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, _, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t")
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit"), Energy: 2}}, nil, "libfuzzer", "t", nil, "")
 	if err == nil || !strings.Contains(err.Error(), "request_bytes=") {
 		t.Fatalf("delta error must include request size, err=%v", err)
 	}
@@ -378,7 +378,7 @@ func TestUploadCorpusDeltaDoesNotRetry403(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, _, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit")}}, nil, "", "")
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit")}}, nil, "", "", nil, "")
 	if err == nil || n != 1 {
 		t.Fatalf("403 must not retry: err=%v attempts=%d", err, n)
 	}
@@ -392,7 +392,7 @@ func TestUploadCorpusDeltaDoesNotRetryAuth(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, _, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit")}}, nil, "", "")
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit")}}, nil, "", "", nil, "")
 	if err == nil || n != 1 {
 		t.Fatalf("err=%v attempts=%d", err, n)
 	}
@@ -407,7 +407,7 @@ func TestUploadCorpusDeltaRateLimitIsNotSuccess(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	acc, findings, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:jsmn",
-		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit")}}, nil, "", "")
+		[]fuzzengine.PoolCorpusSeed{{InputBytes: []byte("unit")}}, nil, "", "", nil, "")
 	if err == nil || acc != 0 || findings != 0 || n != 2 {
 		t.Fatalf("429 must not count as success: acc=%d findings=%d attempts=%d err=%v", acc, findings, n, err)
 	}

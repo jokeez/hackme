@@ -63,7 +63,7 @@ func TestCollectEngineDeltaCorpusEdgesUploadedOnce(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	acc, findings, _, err := uploadResearchCorpusDelta(context.Background(), srv.Client(), srv.URL, "tok", "w", "m", "c", 1, "research:fixture",
-		seeds, nil, "libfuzzer", "t")
+		seeds, nil, "libfuzzer", "t", nil, "")
 	if err != nil || acc != 3 || findings != 0 {
 		t.Fatalf("upload acc=%d findings=%d err=%v", acc, findings, err)
 	}

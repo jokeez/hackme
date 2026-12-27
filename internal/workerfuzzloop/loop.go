@@ -503,6 +503,7 @@ func processClaim(ctx context.Context, cfg Config, base string, st *Stats, cr *C
 			er := RunHuntEngineShard(ctx, ResearchSlotRun{
 				CoordURL: base, Token: cfg.Token, WorkerID: cfg.WorkerID,
 				MinerAddr: cfg.MinerAddr, HTTPClient: cfg.HTTPClient, Claim: *cr,
+				Priv: cfg.Priv, PubHex: cfg.PubHex,
 			}, *cr)
 			if er.SoftSkip {
 				fmt.Fprintf(os.Stderr, "%s: hunt_engine soft_skip=%s execs=%d — releasing\n", cfg.LogPrefix, er.SkipReason, er.Execs)
@@ -538,6 +539,7 @@ func processClaim(ctx context.Context, cfg Config, base string, st *Stats, cr *C
 		rs := MaybeRunResearchSlot(ctx, ResearchSlotRun{
 			Config: rsCfg, CoordURL: base, Token: cfg.Token, WorkerID: cfg.WorkerID,
 			MinerAddr: cfg.MinerAddr, HTTPClient: cfg.HTTPClient, Claim: *cr,
+			Priv: cfg.Priv, PubHex: cfg.PubHex,
 		})
 		if rs.SkippedReason == "upload" && (rs.Crashes > 0 || rs.CorpusDeltas > 0 || rs.Err != "") {
 			// Do not attest CLEAN after a failed crash/corpus upload.

@@ -3,6 +3,7 @@ package workerfuzzloop
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"sync"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/poolfuzz"
 	"hackme/internal/poolsync"
 )
 
@@ -59,11 +61,17 @@ func (p *prefetchBuf) tryPut(cr *ClaimResp) bool {
 // FetchCorpusSnapshot loads frozen corpus seeds for a light claim (lease-gated).
 // One transient HTTP failure is retried; the lease's snapshot is not dropped.
 func FetchCorpusSnapshot(ctx context.Context, cl *http.Client, base, token, workerID, campaignID string, itemID int64) ([]map[string]any, string, error) {
-	body, _ := json.Marshal(map[string]any{
+	return FetchCorpusSnapshotSigned(ctx, cl, base, token, workerID, campaignID, itemID, nil, "", "")
+}
+
+func FetchCorpusSnapshotSigned(ctx context.Context, cl *http.Client, base, token, workerID, campaignID string, itemID int64, priv ed25519.PrivateKey, pubHex, minerAddr string) ([]map[string]any, string, error) {
+	snapBody := map[string]any{
 		"worker_id":   workerID,
 		"campaign_id": campaignID,
 		"item_id":     itemID,
-	})
+	}
+	attachCorpusPoP(snapBody, "corpus_snapshot", workerID, campaignID, itemID, poolfuzz.CorpusSnapshotSignBody{}, priv, pubHex, minerAddr)
+	body, _ := json.Marshal(snapBody)
 	var seeds []map[string]any
 	var sha string
 	err := poolsync.RetryTransient(ctx, func() error {
@@ -141,7 +149,7 @@ func ensureCorpusSeeds(ctx context.Context, cfg Config, base string, cr *ClaimRe
 	if !cr.CorpusLight && strings.TrimSpace(cr.CorpusSnapshotSHA256) == "" {
 		return nil
 	}
-	seeds, sha, err := FetchCorpusSnapshot(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cr.CampaignID, cr.ItemID)
+	seeds, sha, err := FetchCorpusSnapshotSigned(ctx, cfg.HTTPClient, base, cfg.Token, cfg.WorkerID, cr.CampaignID, cr.ItemID, cfg.Priv, cfg.PubHex, cfg.MinerAddr)
 	if err != nil {
 		return err
 	}
