@@ -1842,6 +1842,9 @@ func (s *Service) SubmitWithOutcome(ctx context.Context, req SubmitRequest) (Sub
 		return SubmitOutcome{}, fmt.Errorf("poolfuzz: unexpected input_bytes")
 	}
 	maxB := fuzzengine.ParseMaxInputBytes(cfg)
+	if isHunt {
+		maxB = hunt.HuntMaxInputBytes(cfg)
+	}
 	if len(expectedB) > maxB {
 		return SubmitOutcome{}, fmt.Errorf("poolfuzz: input_bytes exceed max_input_bytes")
 	}

@@ -470,7 +470,11 @@ func (s *Service) observePoolCorpusNovelty(ctx context.Context, campaignID strin
 	}
 	energy := fuzzengine.ApplyObserveEnergyEx(current, boost, crash, hangOnly, newEdge, newPath, recordFinding)
 	if len(inputBytes) > 0 {
-		inputBytes = fuzzengine.CompactCorpusSeed(inputBytes, fuzzengine.ParseMaxInputBytes(cfg))
+		maxB := fuzzengine.ParseMaxInputBytes(cfg)
+		if IsHuntCampaign(cfg) {
+			maxB = hunt.HuntMaxInputBytes(cfg)
+		}
+		inputBytes = fuzzengine.CompactCorpusSeed(inputBytes, maxB)
 	}
 	// A sealed campaign keeps the crashing bytes only inside the customer box.
 	// The corpus row would otherwise be a second plaintext copy. Identity is

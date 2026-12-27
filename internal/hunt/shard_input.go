@@ -100,7 +100,7 @@ func ShardSegmentExecInput(campaignID string, inputN, execIdx uint64, cfg map[st
 	if execIdx == 0 || !ShardSegmentMutating(cfg) {
 		return append([]byte(nil), ShardAnchorBytes(campaignID, inputN, cfg)...)
 	}
-	maxLen := fuzzengine.ParseMaxInputBytes(cfg)
+	maxLen := HuntMaxInputBytes(cfg)
 	cap := fuzzengine.PowerMutCap(cfg)
 	if ShardIterationsPer(cfg) > 1 && cap < 8 {
 		cap = 8

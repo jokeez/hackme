@@ -114,7 +114,7 @@ func (s *Service) buildHuntClaimedWork(ctx context.Context, campaignID string, i
 		DepthTier:            string(fuzzengine.DepthOSSCVE),
 		PerRunHMC:            perShardHMCFromConfig(cfg),
 		ExecPerUnit:          execPer,
-		MaxInputBytes:        fuzzengine.ParseMaxInputBytes(cfg),
+		MaxInputBytes:        hunt.HuntMaxInputBytes(cfg),
 		CoverageKind:         covKind,
 		CorpusSeeds:          corpusSeeds,
 		CorpusSnapshotSHA256: corpusSHA,
@@ -371,10 +371,7 @@ func (s *Service) evalHuntSubmitCheckProgress(ctx context.Context, campaignID st
 		return 0, "", false, false, nil, 0, fmt.Errorf("poolfuzz: hunt replay slot: %w", err)
 	}
 	defer release()
-	maxB := fuzzengine.ParseMaxInputBytes(cfg)
-	if maxB <= 0 {
-		maxB = 4096
-	}
+	maxB := hunt.HuntMaxInputBytes(cfg)
 	// Same slice the claim shipped for this input_n. A later stamp fold must
 	// not make replay mutate a different corpus than the worker did.
 	spreadCatalogClaimSeeds(cfg, inputN)

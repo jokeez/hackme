@@ -580,12 +580,9 @@ func defaultHuntEngineSeedExec(ctx context.Context, s *Service, campaignID strin
 		return false, false, "", err
 	}
 	defer release()
-	maxB := fuzzengine.ParseMaxInputBytes(cfg)
-	if maxB <= 0 {
-		maxB = 4096
-	}
+	maxB := hunt.HuntMaxInputBytes(cfg)
 	if len(input) > maxB {
-		input = input[:maxB]
+		return false, false, "", fmt.Errorf("poolfuzz: hunt seed exceeds native max_input_bytes")
 	}
 	rep, err := hunt.ReplayShard(ctx, hunt.ReplayShardOpts{
 		RepoRoot:             hunt.RepoRoot(),
