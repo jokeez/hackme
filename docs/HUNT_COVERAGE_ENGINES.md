@@ -85,6 +85,8 @@ Ships clang + AFL++ (`afl-fuzz`, `afl-clang-fast`, `afl-showmap`) + bubblewrap f
 
 Native LF/AFL/showmap prefer **`bwrap --unshare-net --new-session --unshare-ipc --unshare-uts --cap-drop ALL`**. Code default is **STRICT ON** (`IsolateStrict()` empty env → true; covered by `TestIsolateStrictDefaultOn`). If bwrap is missing or the cage fails (`RTM_NEWADDR` / userns / Operation not permitted), bare exec retry only when `HACKME_HUNT_ISOLATE_STRICT=0`. Operators who hit soft_skip starvation on broken userns may opt out locally — do not weaken hub prove.
 
+systemd `ProtectKernelTunables=yes` overmounts `/proc/sys` (and related `/proc` nodes). The kernel then refuses bwrap's `--proc` mount in the new PID namespace (`Can't mount proc on /newroot/proc: Operation not permitted`). Hub `hackme-node.service` must leave that flag off so the existing Hunt cage can mount proc. Do not disable `HACKME_HUNT_ISOLATE_STRICT` to work around it.
+
 **Harness builds on the hub** also use the isolate cage (`RunBuildIsolated`) so customer `build.rs` / proc-macros cannot see coordinator tokens. Local desk: `HACKME_HUNT_BUILD_SANDBOX=0` if userns breaks cargo/clang (tokens remain scrubbed).
 
 Miners do **not** `git clone` AFL++. Install engines via `install_hunt_engines.sh` (release tarball / bundle).

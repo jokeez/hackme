@@ -21,7 +21,8 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ReadWritePaths=__INSTALL_DIR__/data __INSTALL_DIR__/logs __INSTALL_DIR__/.env __INSTALL_DIR__/.cache
-ProtectKernelTunables=yes
+# ProtectKernelTunables overmounts /proc and blocks bwrap --proc (Hunt isolate).
+ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
