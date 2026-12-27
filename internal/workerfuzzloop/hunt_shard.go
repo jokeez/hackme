@@ -153,6 +153,15 @@ func huntShardConfigFromClaim(cr ClaimResp, corpusGuided bool) map[string]any {
 	if cr.HuntDetectLeaks {
 		cfg["hunt_detect_leaks"] = true
 	}
+	// MutateBytesForHunt only lifts the Dig 4KiB ceil when the cfg is recognized
+	// as Hunt-native. Claims already carry check_semantics=native_crash; without
+	// stamping it, 64KiB havoc would clamp to 4096 on the worker while
+	// coordinator replay (campaign hunt_package / native_repro_mode) kept 64KiB.
+	if sem := strings.TrimSpace(cr.CheckSemantics); sem != "" {
+		cfg["check_semantics"] = sem
+	} else {
+		cfg["check_semantics"] = "native_crash"
+	}
 	if strings.EqualFold(strings.TrimSpace(cr.CheckSemantics), "msan") {
 		cfg["hunt_sanitizer"] = "msan"
 		cfg["hunt_package"] = hunt.MSANPackageKey

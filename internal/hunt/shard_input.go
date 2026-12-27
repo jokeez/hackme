@@ -9,14 +9,15 @@ import (
 )
 
 // ShardAnchorBytes is the claim-frozen anchor input for one Hunt pool shard (exec 0).
+// Length follows the Hunt native ceiling, not Dig ParseMaxInputBytes. Campaign
+// configs omit max_input_bytes; claims stamp HuntMaxInputBytes (64KiB). Using the
+// Dig helper made coordinator replay rebuild a 1024-byte anchor while the worker
+// rebuilt 4096 bytes from the stamped claim.
 func ShardAnchorBytes(campaignID string, inputN uint64, cfg map[string]any) []byte {
 	seed := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%s", campaignID, inputN, cfgString(cfg, "upstream_target_id"))))
-	maxB := fuzzengine.ParseMaxInputBytes(cfg)
+	maxB := HuntMaxInputBytes(cfg)
 	if maxB < fuzzengine.MinMaxInputBytes {
 		maxB = fuzzengine.MinMaxInputBytes
-	}
-	if maxB > 4096 {
-		maxB = 4096
 	}
 	out := make([]byte, maxB)
 	copy(out, seed[:])

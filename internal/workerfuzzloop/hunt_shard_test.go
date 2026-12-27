@@ -39,6 +39,9 @@ func TestHuntShardConfigFromClaim(t *testing.T) {
 	if cfg["upstream_target_id"] != "jsmn" || cfg["iterations_per_shard"] != 8 {
 		t.Fatalf("cfg=%v", cfg)
 	}
+	if cfg["check_semantics"] != "native_crash" {
+		t.Fatalf("Hunt claim cfg must stamp native_crash, got %v", cfg["check_semantics"])
+	}
 }
 
 func TestHuntShardConfigCarriesMutationScheduling(t *testing.T) {
