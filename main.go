@@ -52,6 +52,9 @@ var embeddedDashboard string
 //go:embed explorer.html
 var embeddedExplorer string
 
+//go:embed explorer.js
+var embeddedExplorerJS string
+
 //go:embed web/site/assets/logo-hex.png
 var embeddedBrandLogoPNG []byte
 
@@ -670,6 +673,7 @@ func main() {
 	mux.HandleFunc("/api/mining/devices", a.handleMiningDevices)
 	registerHMSMarketRoutes(mux, a)
 	mux.HandleFunc("/explorer", a.handleExplorer)
+	mux.HandleFunc("/explorer.js", a.handleExplorerJS)
 	mux.HandleFunc("/dashboard", a.handleDashboardRedirect)
 	mux.HandleFunc("/", a.handleIndex)
 
@@ -1261,6 +1265,27 @@ func (a *app) handleExplorer(w http.ResponseWriter, r *http.Request) {
 	if err := a.explorerTmpl.Execute(w, data); err != nil {
 		log.Printf("explorer template: %v", err)
 	}
+}
+
+func (a *app) handleExplorerJS(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/explorer.js" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !a.allowRate("explorer_js:"+clientIP(r), allowRatePublicOrLoopback(r, 60, 600)) {
+		http.Error(w, "rate limited", http.StatusTooManyRequests)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write([]byte(embeddedExplorerJS))
 }
 
 // leaderRateCache holds the last computed leader block-rate metrics: concurrent /api/metrics
