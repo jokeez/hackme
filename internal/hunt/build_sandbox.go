@@ -19,8 +19,13 @@ import (
 //
 //	HACKME_HUNT_BUILD_SANDBOX=0
 //
-// Token scrubbing still applies when the cage is off (ScrubBuildEnv / scrubIsolateEnv).
+// The minting hub ignores that opt-out: CI/inventory/run-local compiles on the
+// public hub must stay in the bwrap cage. Token scrubbing still applies when
+// the cage is off (ScrubBuildEnv / scrubIsolateEnv).
 func BuildSandboxEnabled() bool {
+	if huntMintingHubRequiresBuildSandbox() {
+		return true
+	}
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_HUNT_BUILD_SANDBOX")))
 	if v == "" {
 		return true
@@ -30,6 +35,16 @@ func BuildSandboxEnabled() bool {
 		return false
 	default:
 		return true
+	}
+}
+
+func huntMintingHubRequiresBuildSandbox() bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_CHAIN_MINTING_HUB")))
+	switch v {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
 	}
 }
 
