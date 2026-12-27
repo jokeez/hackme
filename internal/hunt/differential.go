@@ -28,7 +28,6 @@ const (
 	diffMaxFileBytes   = 64 << 10
 	diffMaxTotalBytes  = 2 << 20
 	diffDefaultWallSec = 90
-	diffDefaultSeedCap = 12
 	diffAssuranceNote  = "Hunt differential replays the same frozen inputs on two catalog builds or two pinned harnesses of one target family. The coordinator/node rechecks every input. A worker self-report is ignored. No divergence on those inputs is a smoke, not a proof that the two versions or implementations are equivalent. Timeouts and exec failures fail closed."
 	diffStoreName      = "hunt-differential"
 )
@@ -385,10 +384,12 @@ func StoreDifferentialResult(dataDir string, res DiffResult) error {
 
 func classifyDiff(left, right DiffSideObs) (string, bool) {
 	if left.Crash != right.Crash {
-		if left.Hygiene || right.Hygiene || left.SanitizerClass != "" || right.SanitizerClass != "" {
-			if (left.Crash && left.Hygiene) || (right.Crash && right.Hygiene) {
-				return "sanitizer", true
-			}
+		side := left
+		if right.Crash {
+			side = right
+		}
+		if side.Hygiene || strings.TrimSpace(side.SanitizerClass) != "" {
+			return "sanitizer", true
 		}
 		return "crash_class", true
 	}
@@ -501,23 +502,26 @@ func loadDiffCatalogSeeds(repoRoot string) ([]regressFile, error) {
 		return nil, err
 	}
 	seen := map[string]struct{}{}
-	out := make([]regressFile, 0, diffDefaultSeedCap)
+	out := make([]regressFile, 0, len(manifest.Seeds))
 	total := 0
 	for _, s := range manifest.Seeds {
-		if len(out) >= diffDefaultSeedCap {
-			break
-		}
 		raw := []byte(s)
-		if len(raw) == 0 || len(raw) > diffMaxFileBytes {
+		if len(raw) == 0 {
 			continue
+		}
+		if len(raw) > diffMaxFileBytes {
+			return nil, fmt.Errorf("hunt diff: catalog seed exceeds %d bytes", diffMaxFileBytes)
 		}
 		sum := sha256.Sum256(raw)
 		sha := hex.EncodeToString(sum[:])
 		if _, ok := seen[sha]; ok {
 			continue
 		}
+		if len(out) >= diffMaxFiles {
+			return nil, fmt.Errorf("hunt diff: catalog seeds exceed %d unique inputs", diffMaxFiles)
+		}
 		if total+len(raw) > diffMaxTotalBytes {
-			break
+			return nil, fmt.Errorf("hunt diff: catalog seeds exceed %d total bytes", diffMaxTotalBytes)
 		}
 		seen[sha] = struct{}{}
 		total += len(raw)
