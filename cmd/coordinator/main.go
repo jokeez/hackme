@@ -279,6 +279,7 @@ func main() {
 		SkipInlineHTTP:   settleEnqueueOnly,
 	}
 	addFuzzPoolRoutes(mux, token, workerToken, publishToken, allowInsecure, wm, pf)
+	addHuntDeliverableRoutes(mux, token, publishToken, allowInsecure, pf)
 	addCorpusNamespaceRoute(mux, token, allowInsecure, pf)
 	addCorpusDeltaRoute(mux, token, workerToken, allowInsecure, wm, pf)
 	startPoolFuzzTicker(context.Background(), pf)

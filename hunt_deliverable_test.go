@@ -271,3 +271,303 @@ func TestSealedCorpusExportOmitsPayload(t *testing.T) {
 		t.Fatalf("unsealed export omitted bytes for the owning token: %s", openRec.Body.String())
 	}
 }
+
+func asMintingHubDeliverable(t *testing.T) {
+	t.Helper()
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "1")
+	t.Setenv("HACKME_ORDERS_PREPAID_HUB_SECRET", "deliverable-prepaid-hub-secret")
+	t.Setenv("HACKME_ORDERS_HUB_URL", "")
+	t.Setenv("HACKME_POOL_HUB_URL", "")
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "")
+	t.Setenv("HACKME_PUBLIC_AUTHORITY_BASE", "")
+}
+
+func TestHuntCorpusExportPoolCampaignUsesCoordinatorSeeds(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	asMintingHubDeliverable(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hub-admin-deliverable")
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin-deliverable")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_TOKEN", "worker-only")
+
+	const camp = "hunt-pool-export"
+	const token = "customer-report-token-pool-export"
+	const seed = "coordinator-only-seed"
+	seedHex := hex.EncodeToString([]byte(seed))
+	sum := sha256.Sum256([]byte(seed))
+	seedSHA := hex.EncodeToString(sum[:])
+
+	var sawAdmin, sawCustomerAdmin, sawReport bool
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Hackme-Admin-Token") == "coord-admin-deliverable" {
+			sawAdmin = true
+		}
+		if r.Header.Get("X-Hackme-Admin-Token") == "hub-admin-deliverable" {
+			sawCustomerAdmin = true
+		}
+		if r.Header.Get("X-Hackme-Report-Token") != "" {
+			sawReport = true
+		}
+		if r.URL.Query().Get("id") != camp {
+			http.Error(w, "wrong campaign", http.StatusNotFound)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/fuzz/pool/campaigns/corpus":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "truncated": false,
+				"corpus": []map[string]any{{
+					"sha256": seedSHA, "size": len(seed), "crash": false, "input_hex": seedHex,
+				}},
+			})
+		case "/api/fuzz/pool/campaigns/coverage":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "proven": false, "proven_edges": 0,
+				"worker_edges_trusted": false, "note": "unproven",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=?, summary_json=? WHERE id=?`,
+		`{"upstream_target_id":"no-such-target","hunt_package":"hunt_standard","pool_distributed":true,"hub_pool":true}`,
+		`{"runs_done":4,"new_edges":99}`, camp); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	if _, err := db.Exec(
+		`INSERT INTO fuzz_coverage_seen (campaign_id, kind, bucket, first_seen_at) VALUES (?, 'proven_edge', 42, ?)`,
+		camp, now); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/corpus/export", nil)
+	req.Header.Set("X-Hackme-Report-Token", token)
+	req.Header.Set("X-Hackme-Admin-Token", "hub-admin-deliverable")
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pool export %d: %s", rec.Code, rec.Body.String())
+	}
+	var corpus map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &corpus); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := corpus["corpus"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("hub pool export missed coordinator seeds: %s", rec.Body.String())
+	}
+	item, _ := items[0].(map[string]any)
+	if toString(item["input_hex"]) != seedHex {
+		t.Fatalf("hub pool export returned %s", rec.Body.String())
+	}
+	if !sawAdmin || sawCustomerAdmin || sawReport {
+		t.Fatalf("coordinator auth sawAdmin=%v customerAdmin=%v report=%v", sawAdmin, sawCustomerAdmin, sawReport)
+	}
+
+	covReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/coverage", nil)
+	covReq.Header.Set("X-Hackme-Report-Token", token)
+	covRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(covRec, covReq)
+	if covRec.Code != http.StatusOK {
+		t.Fatalf("pool coverage %d: %s", covRec.Code, covRec.Body.String())
+	}
+	var cov map[string]any
+	if err := json.Unmarshal(covRec.Body.Bytes(), &cov); err != nil {
+		t.Fatal(err)
+	}
+	if cov["worker_edges_trusted"] != false {
+		t.Fatalf("worker edges trusted: %#v", cov)
+	}
+	if cov["proven"] == true {
+		t.Fatalf("coverage trusted stored worker/proven_edge counts: %#v", cov)
+	}
+}
+
+func TestHuntCorpusExportPoolCampaignIsolationAndSeal(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	asMintingHubDeliverable(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hub-admin-deliverable")
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin-deliverable")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_TOKEN", "worker-only")
+
+	const campA = "hunt-pool-a"
+	const tokA = "customer-report-token-pool-a"
+	const campB = "hunt-pool-b"
+	const tokB = "customer-report-token-pool-b"
+	seedA := []byte("pool-seed-a")
+	seedB := []byte("pool-seed-b")
+	hexA := hex.EncodeToString(seedA)
+	hexB := hex.EncodeToString(seedB)
+	sumA := sha256.Sum256(seedA)
+	sumB := sha256.Sum256(seedB)
+
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Hackme-Admin-Token") != "coord-admin-deliverable" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		id := r.URL.Query().Get("id")
+		var seed []byte
+		var sha string
+		switch id {
+		case campA:
+			seed, sha = seedA, hex.EncodeToString(sumA[:])
+		case campB:
+			seed, sha = seedB, hex.EncodeToString(sumB[:])
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/fuzz/pool/campaigns/corpus":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": id, "truncated": false,
+				"corpus": []map[string]any{{
+					"sha256": sha, "size": len(seed), "input_hex": hex.EncodeToString(seed),
+				}},
+			})
+		case "/api/fuzz/pool/campaigns/coverage":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": id, "proven": false, "worker_edges_trusted": false,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+
+	seedFuzzCampaignWithReportToken(t, a, campA, tokA)
+	seedFuzzCampaignWithReportToken(t, a, campB, tokB)
+	cfgA := `{"upstream_target_id":"no-such-target","pool_distributed":true,"hub_pool":true,"report_seal_pub":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"}`
+	cfgB := `{"upstream_target_id":"no-such-target","pool_distributed":true,"hub_pool":true}`
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`, cfgA, campA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`, cfgB, campB); err != nil {
+		t.Fatal(err)
+	}
+
+	reqB := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+campB+"/corpus/export", nil)
+	reqB.Header.Set("X-Hackme-Report-Token", tokA)
+	recB := httptest.NewRecorder()
+	a.handleFuzzCampaigns(recB, reqB)
+	if recB.Code != http.StatusUnauthorized {
+		t.Fatalf("campaign A token exported B: %d %s", recB.Code, recB.Body.String())
+	}
+
+	reqA := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+campA+"/corpus/export", nil)
+	reqA.Header.Set("X-Hackme-Report-Token", tokA)
+	recA := httptest.NewRecorder()
+	a.handleFuzzCampaigns(recA, reqA)
+	if recA.Code != http.StatusOK {
+		t.Fatalf("sealed pool export %d: %s", recA.Code, recA.Body.String())
+	}
+	bodyA := recA.Body.String()
+	for _, leak := range []string{hexA, hex.EncodeToString(sumA[:]), string(seedA), hexB, string(seedB)} {
+		if strings.Contains(bodyA, leak) {
+			t.Fatalf("sealed pool export leaked %q: %s", leak, bodyA)
+		}
+	}
+	var sealed map[string]any
+	if err := json.Unmarshal(recA.Body.Bytes(), &sealed); err != nil {
+		t.Fatal(err)
+	}
+	if sealed["withheld"] != true || intFromAny(sealed["count"]) != 1 {
+		t.Fatalf("sealed pool export: %s", bodyA)
+	}
+
+	openReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+campB+"/corpus/export", nil)
+	openReq.Header.Set("X-Hackme-Report-Token", tokB)
+	openRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(openRec, openReq)
+	if openRec.Code != http.StatusOK {
+		t.Fatalf("open pool export %d: %s", openRec.Code, openRec.Body.String())
+	}
+	if strings.Contains(openRec.Body.String(), hexA) || !strings.Contains(openRec.Body.String(), hexB) {
+		t.Fatalf("campaign B export mixed seeds: %s", openRec.Body.String())
+	}
+}
+
+func TestHuntCorpusExportRejectsCoordinatorObjectMarker(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	asMintingHubDeliverable(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hub-admin-deliverable")
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin-deliverable")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_TOKEN", "worker-only")
+	const camp = "hunt-pool-marker"
+	const token = "customer-report-token-pool-marker"
+	marker := "@obj:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "campaign_id": camp,
+			"corpus": []map[string]any{{
+				"sha256": "", "size": len(marker), "input_hex": hex.EncodeToString([]byte(marker)),
+			}},
+		})
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`,
+		`{"pool_distributed":true,"hub_pool":true}`, camp); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/corpus/export", nil)
+	req.Header.Set("X-Hackme-Report-Token", token)
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code == http.StatusOK {
+		t.Fatalf("marker export succeeded: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), marker) || strings.Contains(rec.Body.String(), hex.EncodeToString([]byte(marker))) {
+		t.Fatalf("marker leaked to customer: %s", rec.Body.String())
+	}
+}
+
+func TestHuntCorpusExportLocalCampaignIgnoresCoordinator(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	asMintingHubDeliverable(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hub-admin-deliverable")
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin-deliverable")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_TOKEN", "worker-only")
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("local campaign contacted coordinator: %s", r.URL.Path)
+		http.Error(w, "no", http.StatusInternalServerError)
+	}))
+	t.Cleanup(coord.Close)
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+
+	const camp = "hunt-local-export"
+	const token = "customer-report-token-local-export"
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`,
+		`{"upstream_target_id":"jsmn","hunt_package":"hunt_standard"}`, camp); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	if _, err := db.Exec(
+		`INSERT INTO fuzz_pool_corpus (campaign_id, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
+		 VALUES (?, 1, ?, 1, 1, 1, 0, ?, ?, 1)`,
+		camp, []byte("local-only-seed"), now, now); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/corpus/export", nil)
+	req.Header.Set("X-Hackme-Report-Token", token)
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("local export %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), hex.EncodeToString([]byte("local-only-seed"))) {
+		t.Fatalf("local export missed local seed: %s", rec.Body.String())
+	}
+}
