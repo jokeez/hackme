@@ -466,14 +466,12 @@ func LoadPackWasmHex(repoRoot string, p GuardPack) (wasmHex string, absPath stri
 		return hex.EncodeToString(raw), wasm, nil
 	}
 	// No built artifact on disk. Serve the shipped bytes compiled into the
-	// binary ONLY when there is also no source to build from — the standalone
-	// Marketplace binary, which carries no monorepo tree. A developer tree that
-	// still has the .rs source is told to build it (rerr), not silently handed
-	// the embedded copy, so an edited source is never masked.
-	if _, srcErr := os.Stat(filepath.Join(repoRoot, p.SourceRelPath)); srcErr != nil {
-		if raw, ok := embeddedPackWasm(p.WasmRelPath); ok && len(raw) > 0 {
-			return hex.EncodeToString(raw), "embedded:" + filepath.Base(p.WasmRelPath), nil
-		}
+	// binary. Hub deploy excludes tasks/artifacts/ and still ships the .rs
+	// sources, so requiring a local rustc rebuild would leave opt-in packs
+	// such as malformed_state unloadable. A present on-disk artifact still
+	// wins above, including its confinement checks.
+	if raw, ok := embeddedPackWasm(p.WasmRelPath); ok && len(raw) > 0 {
+		return hex.EncodeToString(raw), "embedded:" + filepath.Base(p.WasmRelPath), nil
 	}
 	return "", wasm, rerr
 }

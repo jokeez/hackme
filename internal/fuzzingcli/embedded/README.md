@@ -10,9 +10,13 @@ Resolution order in `LoadPackWasmHex`:
 
 1. built artifact present under `tasks/artifacts/security/` → used (authoritative,
    including its symlink-confinement checks);
-2. no artifact **and** no `.rs` source on disk → the embedded copy here;
-3. no artifact but the `.rs` source is present (a developer tree) → you are asked
-   to build it, so an edited source is never masked by a stale embed.
+2. no artifact on disk → the embedded copy here, even when the `.rs` source is
+   present. Hub deploy excludes `tasks/artifacts/` and still ships sources, so
+   the opt-in `malformed_state` pack must resolve without a local rustc rebuild.
+
+Hub node deploy copies these same `*.wasm` files into
+`tasks/artifacts/security/` after rsync. It does not publish unrelated files
+from a dirty `tasks/artifacts/` tree.
 
 ## Regenerating (after editing a guard source)
 

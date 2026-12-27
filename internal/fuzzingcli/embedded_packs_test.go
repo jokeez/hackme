@@ -56,6 +56,34 @@ func TestEmbeddedPacksResolveAndValidate(t *testing.T) {
 	}
 }
 
+// Hub deploy ships sources and excludes tasks/artifacts/. A missing artifact
+// must still resolve from the embedded pack, including malformed_state.
+func TestMissingArtifactFallsBackToEmbeddedWhenSourcePresent(t *testing.T) {
+	p, err := GuardPackFor("malformed_state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	src := filepath.Join(root, filepath.FromSlash(p.SourceRelPath))
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("// source present, artifact absent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wasmHex, absPath, err := LoadPackWasmHex(root, p)
+	if err != nil {
+		t.Fatalf("missing artifact with source present: %v", err)
+	}
+	if absPath != "embedded:"+path.Base(p.WasmRelPath) {
+		t.Fatalf("expected embedded fallback, got %q", absPath)
+	}
+	raw, err := hex.DecodeString(wasmHex)
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("bad embedded hex len=%d err=%v", len(raw), err)
+	}
+}
+
 // On-disk artifacts still win when present: the embedded copy is a fallback,
 // not an override.
 func TestOnDiskPackWasmPreferredOverEmbedded(t *testing.T) {

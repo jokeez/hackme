@@ -188,6 +188,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
   echo "[deploy-hackme-node] DRY_RUN=1 — rsync preview, time-only changes hidden (nothing is changed on $NODE_SSH):"
   deploy_ssh_retry_run _deploy_rsync "${RSYNC_FLAGS[@]}" --dry-run --itemize-changes \
     "${RSYNC_EXCLUDES[@]}" "$ROOT_DIR/" "$NODE_SSH:$NODE_DEPLOY_DIR/" | grep -vE '^\.[df]\.\.t\.\.\.\.\.\. ' || true
+  echo "[deploy-hackme-node] DRY_RUN would ship embedded Dig pack WASMs from internal/fuzzingcli/embedded/*.wasm"
   echo "[deploy-hackme-node] DRY_RUN done: commit=${COMMIT_SHA} version=${DEPLOY_VERSION}"
   exit 0
 fi
@@ -213,6 +214,22 @@ echo "[deploy-hackme-node] rsync -> $NODE_SSH:$NODE_DEPLOY_DIR (delete=${RSYNC_D
 deploy_ssh_retry_run _deploy_rsync "${RSYNC_FLAGS[@]}" \
   "${RSYNC_EXCLUDES[@]}" \
   "$ROOT_DIR/" "$NODE_SSH:$NODE_DEPLOY_DIR/"
+
+# tasks/artifacts/ stays excluded so a dirty local artifact tree never reaches
+# the hub. Dig packs still need the canonical guard WASMs, including the opt-in
+# malformed_state module. Those bytes are git-tracked under
+# internal/fuzzingcli/embedded/ and copied here after the main sync.
+PACK_WASM_SRC="$ROOT_DIR/internal/fuzzingcli/embedded"
+if [[ ! -f "$PACK_WASM_SRC/rust_malformed_state_guard.wasm" ]]; then
+  echo "[deploy-hackme-node] FATAL: missing embedded Dig pack WASM rust_malformed_state_guard.wasm" >&2
+  exit 4
+fi
+echo "[deploy-hackme-node] ship embedded Dig pack WASMs -> $NODE_SSH:$NODE_DEPLOY_DIR/tasks/artifacts/security/"
+deploy_ssh_retry_run _deploy_ssh "$NODE_SSH" "mkdir -p '$NODE_DEPLOY_DIR/tasks/artifacts/security'"
+deploy_ssh_retry_run _deploy_rsync "${RSYNC_FLAGS[@]}" \
+  --include '*.wasm' --exclude '*' \
+  "$PACK_WASM_SRC/" "$NODE_SSH:$NODE_DEPLOY_DIR/tasks/artifacts/security/"
+deploy_ssh_retry_run _deploy_ssh "$NODE_SSH" "test -s '$NODE_DEPLOY_DIR/tasks/artifacts/security/rust_malformed_state_guard.wasm'"
 
 # rsync without --delete leaves a previously published tree; drop it from the hub web root.
 echo "[deploy-hackme-node] remove hub docs/internal if present"
