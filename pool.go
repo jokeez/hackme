@@ -677,6 +677,10 @@ func loadLANPeersIntoRegistry(db *sql.DB, reg *lanpool.Registry) error {
 		return err
 	}
 	for _, r := range rows {
+		if !lanpool.ValidWorkerID(strings.TrimSpace(r.WorkerID)) {
+			_ = store.DeleteLANPeerRig(ctx, db, r.WorkerID)
+			continue
+		}
 		reg.SeedFromDBRow(r.WorkerID, r.Name, r.HashrateGHS, r.LastSeenUnix, r.IP, r.SharesAccepted)
 	}
 	return nil
@@ -2929,7 +2933,7 @@ func (a *app) handlePushWork(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "empty body", http.StatusBadRequest)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxPushWorkBodyBytes)
 	var body lanpool.PushWorkBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)

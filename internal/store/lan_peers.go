@@ -68,6 +68,15 @@ func LoadLANPeerRigs(ctx context.Context, db *sql.DB) ([]LANPeerRigRow, error) {
 	return out, rows.Err()
 }
 
+// DeleteLANPeerRig removes one persisted heartbeat row.
+func DeleteLANPeerRig(ctx context.Context, db *sql.DB, workerID string) error {
+	if db == nil || workerID == "" {
+		return nil
+	}
+	_, err := db.ExecContext(ctx, `DELETE FROM lan_peer_rigs WHERE worker_id = ?`, workerID)
+	return err
+}
+
 // DeleteLANPeerRigsOlderThan removes rows with last_seen_unix strictly older than cutoff.
 func DeleteLANPeerRigsOlderThan(ctx context.Context, db *sql.DB, cutoffUnix int64) (int64, error) {
 	if db == nil {

@@ -4470,17 +4470,7 @@ func (m *workManager) workersByPayoutAddress(addr string) map[string]workerPayou
 }
 
 func validCoordinatorWorkerID(id string) bool {
-	if id == "" || len(id) > 128 {
-		return false
-	}
-	for _, c := range id {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
-		default:
-			return false
-		}
-	}
-	return true
+	return lanpool.ValidWorkerID(id)
 }
 
 func coordinatorPOSTAuthed(r *http.Request, token string, allowInsecure bool) bool {

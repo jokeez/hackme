@@ -175,6 +175,7 @@ type app struct {
 
 const (
 	maxJSONBodyBytes         = 1 << 20 // 1 MiB
+	maxPushWorkBodyBytes     = 4 << 10 // heartbeat JSON; id and name are capped
 	rateSlotsMaxKeys         = 4096
 	maxP2PHandshakeBodyBytes = 64 << 10
 	maxP2PTxBodyBytes        = 256 << 10

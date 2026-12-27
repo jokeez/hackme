@@ -48,7 +48,9 @@ func envDurationSec(key string, defSec int) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
-const maxCoordinatorPushWorkBodyBytes = 1 << 20
+// A heartbeat is a short JSON object. 4 KiB leaves room for the capped id and name
+// and rejects the megabyte bodies that used to be stored as rig rows.
+const maxCoordinatorPushWorkBodyBytes = 4 << 10
 
 // peerFlusher coalesces lan_peer_rigs persistence across submit/push_work.
 var peerFlusher *peerPersistFlusher
@@ -147,6 +149,7 @@ func main() {
 	peerFlushEvery := envDurationSec("HACKME_COORDINATOR_PEER_FLUSH_SEC", 2)
 	peerFlusher = newPeerPersistFlusher(db, reg, peerFlushEvery)
 	peerFlusher.start(context.Background())
+	startLANPeerPrune(context.Background(), db, reg)
 
 	addr := strings.TrimSpace(os.Getenv("HACKME_COORDINATOR_ADDR"))
 	if addr == "" {
@@ -396,6 +399,12 @@ func loadLANPeers(db *sql.DB, reg *lanpool.Registry) error {
 		return err
 	}
 	for _, row := range rws {
+		if !lanpool.ValidWorkerID(strings.TrimSpace(row.WorkerID)) {
+			if err := store.DeleteLANPeerRig(ctx, db, row.WorkerID); err != nil {
+				log.Printf("lan_peer_rigs drop invalid id: %v", err)
+			}
+			continue
+		}
 		reg.SeedFromDBRow(row.WorkerID, row.Name, row.HashrateGHS, row.LastSeenUnix, row.IP, row.SharesAccepted)
 	}
 	return nil
