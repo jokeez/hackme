@@ -69,6 +69,17 @@ func TestFuzzReportTokenBypassRejected(t *testing.T) {
 	}
 }
 
+func TestFuzzReportMissingCampaignDoesNot404WithoutToken(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-auth-test")
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/missing-auth-oracle/report?format=json", nil)
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("missing campaign without token: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestFuzzReportTokenAllowsEscrowAndGate(t *testing.T) {
 	a, db := newWalletTestApp(t)
 	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-auth-test")
