@@ -174,7 +174,7 @@ func ReplayShard(ctx context.Context, opts ReplayShardOpts) (ReplayShardResult, 
 	}
 	maxB := opts.MaxInput
 	if maxB <= 0 {
-		maxB = 4096
+		maxB = NativeMaxInputBytes
 	}
 	cfg := opts.Config
 	if cfg == nil {

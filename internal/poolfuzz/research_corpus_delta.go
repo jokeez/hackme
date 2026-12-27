@@ -529,9 +529,9 @@ func defaultResearchCrashReplay(ctx context.Context, s *Service, campaignID stri
 	defer release()
 	// Native ASAN replay follows libFuzzer -max_len. The WASM 4096 ceil must not
 	// cut length-confusion crashes before prove. This path is Hunt-only.
-	maxB := 65536
+	maxB := hunt.HuntMaxInputBytes(cfg)
 	if len(input) > maxB {
-		input = input[:maxB]
+		return false, "", fmt.Errorf("poolfuzz: hunt crash input exceeds native max_input_bytes")
 	}
 	if hunt.IsMSANHunt(cfg) {
 		rep, rerr := hunt.ReplayMSANInput(ctx, hunt.RepoRoot(), targetID, input)

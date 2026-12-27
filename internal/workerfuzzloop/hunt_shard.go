@@ -48,7 +48,7 @@ func RunHuntShard(ctx context.Context, cr ClaimResp, timeoutMS int) (checkResult
 	}
 	maxB := cr.MaxInputBytes
 	if maxB <= 0 {
-		maxB = 4096
+		maxB = hunt.NativeMaxInputBytes
 	}
 	execPer := cr.ExecPerUnit
 	if execPer < 1 {
