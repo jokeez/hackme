@@ -209,6 +209,15 @@ if [[ "${SKIP_APT:-0}" != "1" && -d "${ROOT_DIR}/dist/apt/repo" ]]; then
   # Public keyring + list also live under web/site/apt/ (rsynced with site)
 fi
 
+# Always refresh the /dist/ secret-deny snippet. Apex + dl/origin include it.
+DIST_SNIPPET="${ROOT_DIR}/scripts/ops/nginx/hackme-dist-downloads.snippet.conf"
+if [[ -f "$DIST_SNIPPET" ]]; then
+  echo "[deploy-hackme-site] install dist secret-deny snippet"
+  deploy_ssh_retry_run _deploy_rsync -az "$DIST_SNIPPET" "${NODE_SSH}:/tmp/hackme-dist-downloads.conf.new"
+  deploy_ssh_retry_run _deploy_ssh "$NODE_SSH" \
+    "sudo cp /tmp/hackme-dist-downloads.conf.new /etc/nginx/snippets/hackme-dist-downloads.conf"
+fi
+
 if [[ "$SYNC_NGINX_SITE_CONF" == "1" ]]; then
   if [[ ! -f "$NGINX_SITE_CONF" ]]; then
     echo "[deploy-hackme-site] missing NGINX_SITE_CONF: $NGINX_SITE_CONF" >&2
@@ -337,5 +346,11 @@ if command -v jq >/dev/null 2>&1; then
     echo "[deploy-hackme-site] GET /dist/pool.miner.token OK (${tlen} bytes)"
   else
     echo "[deploy-hackme-site] WARN: /dist/pool.miner.token HTTP ${tcode:-error} len=${tlen:-0}" >&2
+  fi
+  scode="$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" "https://hackme.tech/dist/release_0.1.0-rc17.4/windows/data/node_ed25519.seed" || true)"
+  if [[ "$scode" == "404" || "$scode" == "403" ]]; then
+    echo "[deploy-hackme-site] GET /dist/**/node_ed25519.seed denied (HTTP ${scode})"
+  else
+    echo "[deploy-hackme-site] WARN: public dist seed HTTP ${scode:-error} (want 404/403)" >&2
   fi
 fi

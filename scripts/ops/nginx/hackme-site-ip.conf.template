@@ -22,6 +22,7 @@ server {
     # Release artifacts directory for downloads page.
     location /dist/ {
         alias /opt/hackme/dist/;
+        include /etc/nginx/snippets/hackme-dist-downloads.conf;
         autoindex off;
     }
 

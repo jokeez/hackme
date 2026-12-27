@@ -14,6 +14,7 @@ GATES=(
   scripts/tests/season_copy_gate.sh
   scripts/tests/site_b2b_content_gate.sh
   scripts/tests/docs_hms_state_gate.sh
+  scripts/tests/nginx_dist_secret_deny_gate.sh
 )
 
 failures=0
