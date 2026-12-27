@@ -15,7 +15,7 @@
     "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25 (170 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (480 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762."
   },
   "stats": {
-    "total_paid_hmc": 3935,
+    "total_paid_hmc": 3995,
     "researchers": 18,
     "reports_accepted": 151
   },
@@ -24,17 +24,18 @@
       "id": "salisal",
       "name": "salisal",
       "handle": "salisal",
-      "total_paid_hmc": 0,
+      "total_paid_hmc": 60,
       "findings": [
         {
           "title": "A native_pending stamp was not cleared, so customer escrow stayed locked",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 60,
           "date": "2026-12-27",
           "reported": "2026-12-27",
           "commit": "7b7d98c2",
           "pr": 323,
-          "note": "High: after a bounty-eligible finding, native repro could end rejected or skipped and leave settle_finding_status=native_pending. Deferred release also keyed off an input-derived item id, so the stamp stayed and finalize refused to refund leftover runs and bounty. Funds were held, not stolen, and an operator close could recover them. Fixed: rejected or skipped native jobs drop the stamp, deferred release uses the real work-item id, and hub finalize fails closed while escrow remains open. PR #323. Reserved 60 HMC. Payout pending until a payout address arrives."
+          "note": "High: after a bounty-eligible finding, native repro could end rejected or skipped and leave settle_finding_status=native_pending. Deferred release also keyed off an input-derived item id, so the stamp stayed and finalize refused to refund leftover runs and bounty. Funds were held, not stolen, and an operator close could recover them. Fixed: rejected or skipped native jobs drop the stamp, deferred release uses the real work-item id, and hub finalize fails closed while escrow remains open. PR #323. Paid 60 HMC → tx e40eb345… @671021.",
+          "txid": "e40eb345dbb01208e753b32cce2a98dda83c490d71a35995da059c3523d07165"
         }
       ]
     },
