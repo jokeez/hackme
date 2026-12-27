@@ -205,16 +205,17 @@ func (m *workManager) commitFuzzReleaseNonce(derived string, releaseNonce uint64
 
 // validateFuzzCorpusSignature is PoP for corpus_delta / catalog / snapshot.
 // Nonce lane is separate from submit and release.
+// Paid/hub/coordinator corpus routes fail closed when hybrid/PoP is off: an
+// unsigned body with no miner address must not write or read lease corpus.
+// The nonce is reserved here, under the same lock as the replay check, so two
+// in-flight copies of one signed request cannot both pass.
 func (m *workManager) validateFuzzCorpusSignature(auth fuzzSubmitAuth, body []byte) (ok bool, reason string, payoutAddr string) {
 	addr := strings.TrimSpace(auth.MinerAddress)
 	if addr != "" && !validMinerPayoutAddress(addr) {
 		return false, "invalid_miner_address", ""
 	}
 	if m == nil || !m.hybridSignerEnabled {
-		if addr != "" {
-			return false, "hybrid_required_for_payout", ""
-		}
-		return true, "", ""
+		return false, "signature_required", ""
 	}
 	pubHex := strings.TrimSpace(auth.MinerPubKey)
 	sigHex := strings.TrimSpace(auth.MinerSig)
@@ -252,24 +253,25 @@ func (m *workManager) validateFuzzCorpusSignature(auth fuzzSubmitAuth, body []by
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	nonceKey := nonceAddr + ":fuzz-corpus:" + strconv.FormatUint(auth.SubmitNonce, 10)
-	if _, exists := m.acceptedSubmitNonces[nonceKey]; exists {
+	if !m.reserveCorpusNonceLocked(nonceAddr, auth.SubmitNonce) {
 		return false, "replay", ""
 	}
 	return true, "", payout
 }
 
-func (m *workManager) commitFuzzCorpusNonce(derived string, corpusNonce uint64) {
+// reserveCorpusNonceLocked burns a corpus nonce before the side effect. Caller holds m.mu.
+func (m *workManager) reserveCorpusNonceLocked(derived string, corpusNonce uint64) bool {
 	if m == nil || derived == "" || corpusNonce == 0 {
-		return
+		return false
 	}
 	derived = payoutNonceAddr(derived)
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.acceptedSubmitNonces == nil {
 		m.acceptedSubmitNonces = make(map[string]struct{})
 	}
 	nonceKey := derived + ":fuzz-corpus:" + strconv.FormatUint(corpusNonce, 10)
+	if _, exists := m.acceptedSubmitNonces[nonceKey]; exists {
+		return false
+	}
 	if len(m.acceptedSubmitNonces) >= m.maxDedupEntries && m.maxDedupEntries > 0 {
 		for k := range m.acceptedSubmitNonces {
 			delete(m.acceptedSubmitNonces, k)
@@ -278,4 +280,16 @@ func (m *workManager) commitFuzzCorpusNonce(derived string, corpusNonce uint64) 
 	}
 	m.acceptedSubmitNonces[nonceKey] = struct{}{}
 	m.lastSignedMiner = derived
+	return true
+}
+
+func (m *workManager) commitFuzzCorpusNonce(derived string, corpusNonce uint64) {
+	if m == nil || derived == "" || corpusNonce == 0 {
+		return
+	}
+	// Idempotent: validate already reserved the nonce. Keep the commit call so
+	// a future handler that skipped reserve still records the burn after success.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_ = m.reserveCorpusNonceLocked(derived, corpusNonce)
 }

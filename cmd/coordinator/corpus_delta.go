@@ -66,12 +66,16 @@ func writeCorpusJSON(w http.ResponseWriter, code int, body map[string]any) {
 
 // requireCorpusPoP verifies hybrid proof-of-possession before any lease lookup.
 // Unsigned token+worker_id requests must not learn whether a lease is active.
+// The coordinator admin token may skip PoP. The public worker token must not:
+// coordPublishRouteOK reads only X-Hackme-Admin-Token / Bearer, and the skip
+// compares against the admin secret, not HACKME_COORDINATOR_WORKER_TOKEN.
 func requireCorpusPoP(w http.ResponseWriter, r *http.Request, adminToken string, wm *workManager, workerID, campaignID string, itemID int64, route string, payload any, pop corpusPoPFields) (payout, nonceAddr string, nonce uint64, ok bool) {
 	if adminToken != "" && coordPublishRouteOK(r, adminToken) {
 		return "", "", 0, true
 	}
 	if wm == nil {
-		return "", "", 0, true
+		writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": "signature_required"})
+		return "", "", 0, false
 	}
 	pub := strings.TrimSpace(pop.MinerPubKey)
 	if pub == "" {
