@@ -9,6 +9,10 @@
 
 Promise language on reports: attested distributed smoke/depth / coverage-guided Hunt — **not** OSS-Fuzz/CVE replacement, **not** better than OSS-Fuzz.
 
+## Dig invariant (opt-in)
+
+Default Dig stays the cheap detector guard gate. The first invariant slice is the shipped `malformed_state` pack (`check_semantics=invariant`). The node or coordinator rechecks every submit; a worker report cannot mint the finding. CLEAN / no invariant break means those inputs held, not that the program is correct. This is not a full audit and not a new Hub Order SKU.
+
 ## Hunt pay honesty
 
 | Signal | Pays full PayRun? |

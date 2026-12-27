@@ -41,5 +41,6 @@ build_alias() {
 build_alias bounds_guard bounds_smoke_guard
 build_alias overflow_guard overflow_smoke_guard
 build_alias state_transition_guard state_smoke_guard
+build_alias malformed_state_guard malformed_state_guard
 
 echo "[scan-smoke] OK — $(wc -c <"$OUT_DIR/rust_bounds_smoke_guard.wasm") bytes bounds_smoke"

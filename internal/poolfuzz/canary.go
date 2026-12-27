@@ -297,14 +297,14 @@ func (s *Service) rejectCanaryMissIfNeeded(ctx context.Context, cfg map[string]a
 	if len(expectedB) > 0 {
 		out, err := sandbox.InvokeCheckOutcomeInput(ctx, raw, expectedB)
 		execErr = err
-		if err == nil && out.OK {
-			check = 1
+		if err == nil {
+			check = out.CheckI32()
 		}
 	} else {
 		out, err := sandbox.InvokeCheckOutcome(ctx, raw, expectedU)
 		execErr = err
-		if err == nil && out.OK {
-			check = 1
+		if err == nil {
+			check = out.CheckI32()
 		}
 	}
 	_, record := fuzzengine.EvalCheck(sem, check, execErr)

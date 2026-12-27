@@ -581,8 +581,10 @@ func invokeCheckOutcomeInputHeld(ctx context.Context, wasm []byte, input []byte,
 			}
 			return CheckOutcome{}, err
 		}
-		ok := len(res) > 0 && res[0] != 0
-		return CheckOutcome{OK: ok, EdgeBitmap: ReadCovBitmap(mem)}, nil
+		if len(res) == 0 {
+			return CheckOutcome{}, errors.New("sandbox: check_bytes returned no value")
+		}
+		return checkOutcomeFromRet(res[0], ReadCovBitmap(mem)), nil
 	}
 	var n uint64
 	for i := 0; i < len(input) && i < 8; i++ {
@@ -663,12 +665,14 @@ func invokeCheckOutcomeHeld(ctx context.Context, wasm []byte, n uint64) (CheckOu
 	if err != nil {
 		return CheckOutcome{}, err
 	}
-	pass := len(res) > 0 && res[0] != 0
+	if len(res) == 0 {
+		return CheckOutcome{}, errors.New("sandbox: check returned no value")
+	}
 	var bitmap []byte
 	if mem := mod.Memory(); mem != nil {
 		bitmap = ReadCovBitmap(mem)
 	}
-	return CheckOutcome{OK: pass, EdgeBitmap: bitmap}, nil
+	return checkOutcomeFromRet(res[0], bitmap), nil
 }
 
 func invokeCheckHeld(ctx context.Context, wasm []byte, n uint64) (bool, error) {

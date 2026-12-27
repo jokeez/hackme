@@ -89,16 +89,16 @@ func (s *Service) proveHygieneAnchorCheck(ctx context.Context, cfg map[string]an
 		execErr = e
 		if e != nil {
 			trap = e.Error()
-		} else if out.OK {
-			checkResult = 1
+		} else {
+			checkResult = out.CheckI32()
 		}
 	} else {
 		out, e := sandbox.InvokeCheckOutcome(runCtx, wasm, expectedU)
 		execErr = e
 		if e != nil {
 			trap = e.Error()
-		} else if out.OK {
-			checkResult = 1
+		} else {
+			checkResult = out.CheckI32()
 		}
 	}
 	pass, recordFinding = fuzzengine.EvalCheck(sem, checkResult, execErr)

@@ -89,7 +89,8 @@ func IsCoverageNoise(findingType string) bool {
 	ft := strings.TrimSpace(strings.ToLower(findingType))
 	switch ft {
 	case "property_violation", "security_violation", "consensus_script_push",
-		"interesting_input", "sandbox_reject", "harness_runtime":
+		"interesting_input", "sandbox_reject", "harness_runtime",
+		FindingInvariantBreak, FindingInvariantFailClose:
 		return true
 	}
 	for _, needle := range []string{"property", "detector", "guard", "violation", "signal"} {
@@ -141,6 +142,20 @@ func ClassifyFinding(findingType, severity string) Triage {
 			Class:       "expected_signal",
 			Label:       "Coverage noise",
 			Note:        "check() returned outside the accepting set (detector/PoW semantics). Appendix-only: not a crash-class issue.",
+			ZeroDayHint: "low",
+		}
+	case FindingInvariantBreak:
+		return Triage{
+			Class:       "invariant_signal",
+			Label:       "Invariant break",
+			Note:        "Coordinator/node rechecked a Dig invariant and the guard returned 0. This is a malformed state/output on that input, not a crash and not a full audit.",
+			ZeroDayHint: "low",
+		}
+	case FindingInvariantFailClose:
+		return Triage{
+			Class:       "invariant_fail_close",
+			Label:       "Invariant fail-close",
+			Note:        "The invariant check timed out, trapped, or returned a value other than 0 or 1. The run is not CLEAN. This is not a claimed bug in the target.",
 			ZeroDayHint: "low",
 		}
 	case "consensus_script_push", "security_violation", "interesting_input":

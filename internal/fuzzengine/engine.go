@@ -17,11 +17,14 @@ const Version = "fuzz_engine_v2.10"
 // CheckSemantics controls how WASM check(i64)->i32 results map to pass/finding.
 //   - pow_gate: pass when check != 0 (mining gate / accepts nonce)
 //   - detector: pass when check == 0 (security guard; non-zero = violation)
+//   - invariant: pass only when check == 1; 0 is an invariant break; any other
+//     return, timeout, or exec error fail-closes (not CLEAN, not a crash claim)
 type CheckSemantics string
 
 const (
-	SemanticsPoWGate  CheckSemantics = "pow_gate"
-	SemanticsDetector CheckSemantics = "detector"
+	SemanticsPoWGate   CheckSemantics = "pow_gate"
+	SemanticsDetector  CheckSemantics = "detector"
+	SemanticsInvariant CheckSemantics = "invariant"
 )
 
 func ParseCheckSemantics(cfg map[string]any) CheckSemantics {
@@ -32,6 +35,8 @@ func ParseCheckSemantics(cfg map[string]any) CheckSemantics {
 	switch s {
 	case "detector", "security", "violation_detector":
 		return SemanticsDetector
+	case "invariant", "dig_invariant":
+		return SemanticsInvariant
 	default:
 		return SemanticsPoWGate
 	}
@@ -40,6 +45,11 @@ func ParseCheckSemantics(cfg map[string]any) CheckSemantics {
 // EvalCheck maps raw WASM check() return (i32) to pass and whether to record a finding.
 func EvalCheck(sem CheckSemantics, checkRet int32, execErr error) (pass bool, recordFinding bool) {
 	if execErr != nil {
+		// Invariant campaigns fail closed: a timeout or exec error is not CLEAN
+		// and is not sold as a target crash.
+		if sem == SemanticsInvariant {
+			return false, true
+		}
 		// Harness and session failures are not target crashes. Recording them
 		// used to settle a crash/high finding from customer escrow.
 		if IsHarnessRuntimeTrap(execErr.Error()) {
@@ -53,6 +63,12 @@ func EvalCheck(sem CheckSemantics, checkRet int32, execErr error) (pass bool, re
 			return false, true
 		}
 		return true, false
+	case SemanticsInvariant:
+		if checkRet == 1 {
+			return true, false
+		}
+		// 0 = break; anything else is a malformed answer and fail-closes.
+		return false, true
 	default:
 		if checkRet == 0 {
 			return false, true
@@ -261,6 +277,9 @@ func MetaFromConfig(cfg map[string]any) map[string]any {
 	if ParseCheckSemantics(cfg) == SemanticsDetector {
 		features = append(features, "detector_semantics")
 	}
+	if ParseCheckSemantics(cfg) == SemanticsInvariant {
+		features = append(features, "invariant_semantics")
+	}
 	if ParseInputMode(cfg) == InputModeBytes {
 		features = append(features, "byte_corpus", "structured_input")
 	}
@@ -318,6 +337,9 @@ func MetaFromConfig(cfg map[string]any) map[string]any {
 func ClassifyCheckFail(input uint64, hasWasm bool, sem CheckSemantics) (findingType, severity, title string) {
 	if !hasWasm {
 		return "property_violation", "medium", fmt.Sprintf("check failed for input %d", input)
+	}
+	if sem == SemanticsInvariant {
+		return ClassifyInvariant(input, 0, "")
 	}
 	if sem == SemanticsDetector {
 		op, itemID, _ := WasmCheckInputParts(input)

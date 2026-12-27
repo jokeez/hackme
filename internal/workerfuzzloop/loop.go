@@ -937,10 +937,7 @@ func RunSegmentCheck(ctx context.Context, cr ClaimResp, timeoutMS int) (checkRes
 			if execErr != nil {
 				return 0, execErr.Error(), execErr, nil
 			}
-			if out.OK {
-				return 1, "", nil, out.EdgeBitmap
-			}
-			return 0, "", nil, out.EdgeBitmap
+			return out.CheckI32(), "", nil, out.EdgeBitmap
 		}
 		cctx, cancel := context.WithTimeout(runCtx, time.Duration(timeoutMS)*time.Millisecond)
 		defer cancel()
@@ -949,29 +946,20 @@ func RunSegmentCheck(ctx context.Context, cr ClaimResp, timeoutMS int) (checkRes
 			if execErr != nil {
 				return 0, execErr.Error(), execErr, nil
 			}
-			if out.OK {
-				return 1, "", nil, out.EdgeBitmap
-			}
-			return 0, "", nil, out.EdgeBitmap
+			return out.CheckI32(), "", nil, out.EdgeBitmap
 		}
 		if inU != 0 {
 			out, execErr := sandbox.InvokeCheckOutcome(cctx, wasm, inU)
 			if execErr != nil {
 				return 0, execErr.Error(), execErr, nil
 			}
-			if out.OK {
-				return 1, "", nil, out.EdgeBitmap
-			}
-			return 0, "", nil, out.EdgeBitmap
+			return out.CheckI32(), "", nil, out.EdgeBitmap
 		}
 		out, execErr := sandbox.InvokeCheckOutcomeInput(cctx, wasm, InputForCheck(cr))
 		if execErr != nil {
 			return 0, execErr.Error(), execErr, nil
 		}
-		if out.OK {
-			return 1, "", nil, out.EdgeBitmap
-		}
-		return 0, "", nil, out.EdgeBitmap
+		return out.CheckI32(), "", nil, out.EdgeBitmap
 	}
 	if execPer <= 1 {
 		cctx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
@@ -985,10 +973,7 @@ func RunSegmentCheck(ctx context.Context, cr ClaimResp, timeoutMS int) (checkRes
 		if sandbox.BitmapHasSignal(out.EdgeBitmap) {
 			edges = 1
 		}
-		if out.OK {
-			return 1, durationMS, "", 1, edges
-		}
-		return 0, durationMS, "", 1, edges
+		return out.CheckI32(), durationMS, "", 1, edges
 	}
 	segCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS*execPer)*time.Millisecond)
 	defer cancel()

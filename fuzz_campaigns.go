@@ -2298,11 +2298,15 @@ func (a *app) handleFuzzCampaignPulse(w http.ResponseWriter, r *http.Request, ca
 	}
 	crashCount := 0
 	noiseCount := 0
+	invariantCount := 0
 	for _, f := range findings {
 		if fuzzengine.IsCrashClass(f.FindingType) {
 			crashCount++
 		} else if fuzzengine.IsCoverageNoise(f.FindingType) {
 			noiseCount++
+		}
+		if fuzzengine.IsInvariantClass(f.FindingType) {
+			invariantCount++
 		}
 	}
 	// coverage.unique_crashes is crash-class only (local rows, or pool Findings when
@@ -2370,6 +2374,7 @@ func (a *app) handleFuzzCampaignPulse(w http.ResponseWriter, r *http.Request, ca
 			"last_finding_at":      lastFindingAt,
 			"crash_count":          crashCount,
 			"coverage_noise_count": noiseCount,
+			"invariant_count":      invariantCount,
 		},
 		"summary": c.Summary,
 	}
@@ -2589,6 +2594,14 @@ func (a *app) handleFuzzCampaignIngestFindings(w http.ResponseWriter, r *http.Re
 		ftype := strings.TrimSpace(strings.ToLower(it.FindingType))
 		if ftype == "" {
 			ftype = "interesting_input"
+		}
+		// Invariant findings are minted only after the node/coordinator rechecks
+		// the WASM. An ingest POST, including an admin replay of a worker claim,
+		// is not that recheck.
+		if fuzzengine.IsInvariantClass(ftype) {
+			writeAPIError(w, http.StatusBadRequest, "invariant_finding_untrusted",
+				"invariant findings are recorded only after node/coordinator recheck", nil)
+			return
 		}
 		sev := normalizeFindingSeverity(it.Severity)
 		if !allowedFindingSeverity(sev) {
@@ -2964,6 +2977,18 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 	familySummary := buildFindingFamilySummary(findings)
 	annotateTopIssuesWithFamilyCounts(topIssues, familySummary)
 	annotateTopIssuesWithFamilyCounts(sanitizerHygiene, familySummary)
+	invariantCount := 0
+	for _, f := range findings {
+		if fuzzengine.IsInvariantClass(f.FindingType) {
+			invariantCount++
+		}
+	}
+	var invariantFull int
+	if err := a.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM fuzz_findings WHERE campaign_id=? AND finding_type IN (?, ?)`,
+		campaignID, fuzzengine.FindingInvariantBreak, fuzzengine.FindingInvariantFailClose).Scan(&invariantFull); err == nil && invariantFull > invariantCount {
+		invariantCount = invariantFull
+	}
 	crashCrit, crashHigh, crashMed, crashLow, crashInfo := crashClassSeverityCounts(findings)
 	if fc, fh, fm, fl, fi, err := a.fullCrashClassSeverityCounts(ctx, campaignID); err == nil {
 		// Gate and verdict use the whole campaign, not the newest-first display window (report #11).
@@ -3149,6 +3174,12 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 		if note, ok := digDepthCard["promise_note"].(string); ok && strings.TrimSpace(note) != "" {
 			assuranceNote = note + " " + assuranceNote
 		}
+		if fuzzengine.IsInvariantSemantics(c.Config) {
+			assuranceNote = "Dig invariant check: node/coordinator rechecked the guard. A hit is a malformed state/output on those inputs. CLEAN / no invariant break is a smoke of those inputs, not a proof the program is correct. This is not a full audit. " + assuranceNote
+			if invariantCount > 0 {
+				humanSummary += fmt.Sprintf(" · %d invariant signal", invariantCount)
+			}
+		}
 	}
 	moneySpent := moneySpentFromCampaign(c)
 	leftoverHMC := 0.0
@@ -3173,6 +3204,10 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 	} else if crashScore > 0 {
 		gatePass = false
 		gateReasons = []string{"crash severity_score exceeds threshold"}
+	}
+	if fuzzengine.IsInvariantSemantics(c.Config) && invariantCount > 0 {
+		gatePass = false
+		gateReasons = []string{"invariant break or fail-close on rechecked inputs"}
 	}
 	if verdict == "incomplete" || verdict == "cancelled" {
 		gatePass = false
@@ -3279,6 +3314,7 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			"finding_family_count":    intFromAny(familySummary["family_count"]),
 			"finding_family_collapse": familySummary["collapse_ratio"],
 			"coverage_noise_count":    noiseCount,
+			"invariant_count":         invariantCount,
 			"sanitizer_hygiene_count": hygieneCount,
 			"no_critical":             crashCrit == 0,
 			"sample_size":             sampleN,
@@ -3641,6 +3677,12 @@ func (a *app) handleFuzzCampaignGate(w http.ResponseWriter, r *http.Request, cam
 	if runsDone <= 0 {
 		pass = false
 		reasons = append(reasons, "campaign has no verified runs")
+	}
+	if camp, ok := report["campaign"].(fuzzCampaign); ok && fuzzengine.IsInvariantSemantics(camp.Config) {
+		if intFromAny(summary["invariant_count"]) > 0 {
+			pass = false
+			reasons = append(reasons, "invariant break or fail-close on rechecked inputs")
+		}
 	}
 	if len(reasons) == 0 {
 		reasons = append(reasons, "all thresholds satisfied")

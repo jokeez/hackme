@@ -93,7 +93,10 @@ func (s *CheckSession) OutcomeInput(ctx context.Context, input []byte) (CheckOut
 		if err != nil {
 			return CheckOutcome{}, err
 		}
-		return CheckOutcome{OK: len(res) > 0 && res[0] != 0, EdgeBitmap: ReadCovBitmap(s.mem)}, nil
+		if len(res) == 0 {
+			return CheckOutcome{}, errors.New("sandbox: check_bytes returned no value")
+		}
+		return checkOutcomeFromRet(res[0], ReadCovBitmap(s.mem)), nil
 	}
 	var n uint64
 	for i := 0; i < len(input) && i < 8; i++ {
@@ -120,7 +123,10 @@ func (s *CheckSession) Outcome(ctx context.Context, n uint64) (CheckOutcome, err
 	if err != nil {
 		return CheckOutcome{}, err
 	}
-	return CheckOutcome{OK: len(res) > 0 && res[0] != 0, EdgeBitmap: ReadCovBitmap(s.mem)}, nil
+	if len(res) == 0 {
+		return CheckOutcome{}, errors.New("sandbox: check returned no value")
+	}
+	return checkOutcomeFromRet(res[0], ReadCovBitmap(s.mem)), nil
 }
 
 func (s *CheckSession) restore(ctx context.Context) (err error) {
