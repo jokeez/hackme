@@ -27,6 +27,7 @@ func TestFimaswPublicGETHandlersHaveAllowRate(t *testing.T) {
 		{"main.go", "func (a *app) handleTransferAddressState(", "address_get:"},
 		{"main.go", "func (a *app) handleIndex(", "index_html:"},
 		{"main.go", "func (a *app) handleExplorer(", "explorer_html:"},
+		{"main.go", "func (a *app) handleExplorerJS(", "explorer_js:"},
 		{"status_api.go", "func (a *app) handleStatus(", "status_get:"},
 		{"sup_api.go", "func (a *app) handleSUPEarnings(", "sup_earnings:"},
 	}

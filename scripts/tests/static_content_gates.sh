@@ -16,6 +16,7 @@ GATES=(
   scripts/tests/docs_hms_state_gate.sh
   scripts/tests/nginx_dist_secret_deny_gate.sh
   scripts/tests/nginx_public_ci_hunt_gate.sh
+  scripts/tests/nginx_public_explorer_live_gate.sh
 )
 
 failures=0
