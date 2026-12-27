@@ -39,6 +39,7 @@ func TestReplayShardCoverageProveLuaUBSanDoesNotHalt(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
 	}
+	skipUnlessHuntCage(t)
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 	root := RepoRoot()
@@ -91,7 +92,7 @@ func TestReplayShardCleanInput(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
 	}
-	// Unit hosts often deny bwrap RTM_NEWADDR; production coordinator keeps STRICT=1.
+	skipUnlessHuntCage(t)
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 	root := RepoRoot()
@@ -124,6 +125,7 @@ func TestReplayShardMutatingSegmentDetectsAnchorCrash(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
 	}
+	skipUnlessHuntCage(t)
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 	dir := t.TempDir()
@@ -181,6 +183,7 @@ func TestReplayShardDetectsIntentionalCrash(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
 	}
+	skipUnlessHuntCage(t)
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 	dir := t.TempDir()

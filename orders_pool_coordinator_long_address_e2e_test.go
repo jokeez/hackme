@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/hunt"
 	"hackme/internal/poolsync"
 
 	_ "modernc.org/sqlite"
@@ -257,6 +258,11 @@ func TestOrdersPoolCoordinatorLongAddressLocalE2E(t *testing.T) {
 
 func startLocalCoordinator(t *testing.T, hubURL, publishTok, hubSecret, adminTok, workerTok, hubAdmin string) (string, string) {
 	t.Helper()
+	// Coordinator process fail-closes unless Hunt bwrap can actually cage.
+	// Restricted CI/desk hosts skip rather than start an unsandboxed coordinator.
+	if !hunt.BubblewrapWorking() {
+		t.Skip("coordinator Hunt isolate requires a working bwrap cage")
+	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "coordinator")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/coordinator")

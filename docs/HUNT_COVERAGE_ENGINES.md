@@ -76,8 +76,8 @@ Ships clang + AFL++ (`afl-fuzz`, `afl-clang-fast`, `afl-showmap`) + bubblewrap f
 | `HACKME_HUNT_ENGINE_BYTE_FALLBACK` | **OFF** | Soft-skip → byte |
 | `HACKME_HUNT_ENGINE_BYTE_FALLBACK_DEEP` | OFF | Allow byte on Deep |
 | `HACKME_HUNT_ISOLATE_REQUIRE` | **ON** | Prefer bwrap; missing/failed cage → bare only if STRICT off |
-| `HACKME_HUNT_ISOLATE_STRICT` | **ON** (code default; ISO/firstboot + coordinator unit also set `=1`) | Fail closed on missing bwrap / userns/`RTM_NEWADDR` (no bare fallback). Opt out: `=0` on locked-down hosts only |
-| `HACKME_HUNT_BUILD_SANDBOX` | **ON** | Harness builds (clang / cargo fuzz / afl-cc) under bwrap + scrubbed env (no admin/settlement tokens). Desk opt-out: `=0` (env still scrubbed). The minting hub (`HACKME_CHAIN_MINTING_HUB=1`) ignores `=0` and keeps the cage on. |
+| `HACKME_HUNT_ISOLATE_STRICT` | **ON** (code default; ISO/firstboot + coordinator unit also set `=1`) | Fail closed on missing bwrap / userns/`RTM_NEWADDR` (no bare fallback). Desk unpaid opt-out: `=0`. Minting hub, coordinator, and paid/CI/customer Hunt ignore `=0`. |
+| `HACKME_HUNT_BUILD_SANDBOX` | **ON** | Harness builds (clang / cargo fuzz / afl-cc) under bwrap + scrubbed env (no admin/settlement tokens). Desk unpaid opt-out: `=0` (env still scrubbed). Minting hub, coordinator, and paid/CI/customer Hunt ignore `=0` and keep the cage on. |
 | `HACKME_HUNT_ENGINE_PROVE_MAX` | 16 | Max seeds proven per delta |
 | `HACKME_POOL_SEED_FROM_RESEARCH` | OFF | Dig seed feed — **do not enable** |
 

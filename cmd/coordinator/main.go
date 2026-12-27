@@ -56,6 +56,8 @@ var peerFlusher *peerPersistFlusher
 func main() {
 	// -hackme-wasm-validate is handled in sandbox.init (any linked binary).
 	logsetup.ConfigureFromEnv("HACKME_COORDINATOR")
+	// Coordinator prove/replay is customer Hunt. Loopback bind is not a desk opt-out.
+	hunt.ForceProductionHuntCage()
 	dbPath := strings.TrimSpace(os.Getenv("HACKME_COORDINATOR_DB"))
 	if dbPath == "" {
 		dbPath = "data/coordinator.db"
@@ -188,17 +190,15 @@ func main() {
 	if token == "" && !coordinatorBindLoopbackOnly(addr) && !allowInsecure {
 		log.Fatal("security: coordinator bind " + addr + " is not loopback-only — set HACKME_COORDINATOR_ADMIN_TOKEN")
 	}
-	// Public bind must keep Hunt isolation fail-closed (customer harness compile/run).
-	if !coordinatorBindLoopbackOnly(addr) {
-		if !hunt.IsolateStrict() {
-			log.Fatal("security: non-loopback coordinator requires HACKME_HUNT_ISOLATE_STRICT default ON (unset or 1)")
-		}
-		if !hunt.BuildSandboxEnabled() {
-			log.Fatal("security: non-loopback coordinator requires HACKME_HUNT_BUILD_SANDBOX default ON (unset or 1)")
-		}
-		if !hunt.BubblewrapAvailable() {
-			log.Fatal("security: non-loopback coordinator requires bwrap on PATH for Hunt isolate")
-		}
+	// Coordinator Hunt prove/replay must stay fail-closed even on a loopback bind.
+	if !hunt.IsolateStrict() || !hunt.IsolateRequired() {
+		log.Fatal("security: coordinator requires Hunt isolate STRICT/REQUIRE ON")
+	}
+	if !hunt.BuildSandboxEnabled() {
+		log.Fatal("security: coordinator requires HACKME_HUNT_BUILD_SANDBOX ON")
+	}
+	if !hunt.BubblewrapAvailable() || !hunt.BubblewrapWorking() {
+		log.Fatal("security: coordinator requires a working bwrap cage for Hunt isolate")
 	}
 	initClientIPTrust(addr)
 

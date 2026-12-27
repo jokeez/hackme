@@ -690,6 +690,17 @@ func main() {
 	if !requireAdmin && !bindAddrAllowsBeginnerSolo(addr) {
 		log.Fatal("security: HACKME_REQUIRE_ADMIN_TOKEN=0 is only allowed on loopback bind (got " + addr + ")")
 	}
+	if envBool("HACKME_CHAIN_MINTING_HUB", false) {
+		if !hunt.IsolateStrict() || !hunt.IsolateRequired() {
+			log.Fatal("security: minting hub requires Hunt isolate STRICT/REQUIRE ON")
+		}
+		if !hunt.BuildSandboxEnabled() {
+			log.Fatal("security: minting hub requires Hunt build sandbox ON")
+		}
+		if !hunt.BubblewrapAvailable() || !hunt.BubblewrapWorking() {
+			log.Fatal("security: minting hub requires a working bwrap cage for Hunt isolate")
+		}
+	}
 	uiPort := "8080"
 	if _, p, err := net.SplitHostPort(addr); err == nil && p != "" {
 		uiPort = p

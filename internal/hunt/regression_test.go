@@ -15,6 +15,7 @@ func TestRegressionReplayFailsOnlyOnNewCrash(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
 	}
+	skipUnlessHuntCage(t)
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 
@@ -88,6 +89,42 @@ int main(void) {
 	}
 	if !clean.Complete || clean.NewCrashes != 0 || clean.KnownCrashes != 0 {
 		t.Fatalf("clean corpus: %+v", clean)
+	}
+}
+
+func TestRegressionReplayDeskOptOutCannotCleanWithoutCage(t *testing.T) {
+	if BubblewrapWorking() {
+		t.Skip("cage works; fail-closed path is for hosts that cannot bwrap")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang required")
+	}
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
+	dir := t.TempDir()
+	src := filepath.Join(dir, "clean.c")
+	if err := os.WriteFile(src, []byte("int main(void){return 0;}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "clean.bin")
+	cmd := exec.Command("clang", "-O0", "-o", bin, src)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clang: %v\n%s", err, out)
+	}
+	corpus := filepath.Join(dir, "corpus")
+	if err := os.Mkdir(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus, "ok"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReplayRegressionCorpus(context.Background(), bin, corpus, nil, 10*time.Second)
+	if err == nil {
+		t.Fatalf("CI replay with desk isolate opt-out must not CLEAN without a cage: %+v", got)
+	}
+	if got.Complete {
+		t.Fatalf("unsandboxed CI replay marked complete: %+v", got)
 	}
 }
 
@@ -258,6 +295,7 @@ func TestRegressionReplaySignalCrashIsNotHygiene(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
 	}
+	skipUnlessHuntCage(t)
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 

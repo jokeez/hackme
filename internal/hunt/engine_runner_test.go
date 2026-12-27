@@ -74,6 +74,7 @@ func TestIsLibFuzzerPreflightErrBwrap(t *testing.T) {
 }
 
 func TestIsolateRequiredDefaultOn(t *testing.T) {
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
 	t.Setenv("HACKME_HUNT_ISOLATE_REQUIRE", "")
 	if !IsolateRequired() {
 		t.Fatal("default ON")
@@ -126,10 +127,12 @@ func TestAFLEngineShardBindsHarnessDir(t *testing.T) {
 }
 
 func TestIsolateStrictDefaultOn(t *testing.T) {
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "")
 	if !IsolateStrict() {
 		t.Fatal("default ON")
 	}
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
 	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
 	if IsolateStrict() {
 		t.Fatal("STRICT=0 must opt out")

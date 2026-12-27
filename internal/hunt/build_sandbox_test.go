@@ -30,6 +30,14 @@ func TestMintingHubIgnoresBuildSandboxOptOut(t *testing.T) {
 	}
 }
 
+func TestDeskBuildSandboxOptOutStillAllowed(t *testing.T) {
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
+	if BuildSandboxEnabled() {
+		t.Fatal("unpaid desk BUILD_SANDBOX=0 should disable cage")
+	}
+}
+
 func TestUniqueBindPathsDedupes(t *testing.T) {
 	got := uniqueBindPaths("/tmp/a", "/tmp/a", "", "/tmp/b")
 	if len(got) != 2 {

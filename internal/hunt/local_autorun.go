@@ -52,6 +52,7 @@ func LocalAutorunStateToSummary(summary map[string]any, st LocalAutorunState) ma
 
 // LocalAutorunTick runs one batch of node-local Hunt iterations for overnight mode.
 func LocalAutorunTick(ctx context.Context, repoRoot string, cfg map[string]any, st LocalAutorunState, now int64) (LocalAutorunState, *fuzzupstream.HuntReport, error) {
+	defer withForcedHuntCage()()
 	if st.Completed {
 		return st, nil, nil
 	}

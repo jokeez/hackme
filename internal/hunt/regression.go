@@ -105,6 +105,7 @@ func NewBaselineID() (string, error) {
 
 // FreezeRegressionBaseline copies a corpus and writes the baseline manifest.
 func FreezeRegressionBaseline(dataDir, repoRoot string, spec RegressionBaseline, corpusDir string) (RegressionBaseline, error) {
+	defer withForcedHuntCage()()
 	var zero RegressionBaseline
 	if spec.ID == "" {
 		id, err := NewBaselineID()
@@ -331,6 +332,7 @@ func ResolveRegressionHarness(ctx context.Context, repoRoot string, spec Regress
 
 // ReplayRegressionCorpus runs each frozen input once under the Hunt isolate runner.
 func ReplayRegressionCorpus(ctx context.Context, harness string, corpusDir string, known []string, wall time.Duration) (RegressionResult, error) {
+	defer withForcedHuntCage()()
 	out := RegressionResult{AssuranceNote: regressAssurance}
 	harness = strings.TrimSpace(harness)
 	if harness == "" {
