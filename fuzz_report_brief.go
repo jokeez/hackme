@@ -104,6 +104,8 @@ func campaignSemantics(detail map[string]any) fuzzexplain.Semantics {
 		// pow_gate requires check to return 1, so a zero is the finding — which
 		// is what "property" means to a reader.
 		return fuzzexplain.SemProperty
+	case string(fuzzengine.SemanticsInvariant):
+		return fuzzexplain.SemProperty
 	}
 	return ""
 }

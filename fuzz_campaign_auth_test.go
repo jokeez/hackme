@@ -373,3 +373,31 @@ func TestFindingsIngestKeepsRuntimeSummary(t *testing.T) {
 		t.Fatalf("findings_total: %s", raw)
 	}
 }
+
+func TestInvariantFindingIngestRejected(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-auth-test")
+	const camp = "ingest-invariant-untrusted"
+	seedFuzzCampaignWithReportToken(t, a, camp, "ingest-inv-token")
+	body, _ := json.Marshal(map[string]any{
+		"finding": map[string]any{
+			"id": "finding-inv-1", "title": "worker claimed break", "severity": "medium",
+			"finding_type": "invariant_break",
+		},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/campaigns/"+camp+"/findings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "admin-secret-auth-test")
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaignIngestFindings(rec, req, camp)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("ingest status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_findings WHERE campaign_id=?`, camp).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("untrusted invariant finding was stored: %d", n)
+	}
+}

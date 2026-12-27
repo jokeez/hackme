@@ -51,6 +51,7 @@ Claim JSON includes: `exec_per_unit`, `max_input_bytes`, `coverage_kind`, `corpu
 - **`pool_distributed`** — queue on coordinator; node autorunner skips local execute.
 - **`check_semantics: detector`** — `check() != 0` / detector hit is a finding.
 - **`check_semantics: pow_gate`** — default PoH gate semantics.
+- **`check_semantics: invariant`** — pass only when `check()==1`. `0` is `invariant_break`. Any other return, timeout, or exec error is `invariant_fail_close`. Coordinator always full-replays; worker `check_result` is ignored. CLEAN is a smoke of those inputs, not a proof of correctness.
 
 ---
 

@@ -37,6 +37,21 @@ func TestBuildDigSKUHonestyExposesReplayAndPromise(t *testing.T) {
 	}
 }
 
+func TestBuildDigSKUHonestyInvariantIsFullRecheck(t *testing.T) {
+	cfg := map[string]any{
+		"dig_package":     "scan",
+		"check_semantics": "invariant",
+		"guard_pack":      "malformed_state",
+	}
+	h := BuildDigSKUHonesty(cfg, 1, 1, 256, false)
+	if h.ReplayPolicy != "full" || h.ReplaySamplePct != 100 {
+		t.Fatalf("%+v", h)
+	}
+	if !strings.Contains(h.HonestyNote, "not a proof") {
+		t.Fatalf("honesty=%q", h.HonestyNote)
+	}
+}
+
 func TestFinalizeDeepMergesSeedsAuditDoesNot(t *testing.T) {
 	dir := t.TempDir()
 	pack := "secrets"
