@@ -27,6 +27,7 @@ func LocalRun(ctx context.Context, opts LocalRunOptions) (*fuzzupstream.HuntRepo
 
 // LocalRunWithConfig executes Hunt with optional campaign config (dict, leaks, package budgets).
 func LocalRunWithConfig(ctx context.Context, opts LocalRunOptions) (*fuzzupstream.HuntReport, error) {
+	defer withForcedHuntCage()()
 	if opts.RepoRoot == "" {
 		opts.RepoRoot = RepoRoot()
 	}

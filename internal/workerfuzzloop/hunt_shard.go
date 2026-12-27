@@ -19,6 +19,7 @@ func HuntShardsEnabled() bool {
 
 // RunHuntShard executes one Hunt pool shard (ASAN harness, anchor + L1 segment mutations).
 func RunHuntShard(ctx context.Context, cr ClaimResp, timeoutMS int) (checkResult int32, durationMS int, trap string, execDone int) {
+	defer hunt.WithForcedHuntCage()()
 	if !HuntShardsEnabled() {
 		return 0, 0, "hunt disabled", 0
 	}

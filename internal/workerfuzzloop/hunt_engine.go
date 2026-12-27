@@ -70,6 +70,7 @@ type HuntEngineResult struct {
 // RunHuntEngineShard runs libFuzzer/AFL++ for the claim lease window, uploads corpus_delta,
 // and returns a CLEAN (or crash-trap) submit posture. SoftSkip=true → release lease (no submit).
 func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) HuntEngineResult {
+	defer hunt.WithForcedHuntCage()()
 	engine := hunt.ParseHuntEngine(cr.HuntEngine)
 	out := HuntEngineResult{Engine: engine, ExecDone: 1}
 	if !hunt.IsCoverageEngine(engine) {

@@ -546,6 +546,7 @@ func (a *app) handleHuntHarnessBuild(w http.ResponseWriter, r *http.Request) {
 	if !requireAdminAuthStrict(w, r) {
 		return
 	}
+	defer hunt.WithForcedHuntCage()()
 	logAdminAction(r, "hunt_harness_build")
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	defer r.Body.Close()

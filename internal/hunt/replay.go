@@ -166,6 +166,7 @@ func EnsureHarnessBinary(ctx context.Context, repoRoot, targetID, harnessHash st
 
 // ReplayShard executes execPer ASAN runs on a Hunt shard (anchor + deterministic mutations).
 func ReplayShard(ctx context.Context, opts ReplayShardOpts) (ReplayShardResult, error) {
+	defer withForcedHuntCage()()
 	out := ReplayShardResult{}
 	execPer := opts.ExecPer
 	if execPer < 1 {

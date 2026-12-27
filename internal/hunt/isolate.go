@@ -36,7 +36,11 @@ type IsolateOpts struct {
 // IsolateRequired reports whether coverage-engine shards should prefer bwrap.
 // Default ON (HACKME_HUNT_ISOLATE_REQUIRE empty/1). Set 0 to skip bwrap entirely.
 // Launch failures may bare-retry only when IsolateStrict is opted out.
+// Hub, coordinator, and paid/CI Hunt ignore the opt-out.
 func IsolateRequired() bool {
+	if huntCageForced() {
+		return true
+	}
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_HUNT_ISOLATE_REQUIRE")))
 	if v == "" {
 		return true
@@ -51,8 +55,12 @@ func IsolateRequired() bool {
 
 // IsolateStrict refuses bare exec when bwrap is missing or fails to start.
 // Default ON — miners must not fall through to unsandboxed foreign harnesses.
-// Opt out only on locked-down operator hosts: HACKME_HUNT_ISOLATE_STRICT=0.
+// Opt out only on locked-down unpaid desk hosts: HACKME_HUNT_ISOLATE_STRICT=0.
+// Hub, coordinator, and paid/CI Hunt ignore the opt-out.
 func IsolateStrict() bool {
+	if huntCageForced() {
+		return true
+	}
 	v := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_HUNT_ISOLATE_STRICT")))
 	if v == "" {
 		return true

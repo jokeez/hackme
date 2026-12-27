@@ -158,6 +158,7 @@ func defaultEnsureMSANHarness(ctx context.Context, repoRoot string, t fuzzupstre
 }
 
 func defaultReplayMSANInput(ctx context.Context, repoRoot, targetID string, input []byte) (ReplayShardResult, error) {
+	defer withForcedHuntCage()()
 	out := ReplayShardResult{}
 	targetID = strings.TrimSpace(targetID)
 	if targetID == "" {
@@ -213,6 +214,7 @@ func defaultReplayMSANInput(ctx context.Context, repoRoot, targetID string, inpu
 // Paid local replay uses the same isolate runner as coordinator Hunt replay and
 // fail-closes on exec/runtime errors so a skipped seed cannot settle as CLEAN.
 func LocalMSANRun(ctx context.Context, repoRoot, targetID string, wallSec int) (*fuzzupstream.HuntReport, error) {
+	defer withForcedHuntCage()()
 	t, err := CatalogTarget(repoRoot, targetID)
 	if err != nil {
 		return nil, err

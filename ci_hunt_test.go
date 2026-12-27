@@ -99,6 +99,9 @@ func TestCIHuntRejectsUnknownField(t *testing.T) {
 }
 
 func TestCIHuntReplayGateNewAndKnownCrash(t *testing.T) {
+	if !hunt.BubblewrapWorking() {
+		t.Skip("CI Hunt requires a working bwrap cage")
+	}
 	a := newCIHuntTestApp(t)
 	pin, _ := writeRegressPin(t, true)
 	corpus := filepath.Join(a.dataDir, "seed-corpus")
@@ -253,6 +256,9 @@ func TestCIHuntIncompleteReplayFailsClosed(t *testing.T) {
 	a := newCIHuntTestApp(t)
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
+	}
+	if !hunt.BubblewrapWorking() {
+		t.Skip("CI Hunt requires a working bwrap cage")
 	}
 	pin := t.TempDir()
 	src := `#include <unistd.h>

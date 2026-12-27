@@ -17,6 +17,7 @@ func TestHuntReplayAsyncEnqueueAndDrain(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang required")
 	}
+	skipUnlessHuntCage(t)
 	t.Setenv("HACKME_HUNT_COVERAGE_ENGINE", "0")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY_ASYNC", "1")
 	t.Setenv("HACKME_POOL_HUNT_REPLAY", "1")
