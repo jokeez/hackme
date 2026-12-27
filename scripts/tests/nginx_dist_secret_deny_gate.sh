@@ -11,9 +11,13 @@ fail() { echo "[dist-secret-deny] FAIL: $*" >&2; exit 1; }
 
 [[ -f "$SNIP" ]] || fail "missing $SNIP"
 grep -q 'location ^~ /dist/private_' "$SNIP" || fail "snippet must 404 /dist/private_*"
+grep -q 'location ^~ /dist/.secrets' "$SNIP" || fail "snippet must 404 root /dist/.secrets"
 grep -q 'secrets' "$SNIP" || fail "snippet must 404 /dist/**/.secrets"
 grep -q '(seed|hex)' "$SNIP" || fail "snippet must 404 /dist/**/*.seed"
 grep -q 'node_ed25519' "$SNIP" || fail "snippet must name node_ed25519.seed"
+grep -q 'coordinator_worker_token' "$SNIP" || fail "snippet must 404 coordinator_worker_token copies"
+grep -q '\\.env' "$SNIP" || fail "snippet must 404 dotenv files at /dist/ and nested packs"
+grep -q 'prepaid_hub\\.secret' "$SNIP" || fail "snippet must 404 pool.orders.prepaid_hub.secret"
 grep -q 'return 404' "$SNIP" || fail "snippet deny locations must return 404"
 
 grep -q 'include /etc/nginx/snippets/hackme-dist-downloads.conf;' "$SITE" \
