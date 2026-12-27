@@ -32,13 +32,9 @@ func NewRegistry() *Registry {
 
 // Upsert merges a heartbeat from a worker.
 func (reg *Registry) Upsert(remoteAddr string, b PushWorkBody) error {
-	id := strings.TrimSpace(b.WorkerID)
-	if id == "" {
-		return fmt.Errorf("worker_id required")
-	}
-	name := strings.TrimSpace(b.Name)
-	if name == "" {
-		name = id
+	id, name, err := checkPushWorkIdentity(b)
+	if err != nil {
+		return err
 	}
 	// Always derive IP from the HTTP peer — never trust client-supplied body.ip (lan_peer poison).
 	ip := hostFromRemoteAddr(remoteAddr)
@@ -46,6 +42,9 @@ func (reg *Registry) Upsert(remoteAddr string, b PushWorkBody) error {
 	defer reg.mu.Unlock()
 	e, ok := reg.rigs[id]
 	if !ok {
+		if len(reg.rigs) >= MaxRigs {
+			return fmt.Errorf("rig limit reached")
+		}
 		e = &entry{WorkerID: id}
 		reg.rigs[id] = e
 	} else if e.IP != "" && ip != "" && e.IP != ip && time.Since(e.LastSeen) < rigOnlineSec*time.Second {
@@ -167,10 +166,13 @@ func (reg *Registry) PruneOlderThan(maxAge time.Duration) []string {
 // SeedFromDBRow restores one row without bumping LastSeen clock (startup load).
 func (reg *Registry) SeedFromDBRow(workerID, name string, gh float64, lastSeenUnix int64, ip string, shares uint64) {
 	id := strings.TrimSpace(workerID)
-	if id == "" {
+	if !ValidWorkerID(id) {
 		return
 	}
+	name = strings.TrimSpace(name)
 	if name == "" {
+		name = id
+	} else if !ValidRigName(name) {
 		name = id
 	}
 	reg.mu.Lock()
