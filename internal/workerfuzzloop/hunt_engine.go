@@ -203,7 +203,7 @@ func RunHuntEngineShard(ctx context.Context, run ResearchSlotRun, cr ClaimResp) 
 			cl = netutil.HTTPClientPoolOriginDial(HTTPTimeoutFromEnv())
 		}
 		_, findings, crashesRejected, upErr := uploadResearchCorpusDelta(ctx, cl, run.CoordURL, run.Token, run.WorkerID, run.MinerAddr,
-			cr.CampaignID, cr.ItemID, ns, deltas, crashes, out.Engine, out.EngineVersion)
+			cr.CampaignID, cr.ItemID, ns, deltas, crashes, out.Engine, out.EngineVersion, run.Priv, run.PubHex)
 		if upErr != nil {
 			fmt.Fprintf(os.Stderr, "hunt_engine: corpus_delta: campaign=%s item=%d %v\n", cr.CampaignID, cr.ItemID, upErr)
 			// Any corpus_delta failure after wall spent: SoftSkip — otherwise CLEAN
@@ -392,13 +392,17 @@ func fetchCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRe
 	if base == "" {
 		return "", nil, nil
 	}
-	body, err := json.Marshal(map[string]any{
+	seedBody := map[string]any{
 		"worker_id":   run.WorkerID,
 		"campaign_id": cr.CampaignID,
 		"item_id":     cr.ItemID,
 		"have_gen":    haveGen,
 		"input_n":     cr.InputN,
-	})
+	}
+	attachCorpusPoP(seedBody, "catalog_seeds", run.WorkerID, cr.CampaignID, cr.ItemID, poolfuzz.CatalogSeedsSignBody{
+		HaveGen: haveGen, InputN: cr.InputN,
+	}, run.Priv, run.PubHex, run.MinerAddr)
+	body, err := json.Marshal(seedBody)
 	if err != nil {
 		return "", nil, err
 	}
@@ -512,12 +516,20 @@ func postCatalogLeaseSeeds(ctx context.Context, run ResearchSlotRun, cr ClaimRes
 	if len(payload) == 0 {
 		return nil
 	}
-	body, err := json.Marshal(map[string]any{
+	pubSeeds := make([]poolfuzz.CatalogPublishSeedSign, 0, len(payload))
+	for _, s := range payload {
+		pubSeeds = append(pubSeeds, poolfuzz.CatalogPublishSeedSign{InputBytes: s["input_bytes"]})
+	}
+	pubBody := map[string]any{
 		"worker_id":   run.WorkerID,
 		"campaign_id": cr.CampaignID,
 		"item_id":     cr.ItemID,
 		"seeds":       payload,
-	})
+	}
+	attachCorpusPoP(pubBody, "catalog_publish", run.WorkerID, cr.CampaignID, cr.ItemID, poolfuzz.CatalogPublishSignBody{
+		Seeds: pubSeeds,
+	}, run.Priv, run.PubHex, run.MinerAddr)
+	body, err := json.Marshal(pubBody)
 	if err != nil {
 		return err
 	}

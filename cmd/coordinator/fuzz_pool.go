@@ -1673,6 +1673,7 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			WorkerID   string `json:"worker_id"`
 			CampaignID string `json:"campaign_id"`
 			ItemID     int64  `json:"item_id"`
+			corpusPoPFields
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
@@ -1681,6 +1682,10 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		workerID := strings.TrimSpace(req.WorkerID)
 		if !validCoordinatorWorkerID(workerID) {
 			http.Error(w, "invalid worker_id", http.StatusBadRequest)
+			return
+		}
+		_, nonceAddr, nonce, popOK := requireCorpusPoP(w, r, adminToken, wm, workerID, req.CampaignID, req.ItemID, "corpus_snapshot", poolfuzz.CorpusSnapshotSignBody{}, req.corpusPoPFields)
+		if !popOK {
 			return
 		}
 		// Same bind as corpus_delta: the shared worker token and a public worker id
@@ -1715,6 +1720,9 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_, _ = w.Write(raw)
+		if wm != nil {
+			wm.commitFuzzCorpusNonce(nonceAddr, nonce)
+		}
 	})
 
 	mux.HandleFunc("/api/fuzz/work/submit", func(w http.ResponseWriter, r *http.Request) {
