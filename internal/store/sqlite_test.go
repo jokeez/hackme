@@ -88,6 +88,10 @@ func TestFuzzNativeQueueMigration(t *testing.T) {
 	if name != "fuzz_native_queue" {
 		t.Fatalf("table %q", name)
 	}
+	var idx string
+	if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_fuzz_native_queue_campaign_status'`).Scan(&idx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestOpenFuzzCreatesFuzzTablesOnly(t *testing.T) {

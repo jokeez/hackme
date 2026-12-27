@@ -99,6 +99,20 @@ func ReclaimStuckRunning(ctx context.Context, db *sql.DB, olderThanSec int64, li
 	return n, nil
 }
 
+// CROSS JOIN pins SQLite to scan live campaigns first. A plain JOIN/NOT EXISTS
+// still walks every leftover pending row on terminal campaigns (~267k live).
+const pendingLiveNativeFromSQL = `
+		 FROM fuzz_campaigns c
+		 CROSS JOIN fuzz_native_queue n
+		 WHERE n.campaign_id = c.id
+		   AND n.status='pending'
+		   AND lower(COALESCE(c.status,'')) NOT IN ('completed','cancelled','failed')`
+
+const pendingLiveNativeCountSQL = `SELECT COUNT(*)` + pendingLiveNativeFromSQL
+
+const pendingLiveNativeSelectSQL = `SELECT n.id, n.finding_id, n.campaign_id, n.input_bytes, n.upstream_target, n.guard_name` + pendingLiveNativeFromSQL + `
+		 ORDER BY n.created_at ASC LIMIT ?`
+
 // ProcessPending runs up to limit native repro jobs and updates campaign summary native_status.
 func ProcessPending(ctx context.Context, db *sql.DB, pins *PinManifest, limit int) (processed int, err error) {
 	if db == nil {
@@ -111,15 +125,10 @@ func ProcessPending(ctx context.Context, db *sql.DB, pins *PinManifest, limit in
 		limit = 10
 	}
 	// Soft-cap when backlog is huge so Tick cannot monopolize the coordinator CPU.
-	// Count only jobs that can still run: leftover pending rows on terminal
-	// campaigns must not pin the drain at one job per tick.
+	// Count only jobs that can still run. Drive from live campaigns so leftover
+	// pending rows on terminal campaigns are not scanned every tick.
 	var pending int
-	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_native_queue n
-		 WHERE n.status='pending'
-		   AND NOT EXISTS (
-		     SELECT 1 FROM fuzz_campaigns c
-		     WHERE c.id=n.campaign_id AND lower(c.status) IN ('completed','cancelled','failed')
-		   )`).Scan(&pending)
+	_ = db.QueryRowContext(ctx, pendingLiveNativeCountSQL).Scan(&pending)
 	if pending > 5000 && limit > 1 {
 		limit = 1
 	}
@@ -128,15 +137,7 @@ func ProcessPending(ctx context.Context, db *sql.DB, pins *PinManifest, limit in
 		repoRoot = "."
 	}
 	now := time.Now().Unix()
-	rows, err := db.QueryContext(ctx,
-		`SELECT n.id, n.finding_id, n.campaign_id, n.input_bytes, n.upstream_target, n.guard_name
-		 FROM fuzz_native_queue n
-		 WHERE n.status='pending'
-		   AND NOT EXISTS (
-		     SELECT 1 FROM fuzz_campaigns c
-		     WHERE c.id=n.campaign_id AND lower(c.status) IN ('completed','cancelled','failed')
-		   )
-		 ORDER BY n.created_at ASC LIMIT ?`, limit)
+	rows, err := db.QueryContext(ctx, pendingLiveNativeSelectSQL, limit)
 	if err != nil {
 		return 0, err
 	}
