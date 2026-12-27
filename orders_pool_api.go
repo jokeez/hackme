@@ -695,6 +695,12 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 			a.refundTenantPoHCharge(r.Context(), campaignID)
 		}
 		escrow := a.retryTerminalEscrowClose(r.Context(), campaignID, curStatus)
+		if escrowStillLocked(escrow) {
+			writeAPIError(w, http.StatusConflict, "escrow_close_pending", "escrow is still locked", map[string]any{
+				"campaign_id": campaignID, "status": curStatus, "escrow": escrow,
+			})
+			return
+		}
 		prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
 		writeJSON(w, map[string]any{
 			"ok":               true,
@@ -735,6 +741,12 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 
 	prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
 	escrow, _ := a.chain.GetFuzzEscrow(r.Context(), campaignID)
+	if escrowStillLocked(escrow) {
+		writeAPIError(w, http.StatusConflict, "escrow_close_pending", "escrow is still locked", map[string]any{
+			"campaign_id": campaignID, "status": statusOut, "escrow": escrow,
+		})
+		return
+	}
 	writeJSON(w, map[string]any{
 		"ok":            true,
 		"campaign_id":   campaignID,
@@ -788,6 +800,12 @@ func (a *app) handleOrdersPoolFinalize(w http.ResponseWriter, r *http.Request) {
 	}
 	if curStatus == "cancelled" || curStatus == "completed" {
 		escrow := a.retryTerminalEscrowClose(r.Context(), campaignID, curStatus)
+		if escrowStillLocked(escrow) {
+			writeAPIError(w, http.StatusConflict, "escrow_close_pending", "escrow is still locked", map[string]any{
+				"campaign_id": campaignID, "status": curStatus, "escrow": escrow,
+			})
+			return
+		}
 		prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
 		writeJSON(w, map[string]any{
 			"ok":               true,
@@ -821,6 +839,12 @@ func (a *app) handleOrdersPoolFinalize(w http.ResponseWriter, r *http.Request) {
 	}
 	prepaid, _ := a.chain.GetOrdersPrepaidHMC(r.Context(), owner)
 	escrow, _ := a.chain.GetFuzzEscrow(r.Context(), campaignID)
+	if escrowStillLocked(escrow) {
+		writeAPIError(w, http.StatusConflict, "escrow_close_pending", "escrow is still locked", map[string]any{
+			"campaign_id": campaignID, "status": statusOut, "escrow": escrow,
+		})
+		return
+	}
 	writeJSON(w, map[string]any{
 		"ok":            true,
 		"campaign_id":   campaignID,
@@ -829,6 +853,14 @@ func (a *app) handleOrdersPoolFinalize(w http.ResponseWriter, r *http.Request) {
 		"spendable_hmc": prepaid,
 		"escrow":        escrow,
 	})
+}
+
+func escrowStillLocked(escrow *chain.FuzzEscrowRow) bool {
+	if escrow == nil {
+		return false
+	}
+	st := strings.ToLower(strings.TrimSpace(escrow.Status))
+	return st == "open" || st == "bounty_paid"
 }
 
 // retryTerminalEscrowClose retries the unpaid-remainder close when a campaign
