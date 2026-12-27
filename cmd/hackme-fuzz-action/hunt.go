@@ -138,7 +138,7 @@ func huntAPIClient(baseURL string) (*gateClient, error) {
 
 func runHuntRegress(g GateOptions, baselineID, title, label, publishLabel, markdownOut, githubOutput string, stdout, stderr io.Writer) int {
 	if err := checkPublishAllowed(PublishGuard{
-		Event:        os.Getenv("GITHUB_EVENT_NAME"),
+		Event:        githubEventName(),
 		RefType:      os.Getenv("GITHUB_REF_TYPE"),
 		RefProtected: os.Getenv("HFA_REF_PROTECTED"),
 		PRLabels:     os.Getenv("HFA_PR_LABELS"),

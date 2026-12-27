@@ -104,7 +104,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if publish {
 		// Everything that can refuse a publish is checked before any build work.
 		if err := checkPublishAllowed(PublishGuard{
-			Event:        os.Getenv("GITHUB_EVENT_NAME"),
+			Event:        githubEventName(),
 			RefType:      os.Getenv("GITHUB_REF_TYPE"),
 			RefProtected: os.Getenv("HFA_REF_PROTECTED"),
 			PRLabels:     os.Getenv("HFA_PR_LABELS"),

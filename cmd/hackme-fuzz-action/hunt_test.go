@@ -233,6 +233,19 @@ func TestUnknownModeIsRejected(t *testing.T) {
 	}
 }
 
+func TestHFAEventOverridesGitHubEventName(t *testing.T) {
+	f := &fakeHunt{complete: true}
+	srv := f.server(t)
+	defer srv.Close()
+	t.Setenv("GITHUB_EVENT_NAME", "pull_request")
+	t.Setenv("HFA_EVENT", "workflow_dispatch")
+	t.Setenv(ciTokenEnv, testCIToken)
+	var out, errb strings.Builder
+	if code := run(huntArgs(srv.URL, t.TempDir()), &out, &errb); code != 0 {
+		t.Fatalf("HFA_EVENT should allow the CI job to name a dispatch: exit=%d %s", code, errb.String())
+	}
+}
+
 func TestNormalizeBaselineID(t *testing.T) {
 	if id, err := normalizeBaselineID(" CI-Hunt-Smoke-Lua-Pay "); err != nil || id != "ci-hunt-smoke-lua-pay" {
 		t.Fatalf("got %q %v", id, err)

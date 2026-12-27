@@ -281,7 +281,7 @@ jobs:
 
       - name: Hunt regression against the stub
         env:
-          GITHUB_EVENT_NAME: workflow_dispatch
+          HFA_EVENT: workflow_dispatch
           HACKME_CI_TOKEN: stub-ci-token
         run: |
           set -euo pipefail
@@ -297,7 +297,7 @@ jobs:
 
       - name: Missing baseline fails closed and sends nothing more
         env:
-          GITHUB_EVENT_NAME: workflow_dispatch
+          HFA_EVENT: workflow_dispatch
           HACKME_CI_TOKEN: stub-ci-token
         run: |
           set -euo pipefail

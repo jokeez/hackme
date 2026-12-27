@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -25,13 +26,22 @@ const (
 // workflow_dispatch, a push to a protected branch, or a same-repo PR carrying
 // the opt-in label (agreed in #86).
 type PublishGuard struct {
-	Event        string // GITHUB_EVENT_NAME
+	Event        string // HFA_EVENT if set, else GITHUB_EVENT_NAME
 	RefType      string // GITHUB_REF_TYPE (branch/tag)
 	RefProtected string // github.ref_protected ("true"/"false")
 	PRLabels     string // JSON array of label names on the PR
 	PublishLabel string // label that opts a PR in; empty = PRs never publish
 	HeadRepo     string // PR head repo full name
 	BaseRepo     string // PR base repo full name
+}
+
+// githubEventName prefers HFA_EVENT so a CI job can name the event the guard
+// should see. GitHub Actions does not let a step override GITHUB_EVENT_NAME.
+func githubEventName() string {
+	if v := strings.TrimSpace(os.Getenv("HFA_EVENT")); v != "" {
+		return v
+	}
+	return os.Getenv("GITHUB_EVENT_NAME")
 }
 
 func checkPublishAllowed(g PublishGuard) error {
