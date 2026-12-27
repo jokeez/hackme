@@ -681,12 +681,14 @@ async function findTx() {
   } catch (_) {}
 
   // 3) Fallback: search recent blocks by task_id or full/prefix hash.
+  //    A follower lookup can answer "not found" from an empty local ledger while the
+  //    recent-block table is already showing canonical rows. Scan those rows too.
   try {
     let rows = [];
     if (serverHit) {
       rows = [serverHit];
-    } else if (!serverAnswered) {
-      const blocksR = await fetch(apiUrl('/reports/blocks?limit=400'), { cache: 'no-store' });
+    } else {
+      const blocksR = await fetch(apiUrl('/reports/blocks?limit=400&source=auto'), { cache: 'no-store' });
       if (blocksR.ok) rows = (await blocksR.json()).blocks || [];
     }
     {

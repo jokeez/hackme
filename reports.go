@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -63,6 +64,44 @@ func (a *app) fetchRemoteJSONMap(ctx context.Context, base, path string) (map[st
 		return out, nil
 	}
 	return tryCurl()
+}
+
+// lookupCanonicalBlockSummary asks the canonical command node for an explorer query
+// after the local ledger misses. Hub nodes skip this: their canonical base is themselves.
+func (a *app) lookupCanonicalBlockSummary(ctx context.Context, q string) (chain.BlockSummary, bool) {
+	if a == nil {
+		return chain.BlockSummary{}, false
+	}
+	base := strings.TrimRight(strings.TrimSpace(a.canonicalChainBaseURL()), "/")
+	if base == "" || a.canonicalBaseIsSelfNode(base) || !walletCanonicalBaseUsable(base) {
+		return chain.BlockSummary{}, false
+	}
+	if !a.networkModeActive() && !envBool("HACKME_DESKTOP_MODE", false) {
+		return chain.BlockSummary{}, false
+	}
+	rctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	rm, err := a.fetchRemoteJSONMap(rctx, base, "/api/reports/blocks?q="+url.QueryEscape(q))
+	if err != nil || rm == nil {
+		return chain.BlockSummary{}, false
+	}
+	found, _ := rm["found"].(bool)
+	if !found {
+		return chain.BlockSummary{}, false
+	}
+	raw, err := json.Marshal(rm["blocks"])
+	if err != nil {
+		return chain.BlockSummary{}, false
+	}
+	var rows []chain.BlockSummary
+	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) == 0 {
+		return chain.BlockSummary{}, false
+	}
+	row := rows[0]
+	if strings.TrimSpace(row.Hash) == "" && strings.TrimSpace(row.TaskID) == "" && row.Index == 0 {
+		return chain.BlockSummary{}, false
+	}
+	return row, true
 }
 
 func (a *app) fetchRemoteReportsBlocksJSON(ctx context.Context, base string, limit int, before uint64) (map[string]any, error) {
@@ -190,6 +229,8 @@ func (a *app) handleReportsBlocks(w http.ResponseWriter, r *http.Request) {
 	}
 	// q=… resolves one block over the whole local chain (task id / hash / prefix / index).
 	// Lives on /api/reports/blocks because public nginx allowlists only this reports path.
+	// Desktop/follower tables proxy canonical rows while local SQLite lags, so a local miss
+	// must ask the canonical node. Otherwise the explorer shows a task id and search says missing.
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
 		row, ok, err := a.chain.FindBlockSummary(r.Context(), q)
 		if err != nil {
@@ -200,6 +241,13 @@ func (a *app) handleReportsBlocks(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		source := "local_ledger"
+		if !ok {
+			if remote, rok := a.lookupCanonicalBlockSummary(r.Context(), q); rok {
+				row, ok = remote, true
+				source = "canonical_peer"
+			}
+		}
 		blocks := []chain.BlockSummary{}
 		if ok {
 			blocks = append(blocks, row)
@@ -208,7 +256,7 @@ func (a *app) handleReportsBlocks(w http.ResponseWriter, r *http.Request) {
 			"lookup":        true,
 			"found":         ok,
 			"blocks":        blocks,
-			"blocks_source": "local_ledger",
+			"blocks_source": source,
 		})
 		return
 	}
