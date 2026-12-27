@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -328,6 +330,43 @@ func TestPrepareDifferentialLocalHarnessEscape(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("harness outside repo/data must be rejected")
+	}
+}
+
+func TestReplayDifferentialDeskOptOutCannotMatchWithoutCage(t *testing.T) {
+	if BubblewrapWorking() {
+		t.Skip("cage works; fail-closed path is for hosts that cannot bwrap")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang required")
+	}
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
+	dir := t.TempDir()
+	src := filepath.Join(dir, "clean.c")
+	if err := os.WriteFile(src, []byte("int main(void){return 0;}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(dir, "left.bin")
+	right := filepath.Join(dir, "right.bin")
+	for _, bin := range []string{left, right} {
+		cmd := exec.Command("clang", "-O0", "-o", bin, src)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("clang: %v\n%s", err, out)
+		}
+	}
+	files := []regressFile{{sha: hex.EncodeToString(sumSHA([]byte("ok"))), bytes: []byte("ok")}}
+	got, err := ReplayDifferential(context.Background(), left, right, files, 10*time.Second, nil)
+	if err == nil {
+		t.Fatalf("differential replay with desk isolate opt-out must not match without a cage: %+v", got)
+	}
+	if got.Complete || got.Verdict == "no_divergence_on_inputs" {
+		t.Fatalf("unsandboxed differential marked complete: %+v", got)
+	}
+	low := strings.ToLower(err.Error())
+	if !strings.Contains(low, "bwrap") && !strings.Contains(low, "isolate") && !strings.Contains(low, "sandbox") {
+		t.Fatalf("differential replay must fail closed on the cage, got %v", err)
 	}
 }
 

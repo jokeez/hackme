@@ -37,4 +37,4 @@ curl -sS -X POST http://127.0.0.1:8080/api/hunt/differential \
   -d '{"family":"yajl_stdin","left_target_id":"yajl","right_target_id":"yajl-210"}'
 ```
 
-Isolation stays on (`HACKME_HUNT_ISOLATE_STRICT` default). Differential replay uses the same Hunt isolate runner as coordinator prove.
+Isolation stays on (`HACKME_HUNT_ISOLATE_STRICT` default). Differential catalog builds and replay ignore desk isolate/sandbox opt-out and use the same Hunt isolate runner as coordinator prove. A missing cage fail-closes; it is not a match.
