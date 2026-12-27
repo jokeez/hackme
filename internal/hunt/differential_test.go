@@ -261,6 +261,24 @@ func TestPrepareDifferentialRejectsInputOverflow(t *testing.T) {
 	if err == nil {
 		t.Fatal("corpus_dir overflow must fail closed instead of dropping later inputs")
 	}
+
+	oversize := t.TempDir()
+	corpus2 := filepath.Join(oversize, "corpus")
+	if err := os.Mkdir(corpus2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus2, "ok.bin"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus2, "too-big.bin"), make([]byte, diffMaxFileBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, _, err = PrepareDifferential(context.Background(), repo, oversize, DiffRequest{
+		Family: "demo", LeftHarness: left, RightHarness: right, CorpusDir: corpus2,
+	})
+	if err == nil {
+		t.Fatal("oversized corpus file must fail closed instead of being skipped")
+	}
 }
 
 func TestPrepareDifferentialLocalHarnessEscape(t *testing.T) {

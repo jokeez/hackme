@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -526,21 +527,59 @@ func loadDiffCatalogSeeds(repoRoot string) ([]regressFile, error) {
 }
 
 func loadDiffCorpusDir(dir string) ([]regressFile, error) {
-	files, err := loadRegressionCorpus(dir)
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil, fmt.Errorf("hunt diff: corpus dir required")
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return nil, fmt.Errorf("hunt diff: %w", err)
+		return nil, fmt.Errorf("hunt diff: corpus dir not found")
 	}
-	if len(files) > diffMaxFiles {
-		return nil, fmt.Errorf("hunt diff: corpus_dir exceeds %d unique inputs", diffMaxFiles)
+	resolved, err = filepath.Abs(filepath.Clean(resolved))
+	if err != nil {
+		return nil, err
 	}
+	resolved, err = allowlistedAbs(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("hunt diff: corpus dir not found")
+	}
+	entries, err := fsReadDir(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("hunt diff: corpus dir: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	seen := map[string]struct{}{}
+	out := make([]regressFile, 0, len(names))
 	total := 0
-	for _, f := range files {
-		total += len(f.bytes)
+	for _, name := range names {
+		path := filepath.Join(resolved, name)
+		raw, err := ReadRegularCorpusFileUnder(resolved, path, diffMaxFileBytes)
+		if err != nil {
+			return nil, fmt.Errorf("hunt diff: corpus file rejected: %w", err)
+		}
+		sum := sha256.Sum256(raw)
+		sha := hex.EncodeToString(sum[:])
+		if _, ok := seen[sha]; ok {
+			continue
+		}
+		if len(out) >= diffMaxFiles {
+			return nil, fmt.Errorf("hunt diff: corpus_dir exceeds %d unique inputs", diffMaxFiles)
+		}
+		if total+len(raw) > diffMaxTotalBytes {
+			return nil, fmt.Errorf("hunt diff: corpus_dir exceeds %d total bytes", diffMaxTotalBytes)
+		}
+		seen[sha] = struct{}{}
+		total += len(raw)
+		out = append(out, regressFile{sha: sha, bytes: raw})
 	}
-	if total > diffMaxTotalBytes {
-		return nil, fmt.Errorf("hunt diff: corpus_dir exceeds %d total bytes", diffMaxTotalBytes)
-	}
-	return files, nil
+	return out, nil
 }
 
 func freezeDiffInputs(dataDir, id string, files []regressFile) error {
