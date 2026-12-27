@@ -1,6 +1,7 @@
 package fuzzupstream
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -252,6 +253,18 @@ func TestRunInputASANBannerIsSecurityCrash(t *testing.T) {
 	}
 	if !crash || !info.Security || info.Class != "asan" {
 		t.Fatalf("canonical ASAN banner: crash=%v info=%+v", crash, info)
+	}
+}
+
+func TestRunInputDetailedRejectsOverflowInsteadOfTruncating(t *testing.T) {
+	opts := DefaultRunInputOpts()
+	opts.MaxInput = 16
+	crash, _, _, err := RunInputDetailed(context.Background(), filepath.Join(t.TempDir(), "no-such-bin"), bytes.Repeat([]byte("A"), 17), opts)
+	if err == nil {
+		t.Fatal("oversized Hunt input must fail closed instead of truncating")
+	}
+	if crash {
+		t.Fatal("overflow must not report crash")
 	}
 }
 

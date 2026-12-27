@@ -205,6 +205,9 @@ func ReplayShard(ctx context.Context, opts ReplayShardOpts) (ReplayShardResult, 
 		if len(inputB) == 0 {
 			return out, fmt.Errorf("hunt replay: empty input exec=%d", execIdx)
 		}
+		if len(inputB) > maxB {
+			return out, fmt.Errorf("hunt replay: input exceeds native max_input_bytes (%d > %d)", len(inputB), maxB)
+		}
 		crash, info, _, runErr := fuzzupstream.RunInputDetailed(ctx, binPath, inputB, runOpts)
 		out.ExecDone = execIdx + 1
 		if opts.OnExecProgress != nil {

@@ -98,6 +98,37 @@ func TestShardSegmentExecInputUsesCorpusAtExecZero(t *testing.T) {
 	}
 }
 
+func TestShardSegmentExecInputGuidedKeepsNativeSeedLength(t *testing.T) {
+	cfg := map[string]any{
+		"upstream_target_id": "yyjson",
+		"input_mode":         "bytes",
+		"hunt_corpus_guided": true,
+		"guided_scheduling":  true,
+		"hunt_package":       "hunt_lite",
+		"campaign_type":      "hunt",
+	}
+	if fuzzengine.ParseMaxInputBytes(cfg) >= 1500 {
+		t.Fatal("Dig default must stay below the native Hunt seed used in this test")
+	}
+	seed := bytes.Repeat([]byte("N"), 1500)
+	seeds := []fuzzengine.PoolCorpusSeed{{InputBytes: seed, Energy: 4}}
+	_, dig := fuzzengine.GuidedInputForWork(3, cfg, seeds)
+	if len(dig) > fuzzengine.ParseMaxInputBytes(cfg) {
+		t.Fatalf("Dig guided input len=%d exceeded Dig max", len(dig))
+	}
+	kept := false
+	for n := uint64(0); n < 16; n++ {
+		got := ShardSegmentExecInput("camp-native-l2", n, 0, cfg, seeds)
+		if len(got) > fuzzengine.ParseMaxInputBytes(cfg) {
+			kept = true
+			break
+		}
+	}
+	if !kept {
+		t.Fatal("Hunt L2 guided exec 0 truncated a 1500-byte corpus seed to the Dig default")
+	}
+}
+
 func TestShardSegmentExecInputMutatingPrefersGuidedSeedOverPackCorpus(t *testing.T) {
 	cfg := map[string]any{
 		"upstream_target_id":   "yyjson",

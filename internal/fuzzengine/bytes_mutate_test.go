@@ -33,6 +33,11 @@ func TestPublicWASMMutateClampsWhileV210UsesNativeCeil(t *testing.T) {
 	if n := len(MutateBytesForHunt(huge, 0, 1, 100000, nil, nil)); n != 4096 {
 		t.Fatalf("hunt without v210 len=%d want 4096", n)
 	}
+	huntLite := map[string]any{"hunt_package": "hunt_lite", "hunt_corpus_guided": true}
+	gotLite := MutateBytesForHunt(base, 0, 1, 100000, huntLite, nil)
+	if len(gotLite) <= 4096 || len(gotLite) > NativeHuntMutateCeil {
+		t.Fatalf("Hunt lite native ceil len=%d want (4096, 65536]", len(gotLite))
+	}
 	got := MutateBytesForHunt(base, 0, 1, 100000, v210, nil)
 	if len(got) <= 4096 || len(got) > NativeHuntMutateCeil {
 		t.Fatalf("v210 5k seed len=%d want (4096, 65536]", len(got))

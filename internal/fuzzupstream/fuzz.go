@@ -42,7 +42,7 @@ func RunInputDetailed(ctx context.Context, binPath string, input []byte, opts Ru
 		opts.MaxInput = 65536
 	}
 	if len(input) > opts.MaxInput {
-		input = input[:opts.MaxInput]
+		return false, SanitizerInfo{}, "", fmt.Errorf("fuzzupstream: input exceeds max_input_bytes (%d > %d)", len(input), opts.MaxInput)
 	}
 	bin := filepath.Clean(strings.TrimSpace(binPath))
 	if _, verr := ValidateBinPath(bin); verr != nil {

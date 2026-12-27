@@ -41,6 +41,25 @@ func clampMaxInputBytes(n int) int {
 	return n
 }
 
+// huntNativeMutationCfg reports Hunt campaigns whose havoc may grow to the
+// native 64KiB ceiling. Dig/WASM stays on MaxInputBytesHardCeil even when a
+// caller asks for a larger maxLen.
+func huntNativeMutationCfg(cfg map[string]any) bool {
+	if cfg == nil {
+		return false
+	}
+	if strings.TrimSpace(toString(cfg["hunt_package"])) != "" {
+		return true
+	}
+	if truthyCFG(cfg["hunt_corpus_guided"]) {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(toString(cfg["check_semantics"])), "native_crash") {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(toString(cfg["native_repro_mode"])), "oss_upstream")
+}
+
 // ClampInputBytes truncates input to campaign max_input_bytes.
 func ClampInputBytes(b []byte, cfg map[string]any) []byte {
 	max := ParseMaxInputBytes(cfg)

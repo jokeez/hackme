@@ -207,6 +207,11 @@ func RunBatchPersistent(ctx context.Context, binPath string, inputs [][]byte, op
 	if opts.MaxInput <= 0 {
 		opts.MaxInput = 65536
 	}
+	for i, in := range inputs {
+		if len(in) > opts.MaxInput {
+			return BatchResult{}, fmt.Errorf("fuzzupstream: batch input %d exceeds max_input_bytes (%d > %d)", i, len(in), opts.MaxInput)
+		}
+	}
 	bin := filepath.Clean(strings.TrimSpace(binPath))
 	if _, verr := ValidateBinPath(bin); verr != nil {
 		return BatchResult{}, verr
@@ -250,9 +255,6 @@ func RunBatchPersistent(ctx context.Context, binPath string, inputs [][]byte, op
 		w := bufio.NewWriterSize(feedW, 1<<16)
 		var hdr [4]byte
 		for _, in := range inputs {
-			if len(in) > opts.MaxInput {
-				in = in[:opts.MaxInput]
-			}
 			if len(in) == 0 {
 				// A zero length is the wrapper's stop frame, so an empty input
 				// cannot be sent as one; the one-shot path covers it.

@@ -29,7 +29,7 @@ func MutateBytesForHunt(base []byte, stage MutationStage, salt uint64, maxLen in
 		maxLen = DefaultMaxInputBytesStd
 	}
 	ceil := MaxInputBytesHardCeil
-	if DeepHavocV210(cfg) {
+	if DeepHavocV210(cfg) || huntNativeMutationCfg(cfg) {
 		ceil = NativeHuntMutateCeil
 	}
 	if maxLen > ceil {
