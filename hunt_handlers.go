@@ -60,10 +60,16 @@ func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleHuntPackages(w http.ResponseWriter, r *http.Request) {
+	pkgs := hunt.PublicPackages()
+	note := "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN."
+	if adminAuthEnabled() && adminRequestAuthed(r) {
+		pkgs = hunt.Packages()
+		note = "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_msan is an explicit triage SKU."
+	}
 	writeJSON(w, map[string]any{
 		"ok":       true,
-		"packages": hunt.Packages(),
-		"note":     "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_msan is an explicit triage SKU.",
+		"packages": pkgs,
+		"note":     note,
 	})
 }
 

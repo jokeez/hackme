@@ -36,7 +36,7 @@ Install engines (no miner AFL git clone): `bash scripts/ops/install_hunt_engines
 
 | API | Purpose |
 |-----|---------|
-| `GET /api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets + explicit Hunt MSAN (`hunt_msan`) |
+| `GET /api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets. Admin token also lists explicit Hunt MSAN (`hunt_msan`). |
 | `GET /api/hunt/targets` | Curated OSS catalog (`upstream/oss_cve_targets.json`) |
 | `POST /api/hunt/inventory` | Admin: scan local path for `LLVMFuzzerTestOneInput` / Rust `fuzz_target!` + **pack-map suggest** |
 | `POST /api/hunt/pack-suggest` | Admin: Dig/Hunt pack hints for one path |

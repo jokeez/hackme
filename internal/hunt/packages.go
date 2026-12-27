@@ -9,7 +9,17 @@ import (
 
 // Packages returns Hunt Lite / Standard presets (HUNT_ECONOMICS.md).
 func Packages() []PackageInfo {
-	return []PackageInfo{
+	return packages(true)
+}
+
+// PublicPackages returns the Hunt SKUs that unauthenticated callers may list.
+// Admin-only triage SKUs such as hunt_msan stay off this list.
+func PublicPackages() []PackageInfo {
+	return packages(false)
+}
+
+func packages(includeAdminSKU bool) []PackageInfo {
+	out := []PackageInfo{
 		{
 			Key:                "hunt_lite",
 			Title:              "Hunt Lite",
@@ -76,6 +86,17 @@ func Packages() []PackageInfo {
 			EscrowSplit:        "none",
 		},
 	}
+	if includeAdminSKU {
+		return out
+	}
+	pub := make([]PackageInfo, 0, len(out))
+	for _, p := range out {
+		if p.Key == MSANPackageKey {
+			continue
+		}
+		pub = append(pub, p)
+	}
+	return pub
 }
 
 // PackageByKey returns preset or nil.

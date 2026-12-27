@@ -17,6 +17,7 @@ import (
 
 func TestHuntPackagesPublic(t *testing.T) {
 	a, _ := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hunt-admin-test")
 	req := httptest.NewRequest(http.MethodGet, "/api/hunt/packages", nil)
 	rec := httptest.NewRecorder()
 	a.handleHuntAPI(rec, req)
@@ -30,6 +31,30 @@ func TestHuntPackagesPublic(t *testing.T) {
 	pkgs, _ := resp["packages"].([]any)
 	if len(pkgs) < 2 {
 		t.Fatalf("packages=%v", pkgs)
+	}
+	for _, raw := range pkgs {
+		p, _ := raw.(map[string]any)
+		if p["key"] == "hunt_msan" {
+			t.Fatalf("unauthenticated packages leaked hunt_msan: %v", pkgs)
+		}
+	}
+	if strings.Contains(rec.Body.String(), "hunt_msan") {
+		t.Fatalf("unauthenticated packages note leaked hunt_msan: %s", rec.Body.String())
+	}
+}
+
+func TestHuntPackagesAdminListsMSAN(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hunt-admin-test")
+	req := httptest.NewRequest(http.MethodGet, "/api/hunt/packages", nil)
+	req.Header.Set("X-Hackme-Admin-Token", "hunt-admin-test")
+	rec := httptest.NewRecorder()
+	a.handleHuntAPI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "hunt_msan") {
+		t.Fatalf("admin packages omitted hunt_msan: %s", rec.Body.String())
 	}
 }
 
