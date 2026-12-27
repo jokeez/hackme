@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -125,6 +126,29 @@ func TestHuntDifferentialTimeoutFailClosed(t *testing.T) {
 	}
 	if bytes.Contains(rec.Body.Bytes(), []byte(`"verdict":"no_divergence_on_inputs"`)) {
 		t.Fatalf("timeout sold as match: %s", rec.Body.String())
+	}
+}
+
+func TestHuntDifferentialRejectsInputOverflow(t *testing.T) {
+	a := newHuntDiffTestApp(t)
+	prevEnsure := hunt.DiffEnsureCatalogHarness
+	t.Cleanup(func() { hunt.DiffEnsureCatalogHarness = prevEnsure })
+	hunt.DiffEnsureCatalogHarness = func(ctx context.Context, repoRoot, targetID string) (string, error) {
+		return "/tmp/hunt-diff-" + targetID + ".bin", nil
+	}
+	hexes := make([]string, 0, 33)
+	for i := 0; i < 33; i++ {
+		hexes = append(hexes, hex.EncodeToString([]byte{byte(i + 1)}))
+	}
+	rec := huntDiffPost(t, a, map[string]any{
+		"left_target_id": "yajl", "right_target_id": "yajl-210",
+		"inputs_hex": hexes,
+	}, true)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("overflow status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte(`"verdict":"no_divergence_on_inputs"`)) {
+		t.Fatalf("overflow sold as match: %s", rec.Body.String())
 	}
 }
 

@@ -219,6 +219,68 @@ func TestPrepareDifferentialAcceptsYajlPair(t *testing.T) {
 	}
 }
 
+func TestPrepareDifferentialRejectsInputOverflow(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffEnsureCatalogHarness = func(ctx context.Context, repoRoot, targetID string) (string, error) {
+		return filepath.Join(t.TempDir(), targetID+".bin"), nil
+	}
+	hexes := make([]string, 0, diffMaxFiles+1)
+	for i := 0; i < diffMaxFiles+1; i++ {
+		hexes = append(hexes, hex.EncodeToString([]byte{byte(i + 1)}))
+	}
+	_, _, _, _, err := PrepareDifferential(context.Background(), RepoRoot(), t.TempDir(), DiffRequest{
+		LeftTargetID: "yajl", RightTargetID: "yajl-210", InputsHex: hexes,
+	})
+	if err == nil {
+		t.Fatal("inputs_hex overflow must fail closed instead of dropping later inputs")
+	}
+
+	data := t.TempDir()
+	corpus := filepath.Join(data, "corpus")
+	if err := os.Mkdir(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	left := filepath.Join(repo, "left.bin")
+	right := filepath.Join(repo, "right.bin")
+	if err := os.WriteFile(left, []byte("left"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(right, []byte("right"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < diffMaxFiles+1; i++ {
+		name := filepath.Join(corpus, hex.EncodeToString([]byte{byte(i + 1)}))
+		if err := os.WriteFile(name, []byte{byte(i + 1)}, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, _, _, err = PrepareDifferential(context.Background(), repo, data, DiffRequest{
+		Family: "demo", LeftHarness: left, RightHarness: right, CorpusDir: corpus,
+	})
+	if err == nil {
+		t.Fatal("corpus_dir overflow must fail closed instead of dropping later inputs")
+	}
+
+	oversize := t.TempDir()
+	corpus2 := filepath.Join(oversize, "corpus")
+	if err := os.Mkdir(corpus2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus2, "ok.bin"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corpus2, "too-big.bin"), make([]byte, diffMaxFileBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, _, err = PrepareDifferential(context.Background(), repo, oversize, DiffRequest{
+		Family: "demo", LeftHarness: left, RightHarness: right, CorpusDir: corpus2,
+	})
+	if err == nil {
+		t.Fatal("oversized corpus file must fail closed instead of being skipped")
+	}
+}
+
 func TestPrepareDifferentialLocalHarnessEscape(t *testing.T) {
 	data := t.TempDir()
 	repo := t.TempDir()
