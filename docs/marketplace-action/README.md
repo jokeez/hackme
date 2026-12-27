@@ -74,6 +74,9 @@ cannot freeze. Missing token or baseline, HTTP 401/404/409, an incomplete replay
 new crash-class fails the job. CLEAN means those frozen inputs produced no new
 crash-class. It is not a proof that this repository is safe.
 
+`hunt-regress` needs a release binary built from HackMe with this mode. Until that
+binary is published, keep using Dig dry-run / gate / publish on `@v1`.
+
 ```yaml
 - uses: jokeez/hackme-fuzz-action@v1
   with:
