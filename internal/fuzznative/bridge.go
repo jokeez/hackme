@@ -111,8 +111,15 @@ func ProcessPending(ctx context.Context, db *sql.DB, pins *PinManifest, limit in
 		limit = 10
 	}
 	// Soft-cap when backlog is huge so Tick cannot monopolize the coordinator CPU.
+	// Count only jobs that can still run: leftover pending rows on terminal
+	// campaigns must not pin the drain at one job per tick.
 	var pending int
-	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_native_queue WHERE status='pending'`).Scan(&pending)
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_native_queue n
+		 WHERE n.status='pending'
+		   AND NOT EXISTS (
+		     SELECT 1 FROM fuzz_campaigns c
+		     WHERE c.id=n.campaign_id AND lower(c.status) IN ('completed','cancelled','failed')
+		   )`).Scan(&pending)
 	if pending > 5000 && limit > 1 {
 		limit = 1
 	}
@@ -122,8 +129,14 @@ func ProcessPending(ctx context.Context, db *sql.DB, pins *PinManifest, limit in
 	}
 	now := time.Now().Unix()
 	rows, err := db.QueryContext(ctx,
-		`SELECT id, finding_id, campaign_id, input_bytes, upstream_target, guard_name
-		 FROM fuzz_native_queue WHERE status='pending' ORDER BY created_at ASC LIMIT ?`, limit)
+		`SELECT n.id, n.finding_id, n.campaign_id, n.input_bytes, n.upstream_target, n.guard_name
+		 FROM fuzz_native_queue n
+		 WHERE n.status='pending'
+		   AND NOT EXISTS (
+		     SELECT 1 FROM fuzz_campaigns c
+		     WHERE c.id=n.campaign_id AND lower(c.status) IN ('completed','cancelled','failed')
+		   )
+		 ORDER BY n.created_at ASC LIMIT ?`, limit)
 	if err != nil {
 		return 0, err
 	}
