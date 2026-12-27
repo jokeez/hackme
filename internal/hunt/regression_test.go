@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,6 +126,41 @@ func TestRegressionReplayDeskOptOutCannotCleanWithoutCage(t *testing.T) {
 	}
 	if got.Complete {
 		t.Fatalf("unsandboxed CI replay marked complete: %+v", got)
+	}
+}
+
+func TestResolveRegressionHarnessDeskOptOutCannotBuildWithoutCage(t *testing.T) {
+	if BubblewrapWorking() {
+		t.Skip("cage works; fail-closed path is for hosts that cannot bwrap")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang required")
+	}
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
+	pin := t.TempDir()
+	src := `int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n) {
+	(void)d; (void)n;
+	return 0;
+}
+`
+	if err := os.WriteFile(filepath.Join(pin, "fuzz_target.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolveRegressionHarness(context.Background(), RepoRoot(), RegressionBaseline{
+		TargetID:      "regress-demo",
+		HarnessSource: "inventory",
+		PinPath:       pin,
+		SourceRel:     "fuzz_target.c",
+		CommitSHA:     "testsha",
+	})
+	if err == nil {
+		t.Fatalf("CI harness rebuild with desk cage opt-out must not succeed without a cage: %s", got)
+	}
+	low := strings.ToLower(err.Error())
+	if !strings.Contains(low, "bwrap") && !strings.Contains(low, "isolate") && !strings.Contains(low, "sandbox") {
+		t.Fatalf("CI harness rebuild must fail closed on the cage, got %v", err)
 	}
 }
 

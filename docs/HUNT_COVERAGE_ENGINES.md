@@ -87,7 +87,7 @@ Native LF/AFL/showmap prefer **`bwrap --unshare-net --new-session --unshare-ipc 
 
 systemd `ProtectKernelTunables=yes` overmounts `/proc/sys` (and related `/proc` nodes). The kernel then refuses bwrap's `--proc` mount in the new PID namespace (`Can't mount proc on /newroot/proc: Operation not permitted`). Hub `hackme-node.service` must leave that flag off so the existing Hunt cage can mount proc. Do not disable `HACKME_HUNT_ISOLATE_STRICT` to work around it.
 
-**Harness builds on the hub** also use the isolate cage (`RunBuildIsolated`) so customer `build.rs` / proc-macros cannot see coordinator tokens. Local desk: `HACKME_HUNT_BUILD_SANDBOX=0` if userns breaks cargo/clang (tokens remain scrubbed).
+**Harness builds on the hub** also use the isolate cage (`RunBuildIsolated`) so customer `build.rs` / proc-macros cannot see coordinator tokens. Local desk: `HACKME_HUNT_BUILD_SANDBOX=0` if userns breaks cargo/clang (tokens remain scrubbed). Hunt CI rebuild (`ResolveRegressionHarness` on `POST /api/ci/hunt`) ignores that desk opt-out and fail-closes if the cage cannot run.
 
 OSS research Hunt (`tools/oss_cve_hunt`) uses the same isolate runner on the minting hub and whenever isolate STRICT is on. A local desk CLI may keep the historic bare exec only with `HACKME_HUNT_ISOLATE_STRICT=0` and only when it is not the minting hub. Hub APIs do not expose that CLI.
 

@@ -189,6 +189,7 @@ func RejectDiffPaidOrPool(req DiffRequest) error {
 
 // PrepareDifferential resolves the two harnesses and freezes the input set.
 func PrepareDifferential(ctx context.Context, repoRoot, dataDir string, req DiffRequest) (DiffResult, string, string, []regressFile, error) {
+	defer withForcedHuntCage()()
 	var zero DiffResult
 	if err := RejectDiffPaidOrPool(req); err != nil {
 		return zero, "", "", nil, err
@@ -295,6 +296,7 @@ func PrepareDifferential(ctx context.Context, repoRoot, dataDir string, req Diff
 // ReplayDifferential runs each frozen input on both harnesses under isolate.
 // Worker reports are ignored. Incomplete replay is not a match.
 func ReplayDifferential(ctx context.Context, leftBin, rightBin string, files []regressFile, wall time.Duration, worker *DiffWorkerReport) (DiffResult, error) {
+	defer withForcedHuntCage()()
 	out := DiffResult{
 		AssuranceNote:       diffAssuranceNote,
 		WorkerReportIgnored: worker != nil,

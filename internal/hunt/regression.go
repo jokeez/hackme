@@ -287,6 +287,7 @@ func VerifyFrozenCorpus(spec RegressionBaseline, corpusDir string) error {
 // A frozen baseline never pins the old binary: the point of the replay is the
 // harness built from the source that is on the node now.
 func ResolveRegressionHarness(ctx context.Context, repoRoot string, spec RegressionBaseline) (string, error) {
+	defer withForcedHuntCage()()
 	if repoRoot == "" {
 		repoRoot = RepoRoot()
 	}
