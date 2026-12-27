@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -16,10 +16,27 @@
   },
   "stats": {
     "total_paid_hmc": 3995,
-    "researchers": 18,
-    "reports_accepted": 151
+    "researchers": 19,
+    "reports_accepted": 152
   },
   "researchers": [
+    {
+      "id": "crypto-ai-myway",
+      "name": "Crypto AI MyWay",
+      "handle": "Crypto AI MyWay",
+      "total_paid_hmc": 0,
+      "findings": [
+        {
+          "title": "push_work stored unbounded worker ids and never pruned coordinator rigs",
+          "severity": "medium",
+          "paid_hmc": 0,
+          "date": "2026-12-28",
+          "reported": "2026-12-28",
+          "commit": "a84696e8",
+          "note": "Medium: POST /api/push_work accepted a worker_id the claim path would reject, stored the id and name, and the coordinator never pruned lan_peer_rigs. A public worker token could grow memory and SQLite without a bound. Fixed: heartbeats use the same worker_id rules as claim and submit, names are capped, the registry refuses new rigs past a fixed cap, oversized rows are dropped on load, and the coordinator prunes stale rigs. Payout is 0 HMC until the reporter sends an HMC address."
+        }
+      ]
+    },
     {
       "id": "salisal",
       "name": "salisal",
