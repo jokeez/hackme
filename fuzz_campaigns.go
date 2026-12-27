@@ -2966,6 +2966,11 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 		// Gate and verdict use the whole campaign, not the newest-first display window (report #11).
 		crashCrit, crashHigh, crashMed, crashLow, crashInfo = fc, fh, fm, fl, fi
 	}
+	if hunt.IsMSANHunt(c.Config) {
+		// MSAN-lane hits, including signal aborts, stay triage-only and must not fail_high.
+		crashCrit, crashHigh, crashMed, crashLow, crashInfo = 0, 0, 0, 0, 0
+		crashCount = 0
+	}
 	crashScore := crashClassSeverityScore(crashCrit, crashHigh, crashMed, crashLow, crashInfo)
 
 	critical := bySeverity["critical"]

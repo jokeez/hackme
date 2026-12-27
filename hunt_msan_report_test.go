@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -136,6 +137,97 @@ func TestMSANCreateExplicitHTTPFailClosedPool(t *testing.T) {
 	a.handleHuntAPI(rec, req)
 	if rec.Code == http.StatusOK {
 		t.Fatalf("pool MSAN create must fail closed: %s", rec.Body.String())
+	}
+}
+
+func TestHuntMSANSignalHitIsNotCrashClassHigh(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	const camp = "hunt-msan-signal-camp"
+	const token = "hunt-msan-signal-token"
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	cfg := map[string]any{
+		"campaign_type":          "hunt",
+		"upstream_target_id":     "jsmn",
+		"hunt_package":           "hunt_msan",
+		"hunt_sanitizer":         "msan",
+		"hunt_sanitizer_profile": "msan",
+		"triage_only":            true,
+	}
+	cfgJSON, _ := json.Marshal(cfg)
+	_, err := db.ExecContext(context.Background(),
+		`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=?, summary_json=? WHERE id=?`,
+		string(cfgJSON), `{"runs_done":4}`, camp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cf := fuzzupstream.CrashFinding{
+		Title:            "jsmn",
+		InputHex:         hex.EncodeToString([]byte("signal-seed")),
+		SanitizerClass:   "signal",
+		SanitizerSubtype: "needs_triage",
+		Tail:             "signal abort without MemorySanitizer banner",
+	}
+	if err := a.insertHuntLocalCrash(context.Background(), camp, cf, time.Now().Unix(), true); err != nil {
+		t.Fatal(err)
+	}
+	var findingType, severity string
+	if err := db.QueryRow(`SELECT finding_type, severity FROM fuzz_findings WHERE campaign_id=?`, camp).Scan(&findingType, &severity); err != nil {
+		t.Fatal(err)
+	}
+	if findingType != "sanitizer_informational" || severity != "info" {
+		t.Fatalf("MSAN signal stored as %s/%s, want sanitizer_informational/info", findingType, severity)
+	}
+	report, err := a.buildFuzzReport(context.Background(), camp, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if toString(report["verdict"]) == "fail_high" || toString(report["verdict"]) == "fail_critical" {
+		t.Fatalf("MSAN-lane signal must not fail_high: %v", report["verdict"])
+	}
+	sum, _ := report["security_summary"].(map[string]any)
+	if sum["coverage_proven"] == true {
+		t.Fatal("MSAN must not mark coverage_proven")
+	}
+	if intFromAny(sum["high_count"]) != 0 {
+		t.Fatalf("high_count=%v", sum["high_count"])
+	}
+}
+
+func TestDefaultASANLocalSignalStaysCrashClassHigh(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	const camp = "hunt-asan-signal-camp"
+	const token = "hunt-asan-signal-token"
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	_, err := db.ExecContext(context.Background(),
+		`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=?, summary_json=? WHERE id=?`,
+		`{"upstream_target_id":"jsmn","hunt_package":"hunt_lite","hunt_sanitizer_profile":"asan+ubsan+lsan"}`,
+		`{"runs_done":4}`, camp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cf := fuzzupstream.CrashFinding{
+		Title:            "jsmn",
+		InputHex:         hex.EncodeToString([]byte("asan-signal")),
+		SanitizerClass:   "signal",
+		SanitizerSubtype: "needs_triage",
+		Tail:             "signal",
+	}
+	if err := a.insertHuntLocalCrash(context.Background(), camp, cf, time.Now().Unix(), false); err != nil {
+		t.Fatal(err)
+	}
+	var findingType, severity string
+	if err := db.QueryRow(`SELECT finding_type, severity FROM fuzz_findings WHERE campaign_id=?`, camp).Scan(&findingType, &severity); err != nil {
+		t.Fatal(err)
+	}
+	if findingType != "crash" || severity != "high" {
+		t.Fatalf("default ASAN signal stored as %s/%s, want crash/high", findingType, severity)
+	}
+	report, err := a.buildFuzzReport(context.Background(), camp, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if toString(report["verdict"]) != "fail_high" {
+		t.Fatalf("ASAN signal verdict=%v", report["verdict"])
 	}
 }
 

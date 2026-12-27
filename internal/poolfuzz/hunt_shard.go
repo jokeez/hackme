@@ -227,6 +227,9 @@ func huntCrashSeverity(san string) string {
 }
 
 func huntBountyEligible(cfg map[string]any, sev string) bool {
+	if hunt.IsMSANHunt(cfg) {
+		return false
+	}
 	if !IsHuntCampaign(cfg) {
 		return bountySeverity(sev)
 	}
@@ -483,6 +486,15 @@ func (s *Service) evalHuntSubmitTrusted(cfg map[string]any, req SubmitRequest, e
 func classifyHuntFinding(cfg map[string]any, req SubmitRequest) (ft, sev, title string) {
 	trap := strings.TrimSpace(req.Trap)
 	target := strings.TrimSpace(jsonString(cfg["upstream_target_id"]))
+	if hunt.IsMSANHunt(cfg) {
+		ft = "sanitizer_informational"
+		sev = "info"
+		title = fmt.Sprintf("Hunt MSAN triage on %s", target)
+		if info, ok := fuzzupstream.ParseHuntTrap(trap); ok && strings.TrimSpace(info.Label) != "" {
+			title = fmt.Sprintf("Hunt %s on %s", info.Label, target)
+		}
+		return ft, sev, title
+	}
 	if info, ok := fuzzupstream.ParseHuntTrap(trap); ok {
 		if info.Security {
 			ft = "native_crash"

@@ -181,12 +181,16 @@ func doHunt(base string, args []string) error {
 		campaignIDFlag := fs.String("id", "", "client-stable campaign id (reuse on retry)")
 		idemFlag := fs.String("idempotency-key", "", "Idempotency-Key reused on retry")
 		_ = fs.Parse(args[1:])
+		poolDistributed, poolErr := huntCreatePoolDistributed(*pkg, *pool)
+		if poolErr != nil {
+			return poolErr
+		}
 		campaignID, idemKey := huntCreateIdentity(*campaignIDFlag, *idemFlag, strings.TrimSpace(*title), strings.TrimSpace(*pkg), strings.TrimSpace(*targetID), strings.TrimSpace(*sourceRel), strings.TrimSpace(*repoPath), strings.TrimSpace(*gitURL), strings.TrimSpace(*ref))
 		payload := map[string]any{
 			"id":               campaignID,
 			"package":          strings.TrimSpace(*pkg),
 			"title":            strings.TrimSpace(*title),
-			"pool_distributed": *pool && !strings.EqualFold(strings.TrimSpace(*pkg), "hunt_msan") && !strings.EqualFold(strings.TrimSpace(*pkg), "msan"),
+			"pool_distributed": poolDistributed,
 			"template_accept":  *templateAccept,
 			"status":           strings.TrimSpace(*status),
 		}
@@ -232,6 +236,19 @@ func doHunt(base string, args []string) error {
 	default:
 		return fmt.Errorf("unknown hunt subcommand %q", args[0])
 	}
+}
+
+// huntCreatePoolDistributed refuses pool MSAN instead of silently dropping --pool.
+// hunt_msan CLI create must pass --pool=false; the default --pool=true fail-closes.
+func huntCreatePoolDistributed(pkg string, pool bool) (bool, error) {
+	pkg = strings.TrimSpace(pkg)
+	if strings.EqualFold(pkg, "hunt_msan") || strings.EqualFold(pkg, "msan") {
+		if pool {
+			return false, fmt.Errorf("hunt_msan does not support --pool (MSAN pool scheduling is off; pass --pool=false)")
+		}
+		return false, nil
+	}
+	return pool, nil
 }
 
 // huntCreateIdentity keeps a Hunt create retry on the same campaign. The local node

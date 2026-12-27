@@ -30,6 +30,9 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	if pkgKey == RegressPackageKey {
 		return nil, "", fmt.Errorf("hunt: %s is a CI replay package; freeze a baseline and POST /api/ci/hunt", RegressPackageKey)
 	}
+	if err := rejectMSANCreateBeforePin(req, pkgKey); err != nil {
+		return nil, "", err
+	}
 	budgetHMC := req.BudgetHMC
 	if budgetHMC <= 0 {
 		budgetHMC = preset.BudgetHMC
@@ -293,6 +296,30 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 		title = "Hunt · " + targetTitle
 	}
 	return cfg, title, nil
+}
+
+// rejectMSANCreateBeforePin fail-closes pool and inventory MSAN before PinRepo
+// can clone or Lstat a customer tree. MSAN stays catalog C/C++ coordinator replay.
+func rejectMSANCreateBeforePin(req CreateRequest, pkgKey string) error {
+	if !IsMSANPackage(pkgKey) {
+		return nil
+	}
+	if req.PoolDistributed {
+		return fmt.Errorf("hunt: MSAN pool scheduling is off (HACKME_HUNT_MSAN_POOL default off); this release is coordinator MSAN replay only — refusing pool_distributed so ASAN is not sold as MSAN")
+	}
+	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
+		if SourceLanguage(req.Inventory.Path) == "rust" {
+			return fmt.Errorf("hunt: MSAN lane is C/C++ only")
+		}
+		return fmt.Errorf("hunt: MSAN Hunt is catalog C/C++ only in this release")
+	}
+	if req.Repo != nil && (strings.TrimSpace(req.Repo.Path) != "" || strings.TrimSpace(req.Repo.GitURL) != "") {
+		return fmt.Errorf("hunt: MSAN Hunt is catalog C/C++ only in this release")
+	}
+	if strings.HasPrefix(strings.TrimSpace(req.TargetID), "inv_") {
+		return fmt.Errorf("hunt: MSAN Hunt is catalog C/C++ only in this release")
+	}
+	return nil
 }
 
 func invRootFromInventory(inv *TargetSummary) string {

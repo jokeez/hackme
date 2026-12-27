@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"hackme/internal/fuzzupstream"
 )
@@ -24,6 +26,40 @@ func stubMSANHarness(t *testing.T, fail error) {
 		return "/tmp/msan-stub.bin", "", nil
 	}
 	t.Cleanup(func() { EnsureMSANHarness = prev })
+}
+
+func stubMSANHarnessFile(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "msan-stub.bin")
+	if err := os.WriteFile(bin, []byte("not-an-executable"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prev := EnsureMSANHarness
+	EnsureMSANHarness = func(ctx context.Context, repoRoot string, tgt fuzzupstream.Target) (string, string, error) {
+		if fuzzupstream.TargetLanguage(tgt) == "rust" {
+			return "", "", fmt.Errorf("fuzzupstream: MSAN lane is C/C++ only")
+		}
+		return bin, "", nil
+	}
+	t.Cleanup(func() { EnsureMSANHarness = prev })
+	return bin
+}
+
+func stubPaidMSANRunner(t *testing.T, fn fuzzupstream.HarnessRunner) *atomic.Int32 {
+	t.Helper()
+	var calls atomic.Int32
+	prev := PaidMSANHarnessRunner
+	PaidMSANHarnessRunner = func() fuzzupstream.HarnessRunner {
+		return func(ctx context.Context, bin string, args []string, env []string, stdin []byte, wall time.Duration) (string, error) {
+			calls.Add(1)
+			if fn != nil {
+				return fn(ctx, bin, args, env, stdin, wall)
+			}
+			return "", nil
+		}
+	}
+	t.Cleanup(func() { PaidMSANHarnessRunner = prev })
+	return &calls
 }
 
 func TestDefaultHuntPackageStaysASAN(t *testing.T) {
@@ -157,6 +193,71 @@ func TestHuntReportFromMSANNeverCVE(t *testing.T) {
 	}
 	if rep.Verdict != "MSAN_TRIAGE" {
 		t.Fatalf("verdict=%s", rep.Verdict)
+	}
+}
+
+func TestLocalMSANRunUsesIsolateRunner(t *testing.T) {
+	stubMSANHarnessFile(t)
+	calls := stubPaidMSANRunner(t, nil)
+	rep, err := LocalMSANRun(context.Background(), RepoRoot(), "jsmn", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() == 0 {
+		t.Fatal("paid local MSAN replay must execute through the isolate runner")
+	}
+	if IsolatedHarnessRunner() == nil {
+		t.Fatal("isolate runner missing")
+	}
+	if rep == nil || rep.Verdict != "CLEAN" {
+		t.Fatalf("report=%+v", rep)
+	}
+}
+
+func TestLocalMSANExecFailureIsNotClean(t *testing.T) {
+	stubMSANHarnessFile(t)
+	stubPaidMSANRunner(t, func(ctx context.Context, bin string, args []string, env []string, stdin []byte, wall time.Duration) (string, error) {
+		return "", fmt.Errorf("msan isolate exec failed")
+	})
+	rep, err := LocalMSANRun(context.Background(), RepoRoot(), "jsmn", 5)
+	if err == nil {
+		t.Fatalf("exec failure must fail closed, got report=%+v", rep)
+	}
+	if rep != nil && strings.EqualFold(rep.Verdict, "CLEAN") {
+		t.Fatal("exec failure must not complete as CLEAN")
+	}
+}
+
+func TestMSANInventoryRejectedBeforePinRepo(t *testing.T) {
+	stubMSANHarness(t, nil)
+	_, _, err := CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
+		Package: "hunt_msan",
+		Inventory: &TargetSummary{
+			Path:  "src/parse.c",
+			Title: "inv",
+		},
+		Repo: &RepoPinRequest{GitURL: "https://invalid.invalid/does-not-exist.git"},
+	})
+	if err == nil {
+		t.Fatal("inventory MSAN must fail closed")
+	}
+	if !strings.Contains(err.Error(), "catalog C/C++ only") {
+		t.Fatalf("inventory MSAN must reject before PinRepo: %v", err)
+	}
+}
+
+func TestDefaultASANHuntUnchangedByMSANLane(t *testing.T) {
+	cfg, _, err := CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
+		TargetID: "jsmn", Catalog: true, Title: "default asan local",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if IsMSANHunt(cfg) || IsMSANPackage(PackageKeyFromConfig(cfg)) {
+		t.Fatal("default Hunt must stay ASAN")
+	}
+	if got := SanitizerProfileLabel(cfg); got != "asan+ubsan+lsan" && got != "asan+ubsan" {
+		t.Fatalf("default sanitizer=%q", got)
 	}
 }
 

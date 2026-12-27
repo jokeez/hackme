@@ -29,6 +29,10 @@ var EnsureMSANHarness = defaultEnsureMSANHarness
 // ReplayMSANInput rebuilds the MSAN harness and replays one input. Tests replace this.
 var ReplayMSANInput = defaultReplayMSANInput
 
+// PaidMSANHarnessRunner is the isolate runner for paid local MSAN replay.
+// Tests replace this. Catalog MSAN must never bare-exec on the hub/node.
+var PaidMSANHarnessRunner = IsolatedHarnessRunner
+
 // MSANPoolSchedulingEnabled reports the reserved pool flag. Default off.
 // This release still refuses pool_distributed MSAN even when the flag is on,
 // because ASAN pool workers must not be sold as MSAN.
@@ -203,6 +207,8 @@ func defaultReplayMSANInput(ctx context.Context, repoRoot, targetID string, inpu
 }
 
 // LocalMSANRun rebuilds the MSAN harness and replays the seed corpus. Hits stay triage-only.
+// Paid local replay uses the same isolate runner as coordinator Hunt replay and
+// fail-closes on exec/runtime errors so a skipped seed cannot settle as CLEAN.
 func LocalMSANRun(ctx context.Context, repoRoot, targetID string, wallSec int) (*fuzzupstream.HuntReport, error) {
 	t, err := CatalogTarget(repoRoot, targetID)
 	if err != nil {
@@ -214,7 +220,21 @@ func LocalMSANRun(ctx context.Context, repoRoot, targetID string, wallSec int) (
 	if wallSec <= 0 {
 		wallSec = 120
 	}
-	msan, err := fuzzupstream.RunMSANCorpusSession(ctx, repoRoot, t, "", 256, wallSec)
+	bin, clonePath, err := EnsureMSANHarness(ctx, repoRoot, t)
+	if err != nil {
+		return nil, fmt.Errorf("hunt: MSAN harness build failed (no ASAN fallback): %w", err)
+	}
+	runner := PaidMSANHarnessRunner()
+	if runner == nil {
+		return nil, fmt.Errorf("hunt: paid MSAN replay requires the isolate runner")
+	}
+	msan, err := fuzzupstream.RunMSANCorpusSessionOpts(ctx, repoRoot, t, "", 256, wallSec, fuzzupstream.MSANSessionOpts{
+		Runner:      runner,
+		FailClosed:  true,
+		BinaryPath:  bin,
+		ClonePath:   clonePath,
+		DetectLeaks: false,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("hunt: MSAN harness build or replay failed (no ASAN fallback): %w", err)
 	}

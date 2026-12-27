@@ -80,12 +80,32 @@ func TestMSANCampaignSkipsShowmapProve(t *testing.T) {
 	}
 }
 
+func TestMSANHuntNeverBountyEligible(t *testing.T) {
+	cfg := map[string]any{
+		"work_kind":              "hunt_shard",
+		"hunt_package":           "hunt_msan",
+		"hunt_sanitizer":         "msan",
+		"hunt_sanitizer_profile": "msan",
+	}
+	if huntBountyEligible(cfg, "critical") || huntBountyEligible(cfg, "high") {
+		t.Fatal("MSAN must not unlock bounty")
+	}
+	ft, sev, _ := classifyHuntFinding(cfg, SubmitRequest{Trap: "hunt_crash:signal"})
+	if ft != "sanitizer_informational" || sev != "info" {
+		t.Fatalf("MSAN classify %s/%s", ft, sev)
+	}
+}
+
 func TestASANHuntSubmitPathUnchangedWithoutMSAN(t *testing.T) {
 	cfg := map[string]any{
+		"work_kind":            "hunt_shard",
 		"iterations_per_shard": 2,
 		"upstream_target_id":   "jsmn",
 	}
 	if hunt.IsMSANHunt(cfg) {
 		t.Fatal("plain hunt cfg must not be MSAN")
+	}
+	if !huntBountyEligible(cfg, "high") {
+		t.Fatal("ASAN Hunt high must stay bounty eligible")
 	}
 }
