@@ -17,6 +17,7 @@ import (
 	"hackme/internal/hunt"
 	"hackme/internal/netutil"
 	"hackme/internal/poolfuzz"
+	"hackme/internal/poolsync"
 )
 
 var errCoordinatorCorpusUnavailable = errors.New("coordinator corpus unavailable")
@@ -269,10 +270,63 @@ func (a *app) fetchCoordinatorCampaignCoverage(ctx context.Context, campaignID s
 	return cov, nil
 }
 
+// coordinatorHuntAdminURL is the loopback-preferring admin coordinator base
+// used by hub corpus/coverage fetches. Public nginx fronts (:18083, :18443,
+// hackme.tech, /pool/coordinator) 403 these admin routes.
+func coordinatorHuntAdminURL() string {
+	return strings.TrimRight(strings.TrimSpace(poolsync.ResolveCoordinatorURL()), "/")
+}
+
+func coordinatorHuntAdminProxyFront(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		low := strings.ToLower(raw)
+		return strings.Contains(low, "hackme.tech") ||
+			strings.Contains(low, "/pool/coordinator") ||
+			strings.Contains(low, ":18083") ||
+			strings.Contains(low, ":18443")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "hackme.tech" || host == "www.hackme.tech" || strings.HasSuffix(host, ".hackme.tech") {
+		return true
+	}
+	if strings.Contains(strings.ToLower(u.Path), "/pool/coordinator") {
+		return true
+	}
+	port := u.Port()
+	return port == "18083" || port == "18443"
+}
+
+// coordinatorHuntAdminURLAllowed reports whether the coordinator admin token
+// may be attached to base. Miner proxy fronts never carry corpus/coverage.
+// On the minting hub the resolved URL must also be loopback. Off-hub operator
+// URLs stay allowed when ResolveCoordinatorURL already selected them, matching
+// settle/admin pulls.
+func coordinatorHuntAdminURLAllowed(base string) bool {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" || !netutil.SafeHTTPBaseURL(base) {
+		return false
+	}
+	if coordinatorHuntAdminProxyFront(base) {
+		return false
+	}
+	if envBool("HACKME_CHAIN_MINTING_HUB", false) && !netutil.IsLoopbackURL(base) {
+		return false
+	}
+	return true
+}
+
 func (a *app) fetchCoordinatorHuntJSON(ctx context.Context, pathQuery string, limit int64) (map[string]any, error) {
-	base := strings.TrimRight(strings.TrimSpace(a.coordinatorBaseURL()), "/")
+	base := coordinatorHuntAdminURL()
 	if base == "" {
 		return nil, fmt.Errorf("%w: coordinator url empty", errCoordinatorCorpusUnavailable)
+	}
+	if !coordinatorHuntAdminURLAllowed(base) {
+		return nil, fmt.Errorf("%w: coordinator admin url refused", errCoordinatorCorpusUnavailable)
 	}
 	tok := coordinatorAdminToken()
 	if tok == "" {

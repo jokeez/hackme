@@ -571,3 +571,154 @@ func TestHuntCorpusExportLocalCampaignIgnoresCoordinator(t *testing.T) {
 		t.Fatalf("local export missed local seed: %s", rec.Body.String())
 	}
 }
+
+func isolateHuntAdminCoordinatorEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("HACKME_COORDINATOR_URL", "")
+	t.Setenv("HACKME_POOL_SYNC_PREFER_DIRECT", "")
+	t.Setenv("HACKME_POOL_DIRECT", "")
+	t.Setenv("HACKME_DESKTOP_GPU_POOL", "")
+	t.Setenv("HACKME_POOL_DIRECT_URL", "")
+	t.Setenv("HACKME_POOL_SYNC_PREFER_LOOPBACK", "1")
+}
+
+func TestHuntCorpusExportCoordinatorURLPrefersLoopbackOverNginx(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	asMintingHubDeliverable(t)
+	isolateHuntAdminCoordinatorEnv(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hub-admin-deliverable")
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin-deliverable")
+	t.Setenv("HACKME_POOL_COORDINATOR_ADMIN_TOKEN", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_TOKEN", "worker-only")
+
+	const camp = "hunt-pool-loopback-export"
+	const token = "customer-report-token-loopback-export"
+	const seed = "loopback-admin-seed"
+	seedHex := hex.EncodeToString([]byte(seed))
+	sum := sha256.Sum256([]byte(seed))
+	seedSHA := hex.EncodeToString(sum[:])
+
+	var sawAdmin, sawCustomerAdmin, sawReport bool
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+			return
+		}
+		if r.Header.Get("X-Hackme-Admin-Token") == "coord-admin-deliverable" {
+			sawAdmin = true
+		}
+		if r.Header.Get("X-Hackme-Admin-Token") == "hub-admin-deliverable" {
+			sawCustomerAdmin = true
+		}
+		if r.Header.Get("X-Hackme-Report-Token") != "" {
+			sawReport = true
+		}
+		if r.URL.Query().Get("id") != camp {
+			http.Error(w, "wrong campaign", http.StatusNotFound)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/fuzz/pool/campaigns/corpus":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "truncated": false,
+				"corpus": []map[string]any{{
+					"sha256": seedSHA, "size": len(seed), "crash": false, "input_hex": seedHex,
+				}},
+			})
+		case "/api/fuzz/pool/campaigns/coverage":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "campaign_id": camp, "proven": false, "proven_edges": 0,
+				"worker_edges_trusted": false, "note": "unproven",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(coord.Close)
+
+	// Live hub COORDINATOR_URL is the nginx miner front. Loopback health is the
+	// admin coordinator. Fetch must not send the admin token to :18083.
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", "http://127.0.0.1:18083")
+	t.Setenv("HACKME_POOL_SYNC_LOOPBACK_URL", coord.URL)
+
+	if got := coordinatorHuntAdminURL(); got != strings.TrimRight(coord.URL, "/") {
+		t.Fatalf("admin coordinator URL = %q, want loopback test coordinator", got)
+	}
+	if !coordinatorHuntAdminURLAllowed(coord.URL) {
+		t.Fatal("loopback admin coordinator must be allowed")
+	}
+	if coordinatorHuntAdminURLAllowed("http://127.0.0.1:18083") {
+		t.Fatal("nginx :18083 must not receive the coordinator admin token")
+	}
+
+	seedFuzzCampaignWithReportToken(t, a, camp, token)
+	if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`,
+		`{"upstream_target_id":"no-such-target","hunt_package":"hunt_standard","pool_distributed":true,"hub_pool":true}`,
+		camp); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/corpus/export", nil)
+	req.Header.Set("X-Hackme-Report-Token", token)
+	req.Header.Set("X-Hackme-Admin-Token", "hub-admin-deliverable")
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pool export via nginx front %d: %s", rec.Code, rec.Body.String())
+	}
+	var corpus map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &corpus); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := corpus["corpus"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("hub pool export missed loopback coordinator seeds: %s", rec.Body.String())
+	}
+	item, _ := items[0].(map[string]any)
+	if toString(item["input_hex"]) != seedHex {
+		t.Fatalf("hub pool export returned %s", rec.Body.String())
+	}
+	if !sawAdmin || sawCustomerAdmin || sawReport {
+		t.Fatalf("coordinator auth sawAdmin=%v customerAdmin=%v report=%v", sawAdmin, sawCustomerAdmin, sawReport)
+	}
+
+	covReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+camp+"/coverage", nil)
+	covReq.Header.Set("X-Hackme-Report-Token", token)
+	covRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(covRec, covReq)
+	if covRec.Code != http.StatusOK {
+		t.Fatalf("pool coverage via nginx front %d: %s", covRec.Code, covRec.Body.String())
+	}
+}
+
+func TestCoordinatorURLHuntAdminFetchRefusesProxyAndRemoteMintingHub(t *testing.T) {
+	asMintingHubDeliverable(t)
+	isolateHuntAdminCoordinatorEnv(t)
+
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", "http://127.0.0.1:18083")
+	t.Setenv("HACKME_POOL_SYNC_PREFER_LOOPBACK", "0")
+	t.Setenv("HACKME_POOL_SYNC_LOOPBACK_URL", "http://127.0.0.1:9")
+	if got := coordinatorHuntAdminURL(); got != "http://127.0.0.1:18083" {
+		t.Fatalf("resolver with loopback prefer off = %q", got)
+	}
+	if coordinatorHuntAdminURLAllowed(coordinatorHuntAdminURL()) {
+		t.Fatal("minting hub must refuse attaching admin token to nginx :18083")
+	}
+
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", "https://hackme.tech/pool/coordinator")
+	if coordinatorHuntAdminURLAllowed(coordinatorHuntAdminURL()) {
+		t.Fatal("minting hub must refuse attaching admin token to the public coordinator front")
+	}
+
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", "http://203.0.113.10:18081")
+	if coordinatorHuntAdminURLAllowed(coordinatorHuntAdminURL()) {
+		t.Fatal("minting hub must fail closed on a non-loopback admin coordinator URL")
+	}
+
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "0")
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", "http://203.0.113.10:18081")
+	if !coordinatorHuntAdminURLAllowed(coordinatorHuntAdminURL()) {
+		t.Fatal("off-hub operator coordinator URL should match existing admin pulls")
+	}
+}
