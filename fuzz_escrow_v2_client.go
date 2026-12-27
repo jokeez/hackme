@@ -151,7 +151,76 @@ func (a *app) dropUnstartedEscrowV2Campaign(ctx context.Context, campaignID stri
 	if a == nil || a.db == nil {
 		return
 	}
-	_, _ = a.db.ExecContext(ctx, `DELETE FROM fuzz_campaigns WHERE id=? AND NOT EXISTS (SELECT 1 FROM fuzz_campaign_escrow WHERE campaign_id=?)`, campaignID, campaignID)
+	// The client often drops while the hub is still admitting the open, and Go
+	// cancels the request context. Deleting on that context leaves the pending row.
+	_ = ctx
+	rbCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if !a.unstartedEscrowV2CampaignReleasable(rbCtx, campaignID) {
+		return
+	}
+	_, _ = a.db.ExecContext(rbCtx, `DELETE FROM fuzz_campaigns WHERE id=? AND NOT EXISTS (SELECT 1 FROM fuzz_campaign_escrow WHERE campaign_id=?)`, campaignID, campaignID)
+}
+
+// unstartedEscrowV2CampaignReleasable is true only when this campaign never
+// opened escrow and has no live v2 admission. A cancelled request must not
+// delete the campaign row out from under a queued reservation.
+func (a *app) unstartedEscrowV2CampaignReleasable(ctx context.Context, campaignID string) bool {
+	if a == nil || a.db == nil {
+		return false
+	}
+	if a.chain != nil {
+		if _, err := a.chain.GetFuzzEscrow(ctx, campaignID); err == nil {
+			return false
+		} else if !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
+			return false
+		}
+		if _, _, state, err := a.chain.EscrowPendingByCampaignV2(ctx, campaignID); err == nil {
+			switch state {
+			case "cancelled", "rejected", "omitted":
+			default:
+				return false
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return false
+		}
+	}
+	var escrowRows int
+	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE campaign_id=?`, campaignID).Scan(&escrowRows); err != nil || escrowRows != 0 {
+		return false
+	}
+	return true
+}
+
+// cancelUnadmittedPendingEscrow cancels a pending_escrow campaign that never
+// received a live admission and never opened escrow. Customer cancel used to
+// answer pending_locked forever, and the campaign id stayed occupied.
+func (a *app) cancelUnadmittedPendingEscrow(ctx context.Context, campaignID string) bool {
+	if a == nil || a.db == nil || a.chain == nil {
+		return false
+	}
+	if _, err := a.chain.GetFuzzEscrow(ctx, campaignID); err == nil {
+		return false
+	} else if !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
+		return false
+	}
+	if _, _, state, err := a.chain.EscrowPendingByCampaignV2(ctx, campaignID); err == nil {
+		switch state {
+		case "cancelled", "rejected", "omitted":
+		default:
+			return false
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	res, err := a.db.ExecContext(ctx,
+		`UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=? AND status=?`,
+		time.Now().Unix(), campaignID, escrowV2CampaignPending)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n == 1
 }
 
 func writeEscrowV2ClientPending(w http.ResponseWriter, st chain.EscrowPendingStatusV2, extra map[string]any) {

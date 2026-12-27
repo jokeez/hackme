@@ -1143,7 +1143,11 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 			}
 			if cur == escrowV2CampaignPending {
 				cancelled, cerr := a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID)
-				if !cancelled || cerr != nil {
+				if cerr != nil {
+					writeAPIError(w, http.StatusConflict, "pending_locked", cerr.Error(), nil)
+					return
+				}
+				if !cancelled && !a.cancelUnadmittedPendingEscrow(r.Context(), campaignID) {
 					writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
 					return
 				}

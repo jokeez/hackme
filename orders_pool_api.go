@@ -652,6 +652,18 @@ func (a *app) handleOrdersPoolCancel(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if a.cancelUnadmittedPendingEscrow(r.Context(), campaignID) {
+			a.refundTenantPoHCharge(r.Context(), campaignID)
+			writeJSON(w, map[string]any{
+				"ok":          true,
+				"campaign_id": campaignID,
+				"status":      "cancelled",
+				"pending":     false,
+				"spendable":   false,
+				"escrow":      nil,
+			})
+			return
+		}
 		writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot be cancelled yet", nil)
 		return
 	}

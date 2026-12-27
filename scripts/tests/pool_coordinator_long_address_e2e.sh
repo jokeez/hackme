@@ -286,16 +286,23 @@ printf '%s\n' "$POOL_REG" | tail -n 1 >"$OUT/bind.json"
 
 
 log "hub cancel with long Owner-Ref"
-"$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" \
-  || die "cancel failed ($(tail -c 400 "$OUT/cancel.err" 2>/dev/null || true) $(tail -c 400 "$OUT/cancel.json" 2>/dev/null || true))"
+# A 64-run Dig can complete before cancel. Terminal close is then retryable:
+# the first cancel/finalize returns escrow_close_pending until the unused
+# remainder is included. Long Owner-Ref must still be accepted on that retry.
 for i in $(seq 1 40); do
+  if ! "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err"; then
+    CODE=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("code",""))' 2>/dev/null || true)
+    STATUS=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("status",""))' 2>/dev/null || true)
+    if [[ "$CODE" != "escrow_close_pending" && "$STATUS" != "completed" && "$STATUS" != "cancelled" ]]; then
+      die "cancel failed ($(tail -c 400 "$OUT/cancel.err" 2>/dev/null || true) $(tail -c 400 "$OUT/cancel.json" 2>/dev/null || true))"
+    fi
+  fi
   PRE_AFTER=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("spendable_hmc",""))')
   ESC_STATUS=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("status",""))')
-  log "prepaid_after_cancel=$PRE_AFTER escrow=$ESC_STATUS"
+  CAMP_STATUS=$(python3 -c 'import json; print(json.load(open("'"$OUT/cancel.json"'")).get("status",""))')
+  log "prepaid_after_cancel=$PRE_AFTER escrow=$ESC_STATUS campaign=$CAMP_STATUS"
   [[ "$ESC_STATUS" == "closed" ]] && break
   sleep 3
-  "$OUT/rc20_pool_client" cancel --campaign-id "$CID" >"$OUT/cancel.json" 2>"$OUT/cancel.err" \
-    || die "cancel retry failed"
 done
 [[ "$ESC_STATUS" == "closed" ]] || die "escrow still $ESC_STATUS after cancel"
 PAYER=$(python3 -c 'import json; print((json.load(open("'"$OUT/cancel.json"'")).get("escrow") or {}).get("payer_address") or "")')
