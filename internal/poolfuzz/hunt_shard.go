@@ -335,6 +335,9 @@ func (s *Service) StampClaimedHuntEngine(ctx context.Context, campaignID string,
 }
 
 func (s *Service) evalHuntSubmitCheckProgress(ctx context.Context, campaignID string, inputN uint64, cfg map[string]any, req SubmitRequest, expectedB []byte, seeds []fuzzengine.PoolCorpusSeed, onProgress func(int)) (checkResult int32, trap string, pass bool, recordFinding bool, findingB []byte, findingOrigLen int, err error) {
+	if hunt.IsMSANHunt(cfg) {
+		return s.evalHuntMSANSubmitCheck(ctx, campaignID, cfg, req, expectedB)
+	}
 	iter := huntSubmitExecExpected(cfg, req)
 	if req.SegmentExecDone != iter {
 		return 0, "", false, false, nil, 0, nil

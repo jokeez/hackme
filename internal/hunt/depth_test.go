@@ -88,6 +88,12 @@ func TestPackageSummariesMatchLeaseConstants(t *testing.T) {
 			}
 			continue
 		}
+		if p.Key == MSANPackageKey {
+			if p.BudgetHMC != MSANBudgetHMC || !strings.Contains(p.Summary, "triage") {
+				t.Fatalf("MSAN package must stay an explicit triage SKU: %+v", p)
+			}
+			continue
+		}
 		want := strconv.Itoa(PoolEngineLeaseSecForPackage(p.Key)) + "s"
 		if !strings.Contains(p.Summary, want) {
 			t.Fatalf("%s summary %q missing %s", p.Key, p.Summary, want)

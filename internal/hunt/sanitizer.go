@@ -11,6 +11,10 @@ func ApplySanitizerDefaults(cfg map[string]any, pkgKey string) {
 	if cfg == nil {
 		return
 	}
+	if IsMSANPackage(pkgKey) || IsMSANHunt(cfg) {
+		ApplyMSANDefaults(cfg)
+		return
+	}
 	if _, ok := cfg["hunt_detect_leaks"]; !ok {
 		cfg["hunt_detect_leaks"] = true
 	}
@@ -45,6 +49,9 @@ func RunInputOptsFromConfig(cfg map[string]any) fuzzupstream.RunInputOpts {
 
 // SanitizerProfileLabel returns a short profile label for reports.
 func SanitizerProfileLabel(cfg map[string]any) string {
+	if IsMSANHunt(cfg) {
+		return "msan"
+	}
 	if cfg != nil {
 		if v := strings.TrimSpace(strings.ToLower(stringFromAny(cfg["hunt_sanitizer_profile"]))); v != "" {
 			return v

@@ -60,6 +60,21 @@ func LocalAutorunTick(ctx context.Context, repoRoot string, cfg map[string]any, 
 		return st, nil, fmt.Errorf("hunt local autorun: upstream_target_id required")
 	}
 	pkgKey := PackageKeyFromConfig(cfg)
+	if IsMSANHunt(cfg) || IsMSANPackage(pkgKey) {
+		rep, err := LocalMSANRun(ctx, repoRoot, targetID, LocalRunTimeLimitFromConfig(cfg, pkgKey))
+		if err != nil {
+			return st, nil, err
+		}
+		if st.StartedAt == 0 {
+			st.StartedAt = now
+		}
+		st.IterationsDone += rep.Iterations
+		st.CrashesFound += len(rep.Crashes)
+		st.Verdict = rep.Verdict
+		st.LastTickAt = now
+		st.Completed = true
+		return st, rep, nil
+	}
 	if st.StartedAt == 0 {
 		st.StartedAt = now
 	}

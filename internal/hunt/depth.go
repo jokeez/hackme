@@ -29,6 +29,8 @@ func IterationsPerShardForPackage(pkgKey string) int {
 		return huntIterPerShardStandard
 	case "hunt_heavy", "heavy":
 		return huntIterPerShardHeavy
+	case "hunt_msan", "msan":
+		return 1
 	default:
 		return huntIterPerShardLite
 	}
@@ -41,6 +43,8 @@ func LocalOvernightBudget(pkgKey string) int {
 		return huntLocalIterStandard
 	case "hunt_heavy", "heavy":
 		return huntLocalIterHeavy
+	case "hunt_msan", "msan":
+		return msanLocalIter
 	default:
 		return huntLocalIterLite
 	}
@@ -53,6 +57,8 @@ func LocalOvernightTimeLimitSec(pkgKey string) int {
 		return huntLocalSecStandard
 	case "hunt_heavy", "heavy":
 		return huntLocalSecHeavy
+	case "hunt_msan", "msan":
+		return msanLocalSec
 	default:
 		return huntLocalSecLite
 	}
@@ -89,6 +95,9 @@ func PackageKeyFromConfig(cfg map[string]any) string {
 	}
 	if v := strings.TrimSpace(cfgString(cfg, "hunt_package")); v != "" {
 		return v
+	}
+	if IsMSANHunt(cfg) {
+		return MSANPackageKey
 	}
 	return "hunt_lite"
 }

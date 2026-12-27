@@ -93,12 +93,17 @@ func (a *app) insertHuntLocalCrash(ctx context.Context, campaignID string, cf fu
 	sub := strings.TrimSpace(cf.SanitizerSubtype)
 	findingType := "crash"
 	switch class {
-	case "asan", "ubsan", "msan", "lsan":
+	case "asan", "ubsan", "lsan":
 		findingType = class
+	case "msan":
+		findingType = "sanitizer_informational"
 	}
 	severity := "high"
 	if class == "lsan" || class == "ubsan" {
 		severity = "medium"
+	}
+	if class == "msan" {
+		severity = "info"
 	}
 	title := "Crash in " + cf.Title
 	if sub != "" {
@@ -113,6 +118,11 @@ func (a *app) insertHuntLocalCrash(ctx context.Context, campaignID string, cf fu
 		"sanitizer_label":   cf.SanitizerLabel,
 		"trap":              cf.Tail,
 		"timestamp":         now,
+	}
+	if class == "msan" {
+		detail["sanitizer"] = "msan"
+		detail["triage_only"] = true
+		detail["note"] = hunt.MSANTriageNote()
 	}
 	repro := "./<your libFuzzer build> " + artifactPath
 	findingID := "finding-hunt-local-" + campaignID + "-" + inputSHA[:16]

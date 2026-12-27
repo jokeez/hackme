@@ -55,6 +55,9 @@ func RunHuntShard(ctx context.Context, cr ClaimResp, timeoutMS int) (checkResult
 	}
 	seeds, _ := fuzzengine.CorpusSeedsFromClaimMaps(cr.CorpusSeeds)
 	cfg := huntShardConfigFromClaim(cr, len(seeds) > 0)
+	if hunt.IsMSANHunt(cfg) {
+		return 0, int(time.Since(start).Milliseconds()), "msan pool scheduling off", 0
+	}
 	rep, err := hunt.ReplayShard(runCtx, hunt.ReplayShardOpts{
 		RepoRoot: repoRoot,
 		Spec: hunt.HarnessSpec{
@@ -148,6 +151,10 @@ func huntShardConfigFromClaim(cr ClaimResp, corpusGuided bool) map[string]any {
 	}
 	if cr.HuntDetectLeaks {
 		cfg["hunt_detect_leaks"] = true
+	}
+	if strings.EqualFold(strings.TrimSpace(cr.CheckSemantics), "msan") {
+		cfg["hunt_sanitizer"] = "msan"
+		cfg["hunt_package"] = hunt.MSANPackageKey
 	}
 	// Keep exec input derivation byte-identical to the coordinator's replay:
 	// PowerScheduleStage and the deep-havoc stack both depend on these keys.

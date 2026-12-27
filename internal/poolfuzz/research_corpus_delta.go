@@ -533,6 +533,20 @@ func defaultResearchCrashReplay(ctx context.Context, s *Service, campaignID stri
 	if len(input) > maxB {
 		input = input[:maxB]
 	}
+	if hunt.IsMSANHunt(cfg) {
+		rep, rerr := hunt.ReplayMSANInput(ctx, hunt.RepoRoot(), targetID, input)
+		if rerr != nil {
+			return false, "", rerr
+		}
+		if !rep.Crash {
+			return false, "hunt_replay_reject:fake_msan", nil
+		}
+		trap := strings.TrimSpace(rep.Trap)
+		if trap == "" || !strings.HasPrefix(trap, "hunt_sanitizer:") {
+			trap = "hunt_sanitizer:msan/triage"
+		}
+		return true, trap, nil
+	}
 	// Single-input replay: CampaignID empty so ReplayShard uses opts.Input.
 	rep, err := hunt.ReplayShard(ctx, hunt.ReplayShardOpts{
 		RepoRoot:             hunt.RepoRoot(),

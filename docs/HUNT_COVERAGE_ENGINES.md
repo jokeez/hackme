@@ -1,6 +1,6 @@
 # Coverage-guided Hunt engines (libFuzzer + AFL++)
 
-Distributed **coverage-guided Hunt** — not an OSS-Fuzz replacement, and **not** “better than OSS-Fuzz.” Dig stays WASM + own mutator; AFL++/libFuzzer never enter Dig.
+Distributed **coverage-guided Hunt** — not an OSS-Fuzz replacement, and **not** “better than OSS-Fuzz.” Dig stays WASM + own mutator; AFL++/libFuzzer never enter Dig. Default Hunt is ASAN. MSAN is a separate triage lane and is **not** a coverage-prove path; `afl-showmap` remains the coverage deliverable.
 
 **Inventory / Heavywire:** catalog + customer inventory fleet leases use **libFuzzer** + published ASAN stdin harness by default. **Deep/Standard package = longer lease profile**, not automatic AFL++. AFL++ only when `hunt_engine=aflpp` is stamped **or** hub/miner sets `HACKME_HUNT_ENGINE_DEEP_AFL=1` (default **OFF** — published harnesses are LF/ASAN; bare `afl-fuzz` on them soft-skips).
 

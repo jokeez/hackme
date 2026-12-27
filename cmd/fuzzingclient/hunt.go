@@ -167,7 +167,7 @@ func doHunt(base string, args []string) error {
 		return nil
 	case "create":
 		fs := flag.NewFlagSet("hunt-create", flag.ExitOnError)
-		pkg := fs.String("package", "hunt_lite", "hunt_lite|hunt_standard|hunt_heavy")
+		pkg := fs.String("package", "hunt_lite", "hunt_lite|hunt_standard|hunt_heavy|hunt_msan")
 		title := fs.String("title", "", "campaign title")
 		targetID := fs.String("target", "", "catalog target id")
 		sourceRel := fs.String("source", "", "inventory source relative path")
@@ -186,7 +186,7 @@ func doHunt(base string, args []string) error {
 			"id":               campaignID,
 			"package":          strings.TrimSpace(*pkg),
 			"title":            strings.TrimSpace(*title),
-			"pool_distributed": *pool,
+			"pool_distributed": *pool && !strings.EqualFold(strings.TrimSpace(*pkg), "hunt_msan") && !strings.EqualFold(strings.TrimSpace(*pkg), "msan"),
 			"template_accept":  *templateAccept,
 			"status":           strings.TrimSpace(*status),
 		}

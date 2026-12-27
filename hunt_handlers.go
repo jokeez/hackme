@@ -57,7 +57,7 @@ func (a *app) handleHuntPackages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"ok":       true,
 		"packages": hunt.Packages(),
-		"note":     "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md",
+		"note":     "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_msan is an explicit triage SKU.",
 	})
 }
 
@@ -330,6 +330,13 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		"customer_report_header": "X-Hackme-Report-Token",
 		"escrow":                 escrow,
 		"prepay_disclaimer":      "No CVE guarantee · CLEAN = budget statement · pool shards verify ASAN on miners",
+	}
+	if hunt.IsMSANHunt(cfgMap) {
+		resp["sanitizer"] = "msan"
+		resp["triage_only"] = true
+		resp["coverage_proven"] = false
+		resp["hunt_msan_pool"] = false
+		resp["prepay_disclaimer"] = hunt.MSANTriageNote()
 	}
 	// Surface honest edge-pay posture (inventory without afl-cc → floor_only).
 	if v, ok := cfgMap["showmap_instrumented"]; ok {

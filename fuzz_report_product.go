@@ -11,6 +11,7 @@ import (
 	"hackme/internal/fuzzengine"
 	"hackme/internal/fuzzexplain"
 	"hackme/internal/fuzzingcli"
+	"hackme/internal/hunt"
 	"hackme/internal/poolfuzz"
 )
 
@@ -923,6 +924,9 @@ func buildRunHonesty(c fuzzCampaign, runsDone, edges, paths int, leftoverHMC flo
 		engine = "not recorded"
 	}
 	sanitizer := strings.TrimSpace(toString(cfg["hunt_sanitizer_profile"]))
+	if hunt.IsMSANHunt(cfg) {
+		sanitizer = "msan"
+	}
 	if sanitizer == "" {
 		sanitizer = "not recorded"
 	}

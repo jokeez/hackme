@@ -34,6 +34,7 @@ type huntRegressFreezeRequest struct {
 	SourceRel     string   `json:"source_rel"`
 	CommitSHA     string   `json:"commit_sha"`
 	KnownBuckets  []string `json:"known_buckets"`
+	Sanitizer     string   `json:"sanitizer"`
 }
 
 type ciHuntRequest struct {
@@ -104,6 +105,7 @@ func (a *app) handleHuntRegressionBaseline(w http.ResponseWriter, r *http.Reques
 		SourceRel:     strings.TrimSpace(in.SourceRel),
 		CommitSHA:     strings.TrimSpace(in.CommitSHA),
 		KnownBuckets:  known,
+		Sanitizer:     strings.TrimSpace(in.Sanitizer),
 	}, strings.TrimSpace(in.CorpusDir))
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "baseline_freeze_failed", err.Error(), nil)

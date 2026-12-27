@@ -54,6 +54,10 @@ func LocalRunWithConfig(ctx context.Context, opts LocalRunOptions) (*fuzzupstrea
 		opts.OutDir = filepath.Join(opts.RepoRoot, "reports", "hunt-local", time.Now().UTC().Format("20060102T150405Z"))
 	}
 	ApplyHuntMutatorDict(cfg, opts.TargetID)
+	if IsMSANHunt(cfg) || IsMSANPackage(pkgKey) {
+		ApplyMSANDefaults(cfg)
+		return LocalMSANRun(ctx, opts.RepoRoot, opts.TargetID, opts.TimeLimitSec)
+	}
 	ApplySanitizerDefaults(cfg, pkgKey)
 	ApplyCoverageEngineDefaults(cfg, pkgKey)
 	if HuntEngineFromConfig(cfg) != EngineByte {

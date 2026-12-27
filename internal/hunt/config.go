@@ -19,9 +19,9 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	pkgKey := strings.TrimSpace(strings.ToLower(req.Package))
-	if pkgKey == "" {
-		pkgKey = "hunt_lite"
+	pkgKey, err := ResolveHuntCreatePackage(req)
+	if err != nil {
+		return nil, "", err
 	}
 	preset := PackageByKey(pkgKey)
 	if preset == nil {
@@ -68,6 +68,7 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	}
 
 	pool := req.PoolDistributed
+	wantMSAN := IsMSANPackage(pkgKey)
 	huntSource := "catalog"
 	cfg := map[string]any{
 		"depth_tier":             string(fuzzengine.DepthOSSCVE),
@@ -94,6 +95,28 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	}
 	if invRoot != "" {
 		cfg["hunt_inventory_root"] = invRoot
+	}
+
+	if wantMSAN {
+		if strings.HasPrefix(targetID, "inv_") || (req.Inventory != nil && !req.Catalog) {
+			huntSource = "inventory"
+			cfg["hunt_source"] = huntSource
+			cfg["upstream_target"] = "inventory"
+		}
+		if err := PrepareMSANHunt(ctx, repoRoot, req, cfg, targetID, sourceRel, huntSource); err != nil {
+			return nil, "", err
+		}
+		ApplyMSANDefaults(cfg)
+		ApplyPackageDepthDefaults(cfg, pkgKey, false)
+		ApplyHuntMutatorDict(cfg, targetID)
+		if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
+			cfg["hunt_inventory_path"] = strings.TrimSpace(req.Inventory.Path)
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = "Hunt MSAN · " + targetTitle
+		}
+		return cfg, title, nil
 	}
 
 	if strings.HasPrefix(targetID, "inv_") || (req.Inventory != nil && !req.Catalog) {
@@ -318,9 +341,9 @@ func resolveTarget(repoRoot string, req CreateRequest, invRoot string) (id, titl
 
 // BudgetForCreate returns escrow budget and shard count after package defaults.
 func BudgetForCreate(req CreateRequest) (budgetHMC float64, shards int, pkgKey string, err error) {
-	pkgKey = strings.TrimSpace(strings.ToLower(req.Package))
-	if pkgKey == "" {
-		pkgKey = "hunt_lite"
+	pkgKey, err = ResolveHuntCreatePackage(req)
+	if err != nil {
+		return 0, 0, "", err
 	}
 	preset := PackageByKey(pkgKey)
 	if preset == nil {
