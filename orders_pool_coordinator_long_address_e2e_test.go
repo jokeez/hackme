@@ -258,17 +258,18 @@ func TestOrdersPoolCoordinatorLongAddressLocalE2E(t *testing.T) {
 
 func startLocalCoordinator(t *testing.T, hubURL, publishTok, hubSecret, adminTok, workerTok, hubAdmin string) (string, string) {
 	t.Helper()
-	// Coordinator process fail-closes unless Hunt bwrap can actually cage.
-	// Restricted CI/desk hosts skip rather than start an unsandboxed coordinator.
-	if !hunt.BubblewrapWorking() {
-		t.Skip("coordinator Hunt isolate requires a working bwrap cage")
-	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "coordinator")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/coordinator")
 	build.Env = isolatedProcessEnv()
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build coordinator: %v\n%s", err, out)
+	}
+	// Restricted CI/desk hosts cannot cage. Skip the long-address coordinator
+	// path only after proving the process itself refuses to start uncaged.
+	if !hunt.BubblewrapWorking() {
+		assertCoordinatorRefusesUncagedStart(t, bin)
+		t.Skip("coordinator Hunt isolate requires a working bwrap cage")
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -324,6 +325,33 @@ func startLocalCoordinator(t *testing.T, hubURL, publishTok, hubSecret, adminTok
 			t.Fatalf("coordinator did not become healthy: %v\n%s", err, raw)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func assertCoordinatorRefusesUncagedStart(t *testing.T, bin string) {
+	t.Helper()
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin)
+	cmd.Env = append(isolatedProcessEnv(),
+		"HACKME_COORDINATOR_ADDR=127.0.0.1:0",
+		"HACKME_COORDINATOR_DB="+filepath.Join(dir, "coordinator.db"),
+		"HACKME_COORDINATOR_ALLOW_INSECURE=1",
+		"HACKME_COORDINATOR_REQUIRE_ADMIN_TOKEN=0",
+		"HACKME_HUNT_ISOLATE_STRICT=0",
+		"HACKME_HUNT_ISOLATE_REQUIRE=0",
+		"HACKME_HUNT_BUILD_SANDBOX=0",
+	)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("coordinator stayed up without a working Hunt cage:\n%s", out)
+	}
+	if err == nil {
+		t.Fatalf("coordinator exited 0 without a working Hunt cage:\n%s", out)
+	}
+	if !strings.Contains(string(out), "working bwrap cage") {
+		t.Fatalf("coordinator must refuse uncaged Hunt start even with desk opt-out, got:\n%s", out)
 	}
 }
 
