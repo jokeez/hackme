@@ -139,6 +139,11 @@ func decidePoolReplay(cfg map[string]any, sem fuzzengine.CheckSemantics, req Sub
 	if poolFullReplayForced() {
 		return poolReplayDecision{Full: true, Reason: replayReasonAlwaysEnv}
 	}
+	// Invariant hits and CLEAN claims are untrusted until the coordinator
+	// rechecks. Hygiene skip must not accept a worker self-report.
+	if fuzzengine.IsInvariantSemantics(cfg) {
+		return poolReplayDecision{Full: true, Reason: replayReasonFull}
+	}
 	// Single-exec Dig is cheap; keep full verify.
 	if execPer <= 1 && !IsHuntCampaign(cfg) {
 		return poolReplayDecision{Full: true, Reason: replayReasonSingleExec}

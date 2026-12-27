@@ -150,6 +150,11 @@ func BuildDigSKUHonesty(cfg map[string]any, execConfigured, execEffective, hubCa
 	if capped {
 		out.HonestyNote += " Hub pool exec_per_unit is capped vs local package depth."
 	}
+	if fuzzengine.IsInvariantSemantics(cfg) {
+		out.ReplayPolicy = "full"
+		out.ReplaySamplePct = 100
+		out.HonestyNote = "Dig invariant: the node/coordinator rechecks every submit. A worker self-report is ignored. CLEAN / no invariant break is a smoke of those inputs, not a proof the program is correct. This is not a full audit and not a Hub Order SKU."
+	}
 	return out
 }
 

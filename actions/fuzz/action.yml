@@ -24,7 +24,7 @@ inputs:
     required: false
     default: ""
   dig-preset:
-    description: "One-click Dig preset with a shipped guard: scan_smoke, overflow_smoke, bounds_smoke, state_smoke, script_bounds, secrets, filter_utf8, parser_expat."
+    description: "One-click Dig preset with a shipped guard: scan_smoke, overflow_smoke, bounds_smoke, state_smoke, script_bounds, secrets, filter_utf8, parser_expat. Opt-in invariant pack: malformed_state. Default mode stays Dig dry-run."
     required: false
     default: ""
   guard-pack:

@@ -31,7 +31,8 @@ type GuardPack struct {
 	// CheckSemantics is what the guard's return value means: "detector" when a
 	// non-zero return is a match worth reporting (secrets scanning), "property"
 	// when a zero return means the stated invariant failed (bounds, overflow,
-	// state guards). Empty means unstated.
+	// state guards), "invariant" when the campaign must recheck a 0/1 answer
+	// and fail closed on any other return or exec error. Empty means unstated.
 	//
 	// It matters because a campaign that runs a property guard under detector
 	// semantics inverts every finding: a correct accept is reported as a
@@ -155,6 +156,25 @@ var guardPacks = map[string]GuardPack{
 			{Contains: "overflow", Message: "Overflow-style transform flagged — verify wrapping arithmetic invariants."},
 		},
 	},
+	"malformed_state": {
+		ID:             "malformed_state",
+		CheckSemantics: "invariant", // returns 1 only for a well-formed state word
+		Title:          "Dig · malformed state invariant",
+		Summary:        "Fails closed unless the u64 state word is well-formed (version/kind/len/reserved). Opt-in; not the default Dig gate.",
+		WasmRelPath:    "tasks/artifacts/security/rust_malformed_state_guard.wasm",
+		SourceRelPath:  "tasks/sources/security/rust_malformed_state_guard.rs",
+		InputMode:      "u64",
+		Guided:         true,
+		MutationRounds: 2,
+		SeedCorpusU64:  []any{uint64(0x8101), uint64(0x1201), uint64(0)},
+		DefaultPackage: "scan",
+		ScanRuns:       48,
+		ScanSeconds:    600,
+		ExplainHints: []ExplainHint{
+			{Contains: "malformed", Message: "State word was not well-formed. This is an invariant smoke on that input, not a proof the program is correct."},
+			{Contains: "invariant", Message: "Invariant check did not hold after node/coordinator recheck. CLEAN on other inputs is not safety."},
+		},
+	},
 	"state_smoke": {
 		ID:             "state_smoke",
 		CheckSemantics: "property", // returns 1 when the transition is allowed
@@ -255,17 +275,19 @@ func GuardPackFor(name string) (GuardPack, error) {
 		key = "overflow_smoke"
 	case "state", "state_smoke", "fsm":
 		key = "state_smoke"
+	case "malformed", "malformed_state", "state_word", "output_invariant":
+		key = "malformed_state"
 	}
 	p, ok := guardPacks[key]
 	if !ok {
-		return GuardPack{}, fmt.Errorf("unknown pack %q (use: secrets, script_bounds, filter_utf8, parser_expat, bounds_smoke, overflow_smoke, state_smoke)", name)
+		return GuardPack{}, fmt.Errorf("unknown pack %q (use: secrets, script_bounds, filter_utf8, parser_expat, bounds_smoke, overflow_smoke, state_smoke, malformed_state)", name)
 	}
 	return p, nil
 }
 
 // ListGuardPacks returns packs in stable order.
 func ListGuardPacks() []GuardPack {
-	order := []string{"secrets", "script_bounds", "filter_utf8", "parser_expat", "bounds_smoke", "overflow_smoke", "state_smoke"}
+	order := []string{"secrets", "script_bounds", "filter_utf8", "parser_expat", "bounds_smoke", "overflow_smoke", "state_smoke", "malformed_state"}
 	out := make([]GuardPack, 0, len(order))
 	for _, id := range order {
 		out = append(out, guardPacks[id])
@@ -302,6 +324,10 @@ var digPresets = map[string]DigPreset{
 	"state_smoke": {
 		ID: "state_smoke", GuardPack: "state_smoke", DigPackage: "scan",
 		Title: "Scan · state transition smoke", Summary: "FSM-style transition CI smoke",
+	},
+	"malformed_state": {
+		ID: "malformed_state", GuardPack: "malformed_state", DigPackage: "scan",
+		Title: "Dig · malformed state invariant", Summary: "Opt-in well-formed state word check; not the default Dig gate",
 	},
 	"script_bounds": {
 		ID: "script_bounds", GuardPack: "script_bounds", DigPackage: "audit",
@@ -344,13 +370,15 @@ func DigPresetFor(name string) (DigPreset, error) {
 		key = "overflow_smoke"
 	case "state", "fsm":
 		key = "state_smoke"
+	case "malformed", "state_word", "output_invariant":
+		key = "malformed_state"
 	}
 	if p, ok := digPresets[key]; ok {
 		return p, nil
 	}
 	pack, err := GuardPackFor(key)
 	if err != nil {
-		return DigPreset{}, fmt.Errorf("unknown dig_preset %q (use: scan_smoke, overflow_smoke, secrets, script_bounds, filter_utf8, parser_expat, bounds_smoke, state_smoke)", name)
+		return DigPreset{}, fmt.Errorf("unknown dig_preset %q (use: scan_smoke, overflow_smoke, secrets, script_bounds, filter_utf8, parser_expat, bounds_smoke, state_smoke, malformed_state)", name)
 	}
 	pkg := pack.DefaultPackage
 	if pkg == "" {
@@ -367,7 +395,7 @@ func DigPresetFor(name string) (DigPreset, error) {
 
 // ListDigPresets returns one-click Dig presets in stable order.
 func ListDigPresets() []DigPreset {
-	order := []string{"scan_smoke", "overflow_smoke", "bounds_smoke", "state_smoke", "script_bounds", "secrets", "filter_utf8", "parser_expat"}
+	order := []string{"scan_smoke", "overflow_smoke", "bounds_smoke", "state_smoke", "malformed_state", "script_bounds", "secrets", "filter_utf8", "parser_expat"}
 	out := make([]DigPreset, 0, len(order))
 	for _, id := range order {
 		out = append(out, digPresets[id])
@@ -574,7 +602,13 @@ func ApplyPackConfig(cfg map[string]any, p GuardPack) map[string]any {
 	}
 	cfg["guard_pack"] = p.ID
 	cfg["guard_name"] = p.ID
-	cfg["check_semantics"] = "detector"
+	// Default Dig stays the cheap detector gate. Only a pack that declares
+	// invariant semantics opts into the coordinator-checked invariant class.
+	if strings.EqualFold(strings.TrimSpace(p.CheckSemantics), "invariant") {
+		cfg["check_semantics"] = "invariant"
+	} else {
+		cfg["check_semantics"] = "detector"
+	}
 	if p.InputMode == "bytes" {
 		cfg["input_mode"] = "bytes"
 		if p.MaxInputBytes > 0 {

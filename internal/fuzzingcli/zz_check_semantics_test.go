@@ -15,13 +15,14 @@ func TestEveryPackDeclaresCheckSemantics(t *testing.T) {
 	// Pinned deliberately: changing one of these changes what a customer is told
 	// a finding means, so it should never happen as a side effect.
 	want := map[string]string{
-		"secrets":        "detector",
-		"script_bounds":  "detector",
-		"filter_utf8":    "detector",
-		"parser_expat":   "detector",
-		"bounds_smoke":   "property",
-		"overflow_smoke": "property",
-		"state_smoke":    "property",
+		"secrets":         "detector",
+		"script_bounds":   "detector",
+		"filter_utf8":     "detector",
+		"parser_expat":    "detector",
+		"bounds_smoke":    "property",
+		"overflow_smoke":  "property",
+		"state_smoke":     "property",
+		"malformed_state": "invariant",
 	}
 	for id, pack := range guardPacks {
 		got := strings.TrimSpace(pack.CheckSemantics)
@@ -29,8 +30,8 @@ func TestEveryPackDeclaresCheckSemantics(t *testing.T) {
 			t.Errorf("pack %q does not declare CheckSemantics", id)
 			continue
 		}
-		if got != "detector" && got != "property" {
-			t.Errorf("pack %q: CheckSemantics %q is neither detector nor property", id, got)
+		if got != "detector" && got != "property" && got != "invariant" {
+			t.Errorf("pack %q: CheckSemantics %q is neither detector, property, nor invariant", id, got)
 		}
 		if w, ok := want[id]; ok && got != w {
 			t.Errorf("pack %q: semantics changed to %q, want %q — this changes what customers are told", id, got, w)
@@ -65,6 +66,11 @@ func TestDeclaredSemanticsMatchTheGuardSource(t *testing.T) {
 		case "property":
 			if !accepts {
 				t.Errorf("pack %q declares property semantics but %s does not state what it accepts",
+					id, pack.SourceRelPath)
+			}
+		case "invariant":
+			if !strings.Contains(src, "well-formed") && !strings.Contains(src, "malformed") {
+				t.Errorf("pack %q declares invariant semantics but %s does not name a well-formed/malformed check",
 					id, pack.SourceRelPath)
 			}
 		}

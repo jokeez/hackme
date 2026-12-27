@@ -2411,29 +2411,20 @@ func (s *Service) evalSubmitCheck(ctx context.Context, cfg map[string]any, sem f
 			if execErr != nil {
 				return 0, execErr.Error(), execErr, nil
 			}
-			if out.OK {
-				return 1, "", nil, out.EdgeBitmap
-			}
-			return 0, "", nil, out.EdgeBitmap
+			return out.CheckI32(), "", nil, out.EdgeBitmap
 		}
 		if len(inB) > 0 {
 			out, execErr := sandbox.InvokeCheckOutcomeInput(runCtx, wasm, inB)
 			if execErr != nil {
 				return 0, execErr.Error(), execErr, nil
 			}
-			if out.OK {
-				return 1, "", nil, out.EdgeBitmap
-			}
-			return 0, "", nil, out.EdgeBitmap
+			return out.CheckI32(), "", nil, out.EdgeBitmap
 		}
 		out, execErr := sandbox.InvokeCheckOutcome(runCtx, wasm, inU)
 		if execErr != nil {
 			return 0, execErr.Error(), execErr, nil
 		}
-		if out.OK {
-			return 1, "", nil, out.EdgeBitmap
-		}
-		return 0, "", nil, out.EdgeBitmap
+		return out.CheckI32(), "", nil, out.EdgeBitmap
 	}
 	replayCfg := poolReplayConfig(cfg)
 	execPer := PoolExecPerUnit(cfg)
@@ -2681,13 +2672,17 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 	ft, sev, title := fuzzengine.ClassifyCheckFail(req.ActualInput, hasWasm, sem)
 	if IsHuntCampaign(cfg) {
 		ft, sev, title = classifyHuntFinding(cfg, req)
+	} else if sem == fuzzengine.SemanticsInvariant {
+		// Rechecked coordinator result only. Worker check_result is overwritten
+		// before insertFinding; timeout/malformed return fail-closes.
+		ft, sev, title = fuzzengine.ClassifyInvariant(req.ActualInput, req.CheckResult, req.Trap)
 	} else if strings.TrimSpace(req.Trap) != "" {
 		ft, sev, title = fuzzengine.ClassifyWasmTrap(req.ActualInput, req.Trap, hasWasm)
 	}
 	if len(inputBytes) > 0 && sem == fuzzengine.SemanticsDetector && strings.TrimSpace(req.Trap) == "" {
 		title = fuzzengine.BytesDetectorTitle(inputBytes)
 	}
-	if !IsHuntCampaign(cfg) {
+	if !IsHuntCampaign(cfg) && sem != fuzzengine.SemanticsInvariant {
 		ft, sev = fuzzengine.CustomerGuardFinding(cfg, ft, sev)
 	}
 	findingType = ft

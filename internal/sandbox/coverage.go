@@ -13,7 +13,26 @@ const (
 // CheckOutcome is the result of one sandbox check invocation.
 type CheckOutcome struct {
 	OK         bool
+	Ret        int32  // raw i32 from check()/check_bytes; 0 when OK is false and Ret was unset
 	EdgeBitmap []byte // copied from wasm memory when present; may be nil
+}
+
+// CheckI32 returns the raw check() answer. Legacy constructors that only set OK
+// still collapse to 1/0. Invariant campaigns must use this instead of OK alone
+// so a return other than 0 or 1 stays visible and can fail closed.
+func (o CheckOutcome) CheckI32() int32 {
+	if o.Ret != 0 {
+		return o.Ret
+	}
+	if o.OK {
+		return 1
+	}
+	return 0
+}
+
+func checkOutcomeFromRet(raw uint64, bitmap []byte) CheckOutcome {
+	ret := int32(uint32(raw))
+	return CheckOutcome{OK: ret != 0, Ret: ret, EdgeBitmap: bitmap}
 }
 
 // ReadCovBitmap copies the coverage region from wasm linear memory (best-effort).

@@ -374,39 +374,27 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 				if invokeErr != nil {
 					return 0, invokeErr.Error(), invokeErr, nil
 				}
-				if out.OK {
-					return 1, "", nil, out.EdgeBitmap
-				}
-				return 0, "", nil, out.EdgeBitmap
+				return out.CheckI32(), "", nil, out.EdgeBitmap
 			}
 			if inU != 0 {
 				out, invokeErr := sess.Outcome(runCtx, inU)
 				if invokeErr != nil {
 					return 0, invokeErr.Error(), invokeErr, nil
 				}
-				if out.OK {
-					return 1, "", nil, out.EdgeBitmap
-				}
-				return 0, "", nil, out.EdgeBitmap
+				return out.CheckI32(), "", nil, out.EdgeBitmap
 			}
 			if len(inputBytes) > 0 {
 				out, invokeErr := sess.OutcomeInput(runCtx, inputBytes)
 				if invokeErr != nil {
 					return 0, invokeErr.Error(), invokeErr, nil
 				}
-				if out.OK {
-					return 1, "", nil, out.EdgeBitmap
-				}
-				return 0, "", nil, out.EdgeBitmap
+				return out.CheckI32(), "", nil, out.EdgeBitmap
 			}
 			out, invokeErr := sess.Outcome(runCtx, actualInput)
 			if invokeErr != nil {
 				return 0, invokeErr.Error(), invokeErr, nil
 			}
-			if out.OK {
-				return 1, "", nil, out.EdgeBitmap
-			}
-			return 0, "", nil, out.EdgeBitmap
+			return out.CheckI32(), "", nil, out.EdgeBitmap
 		}
 		segCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS*execPer)*time.Millisecond)
 		seg := fuzzengine.EvalSegment(segCtx, it.InputN, cfg, seeds, sem, runOne)
@@ -435,15 +423,15 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 		if len(inputBytes) > 0 {
 			out, invokeErr := sandbox.InvokeCheckOutcomeInput(runCtx, wasm, inputBytes)
 			execErr = invokeErr
-			if invokeErr == nil && out.OK {
-				checkRet = 1
+			if invokeErr == nil {
+				checkRet = out.CheckI32()
 			}
 			edgeBitmap = out.EdgeBitmap
 		} else {
 			out, invokeErr := sandbox.InvokeCheckOutcome(runCtx, wasm, actualInput)
 			execErr = invokeErr
-			if invokeErr == nil && out.OK {
-				checkRet = 1
+			if invokeErr == nil {
+				checkRet = out.CheckI32()
 			}
 			edgeBitmap = out.EdgeBitmap
 		}
@@ -458,6 +446,17 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 		durationMS = 0
 	}
 	if execErr != nil && execPer <= 1 {
+		if sem == fuzzengine.SemanticsInvariant {
+			_ = a.insertWorkerFindingClassified(ctx, c.ID, it.InputN, actualInput, inputBytes, now,
+				fuzzengine.FindingInvariantFailClose, "medium",
+				"invariant check fail-closed", wasmPath, cfg)
+			_, _ = a.db.ExecContext(ctx,
+				`UPDATE fuzz_work_items
+				 SET status='done', attempts=attempts+1, result_ok=0, last_error=?, lease_owner='', lease_until=0, updated_at=?
+				 WHERE id=?`,
+				sealedExecNote(cfg, execErr), now, it.ID)
+			return nil
+		}
 		_ = a.insertWorkerWasmAnomaly(ctx, c.ID, it.InputN, actualInput, now, execErr, len(wasm) > 0, wasmPath, cfg)
 		maxAttempts := retentionLimitFromEnv("HACKME_FUZZ_WORK_MAX_ATTEMPTS", 4, 20)
 		nextStatus := "pending"
@@ -491,7 +490,16 @@ func (a *app) executeWorkItem(ctx context.Context, c fuzzAutoCampaign, cfg map[s
 		_ = pf.ObserveCorpusHit(ctx, c.ID, obsU, obsB, recordFinding, now)
 	}
 	if recordFinding {
-		if err := a.insertWorkerWasmCheckFail(ctx, c.ID, it.InputN, findingU, findingB, now, len(wasm) > 0, sem, wasmPath, cfg); err != nil {
+		if sem == fuzzengine.SemanticsInvariant {
+			trap := ""
+			if execErr != nil {
+				trap = execErr.Error()
+			}
+			ft, sev, title := fuzzengine.ClassifyInvariant(findingU, checkRet, trap)
+			if err := a.insertWorkerFindingClassified(ctx, c.ID, it.InputN, findingU, findingB, now, ft, sev, title, wasmPath, cfg); err != nil {
+				return err
+			}
+		} else if err := a.insertWorkerWasmCheckFail(ctx, c.ID, it.InputN, findingU, findingB, now, len(wasm) > 0, sem, wasmPath, cfg); err != nil {
 			return err
 		}
 	}

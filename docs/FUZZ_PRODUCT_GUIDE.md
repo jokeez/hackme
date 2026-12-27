@@ -93,8 +93,11 @@ Wizard prints: `campaign_id`, `customer_report_token`, `report_url`, `gate_url`,
 | **bounds_smoke** | Scan-tier numeric range/stride guard smoke |
 | **overflow_smoke** | Scan-tier wrapping-multiply overflow smoke |
 | **state_smoke** | Scan-tier FSM transition guard smoke |
+| **malformed_state** | Opt-in Dig invariant: well-formed u64 state word. Node/coordinator rechecks. Not the default Dig gate and not a Hub Order SKU. |
 
 Pack-aware budgets override generic package defaults (see `hackme-fuzzing packs --json`).
+
+**Dig invariant (first slice):** default Dig stays the cheap WASM guard gate. The `malformed_state` pack is opt-in. A property hit is rechecked by the node (local Dig) or coordinator (pool). Worker self-report is untrusted. Timeout, trap, or a return other than 0/1 fail-closes. CLEAN / no invariant break is a smoke of those inputs, not a proof the program is correct. This is not a full audit. Action default stays Dig dry-run.
 
 ---
 
