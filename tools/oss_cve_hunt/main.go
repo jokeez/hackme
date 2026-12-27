@@ -6,10 +6,23 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"hackme/internal/fuzzupstream"
 	"hackme/internal/hunt"
 )
+
+// ossResearchHuntMustIsolate is true on the minting hub/coordinator and whenever
+// Hunt isolate STRICT is on (the default). A local research CLI may opt out with
+// HACKME_HUNT_ISOLATE_STRICT=0 only when it is not the minting hub.
+func ossResearchHuntMustIsolate() bool {
+	hub := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_CHAIN_MINTING_HUB")))
+	switch hub {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return hunt.IsolateStrict()
+}
 
 func main() {
 	repo := flag.String("repo", os.Getenv("HACKME_REPO_ROOT"), "repo root")
@@ -35,6 +48,11 @@ func main() {
 		ShareWall:        *shareWall || fuzzupstream.ShareWallFromEnv(),
 		MutatorDictFn:    hunt.MutatorDictForTarget,
 		HarnessVariant:   fuzzupstream.HarnessVariantFromEnv(),
+	}
+	if ossResearchHuntMustIsolate() {
+		opts.RequireIsolate = true
+		opts.FailClosed = true
+		opts.Runner = hunt.IsolatedHarnessRunner()
 	}
 	rollup, err := fuzzupstream.RunHunt(context.Background(), opts)
 	if err != nil {

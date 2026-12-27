@@ -89,6 +89,8 @@ systemd `ProtectKernelTunables=yes` overmounts `/proc/sys` (and related `/proc` 
 
 **Harness builds on the hub** also use the isolate cage (`RunBuildIsolated`) so customer `build.rs` / proc-macros cannot see coordinator tokens. Local desk: `HACKME_HUNT_BUILD_SANDBOX=0` if userns breaks cargo/clang (tokens remain scrubbed).
 
+OSS research Hunt (`tools/oss_cve_hunt`) uses the same isolate runner on the minting hub and whenever isolate STRICT is on. A local desk CLI may keep the historic bare exec only with `HACKME_HUNT_ISOLATE_STRICT=0` and only when it is not the minting hub. Hub APIs do not expose that CLI.
+
 Miners do **not** `git clone` AFL++. Install engines via `install_hunt_engines.sh` (release tarball / bundle).
 
 ## Related

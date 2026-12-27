@@ -29,6 +29,13 @@ type HuntOptions struct {
 	CorpusRoot string
 	// HarnessVariant selects shallow vs deep_v1 drivers (env HACKME_OSS_HARNESS_VARIANT).
 	HarnessVariant string
+	// Runner, when set, executes each research harness input under the Hunt isolate.
+	Runner HarnessRunner
+	// FailClosed refuses CLEAN when any exec/isolate/timeout fails.
+	FailClosed bool
+	// RequireIsolate fail-closes RunHunt when Runner is missing. Hub/coordinator
+	// OSS research sets this; a local desk CLI may leave it off.
+	RequireIsolate bool
 }
 
 // ShareWallFromEnv returns true when HACKME_OSS_SHARE_WALL is a truthy value.
@@ -65,6 +72,9 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 	}
 	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
 		return nil, err
+	}
+	if opts.RequireIsolate && opts.Runner == nil {
+		return nil, fmt.Errorf("fuzzupstream: OSS research Hunt requires the isolate runner")
 	}
 	if opts.CorpusRoot == "" {
 		opts.CorpusRoot = opts.OutDir
@@ -118,6 +128,11 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 		runOpts := HuntRunOptions{
 			DetectLeaks: DetectLeaksEnabled(),
 			CorpusDir:   filepath.Join(opts.CorpusRoot, t.ID, "corpus"),
+			Runner:      opts.Runner,
+			FailClosed:  opts.FailClosed || opts.RequireIsolate,
+		}
+		if opts.Runner != nil {
+			runOpts.PersistentBatch = false
 		}
 		if opts.MutatorDictFn != nil {
 			runOpts.MutatorDict = opts.MutatorDictFn(t.ID)

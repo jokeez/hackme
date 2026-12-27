@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -66,5 +67,30 @@ func TestHuntWithOptionsFailClosedOnRunnerError(t *testing.T) {
 		})
 	if err == nil {
 		t.Fatalf("isolate/exec failure must not return CLEAN: %+v", rep)
+	}
+}
+
+func TestRunHuntRequireIsolateWithoutRunner(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		if _, statErr := os.Stat(filepath.Join(root, "upstream", "oss_cve_targets.json")); statErr == nil {
+			break
+		}
+		root = filepath.Dir(root)
+	}
+	_, err = RunHunt(context.Background(), HuntOptions{
+		RepoRoot:       root,
+		OutDir:         t.TempDir(),
+		TargetIDs:      []string{"jsmn"},
+		RequireIsolate: true,
+	})
+	if err == nil {
+		t.Fatal("OSS research Hunt must fail closed when isolate is required and no runner is set")
+	}
+	if !strings.Contains(err.Error(), "isolate runner") {
+		t.Fatalf("want isolate runner required, got %v", err)
 	}
 }
