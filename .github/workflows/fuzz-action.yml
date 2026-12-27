@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - actions/fuzz/**
+      - docs/marketplace-action/**
       - cmd/hackme-fuzz-action/**
       - scripts/tests/ci-action-stub/**
       - internal/fuzzingcli/**
@@ -69,6 +70,27 @@ jobs:
           test "$VALID" = true
           [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
           jq -e '.mode == "dry-run" and .wasm.valid' "$PLAN" >/dev/null
+
+  hunt-regress-fail-closed-yaml:
+    # Hunt regression must fail the job even when fail-on-reject is false.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Both Action YAML copies fail Hunt closed
+        run: |
+          set -euo pipefail
+          for f in actions/fuzz/action.yml docs/marketplace-action/action.yml; do
+            grep -F 'hunt-regress always fails the job on a nonzero result.' "$f"
+            grep -F '[ "$HFA_MODE" = hunt-regress ] || [ "$HFA_FAIL_ON_REJECT" = "true" ]' "$f"
+          done
+          if grep -F 'Until that binary is published' docs/marketplace-action/README.md; then
+            echo "marketplace Action README still claims the hunt-regress binary is unpublished" >&2
+            exit 1
+          fi
+          grep -F 'jokeez/hackme-fuzz-action@v1.2.0' docs/marketplace-action/README.md
 
   gate-publish-contract:
     # Loopback fake Orders node only: no real tokens, escrow or paid orders.

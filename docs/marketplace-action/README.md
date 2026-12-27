@@ -71,14 +71,15 @@ does not set `pool_distributed`, and does not create a paid Hunt.
 
 An admin freezes the baseline with `POST /api/hunt/regression/baseline`. The CI token
 cannot freeze. Missing token or baseline, HTTP 401/404/409, an incomplete replay, or a
-new crash-class fails the job. CLEAN means those frozen inputs produced no new
-crash-class. It is not a proof that this repository is safe.
+new crash-class fails the job even if `fail-on-reject` is false. CLEAN means those
+frozen inputs produced no new crash-class. It is not a proof that this repository is safe.
 
-`hunt-regress` needs a release binary built from HackMe with this mode. Until that
-binary is published, keep using Dig dry-run / gate / publish on `@v1`.
+`hunt-regress` needs the checksummed binary published with `v1.2.0` (also rebuilt
+onto the floating `v1` release assets). Pin the Action at `@v1.2.0` so the YAML
+includes this mode. Default mode stays Dig dry-run.
 
 ```yaml
-- uses: jokeez/hackme-fuzz-action@v1
+- uses: jokeez/hackme-fuzz-action@v1.2.0
   with:
     mode: hunt-regress
     hackme-url: https://your-orders-node.example
