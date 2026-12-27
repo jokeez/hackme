@@ -7,6 +7,7 @@ on:
     paths:
       - actions/fuzz/**
       - cmd/hackme-fuzz-action/**
+      - scripts/tests/ci-action-stub/**
       - internal/fuzzingcli/**
       - internal/sandbox/**
       - tasks/sources/security/**
@@ -209,7 +210,147 @@ jobs:
           set -euo pipefail
           test '${{ steps.publish.outcome }}' = failure
           curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr \
-            | jq -e '.dig_calls == 0 and .prepaid_calls == 0' >/dev/null
+            | jq -e '.dig_calls == 0 and .prepaid_calls == 0 and .hunt_calls == 0' >/dev/null
+
+  hunt-regress-refused-without-permission:
+    # Hunt regression uses the same spend/start guards as Dig publish: a plain
+    # pull request must refuse before any /api/ci/hunt call.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Start the stub node
+        run: |
+          set -euo pipefail
+          go run -tags ciactionstub ./scripts/tests/ci-action-stub -listen 127.0.0.1:8099 &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:8099/stub/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/stub/ready
+
+      - id: hunt
+        continue-on-error: true
+        uses: ./actions/fuzz
+        with:
+          mode: hunt-regress
+          hackme-url: http://127.0.0.1:8099
+          baseline-id: ci-hunt-smoke-lua-pay
+          ci-token: stub-ci-token
+          comment: "false"
+
+      - name: Refused, and Hunt never started
+        run: |
+          set -euo pipefail
+          test '${{ steps.hunt.outcome }}' = failure
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr \
+            | jq -e '.hunt_calls == 0 and .dig_calls == 0' >/dev/null
+
+  hunt-regress-engine:
+    # pull_request cannot pass the Hunt start guard, so this job drives the
+    # built engine against the stub with a spoofed workflow_dispatch event.
+    # The YAML refuse job above still proves a real PR never starts Hunt.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Start the stub node
+        run: |
+          set -euo pipefail
+          go run -tags ciactionstub ./scripts/tests/ci-action-stub -listen 127.0.0.1:8099 -outcome pass &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:8099/stub/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/stub/ready
+
+      - name: Hunt regression against the stub
+        env:
+          HFA_EVENT: workflow_dispatch
+          HACKME_CI_TOKEN: stub-ci-token
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/hackme-fuzz-action" ./cmd/hackme-fuzz-action
+          "$RUNNER_TEMP/hackme-fuzz-action" -mode hunt-regress \
+            -hackme-url http://127.0.0.1:8099 -baseline-id ci-hunt-smoke-lua-pay \
+            -gate-poll 1s -gate-timeout 30s -markdown-out /tmp/hunt.md -github-output /tmp/hunt.out
+          grep -q 'gate-pass=true' /tmp/hunt.out
+          grep -q 'frozen-corpus smoke' /tmp/hunt.md
+          grep -q 'not a proof' /tmp/hunt.md
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr \
+            | jq -e '.hunt_calls == 1 and .dig_calls == 0' >/dev/null
+
+      - name: Missing baseline fails closed and sends nothing more
+        env:
+          HFA_EVENT: workflow_dispatch
+          HACKME_CI_TOKEN: stub-ci-token
+        run: |
+          set -euo pipefail
+          code=0
+          "$RUNNER_TEMP/hackme-fuzz-action" -mode hunt-regress \
+            -hackme-url http://127.0.0.1:8099 -baseline-id '' \
+            -gate-poll 1s -gate-timeout 5s || code=$?
+          test "$code" = 2
+          curl -fsS http://127.0.0.1:8099/stub/calls | jq -e '.hunt_calls == 1' >/dev/null
+
+  hunt-regress-yaml:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Start the stub node
+        run: |
+          set -euo pipefail
+          go run -tags ciactionstub ./scripts/tests/ci-action-stub -listen 127.0.0.1:8099 -outcome pass &
+          for i in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:8099/stub/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/stub/ready
+
+      - id: hunt
+        uses: ./actions/fuzz
+        with:
+          mode: hunt-regress
+          hackme-url: http://127.0.0.1:8099
+          baseline-id: ci-hunt-smoke-lua-pay
+          ci-token: stub-ci-token
+          gate-timeout: 2m
+          comment: "false"
+
+      - name: YAML started Hunt once and reported the smoke verdict
+        env:
+          CAMPAIGN: ${{ steps.hunt.outputs.campaign-id }}
+          GATE_PASS: ${{ steps.hunt.outputs.gate-pass }}
+        run: |
+          set -euo pipefail
+          test -n "$CAMPAIGN"
+          test "$GATE_PASS" = true
+          curl -fsS http://127.0.0.1:8099/stub/calls | tee /dev/stderr \
+            | jq -e '.hunt_calls == 1 and .dig_calls == 0' >/dev/null
 
   publish-yaml:
     # workflow_dispatch is one of the three events the guard allows, so this is the only

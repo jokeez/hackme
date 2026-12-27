@@ -1070,7 +1070,7 @@ bash /opt/hackme/hackme_desktop_launch.sh</code></pre>
   with:
     dig-preset: secrets   # shipped guard; or source + language
     # mode: dry-run (default) &mdash; safe on fork PRs, posts the Dig plan</code></pre>
-      <p class="subtle" style="margin-top:0.6rem;font-size:0.9rem"><code>publish</code> (manual dispatch / protected push / labelled same-repo PR) creates one capped order; <code>publish-target: pool</code> needs no node. Hunt is never run per PR &mdash; Dig only.</p>
+      <p class="subtle" style="margin-top:0.6rem;font-size:0.9rem"><code>publish</code> (manual dispatch / protected push / labelled same-repo PR) creates one capped order; <code>publish-target: pool</code> needs no node. Default stays Dig dry-run. Opt-in <code>hunt-regress</code> replays a frozen corpus on your node; CLEAN is corpus smoke, not repository safety. The public site does not accept <code>/api/ci/hunt</code>.</p>
       <p class="dl-muted-links subtle">
         <a href="./fuzz-guide.html#ci">CI guide</a> &middot;
         <a href="https://github.com/jokeez/hackme-fuzz-action" target="_blank" rel="noreferrer">GitHub Action</a> &middot;

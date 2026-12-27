@@ -39,11 +39,15 @@ inputs:
     required: false
     default: ""
   mode:
-    description: "`dry-run` (default), `gate` (wait for an already published campaign) or `publish` (create a capped Dig order on your Orders node and wait for its gate; workflow_dispatch / protected push / labelled same-repo PR only)."
+    description: "`dry-run` (default), `gate` (wait for an already published campaign), `publish` (create a capped Dig order and wait for its gate) or `hunt-regress` (opt-in frozen-corpus Hunt replay on your node). Hunt and publish run only on workflow_dispatch / protected push / labelled same-repo PR."
     required: false
     default: dry-run
   hackme-url:
-    description: "gate and publish: base URL of the node (https, or http on loopback)."
+    description: "gate, publish and hunt-regress: base URL of the node (https, or http on loopback)."
+    required: false
+    default: ""
+  baseline-id:
+    description: "hunt-regress: frozen Hunt baseline id on the node. Admin freeze stays off this token."
     required: false
     default: ""
   campaign-id:
@@ -51,11 +55,11 @@ inputs:
     required: false
     default: ""
   ci-token:
-    description: "Publish mode: scoped Orders CI token (HACKME_CI_TOKEN on the node). Pass it from a secret."
+    description: "Publish and hunt-regress: scoped Orders CI token (HACKME_CI_TOKEN on the node). Pass it from a secret."
     required: false
     default: ""
   publish-label:
-    description: "Publish mode: PR label that opts a same-repo PR into a real publish. Empty = PRs never publish."
+    description: "Publish and hunt-regress: PR label that opts a same-repo PR in. Empty = PRs never publish or start Hunt."
     required: false
     default: ""
   publish-target:
@@ -137,23 +141,23 @@ outputs:
     description: Path to the plan JSON (what a real publish would send, wasm referenced by hash).
     value: ${{ steps.run.outputs.plan-path }}
   campaign-id:
-    description: "Publish mode: id of the campaign that was created."
-    value: ${{ steps.run.outputs.campaign-id }}
+    description: "Publish or hunt-regress: id of the campaign that was created."
+    value: ${{ steps.run.outputs.campaign-id || steps.hunt.outputs.campaign-id }}
   gate-pass:
-    description: "Gate/publish mode: `true` only for a completed campaign whose gate passed."
-    value: ${{ steps.gate.outputs.gate-pass || steps.run.outputs.gate-pass }}
+    description: "Gate/publish/hunt-regress: `true` only for a completed campaign whose gate passed."
+    value: ${{ steps.gate.outputs.gate-pass || steps.run.outputs.gate-pass || steps.hunt.outputs.gate-pass }}
   campaign-status:
     description: "Gate mode: last campaign status seen."
-    value: ${{ steps.gate.outputs.campaign-status || steps.run.outputs.campaign-status }}
+    value: ${{ steps.gate.outputs.campaign-status || steps.run.outputs.campaign-status || steps.hunt.outputs.campaign-status }}
   runs-done:
     description: "Gate mode: runs done."
-    value: ${{ steps.gate.outputs.runs-done || steps.run.outputs.runs-done }}
+    value: ${{ steps.gate.outputs.runs-done || steps.run.outputs.runs-done || steps.hunt.outputs.runs-done }}
   critical-count:
     description: "Gate mode: crash-class critical findings."
-    value: ${{ steps.gate.outputs.critical-count || steps.run.outputs.critical-count }}
+    value: ${{ steps.gate.outputs.critical-count || steps.run.outputs.critical-count || steps.hunt.outputs.critical-count }}
   high-count:
     description: "Gate mode: crash-class high findings."
-    value: ${{ steps.gate.outputs.high-count || steps.run.outputs.high-count }}
+    value: ${{ steps.gate.outputs.high-count || steps.run.outputs.high-count || steps.hunt.outputs.high-count }}
 
 runs:
   using: composite
@@ -186,13 +190,13 @@ runs:
         chmod +x "$dst/hackme-fuzz-action"
     # setup-go refuses '..' in cache paths, so resolve the hackme root once.
     - name: Add wasm32 target for Rust
-      if: inputs.mode != 'gate' && (inputs.language == 'rust' || inputs.language == 'rs' || ((inputs.dig-preset != '' || inputs.guard-pack != '') && inputs.wasm == '' && inputs.source == ''))
+      if: inputs.mode != 'gate' && inputs.mode != 'hunt-regress' && (inputs.language == 'rust' || inputs.language == 'rs' || ((inputs.dig-preset != '' || inputs.guard-pack != '') && inputs.wasm == '' && inputs.source == ''))
       shell: bash
       run: rustup target add wasm32-unknown-unknown
 
     - name: Dry-run / publish
       id: run
-      if: inputs.mode != 'gate'
+      if: inputs.mode != 'gate' && inputs.mode != 'hunt-regress'
       shell: bash
       env:
         HACKME_CI_TOKEN: ${{ inputs.ci-token }}
@@ -202,6 +206,7 @@ runs:
         HFA_PUBLISH_LABEL: ${{ inputs.publish-label }}
         HFA_PUBLISH_TARGET: ${{ inputs.publish-target }}
         HFA_OWNER_REF: ${{ inputs.owner-ref }}
+        HFA_EVENT: ${{ github.event_name }}
         HFA_LABEL: ${{ github.repository }}${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || format('@{0}', github.ref_name) }}
         HFA_REF_PROTECTED: ${{ github.ref_type == 'branch' && github.ref_protected }}
         HFA_PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
@@ -304,25 +309,73 @@ runs:
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         exit 0
 
+    - name: Hunt regression
+      id: hunt
+      if: inputs.mode == 'hunt-regress'
+      shell: bash
+      env:
+        HACKME_CI_TOKEN: ${{ inputs.ci-token }}
+        HFA_URL: ${{ inputs.hackme-url }}
+        HFA_BASELINE: ${{ inputs.baseline-id }}
+        HFA_TITLE: ${{ inputs.title }}
+        HFA_PUBLISH_LABEL: ${{ inputs.publish-label }}
+        HFA_EVENT: ${{ github.event_name }}
+        HFA_LABEL: ${{ github.repository }}${{ github.event.pull_request.number && format('#{0}', github.event.pull_request.number) || format('@{0}', github.ref_name) }}
+        HFA_REF_PROTECTED: ${{ github.ref_type == 'branch' && github.ref_protected }}
+        HFA_PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        HFA_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        HFA_BASE_REPO: ${{ github.repository }}
+        HFA_TIMEOUT: ${{ inputs.gate-timeout }}
+        HFA_MAX_CRITICAL: ${{ inputs.max-critical }}
+        HFA_MAX_HIGH: ${{ inputs.max-high }}
+        HFA_MAX_SCORE: ${{ inputs.max-severity-score }}
+        HFA_MIN_RUNS: ${{ inputs.min-runs-done }}
+      run: |
+        set -uo pipefail
+        case "$HACKME_CI_TOKEN" in
+          *$'\n'*|*$'\r'*) ;;
+          ?*) echo "::add-mask::$HACKME_CI_TOKEN" ;;
+        esac
+        bin="$RUNNER_TEMP/hackme-fuzz-action/hackme-fuzz-action"
+        out="$(mktemp -d "$RUNNER_TEMP/hackme-fuzz-action/run.XXXXXX")"
+        code=0
+        args=(-mode hunt-regress -hackme-url "$HFA_URL" -baseline-id "$HFA_BASELINE"
+              -label "$HFA_LABEL" -publish-label "$HFA_PUBLISH_LABEL"
+              -gate-timeout "$HFA_TIMEOUT" -max-critical "$HFA_MAX_CRITICAL" -max-high "$HFA_MAX_HIGH"
+              -max-severity-score "$HFA_MAX_SCORE" -min-runs-done "$HFA_MIN_RUNS"
+              -markdown-out "$out/comment.md" -github-output "$GITHUB_OUTPUT")
+        [ -n "$HFA_TITLE" ] && args+=(-title "$HFA_TITLE")
+        "$bin" "${args[@]}" || code=$?
+        if [ -f "$out/comment.md" ]; then
+          cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "comment-path=$out/comment.md" >> "$GITHUB_OUTPUT"
+        fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        unset HACKME_CI_TOKEN
+        exit 0
+
     - name: PR comment
-      if: inputs.comment == 'true' && github.event_name == 'pull_request' && (steps.run.outputs.comment-path != '' || steps.gate.outputs.comment-path != '')
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && (steps.run.outputs.comment-path != '' || steps.gate.outputs.comment-path != '' || steps.hunt.outputs.comment-path != '')
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-        HFA_MARKER: ${{ inputs.mode == 'dry-run' && 'dry-run' || 'gate' }}
+        HFA_MARKER: ${{ inputs.mode == 'dry-run' && 'dry-run' || inputs.mode == 'hunt-regress' && 'hunt' || 'gate' }}
         HFA_REPO: ${{ github.repository }}
         HFA_PR: ${{ github.event.pull_request.number }}
-        HFA_BODY: ${{ steps.run.outputs.comment-path || steps.gate.outputs.comment-path }}
+        HFA_BODY: ${{ steps.run.outputs.comment-path || steps.gate.outputs.comment-path || steps.hunt.outputs.comment-path }}
       run: bash "$GITHUB_ACTION_PATH/comment.sh"
 
     - name: Verdict
       shell: bash
       env:
-        HFA_CODE: ${{ steps.run.outputs.exit-code || steps.gate.outputs.exit-code }}
+        HFA_CODE: ${{ steps.run.outputs.exit-code || steps.gate.outputs.exit-code || steps.hunt.outputs.exit-code }}
         HFA_FAIL_ON_REJECT: ${{ inputs.fail-on-reject }}
         HFA_MODE: ${{ inputs.mode }}
       run: |
-        if [ "$HFA_MODE" = gate ] || [ "$HFA_MODE" = publish ]; then
+        if [ "$HFA_MODE" = hunt-regress ]; then
+          ok="Hunt regression finished: frozen-corpus smoke found no new crash-class. This is not a proof the repository is safe."
+          bad="Hunt regression did not pass — see the job summary"
+        elif [ "$HFA_MODE" = gate ] || [ "$HFA_MODE" = publish ]; then
           ok="Campaign finished and the gate passed."
           bad="gate did not pass or the campaign did not finish — see the job summary"
         else

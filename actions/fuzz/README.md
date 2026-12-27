@@ -9,8 +9,9 @@ budget, wasm hash — as a sticky PR comment and in the job summary.
 > required, so it stays safe on PRs from forks. `gate` and `publish` are
 > implemented (see below). Publish spends a capped local Dig on your Orders
 > node and is refused unless the event is `workflow_dispatch`, a push to a
-> protected branch, or a same-repo PR carrying `publish-label`. Hunt is
-> intentionally **not** run per PR.
+> protected branch, or a same-repo PR carrying `publish-label`. Coverage-maximising
+> Hunt is intentionally **not** run per PR. Opt-in `hunt-regress` replays a frozen
+> corpus on a customer/operator node; CLEAN is corpus smoke, not repository safety.
 
 ## Which ref to pin
 
@@ -114,6 +115,36 @@ report token only reaches the engine through env; URLs must be https
 Outputs: `gate-pass`, `campaign-status`, `runs-done`, `critical-count`,
 `high-count`. The verdict gets its own sticky comment, separate from the
 dry-run plan.
+
+## Hunt regression mode (opt-in)
+
+`mode: hunt-regress` POSTs `/api/ci/hunt` on **your Orders node** with a frozen
+baseline. It uses the same event guards as publish: `workflow_dispatch`, a
+protected-branch push, or a labelled same-repo PR. Fork PRs never start Hunt.
+Default mode stays Dig dry-run, so a normal pull request still sends nothing.
+
+Required: `hackme-url`, `ci-token`, `baseline-id`. Optional `title`. The Action
+does not accept pool Hunt, corpus upload, or paid Hunt create. Point the URL at
+a customer/operator node; do not expect the public site to accept `/api/ci/hunt`.
+
+```yaml
+on: workflow_dispatch
+jobs:
+  hunt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: jokeez/hackme/actions/fuzz@<commit-sha>
+        with:
+          mode: hunt-regress
+          hackme-url: https://your-orders-node.example
+          ci-token: ${{ secrets.HACKME_CI_TOKEN }}
+          baseline-id: your-frozen-baseline
+```
+
+The job fails closed on a missing token or baseline, HTTP 401/404/409, an
+incomplete replay, or a new crash-class. CLEAN is frozen-corpus smoke of those
+inputs, not a proof that the repository is safe. Freeze stays admin-only
+(`POST /api/hunt/regression/baseline`).
 
 ## Publish mode (phase 2, preview)
 

@@ -35,7 +35,7 @@ func main() {
 	reportToken := flag.String("report-token", "stub-report-token", "token returned by a create")
 	flag.Parse()
 
-	var digCalls, prepaidCalls int64
+	var digCalls, prepaidCalls, huntCalls int64
 	seenKeys := map[string]string{} // Idempotency-Key -> campaign
 
 	mux := http.NewServeMux()
@@ -88,6 +88,42 @@ func main() {
 		writeJSON(w, map[string]any{"ok": true, "campaign_id": *campaign, "customer_report_token": *reportToken})
 	})
 
+	mux.HandleFunc("/api/ci/hunt", func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(r.Header.Get("X-Hackme-CI-Token")) == "" {
+			http.Error(w, `{"error":"auth_required"}`, http.StatusUnauthorized)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for k := range body {
+			switch k {
+			case "baseline_id", "title", "label":
+			default:
+				http.Error(w, `{"error":"invalid_json"}`, http.StatusBadRequest)
+				return
+			}
+		}
+		if strings.TrimSpace(fmt.Sprint(body["baseline_id"])) == "" || body["baseline_id"] == nil {
+			http.Error(w, `{"error":"ci_request_invalid"}`, http.StatusBadRequest)
+			return
+		}
+		if *outcome == "missing-baseline" {
+			http.Error(w, `{"error":"baseline_not_found"}`, http.StatusNotFound)
+			return
+		}
+		if *outcome == "incomplete" {
+			http.Error(w, `{"ok":false,"code":"regress_replay_incomplete"}`, http.StatusConflict)
+			return
+		}
+		atomic.AddInt64(&huntCalls, 1)
+		writeJSON(w, map[string]any{
+			"ok": true, "campaign_id": *campaign, "customer_report_token": *reportToken,
+			"baseline_id": body["baseline_id"], "complete": true, "replayed": 30,
+			"new_crashes": 0, "known_crashes": 0, "pool_distributed": false, "budget_hmc": 0,
+			"assurance_note": "CLEAN is a smoke of those inputs, not a proof the repository is safe.",
+		})
+	})
+
 	// --- what gate mode polls ---
 
 	mux.HandleFunc("/api/fuzz/campaigns/", func(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +164,7 @@ func main() {
 	mux.HandleFunc("/stub/calls", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{
 			"dig_calls": atomic.LoadInt64(&digCalls), "prepaid_calls": atomic.LoadInt64(&prepaidCalls),
+			"hunt_calls": atomic.LoadInt64(&huntCalls),
 		})
 	})
 	mux.HandleFunc("/stub/ready", func(w http.ResponseWriter, r *http.Request) {

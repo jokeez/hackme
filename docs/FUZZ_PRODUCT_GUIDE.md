@@ -50,7 +50,7 @@ Install engines (no miner AFL git clone): `bash scripts/ops/install_hunt_engines
 | `POST /api/hunt/campaigns` | Create Hunt campaign + 50/50 escrow (catalog or inventory) |
 | `POST /api/hunt/campaigns/{id}/run-local` | Admin: node-local ASAN smoke |
 | `POST /api/hunt/regression/baseline` | Admin: freeze corpus + known crash-class buckets for CI replay |
-| `POST /api/ci/hunt` | CI token: replay a frozen baseline; gate fails only on a new crash-class |
+| `POST /api/ci/hunt` | CI token: replay a frozen baseline; gate fails only on a new crash-class. Action `mode: hunt-regress` is opt-in against a customer/operator node; default Action mode stays Dig dry-run. Public site does not accept this path. |
 
 CLI: `hackme-fuzzing hunt pin|inventory|template|build|create|pack-suggest|packages|targets`
 

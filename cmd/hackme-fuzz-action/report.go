@@ -176,6 +176,44 @@ func RenderGateMarkdown(g *GateResult) string {
 	return b.String()
 }
 
+// RenderHuntMarkdown is the Hunt regression verdict. CLEAN is frozen-corpus
+// smoke, never a claim that the repository is safe.
+func RenderHuntMarkdown(g *GateResult, created *ciHuntResp) string {
+	var b strings.Builder
+	b.WriteString(huntMarker + "\n")
+	switch {
+	case g.OK():
+		b.WriteString("### ✅ HackMe Hunt regression: no new crash-class on the frozen corpus\n\n")
+	case g != nil && !g.Finished:
+		b.WriteString("### ⏳ HackMe Hunt regression: replay did not finish in time\n\n")
+	default:
+		b.WriteString("### ❌ HackMe Hunt regression: fail\n\n")
+	}
+	b.WriteString("| | |\n|---|---|\n")
+	if created != nil {
+		fmt.Fprintf(&b, "| Baseline | %s |\n", mdCell(created.BaselineID))
+		fmt.Fprintf(&b, "| Replayed | %d |\n", created.Replayed)
+		fmt.Fprintf(&b, "| New crash-class | %d |\n", created.NewCrashes)
+		fmt.Fprintf(&b, "| Known baseline crashes | %d |\n", created.KnownCrashes)
+	}
+	if g != nil {
+		fmt.Fprintf(&b, "| Campaign | %s |\n", mdCell(g.CampaignID))
+		fmt.Fprintf(&b, "| Status | %s |\n", mdCell(g.Status))
+		if len(g.Reasons) > 0 {
+			b.WriteString("\n**Reasons**\n\n")
+			for _, r := range g.Reasons {
+				fmt.Fprintf(&b, "- %s\n", mdCode(r))
+			}
+		}
+	}
+	fmt.Fprintf(&b, "\n> %s\n", mdCode(huntSmokeNote))
+	if g != nil && strings.TrimSpace(g.Assurance) != "" && g.Assurance != huntSmokeNote {
+		fmt.Fprintf(&b, "\n> %s\n", mdCode(g.Assurance))
+	}
+	b.WriteString("\nThis job replays a frozen Hunt corpus on a customer/operator node. It does not start a paid Hunt, does not use the pool, and CLEAN is frozen-corpus smoke, not a proof that this repository is safe.\n")
+	return b.String()
+}
+
 // GateOutputs are the step outputs for gate mode.
 func GateOutputs(g *GateResult) [][2]string {
 	return [][2]string{
