@@ -455,6 +455,13 @@ func (s *Service) reconcileActiveCampaignWork(ctx context.Context, campaignID st
 			   AND (status='pending' OR status='replay_pending' OR (status='leased' AND lease_until>=?))`,
 			campaignID, now).Scan(&claimable)
 		if claimable == 0 {
+			native, nerr := s.countOpenNativeWork(ctx, campaignID)
+			if nerr != nil {
+				return nerr
+			}
+			if native > 0 {
+				return nil
+			}
 			return s.SetCampaignStatus(ctx, campaignID, "completed")
 		}
 		return nil
@@ -608,6 +615,7 @@ func (s *Service) tryFinalizeEscrowLocked(ctx context.Context, campaignID string
 }
 
 func (s *Service) escrowClearToFinalize(ctx context.Context, campaignID string) (bool, error) {
+	_ = s.reconcileCampaignNativePending(ctx, campaignID)
 	// Heal applied-outbox / still-queued drift before the unpaid gate.
 	if _, err := s.PromoteAppliedSettleIntents(ctx, campaignID); err != nil {
 		return false, err
@@ -677,6 +685,16 @@ func (s *Service) SetCampaignStatus(ctx context.Context, id, status string) erro
 	case "planned", "running", "paused", "completed", "cancelled":
 	default:
 		return fmt.Errorf("poolfuzz: invalid status %q", status)
+	}
+	if status == "completed" {
+		_ = s.reconcileCampaignNativePending(ctx, id)
+		native, nerr := s.countOpenNativeWork(ctx, id)
+		if nerr != nil {
+			return nerr
+		}
+		if native > 0 {
+			return fmt.Errorf("poolfuzz: native work still open")
+		}
 	}
 	now := time.Now().Unix()
 	completedAt := int64(0)
@@ -1175,7 +1193,9 @@ func (s *Service) Tick(ctx context.Context) error {
 			_, _ = fuzznative.ReclaimStuckRunning(ctx, s.DB, 3600, 200)
 			_, _ = fuzznative.ProcessPending(ctx, s.DB, pins, 5)
 		}
+		_ = s.reconcileNativePendingStamps(ctx)
 		_ = s.flushDeferredBounties(ctx)
+		_ = s.reconcileNativePendingStamps(ctx)
 		return nil
 	}
 	start := 0
@@ -1201,7 +1221,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		_, _ = fuzznative.ReclaimStuckRunning(ctx, s.DB, 3600, 200)
 		_, _ = fuzznative.ProcessPending(ctx, s.DB, pins, 5)
 	}
+	_ = s.reconcileNativePendingStamps(ctx)
 	_ = s.flushDeferredBounties(ctx)
+	_ = s.reconcileNativePendingStamps(ctx)
 	return nil
 }
 
@@ -2703,7 +2725,8 @@ func (s *Service) insertFinding(ctx context.Context, req SubmitRequest, cfg map[
 		"input_len":       len(inputBytes),
 		"check_result":    req.CheckResult,
 		"op_type":         op,
-		"item_id":         itemID,
+		"item_id":         itemID, // WasmCheckInputParts field, not the pool work-item id
+		"work_item_id":    req.ItemID,
 		"quantity":        qty,
 		"trap":            req.Trap,
 		"check_semantics": string(sem),
@@ -3036,6 +3059,7 @@ func (s *Service) campaignProgress(ctx context.Context, campaignID string, owner
 	if campaignID == "" {
 		return nil, fmt.Errorf("poolfuzz: campaign id required")
 	}
+	_ = s.reconcileCampaignNativePending(ctx, campaignID)
 	var status, title, ownerRef, summaryJSON, cfgJSON, campaignType string
 	var budgetRuns int
 	var completedAt int64
