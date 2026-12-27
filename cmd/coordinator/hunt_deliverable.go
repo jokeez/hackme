@@ -123,7 +123,7 @@ func coordHuntDeliverableAdmin(w http.ResponseWriter, r *http.Request, adminToke
 
 func proveCoordinatorCampaignCoverage(ctx context.Context, pf *poolfuzz.Service, campaignID string, cfg map[string]any, units []hunt.CorpusUnit) hunt.CoverageDeliverable {
 	target := strings.TrimSpace(coordConfigString(cfg, "upstream_target_id"))
-	pctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	pctx, cancel := context.WithTimeout(ctx, hunt.DeliverableProveBudget+5*time.Second)
 	defer cancel()
 	var artifactDB = pf.DB
 	harness := hunt.CoverageHarnessForDeliverable(pctx, hunt.RepoRoot(), target, hunt.CoverageHarnessOpts{
@@ -135,7 +135,7 @@ func proveCoordinatorCampaignCoverage(ctx context.Context, pf *poolfuzz.Service,
 		TemplateAccept:       true,
 		ArtifactDB:           artifactDB,
 	})
-	return hunt.ProveCorpusCoverage(pctx, harness, units)
+	return hunt.CachedProveCorpusCoverage(pctx, harness, units)
 }
 
 func coordConfigString(cfg map[string]any, key string) string {
