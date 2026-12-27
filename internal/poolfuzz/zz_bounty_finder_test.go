@@ -35,13 +35,13 @@ func TestReplayBountyGoesToTheFindingsOwnWorkItem(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// First (bounty-winning) finding: no miner in detail, only its work item. Newer finding: other miner.
+	// First (bounty-winning) finding: no miner in detail, only work_item_id. Wasm item_id must not pick the other shard.
 	for _, f := range []struct {
 		id, detail string
 		at         int64
 	}{
-		{"f-first", `{"item_id":1}`, now},
-		{"f-newer", `{"item_id":2,"miner_address":"` + other + `"}`, now + 60},
+		{"f-first", `{"work_item_id":1,"item_id":99}`, now},
+		{"f-newer", `{"work_item_id":2,"item_id":1,"miner_address":"` + other + `"}`, now + 60},
 	} {
 		if _, err := db.ExecContext(ctx, `INSERT INTO fuzz_findings (id, campaign_id, finding_type, severity, detail_json, created_at)
 			 VALUES (?, ?, 'crash', 'high', ?, ?)`, f.id, id, f.detail, f.at); err != nil {

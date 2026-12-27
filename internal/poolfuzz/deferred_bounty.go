@@ -113,15 +113,9 @@ func minerAndItemFromFindingDetail(detailJSON string) (miner string, itemID int6
 			miner = resolveWorkerPayoutAddress(workerID)
 		}
 	}
+	// Only work_item_id is a pool shard. detail.item_id is WasmCheckInputParts
+	// and must never select a work item for payout or stamp reconcile.
 	itemID = jsonInt64(m["work_item_id"])
-	if itemID <= 0 {
-		// Legacy rows stored the pool work-item id in item_id. Production findings
-		// now carry work_item_id; WasmCheckInputParts item_id must not be used
-		// when work_item_id is present.
-		if jsonInt64(m["work_item_id"]) <= 0 {
-			itemID = jsonInt64(m["item_id"])
-		}
-	}
 	return miner, itemID
 }
 
@@ -143,6 +137,9 @@ func jsonInt64(v any) int64 {
 
 // workItemIDFromFinding resolves the pool shard that produced a finding.
 // detail.item_id is the WasmCheckInputParts field and must not select a work item.
+// Legacy findings without work_item_id may still recover the shard from the
+// finding-pool-<campaign>-<item>- id. Anything else fail-closes with 0 so a
+// bounty cannot pay the wrong work item.
 func workItemIDFromFinding(campaignID, findingID, detailJSON string) int64 {
 	campaignID = strings.TrimSpace(campaignID)
 	findingID = strings.TrimSpace(findingID)
@@ -162,8 +159,7 @@ func workItemIDFromFinding(campaignID, findingID, detailJSON string) int64 {
 			}
 		}
 	}
-	_, itemID := minerAndItemFromFindingDetail(detailJSON)
-	return itemID
+	return 0
 }
 
 // findingMinerAddress is used by settle replay and deferred bounty flush.

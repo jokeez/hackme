@@ -74,7 +74,7 @@ func TestFlushDeferredBountiesSkipsCancelled(t *testing.T) {
 	now := time.Now().Unix()
 	_, err = db.ExecContext(ctx,
 		`INSERT INTO fuzz_findings (id, campaign_id, finding_type, severity, title, input_sha256, detail_json, created_at)
-		 VALUES ('f1', ?, 'crash', 'high', 't', 'aa', '{"miner_address":"HMC-miner0000000001","item_id":1}', ?)`,
+		 VALUES ('f1', ?, 'crash', 'high', 't', 'aa', '{"miner_address":"HMC-miner0000000001","work_item_id":1,"item_id":99}', ?)`,
 		id, now)
 	if err != nil {
 		t.Fatal(err)
