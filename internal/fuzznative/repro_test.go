@@ -52,3 +52,34 @@ func TestNativeQueueAndProcess(t *testing.T) {
 		t.Fatal("expected native confirmed")
 	}
 }
+
+func TestProcessPendingSkipsTerminalCampaignJobs(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(dir + "/fuzz-term.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `INSERT INTO fuzz_campaigns(id, campaign_type, status, title, created_at) VALUES ('camp-done','property','completed','t',1)`); err != nil {
+		t.Fatal(err)
+	}
+	input := []byte{0x42, 0x42, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06}
+	if err := QueueJob(ctx, db, "finding-term-1", "camp-done", "abc123", input, "bitcoin", "bitcoin_tx_dup_inputs", 100); err != nil {
+		t.Fatal(err)
+	}
+	n, err := ProcessPending(ctx, db, nil, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("processed %d terminal-campaign jobs, want 0", n)
+	}
+	var st string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM fuzz_native_queue WHERE finding_id=?`, "finding-term-1").Scan(&st); err != nil {
+		t.Fatal(err)
+	}
+	if st != "pending" {
+		t.Fatalf("terminal leftover status=%q, want pending (ignored, not rewritten)", st)
+	}
+}

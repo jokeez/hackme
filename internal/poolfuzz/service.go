@@ -2856,12 +2856,23 @@ func (s *Service) countLivePoolWork(ctx context.Context, campaignID string) (int
 // countOpenNativeWork is native repro still queued or running, plus shards whose
 // finding is stamped native_pending. A campaign must not complete, and escrow
 // must not close, while that work is open.
+// Completed, cancelled, and failed campaigns ignore leftover pending/running
+// queue rows. Those rows can remain after native processing is paused, and they
+// must not inflate progress native_pending or block escrow finalize. Stamps
+// still count: a live native_pending stamp is unpaid finding work.
 func (s *Service) countOpenNativeWork(ctx context.Context, campaignID string) (int, error) {
 	var queued, stamped int
+	var campStatus string
 	if err := s.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM fuzz_native_queue WHERE campaign_id=? AND status IN ('pending','running')`,
-		campaignID).Scan(&queued); err != nil {
+		`SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&campStatus); err != nil && err != sql.ErrNoRows {
 		return 0, err
+	}
+	if !campaignNativeQueueTerminal(campStatus) {
+		if err := s.DB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM fuzz_native_queue WHERE campaign_id=? AND status IN ('pending','running')`,
+			campaignID).Scan(&queued); err != nil {
+			return 0, err
+		}
 	}
 	if err := s.DB.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM fuzz_work_items WHERE campaign_id=? AND settle_finding_status='native_pending'`,
@@ -2869,6 +2880,15 @@ func (s *Service) countOpenNativeWork(ctx context.Context, campaignID string) (i
 		return 0, err
 	}
 	return queued + stamped, nil
+}
+
+func campaignNativeQueueTerminal(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "completed", "cancelled", "failed":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Service) recomputeProgress(ctx context.Context, campaignID string, now int64) (completed bool, err error) {
