@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"hackme/internal/chain"
 	"hackme/internal/fuzzescrow"
+	"hackme/internal/hunt"
 	"hackme/internal/store"
 )
 
@@ -335,5 +338,66 @@ func TestHuntCampaignRunLocalDocumentedRoute(t *testing.T) {
 	a.handleHuntAPI(legacyRec, legacy)
 	if legacyRec.Code != http.StatusNotFound {
 		t.Fatalf("undocumented path status=%d body=%s", legacyRec.Code, legacyRec.Body.String())
+	}
+}
+
+func TestHuntCampaignCreateIgnoresDeskCageOptOut(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang required")
+	}
+	a, db := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hunt-admin-test")
+	t.Setenv("HACKME_REPO_ROOT", a.repoRoot())
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
+	ctx := context.Background()
+	addr, _, err := a.chain.Wallet(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credit := uint64(50 * chain.UnitsPerHMC)
+	if _, err := db.ExecContext(ctx, `UPDATE wallet SET balance_units=?`, credit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE accounts SET balance_units=? WHERE address=?`, credit, addr); err != nil {
+		t.Fatal(err)
+	}
+	pin := t.TempDir()
+	src := `int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n) {
+	(void)d; (void)n;
+	return 0;
+}
+`
+	if err := os.WriteFile(filepath.Join(pin, "fuzz_target.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"package":         "hunt_lite",
+		"title":           "paid inventory cage",
+		"template_accept": true,
+		"repo":            map[string]any{"path": pin},
+		"inventory_target": map[string]any{
+			"path":   "fuzz_target.c",
+			"source": "inventory",
+			"title":  "fuzz_target.c",
+		},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", bytes.NewReader(body))
+	req.Header.Set("X-Hackme-Admin-Token", "hunt-admin-test")
+	rec := httptest.NewRecorder()
+	a.handleHuntAPI(rec, req)
+	if !hunt.BubblewrapWorking() {
+		if rec.Code == http.StatusOK {
+			t.Fatalf("paid Hunt create succeeded with desk cage opt-out and no working bwrap: %s", rec.Body.String())
+		}
+		low := strings.ToLower(rec.Body.String())
+		if !strings.Contains(low, "bwrap") && !strings.Contains(low, "isolate") && !strings.Contains(low, "sandbox") {
+			t.Fatalf("paid Hunt create must fail closed on the cage, got %d %s", rec.Code, rec.Body.String())
+		}
+		return
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("caged paid Hunt create status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
