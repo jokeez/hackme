@@ -160,14 +160,14 @@ func FreezeRegressionBaseline(dataDir, repoRoot string, spec RegressionBaseline,
 	if err != nil {
 		return zero, err
 	}
-	if err := os.MkdirAll(store, 0o755); err != nil {
+	if err := fsMkdirAll(store, 0o755); err != nil {
 		return zero, err
 	}
 	baseDir, err := SafeJoinUnder(store, spec.ID)
 	if err != nil {
 		return zero, err
 	}
-	if err := os.Mkdir(baseDir, 0o755); err != nil {
+	if err := fsMkdir(baseDir, 0o755); err != nil {
 		if os.IsExist(err) {
 			return zero, fmt.Errorf("hunt regress: baseline %s already exists", spec.ID)
 		}
@@ -176,14 +176,14 @@ func FreezeRegressionBaseline(dataDir, repoRoot string, spec RegressionBaseline,
 	ok := false
 	defer func() {
 		if !ok {
-			_ = os.RemoveAll(baseDir)
+			_ = fsRemoveAll(baseDir)
 		}
 	}()
 	corpusOut, err := SafeJoinUnder(baseDir, "corpus")
 	if err != nil {
 		return zero, err
 	}
-	if err := os.Mkdir(corpusOut, 0o755); err != nil {
+	if err := fsMkdir(corpusOut, 0o755); err != nil {
 		return zero, err
 	}
 	for _, f := range files {
@@ -192,7 +192,7 @@ func FreezeRegressionBaseline(dataDir, repoRoot string, spec RegressionBaseline,
 		if err != nil {
 			return zero, err
 		}
-		if err := os.WriteFile(dst, f.bytes, 0o644); err != nil {
+		if err := fsWriteFile(dst, f.bytes, 0o644); err != nil {
 			return zero, err
 		}
 	}
@@ -211,7 +211,7 @@ func FreezeRegressionBaseline(dataDir, repoRoot string, spec RegressionBaseline,
 	if err != nil {
 		return zero, err
 	}
-	if err := os.WriteFile(man, raw, 0o644); err != nil {
+	if err := fsWriteFile(man, raw, 0o644); err != nil {
 		return zero, err
 	}
 	ok = true
@@ -237,7 +237,7 @@ func LoadRegressionBaseline(dataDir, id string) (RegressionBaseline, string, err
 	if err != nil {
 		return zero, "", err
 	}
-	raw, err := os.ReadFile(man)
+	raw, err := fsReadFile(man)
 	if err != nil {
 		return zero, "", fmt.Errorf("hunt regress: baseline not found")
 	}
@@ -436,7 +436,11 @@ func loadRegressionCorpus(dir string) ([]regressFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(resolved)
+	resolved, err = allowlistedAbs(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("hunt regress: corpus dir: %w", err)
+	}
+	entries, err := fsReadDir(resolved)
 	if err != nil {
 		return nil, fmt.Errorf("hunt regress: corpus dir: %w", err)
 	}
@@ -498,7 +502,11 @@ func resolveRegressionCorpusDir(repoRoot, dataDir, targetID, corpusDir string) (
 	if !corpusDirAllowed(resolved, repoRoot, dataDir) {
 		return "", fmt.Errorf("hunt regress: corpus_dir must stay under the repo or data dir")
 	}
-	st, err := os.Lstat(resolved)
+	resolved, err = allowlistedAbs(resolved)
+	if err != nil {
+		return "", fmt.Errorf("hunt regress: corpus dir not found")
+	}
+	st, err := fsStat(resolved)
 	if err != nil || !st.IsDir() {
 		return "", fmt.Errorf("hunt regress: corpus dir not found")
 	}
