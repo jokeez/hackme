@@ -1,0 +1,254 @@
+package hunt
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func restoreDiffHooks(t *testing.T) {
+	t.Helper()
+	prevReplay := DiffReplayInput
+	prevEnsure := DiffEnsureCatalogHarness
+	t.Cleanup(func() {
+		DiffReplayInput = prevReplay
+		DiffEnsureCatalogHarness = prevEnsure
+	})
+}
+
+func TestReplayDifferentialMatch(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		return DiffSideObs{}, nil
+	}
+	files := []regressFile{
+		{sha: hex.EncodeToString(sumSHA([]byte("a"))), bytes: []byte("a")},
+		{sha: hex.EncodeToString(sumSHA([]byte("b"))), bytes: []byte("b")},
+	}
+	got, err := ReplayDifferential(context.Background(), "/left.bin", "/right.bin", files, 5*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || got.Replayed != 2 || got.Divergences != 0 {
+		t.Fatalf("match: %+v", got)
+	}
+	if got.Verdict != "no_divergence_on_inputs" {
+		t.Fatalf("verdict=%q", got.Verdict)
+	}
+	if got.AssuranceNote == "" || got.Verdict == "clean" || got.Verdict == "CLEAN" {
+		t.Fatalf("match must not be sold as CLEAN/equivalence: %+v", got)
+	}
+}
+
+func TestReplayDifferentialOneSidedCrash(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		if harness == "/left.bin" && string(input) == "boom" {
+			return DiffSideObs{Crash: true, Bucket: "crash|asan|heap-buffer-overflow", SanitizerClass: "asan"}, nil
+		}
+		return DiffSideObs{}, nil
+	}
+	files := []regressFile{
+		{sha: hex.EncodeToString(sumSHA([]byte("ok"))), bytes: []byte("ok")},
+		{sha: hex.EncodeToString(sumSHA([]byte("boom"))), bytes: []byte("boom")},
+	}
+	got, err := ReplayDifferential(context.Background(), "/left.bin", "/right.bin", files, 5*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || got.Divergences != 1 || got.Verdict != "divergence" {
+		t.Fatalf("one-sided crash: %+v", got)
+	}
+	if len(got.Kinds) != 1 || got.Kinds[0] != "crash_class" {
+		t.Fatalf("kinds=%v", got.Kinds)
+	}
+}
+
+func TestReplayDifferentialOutputMismatch(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		if harness == "/left.bin" {
+			return DiffSideObs{OutputSHA256: "aaa", OutputLen: 3}, nil
+		}
+		return DiffSideObs{OutputSHA256: "bbb", OutputLen: 3}, nil
+	}
+	files := []regressFile{{sha: hex.EncodeToString(sumSHA([]byte("x"))), bytes: []byte("x")}}
+	got, err := ReplayDifferential(context.Background(), "/left.bin", "/right.bin", files, 5*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Divergences != 1 || got.Kinds[0] != "output" {
+		t.Fatalf("output mismatch: %+v", got)
+	}
+}
+
+func TestReplayDifferentialIncompleteFailClosed(t *testing.T) {
+	restoreDiffHooks(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := 0
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		calls++
+		if calls >= 2 {
+			cancel()
+		}
+		return DiffSideObs{}, nil
+	}
+	files := []regressFile{
+		{sha: hex.EncodeToString(sumSHA([]byte("a"))), bytes: []byte("a")},
+		{sha: hex.EncodeToString(sumSHA([]byte("b"))), bytes: []byte("b")},
+	}
+	got, err := ReplayDifferential(ctx, "/left.bin", "/right.bin", files, 5*time.Second, nil)
+	if err == nil && got.Complete {
+		t.Fatalf("incomplete replay must not complete: %+v", got)
+	}
+	if got.Verdict == "no_divergence_on_inputs" || got.Verdict == "CLEAN" {
+		t.Fatalf("incomplete must not be CLEAN: %+v err=%v", got, err)
+	}
+	if got.Complete {
+		t.Fatalf("complete=%v", got.Complete)
+	}
+}
+
+func TestReplayDifferentialTimeoutFailClosed(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		return DiffSideObs{}, context.DeadlineExceeded
+	}
+	files := []regressFile{{sha: hex.EncodeToString(sumSHA([]byte("a"))), bytes: []byte("a")}}
+	got, err := ReplayDifferential(context.Background(), "/left.bin", "/right.bin", files, 5*time.Second, nil)
+	if err == nil {
+		t.Fatal("timeout must fail closed")
+	}
+	if got.Complete || got.Verdict == "no_divergence_on_inputs" {
+		t.Fatalf("timeout sold as match: %+v", got)
+	}
+}
+
+func TestReplayDifferentialIgnoresWorkerReport(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		if harness == "/right.bin" {
+			return DiffSideObs{Crash: true, Bucket: "crash|asan|use-after-free", SanitizerClass: "asan"}, nil
+		}
+		return DiffSideObs{}, nil
+	}
+	worker := &DiffWorkerReport{Verdict: "no_divergence_on_inputs", Note: "worker says match"}
+	complete := true
+	worker.Complete = &complete
+	files := []regressFile{{sha: hex.EncodeToString(sumSHA([]byte("boom"))), bytes: []byte("boom")}}
+	got, err := ReplayDifferential(context.Background(), "/left.bin", "/right.bin", files, 5*time.Second, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.WorkerReportIgnored {
+		t.Fatal("worker report must be marked ignored")
+	}
+	if got.Divergences != 1 || got.Verdict != "divergence" {
+		t.Fatalf("worker CLEAN must not hide coordinator divergence: %+v", got)
+	}
+}
+
+func TestReplayDifferentialWorkerClaimedDivergenceIgnoredOnMatch(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		return DiffSideObs{}, nil
+	}
+	worker := &DiffWorkerReport{Verdict: "divergence", Divergences: []byte(`[{"kind":"crash_class"}]`)}
+	files := []regressFile{{sha: hex.EncodeToString(sumSHA([]byte("ok"))), bytes: []byte("ok")}}
+	got, err := ReplayDifferential(context.Background(), "/left.bin", "/right.bin", files, 5*time.Second, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Divergences != 0 || got.Verdict != "no_divergence_on_inputs" {
+		t.Fatalf("worker divergence claim must not be recorded: %+v", got)
+	}
+}
+
+func TestRejectDiffPaidOrPool(t *testing.T) {
+	if err := RejectDiffPaidOrPool(DiffRequest{PoolDistributed: true}); err == nil {
+		t.Fatal("pool differential must be rejected")
+	}
+	if err := RejectDiffPaidOrPool(DiffRequest{BudgetHMC: 20}); err == nil {
+		t.Fatal("paid differential must be rejected")
+	}
+	if err := RejectDiffPaidOrPool(DiffRequest{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPrepareDifferentialRejectsCatalogFamilyMismatch(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffEnsureCatalogHarness = func(ctx context.Context, repoRoot, targetID string) (string, error) {
+		t.Fatal("mismatched family must fail before harness build")
+		return "", nil
+	}
+	root := RepoRoot()
+	_, _, _, _, err := PrepareDifferential(context.Background(), root, t.TempDir(), DiffRequest{
+		LeftTargetID: "yajl", RightTargetID: "cjson",
+	})
+	if err == nil {
+		t.Fatal("yajl vs cjson must fail family check")
+	}
+}
+
+func TestPrepareDifferentialAcceptsYajlPair(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffEnsureCatalogHarness = func(ctx context.Context, repoRoot, targetID string) (string, error) {
+		return filepath.Join(t.TempDir(), targetID+".bin"), nil
+	}
+	root := RepoRoot()
+	fam, err := DiffCatalogFamily(root, "yajl", "yajl-210")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fam != "yajl_stdin" {
+		t.Fatalf("family=%q", fam)
+	}
+	prep, left, right, files, err := PrepareDifferential(context.Background(), root, t.TempDir(), DiffRequest{
+		LeftTargetID: "yajl", RightTargetID: "yajl-210",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prep.Family != "yajl_stdin" || left == "" || right == "" || len(files) == 0 {
+		t.Fatalf("prep=%+v files=%d", prep, len(files))
+	}
+}
+
+func TestPrepareDifferentialLocalHarnessEscape(t *testing.T) {
+	data := t.TempDir()
+	repo := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "evil.bin")
+	if err := os.WriteFile(outside, []byte("not-a-harness"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(repo, "left.bin")
+	if err := os.WriteFile(left, []byte("left"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, _, err := PrepareDifferential(context.Background(), repo, data, DiffRequest{
+		Family: "demo", LeftHarness: left, RightHarness: outside,
+		InputsHex: []string{hex.EncodeToString([]byte("seed"))},
+	})
+	if err == nil {
+		t.Fatal("harness outside repo/data must be rejected")
+	}
+}
+
+func TestCampaignConfigRejectsHuntDiff(t *testing.T) {
+	_, _, err := CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
+		Package: DiffPackageKey, TargetID: "yajl", Catalog: true, BudgetHMC: 20,
+	})
+	if err == nil {
+		t.Fatal("hunt_diff must not open a paid Hunt campaign")
+	}
+}
+
+func sumSHA(b []byte) []byte {
+	s := sha256.Sum256(b)
+	return s[:]
+}

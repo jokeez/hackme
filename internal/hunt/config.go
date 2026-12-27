@@ -30,6 +30,9 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	if pkgKey == RegressPackageKey {
 		return nil, "", fmt.Errorf("hunt: %s is a CI replay package; freeze a baseline and POST /api/ci/hunt", RegressPackageKey)
 	}
+	if pkgKey == DiffPackageKey {
+		return nil, "", fmt.Errorf("hunt: %s is a local/admin differential smoke; POST /api/hunt/differential", DiffPackageKey)
+	}
 	if err := rejectMSANCreateBeforePin(req, pkgKey); err != nil {
 		return nil, "", err
 	}
@@ -378,6 +381,9 @@ func BudgetForCreate(req CreateRequest) (budgetHMC float64, shards int, pkgKey s
 	}
 	if pkgKey == RegressPackageKey {
 		return 0, 0, "", fmt.Errorf("hunt: %s is a CI replay package; freeze a baseline and POST /api/ci/hunt", RegressPackageKey)
+	}
+	if pkgKey == DiffPackageKey {
+		return 0, 0, "", fmt.Errorf("hunt: %s is a local/admin differential smoke; POST /api/hunt/differential", DiffPackageKey)
 	}
 	budgetHMC = req.BudgetHMC
 	if budgetHMC <= 0 {
