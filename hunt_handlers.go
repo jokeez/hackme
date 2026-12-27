@@ -45,6 +45,8 @@ func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleHuntCampaignCreate(w, r)
 	case path == "regression/baseline" && r.Method == http.MethodPost:
 		a.handleHuntRegressionBaseline(w, r)
+	case path == "differential" && r.Method == http.MethodPost:
+		a.handleHuntDifferential(w, r)
 	case strings.HasSuffix(path, "/run-local") && r.Method == http.MethodPost:
 		id, ok := huntRunLocalCampaignID(path)
 		if !ok {

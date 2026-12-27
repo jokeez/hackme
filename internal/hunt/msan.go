@@ -77,6 +77,9 @@ func ResolveHuntCreatePackage(req CreateRequest) (string, error) {
 	if san == "tsan" || lane == "tsan" || pkg == "hunt_tsan" || pkg == "tsan" {
 		return "", fmt.Errorf("hunt: TSAN is not a paid Hunt lane")
 	}
+	if pkg == DiffPackageKey || pkg == "differential" || lane == "differential" || lane == "diff" {
+		return "", fmt.Errorf("hunt: %s is a local/admin differential smoke; POST /api/hunt/differential", DiffPackageKey)
+	}
 	wantMSAN := san == "msan" || lane == "msan" || IsMSANPackage(pkg)
 	if !wantMSAN {
 		if pkg == "" {
