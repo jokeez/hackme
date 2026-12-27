@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"hackme/internal/poolfuzz"
@@ -143,5 +145,88 @@ func TestCorpusPoPRejectsForeignKeyForLockedWorker(t *testing.T) {
 	}
 	if bytes.Contains(rec.Body.Bytes(), []byte("active lease")) {
 		t.Fatalf("foreign key must fail before lease lookup: %s", rec.Body.String())
+	}
+}
+
+func TestCorpusNonceReservedBeforeSideEffect(t *testing.T) {
+	mux, _, id, itemID := corpusDeltaMux(t)
+	snap := map[string]any{"worker_id": "w1", "campaign_id": id, "item_id": itemID}
+	signCorpusTestBody("corpus_snapshot", snap, poolfuzz.CorpusSnapshotSignBody{})
+	body, _ := json.Marshal(snap)
+
+	var okCount, forbidCount atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_snapshot", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Hackme-Admin-Token", "worker-tok")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			switch rec.Code {
+			case http.StatusOK:
+				okCount.Add(1)
+			case http.StatusForbidden:
+				forbidCount.Add(1)
+			default:
+				t.Errorf("unexpected status %d %s", rec.Code, rec.Body.String())
+			}
+		}()
+	}
+	wg.Wait()
+	if okCount.Load() != 1 {
+		t.Fatalf("in-flight copies of one signed corpus request: ok=%d forbidden=%d, want exactly one success", okCount.Load(), forbidCount.Load())
+	}
+}
+
+func TestCorpusHybridOffFailsClosedWithoutMinerAddress(t *testing.T) {
+	_, pf, id, itemID := corpusDeltaMux(t)
+	wm := &workManager{
+		hybridSignerEnabled:  false,
+		claimRequirePubKey:   false,
+		acceptedSubmitNonces: make(map[string]struct{}),
+		signedSubmitNonceMax: make(map[string]uint64),
+		abuse:                make(map[string]workerAbuseState),
+		ipAbuse:              make(map[string]workerAbuseState),
+		worker:               map[string]workerPayoutStat{},
+		dropReasonCount:      make(map[string]uint64),
+	}
+	off := http.NewServeMux()
+	addFuzzPoolRoutes(off, "admin-tok", "worker-tok", "", false, wm, pf)
+	addCorpusDeltaRoute(off, "admin-tok", "worker-tok", false, wm, pf)
+
+	body, _ := json.Marshal(map[string]any{"worker_id": "w1", "campaign_id": id, "item_id": itemID})
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_snapshot", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "worker-tok")
+	rec := httptest.NewRecorder()
+	off.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("hybrid-off unsigned corpus want 403, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCorpusAdminTokenMaySkipPoPWorkerTokenMayNot(t *testing.T) {
+	mux, _, id, itemID := corpusDeltaMux(t)
+	body, _ := json.Marshal(map[string]any{"worker_id": "w1", "campaign_id": id, "item_id": itemID})
+
+	worker := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_snapshot", bytes.NewReader(body))
+	worker.Header.Set("Content-Type", "application/json")
+	worker.Header.Set("X-Hackme-Admin-Token", "worker-tok")
+	workerRec := httptest.NewRecorder()
+	mux.ServeHTTP(workerRec, worker)
+	if workerRec.Code != http.StatusForbidden {
+		t.Fatalf("worker token must not skip corpus PoP, got %d %s", workerRec.Code, workerRec.Body.String())
+	}
+
+	admin := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_snapshot", bytes.NewReader(body))
+	admin.Header.Set("Content-Type", "application/json")
+	admin.Header.Set("X-Hackme-Admin-Token", "admin-tok")
+	adminRec := httptest.NewRecorder()
+	mux.ServeHTTP(adminRec, admin)
+	if adminRec.Code != http.StatusOK {
+		t.Fatalf("admin token corpus skip want 200, got %d %s", adminRec.Code, adminRec.Body.String())
 	}
 }
