@@ -296,6 +296,27 @@ func TestOrdersPublishTokenMayUploadHarness(t *testing.T) {
 		t.Fatalf("publish GET without content sha want 403, got %d %s", recBare.Code, recBare.Body.String())
 	}
 
+	// HUNT-02: If-None-Match must not skip content attestation.
+	getINM := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/hunt/harness/"+hash, nil)
+	getINM.Header.Set("X-Hackme-Admin-Token", "publish-tok")
+	getINM.Header.Set("If-None-Match", `"`+hash+`"`)
+	getINM.RemoteAddr = "203.0.113.50:9"
+	recINM := httptest.NewRecorder()
+	mux.ServeHTTP(recINM, getINM)
+	if recINM.Code != http.StatusForbidden {
+		t.Fatalf("publish GET If-None-Match without content sha want 403, got %d %s", recINM.Code, recINM.Body.String())
+	}
+
+	missingINM := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/hunt/harness/"+"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", nil)
+	missingINM.Header.Set("X-Hackme-Worker-Token", "worker-tok")
+	missingINM.Header.Set("If-None-Match", `"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"`)
+	missingINM.RemoteAddr = "203.0.113.50:9"
+	recMissing := httptest.NewRecorder()
+	mux.ServeHTTP(recMissing, missingINM)
+	if recMissing.Code != http.StatusNotFound {
+		t.Fatalf("worker If-None-Match for missing harness want 404, got %d", recMissing.Code)
+	}
+
 	// HUNT-02: publish HEAD must not leak harness metadata (size/etag/content sha).
 	headReq := httptest.NewRequest(http.MethodHead, "/api/fuzz/pool/hunt/harness/"+hash, nil)
 	headReq.Header.Set("X-Hackme-Admin-Token", "publish-tok")

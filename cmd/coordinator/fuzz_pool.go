@@ -2373,14 +2373,6 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 		etag := `"` + strings.ToLower(strings.TrimSpace(hash)) + `"`
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "private, max-age=3600")
-		if match := strings.TrimSpace(r.Header.Get("If-None-Match")); match != "" {
-			for _, part := range strings.Split(match, ",") {
-				if strings.TrimSpace(part) == etag || strings.TrimSpace(part) == "*" {
-					w.WriteHeader(http.StatusNotModified)
-					return
-				}
-			}
-		}
 		storedFP, fpErr := hunt.GetHarnessContentSHA256(r.Context(), pf.DB, hash)
 		storedFP = strings.ToLower(strings.TrimSpace(storedFP))
 		if pubOK && r.Method == http.MethodGet {
@@ -2392,6 +2384,21 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			if want == "" || !hunt.ValidContentSHA256(want) || want != storedFP {
 				http.Error(w, "harness_content_sha256 required for orders publish harness download", http.StatusForbidden)
 				return
+			}
+		} else if fpErr != nil || storedFP == "" {
+			if _, err := huntGetHarnessArtifact(r.Context(), pf.DB, hash); err != nil {
+				http.Error(w, "harness not found", http.StatusNotFound)
+				return
+			}
+		}
+		// Conditional GET is allowed only after the artifact exists and, for
+		// Orders publish, after content attestation. An early 304 skipped HUNT-02.
+		if match := strings.TrimSpace(r.Header.Get("If-None-Match")); match != "" {
+			for _, part := range strings.Split(match, ",") {
+				if strings.TrimSpace(part) == etag || strings.TrimSpace(part) == "*" {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
 			}
 		}
 		if path, ok := hunt.GetHarnessArtifactPath(hash); ok {
