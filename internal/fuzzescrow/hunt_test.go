@@ -86,3 +86,12 @@ func TestMinBudgetHMCForHuntHeavy(t *testing.T) {
 		t.Fatalf("heavy min=%v want %v", got, HuntMinHeavyBudgetHMC)
 	}
 }
+
+func TestMinBudgetHMCForHuntMSAN(t *testing.T) {
+	if got := MinBudgetHMCForHuntPackage("hunt_msan"); got != HuntMinMSANBudgetHMC {
+		t.Fatalf("msan min=%v want %v", got, HuntMinMSANBudgetHMC)
+	}
+	if got := MinBudgetHMCForHuntPackage("hunt_lite"); got != HuntMinLiteBudgetHMC {
+		t.Fatalf("lite min changed=%v", got)
+	}
+}

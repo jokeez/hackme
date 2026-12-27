@@ -48,6 +48,7 @@ type RegressionBaseline struct {
 	CorpusFiles   int      `json:"corpus_files"`
 	CreatedAt     int64    `json:"created_at"`
 	Note          string   `json:"note"`
+	Sanitizer     string   `json:"sanitizer,omitempty"` // empty/asan = default CI ASAN replay
 }
 
 // RegressionHit is one replayed input.
@@ -197,6 +198,13 @@ func FreezeRegressionBaseline(dataDir, repoRoot string, spec RegressionBaseline,
 		}
 	}
 	spec.KnownBuckets = usableKnownBuckets(spec.KnownBuckets)
+	spec.Sanitizer = strings.TrimSpace(strings.ToLower(spec.Sanitizer))
+	if spec.Sanitizer == "asan" {
+		spec.Sanitizer = ""
+	}
+	if spec.Sanitizer != "" && spec.Sanitizer != "msan" {
+		return zero, fmt.Errorf("hunt regress: sanitizer must be asan or msan")
+	}
 	spec.CorpusSHA256 = corpusDigest(files)
 	spec.CorpusFiles = len(files)
 	spec.CreatedAt = time.Now().Unix()
@@ -280,6 +288,17 @@ func VerifyFrozenCorpus(spec RegressionBaseline, corpusDir string) error {
 func ResolveRegressionHarness(ctx context.Context, repoRoot string, spec RegressionBaseline) (string, error) {
 	if repoRoot == "" {
 		repoRoot = RepoRoot()
+	}
+	if strings.EqualFold(strings.TrimSpace(spec.Sanitizer), "msan") {
+		t, err := CatalogTarget(repoRoot, spec.TargetID)
+		if err != nil {
+			return "", err
+		}
+		bin, _, err := EnsureMSANHarness(ctx, repoRoot, t)
+		if err != nil {
+			return "", fmt.Errorf("hunt regress: MSAN harness build failed (no ASAN fallback): %w", err)
+		}
+		return bin, nil
 	}
 	switch spec.HarnessSource {
 	case "inventory":
@@ -608,7 +627,7 @@ func regressionHygiene(info fuzzupstream.SanitizerInfo) bool {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(info.Class)) {
-	case "ubsan", "lsan":
+	case "ubsan", "lsan", "msan":
 		return true
 	default:
 		return false

@@ -51,9 +51,12 @@ type InventoryResult struct {
 
 // CreateRequest starts a Hunt campaign on the local node.
 type CreateRequest struct {
-	ID              string          `json:"id,omitempty"`
-	Title           string          `json:"title"`
-	Package         string          `json:"package"` // hunt_lite | hunt_standard
+	ID      string `json:"id,omitempty"`
+	Title   string `json:"title"`
+	Package string `json:"package"` // hunt_lite | hunt_standard | hunt_heavy | hunt_msan
+	// Sanitizer / Lane select the explicit MSAN Hunt lane. Empty keeps default ASAN.
+	Sanitizer       string          `json:"sanitizer,omitempty"`
+	Lane            string          `json:"lane,omitempty"`
 	TargetID        string          `json:"target_id,omitempty"`
 	Catalog         bool            `json:"catalog,omitempty"`
 	Inventory       *TargetSummary  `json:"inventory_target,omitempty"`

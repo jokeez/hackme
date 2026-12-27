@@ -69,8 +69,9 @@ func (a *app) huntLocalAutorunTick(ctx context.Context, c fuzzAutoCampaign, cfg 
 	if rep != nil && len(rep.Crashes) > 0 {
 		log.Printf("hunt local autorun campaign=%s iter=%d crashes=%d verdict=%s",
 			c.ID, newSt.IterationsDone, len(rep.Crashes), strings.TrimSpace(rep.Verdict))
+		msanLane := hunt.IsMSANHunt(cfg)
 		for _, cf := range rep.Crashes {
-			if err := a.insertHuntLocalCrash(ctx, c.ID, cf, now); err != nil {
+			if err := a.insertHuntLocalCrash(ctx, c.ID, cf, now, msanLane); err != nil {
 				log.Printf("hunt local: record crash campaign=%s: %v", c.ID, err)
 			}
 		}
@@ -82,7 +83,7 @@ func (a *app) huntLocalAutorunTick(ctx context.Context, c fuzzAutoCampaign, cfg 
 // Local crashes used to be logged only, so a local Hunt that found an ASAN bug still reported
 // zero crashes and a passing gate. One row per unique input; the sanitizer report is kept as
 // the trap so many inputs hitting the same bug group into one family.
-func (a *app) insertHuntLocalCrash(ctx context.Context, campaignID string, cf fuzzupstream.CrashFinding, now int64) error {
+func (a *app) insertHuntLocalCrash(ctx context.Context, campaignID string, cf fuzzupstream.CrashFinding, now int64, msanLane bool) error {
 	raw, err := hex.DecodeString(strings.TrimSpace(cf.InputHex))
 	if err != nil || len(raw) == 0 {
 		return fmt.Errorf("crash input: %v", err)
@@ -93,16 +94,34 @@ func (a *app) insertHuntLocalCrash(ctx context.Context, campaignID string, cf fu
 	sub := strings.TrimSpace(cf.SanitizerSubtype)
 	findingType := "crash"
 	switch class {
-	case "asan", "ubsan", "msan", "lsan":
+	case "asan", "ubsan", "lsan":
 		findingType = class
+	case "msan":
+		findingType = "sanitizer_informational"
 	}
 	severity := "high"
 	if class == "lsan" || class == "ubsan" {
 		severity = "medium"
 	}
+	if class == "msan" {
+		severity = "info"
+	}
+	// Every hunt_msan hit is triage-only, including a signal abort with no MSAN banner.
+	if msanLane {
+		findingType = "sanitizer_informational"
+		severity = "info"
+	}
 	title := "Crash in " + cf.Title
 	if sub != "" {
 		title = strings.ToUpper(class) + " " + sub + " in " + cf.Title
+	}
+	if msanLane {
+		if title == "Crash in "+cf.Title || strings.HasPrefix(title, "SIGNAL ") || class == "signal" || class == "" {
+			title = "MSAN triage hit in " + cf.Title
+			if sub != "" {
+				title = "MSAN " + sub + " in " + cf.Title
+			}
+		}
 	}
 	detail := map[string]any{
 		"source":            "hunt_local_libfuzzer",
@@ -113,6 +132,14 @@ func (a *app) insertHuntLocalCrash(ctx context.Context, campaignID string, cf fu
 		"sanitizer_label":   cf.SanitizerLabel,
 		"trap":              cf.Tail,
 		"timestamp":         now,
+	}
+	if class == "msan" || msanLane {
+		detail["sanitizer"] = "msan"
+		detail["triage_only"] = true
+		detail["note"] = hunt.MSANTriageNote()
+		if class != "" && class != "msan" {
+			detail["observed_sanitizer_class"] = class
+		}
 	}
 	repro := "./<your libFuzzer build> " + artifactPath
 	findingID := "finding-hunt-local-" + campaignID + "-" + inputSHA[:16]

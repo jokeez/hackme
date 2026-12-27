@@ -21,6 +21,7 @@ import (
 	"hackme/internal/fuzzescrow"
 	"hackme/internal/fuzzingcli"
 	"hackme/internal/fuzzreport"
+	"hackme/internal/hunt"
 	"hackme/internal/logsafe"
 	"hackme/internal/poolfuzz"
 	"hackme/internal/poolsync"
@@ -2965,6 +2966,11 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 		// Gate and verdict use the whole campaign, not the newest-first display window (report #11).
 		crashCrit, crashHigh, crashMed, crashLow, crashInfo = fc, fh, fm, fl, fi
 	}
+	if hunt.IsMSANHunt(c.Config) {
+		// MSAN-lane hits, including signal aborts, stay triage-only and must not fail_high.
+		crashCrit, crashHigh, crashMed, crashLow, crashInfo = 0, 0, 0, 0, 0
+		crashCount = 0
+	}
 	crashScore := crashClassSeverityScore(crashCrit, crashHigh, crashMed, crashLow, crashInfo)
 
 	critical := bySeverity["critical"]
@@ -3099,6 +3105,12 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			paths = p
 		}
 	}
+	msanHunt := huntCampaign && hunt.IsMSANHunt(c.Config)
+	if msanHunt {
+		// MSAN never sells a coverage map. ASAN showmap stays the coverage deliverable.
+		coverageProven = false
+		edges = 0
+	}
 	assuranceNote := buildAssuranceNote(runsDone, crashCrit, crashHigh, "crash/hang/ASan/memory")
 	var humanSummary string
 	var digDepthCard map[string]any
@@ -3114,6 +3126,13 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			humanSummary += fmt.Sprintf(" · %d sanitizer hygiene", hygieneCount)
 		}
 		assuranceNote = "Hunt report: coordinator-replayed native harness shards. CLEAN means no qualifying crash-class finding in this budget. It is not a CVE claim and not a proof of security. Sanitizer hygiene rows are informational."
+		if msanHunt {
+			humanSummary = fmt.Sprintf("%d MSAN inputs replayed · sanitizer=msan · triage_only · coverage_proven=false · 50/50 Hunt escrow", runsDone)
+			if hygieneCount > 0 {
+				humanSummary += fmt.Sprintf(" · %d MSAN triage hits (need confirmation)", hygieneCount)
+			}
+			assuranceNote = hunt.MSANTriageNote()
+		}
 		if huntRegressCampaign(c.Config) {
 			newN := intFromAny(c.Summary["hunt_regress_new_crashes"])
 			knownN := intFromAny(c.Summary["hunt_regress_known_crashes"])
@@ -3277,6 +3296,8 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			"assurance_note":          assuranceNote,
 			"human_summary":           humanSummary,
 			"triage_policy":           "crash_first",
+			"sanitizer":               reportSanitizerLabel(c),
+			"triage_only":             msanHunt,
 		},
 		"run_honesty":       buildRunHonesty(c, runsDone, edges, paths, leftoverHMC, leftoverKnown),
 		"verdict":           verdict,
@@ -3688,4 +3709,19 @@ func (a *app) handleFuzzCampaignGate(w http.ResponseWriter, r *http.Request, cam
 		out["pack_explain_samples"] = samples
 	}
 	writeJSON(w, out)
+}
+
+func reportSanitizerLabel(c fuzzCampaign) string {
+	if hunt.IsMSANHunt(c.Config) {
+		return "msan"
+	}
+	if c.Config != nil {
+		if v := strings.TrimSpace(toString(c.Config["hunt_sanitizer_profile"])); v != "" {
+			return v
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(c.CampaignType), "hunt") {
+		return "asan+ubsan+lsan"
+	}
+	return ""
 }

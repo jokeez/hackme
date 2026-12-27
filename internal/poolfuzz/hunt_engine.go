@@ -438,6 +438,10 @@ func (s *Service) ProveHuntCorpusSeedEdges(ctx context.Context, campaignID strin
 	if s == nil || !IsHuntCampaign(cfg) {
 		return 0, nil
 	}
+	if hunt.IsMSANHunt(cfg) {
+		// MSAN is not an ASAN coverage-prove path. Showmap stays the coverage deliverable.
+		return 0, nil
+	}
 	maxProve := envIntClamped("HACKME_HUNT_ENGINE_PROVE_MAX", 32, 1, 64)
 	provable := 0
 	for _, seed := range seeds {

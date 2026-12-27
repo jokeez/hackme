@@ -171,6 +171,13 @@ func (a *app) loadCoordinatorCampaignCorpusUnits(ctx context.Context, campaignID
 }
 
 func (a *app) proveCampaignCoverage(ctx context.Context, campaignID string, units []hunt.CorpusUnit) hunt.CoverageDeliverable {
+	if c, err := a.getFuzzCampaign(ctx, campaignID); err == nil && hunt.IsMSANHunt(c.Config) {
+		unproven := hunt.ProveCorpusCoverage(ctx, "", units)
+		unproven.Proven = false
+		unproven.ProvenEdges = 0
+		unproven.Note = "MSAN is not a coverage proof. ASAN showmap remains the coverage deliverable."
+		return unproven
+	}
 	if a.campaignUsesCoordinatorCorpus(ctx, campaignID) {
 		if cov, err := a.fetchCoordinatorCampaignCoverage(ctx, campaignID, units); err == nil {
 			// Pool Hunt coverage is the coordinator re-check, including an

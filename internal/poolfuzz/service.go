@@ -795,7 +795,7 @@ func skipZeroProgressCancel(id, title, ownerRef, cfgJSON string) bool {
 		return true
 	}
 	huntPkg := strings.ToLower(strings.TrimSpace(jsonString(cfg["hunt_package"])))
-	if huntPkg == "hunt_heavy" || huntPkg == "hunt_std" || huntPkg == "hunt_lite" {
+	if huntPkg == "hunt_heavy" || huntPkg == "hunt_std" || huntPkg == "hunt_lite" || huntPkg == "hunt_msan" {
 		return true
 	}
 	digPkg := strings.ToLower(strings.TrimSpace(jsonString(cfg["dig_package"])))
@@ -1537,6 +1537,10 @@ func (s *Service) claimOnePendingInCampaignOpts(ctx context.Context, workerID, c
 	// Report #34: also require a bindable content attestation (config must not disagree with
 	// published bytes) before leasing, so a poisoned campaign cannot error-starve the fleet.
 	if IsHuntCampaign(cfg) {
+		if huntMSANPoolClaimBlocked(cfg) {
+			// MSAN pool scheduling is off. Do not lease ASAN shards for an MSAN campaign.
+			return out, false, nil
+		}
 		hash := strings.TrimSpace(jsonString(cfg["harness_hash"]))
 		if hash == "" || hunt.HarnessArtifactReady(ctx, s.DB, hash) != nil {
 			return out, false, nil

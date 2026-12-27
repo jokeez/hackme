@@ -19,9 +19,9 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	pkgKey := strings.TrimSpace(strings.ToLower(req.Package))
-	if pkgKey == "" {
-		pkgKey = "hunt_lite"
+	pkgKey, err := ResolveHuntCreatePackage(req)
+	if err != nil {
+		return nil, "", err
 	}
 	preset := PackageByKey(pkgKey)
 	if preset == nil {
@@ -29,6 +29,9 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	}
 	if pkgKey == RegressPackageKey {
 		return nil, "", fmt.Errorf("hunt: %s is a CI replay package; freeze a baseline and POST /api/ci/hunt", RegressPackageKey)
+	}
+	if err := rejectMSANCreateBeforePin(req, pkgKey); err != nil {
+		return nil, "", err
 	}
 	budgetHMC := req.BudgetHMC
 	if budgetHMC <= 0 {
@@ -68,6 +71,7 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	}
 
 	pool := req.PoolDistributed
+	wantMSAN := IsMSANPackage(pkgKey)
 	huntSource := "catalog"
 	cfg := map[string]any{
 		"depth_tier":             string(fuzzengine.DepthOSSCVE),
@@ -94,6 +98,28 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	}
 	if invRoot != "" {
 		cfg["hunt_inventory_root"] = invRoot
+	}
+
+	if wantMSAN {
+		if strings.HasPrefix(targetID, "inv_") || (req.Inventory != nil && !req.Catalog) {
+			huntSource = "inventory"
+			cfg["hunt_source"] = huntSource
+			cfg["upstream_target"] = "inventory"
+		}
+		if err := PrepareMSANHunt(ctx, repoRoot, req, cfg, targetID, sourceRel, huntSource); err != nil {
+			return nil, "", err
+		}
+		ApplyMSANDefaults(cfg)
+		ApplyPackageDepthDefaults(cfg, pkgKey, false)
+		ApplyHuntMutatorDict(cfg, targetID)
+		if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
+			cfg["hunt_inventory_path"] = strings.TrimSpace(req.Inventory.Path)
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = "Hunt MSAN · " + targetTitle
+		}
+		return cfg, title, nil
 	}
 
 	if strings.HasPrefix(targetID, "inv_") || (req.Inventory != nil && !req.Catalog) {
@@ -272,6 +298,30 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	return cfg, title, nil
 }
 
+// rejectMSANCreateBeforePin fail-closes pool and inventory MSAN before PinRepo
+// can clone or Lstat a customer tree. MSAN stays catalog C/C++ coordinator replay.
+func rejectMSANCreateBeforePin(req CreateRequest, pkgKey string) error {
+	if !IsMSANPackage(pkgKey) {
+		return nil
+	}
+	if req.PoolDistributed {
+		return fmt.Errorf("hunt: MSAN pool scheduling is off (HACKME_HUNT_MSAN_POOL default off); this release is coordinator MSAN replay only — refusing pool_distributed so ASAN is not sold as MSAN")
+	}
+	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
+		if SourceLanguage(req.Inventory.Path) == "rust" {
+			return fmt.Errorf("hunt: MSAN lane is C/C++ only")
+		}
+		return fmt.Errorf("hunt: MSAN Hunt is catalog C/C++ only in this release")
+	}
+	if req.Repo != nil && (strings.TrimSpace(req.Repo.Path) != "" || strings.TrimSpace(req.Repo.GitURL) != "") {
+		return fmt.Errorf("hunt: MSAN Hunt is catalog C/C++ only in this release")
+	}
+	if strings.HasPrefix(strings.TrimSpace(req.TargetID), "inv_") {
+		return fmt.Errorf("hunt: MSAN Hunt is catalog C/C++ only in this release")
+	}
+	return nil
+}
+
 func invRootFromInventory(inv *TargetSummary) string {
 	if inv == nil {
 		return ""
@@ -318,9 +368,9 @@ func resolveTarget(repoRoot string, req CreateRequest, invRoot string) (id, titl
 
 // BudgetForCreate returns escrow budget and shard count after package defaults.
 func BudgetForCreate(req CreateRequest) (budgetHMC float64, shards int, pkgKey string, err error) {
-	pkgKey = strings.TrimSpace(strings.ToLower(req.Package))
-	if pkgKey == "" {
-		pkgKey = "hunt_lite"
+	pkgKey, err = ResolveHuntCreatePackage(req)
+	if err != nil {
+		return 0, 0, "", err
 	}
 	preset := PackageByKey(pkgKey)
 	if preset == nil {

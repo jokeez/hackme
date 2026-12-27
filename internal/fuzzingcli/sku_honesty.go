@@ -46,6 +46,8 @@ func HuntProductMode(pkg string) string {
 	switch strings.TrimSpace(strings.ToLower(pkg)) {
 	case "hunt_heavy", "heavy":
 		return "deep"
+	case "hunt_msan", "msan":
+		return "msan_triage"
 	default:
 		return "smoke"
 	}
@@ -244,6 +246,12 @@ func BuildHuntSKUHonesty(cfg map[string]any) SKUHonesty {
 	if seedsN == 0 {
 		seedsN = intFromCfg(cfg, "external_seeds_merged")
 	}
+	honesty := "Hunt: native ASAN+UBSan+LSan shards with coordinator replay. CLEAN means no qualifying crash in budget — not OSS-Fuzz/CVE replacement."
+	if pkg == "hunt_msan" || pkg == "msan" || strings.EqualFold(cfgString(cfg, "hunt_sanitizer"), "msan") {
+		honesty = "Hunt MSAN: coordinator MemorySanitizer rebuild/replay. Hits are triage-only and need confirmation. Uninstrumented libc false positives are expected. Not coverage proof and not a CVE claim."
+		mode = "msan_triage"
+		pkg = "hunt_msan"
+	}
 	return SKUHonesty{
 		Package:         pkg,
 		ProductMode:     mode,
@@ -253,6 +261,6 @@ func BuildHuntSKUHonesty(cfg map[string]any) SKUHonesty {
 		SeedsMerged:     seedsN > 0,
 		SeedsMergedN:    seedsN,
 		PromiseNote:     skuPromiseNote,
-		HonestyNote:     "Hunt: native ASAN+UBSan+LSan shards with coordinator replay. CLEAN means no qualifying crash in budget — not OSS-Fuzz/CVE replacement.",
+		HonestyNote:     honesty,
 	}
 }

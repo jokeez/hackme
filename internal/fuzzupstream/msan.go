@@ -27,8 +27,25 @@ type MSANReport struct {
 	ElapsedSec     float64        `json:"elapsed_sec"`
 }
 
+// MSANSessionOpts configures one MSAN corpus replay.
+// Paid Hunt must set Runner to the isolate harness runner and FailClosed so a
+// skipped exec cannot finish as CLEAN. OSS research keeps the zero value.
+type MSANSessionOpts struct {
+	Runner      HarnessRunner
+	FailClosed  bool
+	BinaryPath  string
+	ClonePath   string
+	DetectLeaks bool
+}
+
 // RunMSANCorpusSession builds an MSAN driver and replays seeds from ExtraSeedDirs / corpus.
 func RunMSANCorpusSession(ctx context.Context, repoRoot string, t Target, outDir string, maxSeeds int, wallSec int) (*MSANReport, error) {
+	return RunMSANCorpusSessionOpts(ctx, repoRoot, t, outDir, maxSeeds, wallSec, MSANSessionOpts{})
+}
+
+// RunMSANCorpusSessionOpts is RunMSANCorpusSession with an optional isolate runner
+// and fail-closed exec handling for paid Hunt.
+func RunMSANCorpusSessionOpts(ctx context.Context, repoRoot string, t Target, outDir string, maxSeeds int, wallSec int, opts MSANSessionOpts) (*MSANReport, error) {
 	if repoRoot == "" {
 		repoRoot = "."
 	}
@@ -47,9 +64,16 @@ func RunMSANCorpusSession(ctx context.Context, repoRoot string, t Target, outDir
 	}
 
 	start := time.Now()
-	bin, clonePath, err := BuildTargetMSAN(ctx, repoRoot, t)
-	if err != nil {
-		return nil, err
+	bin, clonePath := strings.TrimSpace(opts.BinaryPath), opts.ClonePath
+	if bin == "" {
+		var err error
+		bin, clonePath, err = BuildTargetMSAN(ctx, repoRoot, t)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if opts.FailClosed && opts.Runner == nil {
+		return nil, fmt.Errorf("fuzzupstream: paid MSAN replay requires an isolate runner")
 	}
 
 	var seeds [][]byte
@@ -92,16 +116,26 @@ func RunMSANCorpusSession(ctx context.Context, repoRoot string, t Target, outDir
 	const maxMSANHits = 32
 	fpSuspect := 0
 
+	runOpts := RunInputOpts{MaxInput: 65536, DetectLeaks: opts.DetectLeaks, Runner: opts.Runner}
 	for i, seed := range seeds {
 		if runCtx.Err() != nil {
+			if opts.FailClosed {
+				return nil, fmt.Errorf("fuzzupstream: MSAN replay incomplete: %w", runCtx.Err())
+			}
 			break
 		}
 		if len(rep.Hits) >= maxMSANHits {
 			break
 		}
 		rep.SeedsTried++
-		crash, info, tail, err := RunInputDetailed(runCtx, bin, seed, RunInputOpts{MaxInput: 65536})
-		if err != nil || !crash {
+		crash, info, tail, err := RunInputDetailed(runCtx, bin, seed, runOpts)
+		if err != nil && !crash {
+			if opts.FailClosed {
+				return nil, fmt.Errorf("fuzzupstream: MSAN replay exec failed: %w", err)
+			}
+			continue
+		}
+		if !crash {
 			continue
 		}
 		if info.Class == "" {

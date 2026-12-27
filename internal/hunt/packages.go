@@ -2,6 +2,7 @@ package hunt
 
 import (
 	"fmt"
+	"strings"
 
 	"hackme/internal/fuzzescrow"
 )
@@ -49,6 +50,19 @@ func Packages() []PackageInfo {
 			EscrowSplit:        fuzzescrow.EscrowSplit5050,
 		},
 		{
+			Key:                MSANPackageKey,
+			Title:              "Hunt MSAN",
+			BudgetHMC:          MSANBudgetHMC,
+			BudgetShards:       msanBudgetShards,
+			IterationsPerShard: 1,
+			LocalBudgetIters:   msanLocalIter,
+			LocalTimeLimitSec:  msanLocalSec,
+			MinPerShard:        0.002,
+			WallHours:          "coordinator corpus replay (minutes to ~1h)",
+			Summary:            "MSAN triage lane · catalog C/C++ · coordinator rebuild/replay · hits need triage · not coverage proof · CLEAN ≠ CVE · pool scheduling off",
+			EscrowSplit:        fuzzescrow.EscrowSplit5050,
+		},
+		{
 			Key:                RegressPackageKey,
 			Title:              "Hunt Regression",
 			BudgetHMC:          0,
@@ -66,6 +80,10 @@ func Packages() []PackageInfo {
 
 // PackageByKey returns preset or nil.
 func PackageByKey(key string) *PackageInfo {
+	key = strings.TrimSpace(strings.ToLower(key))
+	if key == "msan" {
+		key = MSANPackageKey
+	}
 	for _, p := range Packages() {
 		if p.Key == key {
 			cp := p
