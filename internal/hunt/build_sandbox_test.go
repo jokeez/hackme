@@ -11,6 +11,7 @@ import (
 )
 
 func TestBuildSandboxEnabledDefaultOn(t *testing.T) {
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "")
 	if !BuildSandboxEnabled() {
 		t.Fatal("empty env: build sandbox should default ON")
@@ -18,6 +19,14 @@ func TestBuildSandboxEnabledDefaultOn(t *testing.T) {
 	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 	if BuildSandboxEnabled() {
 		t.Fatal("HACKME_HUNT_BUILD_SANDBOX=0 should disable cage")
+	}
+}
+
+func TestMintingHubIgnoresBuildSandboxOptOut(t *testing.T) {
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "1")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
+	if !BuildSandboxEnabled() {
+		t.Fatal("minting hub must keep harness build sandbox on")
 	}
 }
 
