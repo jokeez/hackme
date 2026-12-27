@@ -188,6 +188,8 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 }
 
 func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, req hunt.CreateRequest, hubOwner string) {
+	// Paid/customer Hunt compile and pin must ignore desk isolate/sandbox opt-out.
+	defer hunt.WithForcedHuntCage()()
 	root := a.repoRoot()
 	cfgMap, title, err := hunt.CampaignConfig(r.Context(), root, req)
 	if err != nil {
@@ -664,6 +666,7 @@ func (a *app) handleHuntHarnessPublish(w http.ResponseWriter, r *http.Request) {
 	if !requireAdminAuthStrict(w, r) {
 		return
 	}
+	defer hunt.WithForcedHuntCage()()
 	r.Body = http.MaxBytesReader(w, r.Body, hunt.CoordinatorHarnessUploadMaxBytes)
 	defer r.Body.Close()
 	var req struct {
