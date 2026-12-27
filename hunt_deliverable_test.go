@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +153,121 @@ func TestHuntCorpusExportDoesNotLeakOtherCampaignOrPersistDir(t *testing.T) {
 	a.handleFuzzCampaigns(recB, reqB)
 	if recB.Code != http.StatusUnauthorized {
 		t.Fatalf("campaign A token must not export campaign B: %d %s", recB.Code, recB.Body.String())
+	}
+}
+
+func TestSealedCorpusExportOmitsPayload(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "admin-secret-deliverable")
+	const sealedCamp = "hunt-sealed-export"
+	const sealedTok = "customer-report-token-sealed-export"
+	const openCamp = "hunt-open-export"
+	const openTok = "customer-report-token-open-export"
+	seed := []byte("SEALED-SEED-BYTES")
+	seedHex := hex.EncodeToString(seed)
+	sum := sha256.Sum256(seed)
+	seedSHA := hex.EncodeToString(sum[:])
+
+	seedFuzzCampaignWithReportToken(t, a, sealedCamp, sealedTok)
+	seedFuzzCampaignWithReportToken(t, a, openCamp, openTok)
+	now := time.Now().Unix()
+	for _, id := range []string{sealedCamp, openCamp} {
+		cfg := `{"upstream_target_id":"jsmn","hunt_package":"hunt_standard"}`
+		if id == sealedCamp {
+			cfg = `{"upstream_target_id":"jsmn","hunt_package":"hunt_standard","report_seal_pub":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"}`
+		}
+		if _, err := db.Exec(`UPDATE fuzz_campaigns SET campaign_type='hunt', status='completed', config_json=? WHERE id=?`, cfg, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(
+			`INSERT INTO fuzz_pool_corpus (campaign_id, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
+			 VALUES (?, 1, ?, 1, 1, 1, 0, ?, ?, 1)`,
+			id, seed, now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertNoSeedLeak := func(t *testing.T, body string) {
+		t.Helper()
+		for _, leak := range []string{seedHex, seedSHA, string(seed)} {
+			if strings.Contains(body, leak) {
+				t.Fatalf("sealed export still contains %q: %s", leak, body)
+			}
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(body), &payload); err != nil {
+			t.Fatal(err)
+		}
+		items, _ := payload["corpus"].([]any)
+		for _, raw := range items {
+			item, _ := raw.(map[string]any)
+			if _, ok := item["input_hex"]; ok {
+				t.Fatalf("sealed export returned input_hex: %s", body)
+			}
+			if sha := strings.TrimSpace(toString(item["sha256"])); sha != "" {
+				t.Fatalf("sealed export returned sha256: %s", body)
+			}
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+sealedCamp+"/corpus/export", nil)
+	req.Header.Set("X-Hackme-Report-Token", sealedTok)
+	rec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sealed export %d: %s", rec.Code, rec.Body.String())
+	}
+	assertNoSeedLeak(t, rec.Body.String())
+	var sealed map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &sealed); err != nil {
+		t.Fatal(err)
+	}
+	if intFromAny(sealed["count"]) != 1 {
+		t.Fatalf("sealed export must keep the unique count: %s", rec.Body.String())
+	}
+	if sealed["withheld"] != true {
+		t.Fatalf("sealed export must mark withheld: %s", rec.Body.String())
+	}
+
+	// Coordinator serves the bytes; the handler itself must withhold.
+	direct := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+sealedCamp+"/corpus/export", nil)
+	directRec := httptest.NewRecorder()
+	a.handleFuzzCampaignCorpusExport(directRec, direct, sealedCamp)
+	if directRec.Code != http.StatusOK {
+		t.Fatalf("sealed coordinator export %d: %s", directRec.Code, directRec.Body.String())
+	}
+	assertNoSeedLeak(t, directRec.Body.String())
+
+	covReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+sealedCamp+"/coverage", nil)
+	covReq.Header.Set("X-Hackme-Report-Token", sealedTok)
+	covRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(covRec, covReq)
+	if covRec.Code != http.StatusOK {
+		t.Fatalf("sealed coverage %d: %s", covRec.Code, covRec.Body.String())
+	}
+	for _, leak := range []string{"input_hex", seedHex, seedSHA, string(seed)} {
+		if strings.Contains(covRec.Body.String(), leak) {
+			t.Fatalf("sealed coverage still contains %q: %s", leak, covRec.Body.String())
+		}
+	}
+
+	openReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/"+openCamp+"/corpus/export", nil)
+	openReq.Header.Set("X-Hackme-Report-Token", openTok)
+	openRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(openRec, openReq)
+	if openRec.Code != http.StatusOK {
+		t.Fatalf("unsealed export %d: %s", openRec.Code, openRec.Body.String())
+	}
+	var open map[string]any
+	if err := json.Unmarshal(openRec.Body.Bytes(), &open); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := open["corpus"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("unsealed export must return the owning corpus: %s", openRec.Body.String())
+	}
+	item, _ := items[0].(map[string]any)
+	if toString(item["input_hex"]) != seedHex || toString(item["sha256"]) != seedSHA {
+		t.Fatalf("unsealed export omitted bytes for the owning token: %s", openRec.Body.String())
 	}
 }

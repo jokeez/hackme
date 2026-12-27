@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -20,6 +21,8 @@ import (
 	"hackme/internal/hunt"
 	"hackme/internal/logsafe"
 )
+
+var errHuntRegressIncomplete = errors.New("hunt regress: replay incomplete")
 
 type huntRegressFreezeRequest struct {
 	BaselineID    string   `json:"baseline_id"`
@@ -252,6 +255,17 @@ func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
 	rep.TargetID = spec.TargetID
 	rep.HarnessPath = harness
 
+	if !rep.Complete {
+		a.failHuntRegressCampaign(ctx, campaignID, "regress_replay_incomplete")
+		writeAPIError(w, http.StatusConflict, "regress_replay_incomplete", "hunt regression replay did not finish", map[string]any{
+			"campaign_id":  campaignID,
+			"complete":     false,
+			"replayed":     rep.Replayed,
+			"corpus_files": rep.CorpusFiles,
+		})
+		return
+	}
+
 	if err := a.finishHuntRegressCampaign(ctx, campaignID, spec, rep); err != nil {
 		a.failHuntRegressCampaign(ctx, campaignID, "regress_store_failed")
 		writeAPIError(w, http.StatusInternalServerError, "regress_store_failed", err.Error(), nil)
@@ -338,6 +352,9 @@ func (a *app) failHuntRegressCampaign(ctx context.Context, campaignID, reason st
 }
 
 func (a *app) finishHuntRegressCampaign(ctx context.Context, campaignID string, spec hunt.RegressionBaseline, rep hunt.RegressionResult) error {
+	if !rep.Complete {
+		return errHuntRegressIncomplete
+	}
 	now := time.Now().Unix()
 	summary := map[string]any{
 		"runs_done":                  rep.Replayed,

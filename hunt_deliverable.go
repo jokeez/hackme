@@ -7,14 +7,26 @@ import (
 	"strings"
 	"time"
 
+	"hackme/internal/fuzzreport"
 	"hackme/internal/hunt"
 	"hackme/internal/poolfuzz"
 )
 
 func (a *app) handleFuzzCampaignCorpusExport(w http.ResponseWriter, r *http.Request, campaignID string) {
+	// Hub may proxy this GET to the coordinator. The coordinator is the process
+	// that actually serves corpus bytes, so the seal check lives on the handler.
+	c, err := a.getFuzzCampaign(r.Context(), campaignID)
+	if err != nil {
+		writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
+		return
+	}
 	units, truncated, err := a.loadCampaignCorpusUnits(r.Context(), campaignID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "corpus_export_failed", "corpus export failed", nil)
+		return
+	}
+	if fuzzreport.Pub(c.Config) != nil {
+		writeSealedCorpusExport(w, campaignID, len(units), truncated)
 		return
 	}
 	cov := a.proveCampaignCoverage(r.Context(), campaignID, units)
@@ -41,6 +53,22 @@ func (a *app) handleFuzzCampaignCorpusExport(w http.ResponseWriter, r *http.Requ
 		"minimized":   minimized,
 		"corpus":      items,
 		"note":        hunt.DeliverableCorpusNote(minimized),
+	})
+}
+
+// writeSealedCorpusExport keeps the sealed-report withhold: counts stay, and
+// nothing a reader could use to reconstruct the uploaded input is returned.
+func writeSealedCorpusExport(w http.ResponseWriter, campaignID string, count int, truncated bool) {
+	writeJSON(w, map[string]any{
+		"ok":          true,
+		"campaign_id": campaignID,
+		"count":       count,
+		"truncated":   truncated,
+		"minimized":   false,
+		"corpus":      []any{},
+		"report_seal": "nacl-box-v1",
+		"withheld":    true,
+		"note":        "Corpus payload is withheld on a sealed campaign.",
 	})
 }
 

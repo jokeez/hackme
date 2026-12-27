@@ -226,6 +226,94 @@ func TestHuntRegressionBaselineRejectsCIToken(t *testing.T) {
 	}
 }
 
+func TestHuntRegressIncompleteFinishDoesNotComplete(t *testing.T) {
+	a := newCIHuntTestApp(t)
+	id, _, err := a.reserveHuntRegressCampaign(context.Background(), "incomplete", "ci:test", hunt.RegressionBaseline{
+		ID: "base-incomplete", TargetID: "regress-demo", CorpusFiles: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = a.finishHuntRegressCampaign(context.Background(), id, hunt.RegressionBaseline{ID: "base-incomplete"}, hunt.RegressionResult{
+		Complete: false, Replayed: 1, CorpusFiles: 2,
+	})
+	if err == nil {
+		t.Fatal("incomplete replay must not finish the campaign")
+	}
+	c, err := a.getFuzzCampaign(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Status == "completed" {
+		t.Fatalf("incomplete replay stored completed: %+v", c)
+	}
+}
+
+func TestCIHuntIncompleteReplayFailsClosed(t *testing.T) {
+	a := newCIHuntTestApp(t)
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang required")
+	}
+	pin := t.TempDir()
+	src := `#include <unistd.h>
+int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n) {
+	(void)d; (void)n;
+	sleep(3);
+	return 0;
+}
+`
+	if err := os.WriteFile(filepath.Join(pin, "fuzz_target.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	corpus := filepath.Join(a.dataDir, "slow-corpus")
+	if err := os.Mkdir(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		if err := os.WriteFile(filepath.Join(corpus, "seed-"+string(rune('a'+i))), []byte{byte('A' + i)}, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	freeze := freezeHuntBaseline(t, a, map[string]any{
+		"baseline_id":    "regress-slow",
+		"target_id":      "regress-demo",
+		"corpus_dir":     corpus,
+		"harness_source": "inventory",
+		"pin_path":       pin,
+		"source_rel":     "fuzz_target.c",
+		"commit_sha":     "testsha",
+	})
+	if freeze.Code != http.StatusOK {
+		t.Fatalf("freeze %d: %s", freeze.Code, freeze.Body.String())
+	}
+	t.Setenv("HACKME_HUNT_REGRESS_WALL_SEC", "15")
+	rec := ciHuntPost(t, a, testCIToken, map[string]any{"baseline_id": "regress-slow", "label": "acme/lib#slow"})
+	if rec.Code == http.StatusOK {
+		t.Fatalf("incomplete replay must not return 200: %s", rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["ok"] != false || toString(body["code"]) != "regress_replay_incomplete" {
+		t.Fatalf("incomplete replay body: %s", rec.Body.String())
+	}
+	camp := toString(body["campaign_id"])
+	if camp == "" {
+		t.Fatalf("incomplete replay omitted campaign_id: %s", rec.Body.String())
+	}
+	c, err := a.getFuzzCampaign(context.Background(), camp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Status == "completed" {
+		t.Fatalf("incomplete replay stored completed: %+v", c)
+	}
+	if c.Status != "failed" {
+		t.Fatalf("incomplete replay status %q want failed", c.Status)
+	}
+}
+
 func TestCIHuntRejectsGitAndCorpusFields(t *testing.T) {
 	a := newCIHuntTestApp(t)
 	for _, body := range []map[string]any{
