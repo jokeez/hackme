@@ -31,6 +31,56 @@ func TestShardAnchorBytesRespectsSmallMax(t *testing.T) {
 	}
 }
 
+func TestShardAnchorBytesUsesHuntCeilingNotDigDefault(t *testing.T) {
+	cfg := map[string]any{
+		"campaign_type":      "hunt",
+		"work_kind":          "hunt_shard",
+		"input_mode":         "bytes",
+		"hunt_package":       "hunt_lite",
+		"upstream_target_id": "jsmn",
+		"native_repro_mode":  "oss_upstream",
+	}
+	if fuzzengine.ParseMaxInputBytes(cfg) >= NativeMaxInputBytes {
+		t.Fatal("Dig ParseMaxInputBytes must stay below the Hunt native ceiling")
+	}
+	got := ShardAnchorBytes("camp-native-anchor", 3, cfg)
+	if len(got) != NativeMaxInputBytes {
+		t.Fatalf("Hunt synthetic anchor len=%d want native ceiling %d", len(got), NativeMaxInputBytes)
+	}
+}
+
+func TestShardAnchorBytesCoordinatorWorkerClaimParity(t *testing.T) {
+	coord := map[string]any{
+		"campaign_type":         "hunt",
+		"work_kind":             "hunt_shard",
+		"input_mode":            "bytes",
+		"hunt_package":          "hunt_lite",
+		"upstream_target_id":    "jsmn",
+		"native_repro_mode":     "oss_upstream",
+		"hunt_segment_mutating": true,
+		"hunt_corpus_guided":    true,
+		"iterations_per_shard":  8,
+	}
+	worker := map[string]any{
+		"upstream_target_id":    "jsmn",
+		"max_input_bytes":       HuntMaxInputBytes(coord),
+		"input_mode":            "bytes",
+		"iterations_per_shard":  8,
+		"hunt_corpus_guided":    true,
+		"hunt_segment_mutating": true,
+	}
+	ca := ShardAnchorBytes("camp-parity", 3, coord)
+	wa := ShardAnchorBytes("camp-parity", 3, worker)
+	if !bytes.Equal(ca, wa) {
+		t.Fatalf("coordinator anchor %d bytes vs worker claim anchor %d bytes", len(ca), len(wa))
+	}
+	ce := ShardSegmentExecInput("camp-parity", 3, 0, coord, nil)
+	we := ShardSegmentExecInput("camp-parity", 3, 0, worker, nil)
+	if !bytes.Equal(ce, we) {
+		t.Fatalf("coordinator exec0 %d bytes vs worker exec0 %d bytes", len(ce), len(we))
+	}
+}
+
 func TestShardSegmentExecInputMutatesAfterAnchor(t *testing.T) {
 	cfg := map[string]any{
 		"upstream_target_id":   "yyjson",

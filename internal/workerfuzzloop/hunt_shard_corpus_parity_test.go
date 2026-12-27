@@ -42,6 +42,38 @@ func TestHuntShardSeedByteCorpusParity(t *testing.T) {
 	}
 }
 
+func TestHuntShardDefaultCampaignClaimParity(t *testing.T) {
+	coord := map[string]any{
+		"campaign_type":         "hunt",
+		"work_kind":             "hunt_shard",
+		"input_mode":            "bytes",
+		"hunt_package":          "hunt_lite",
+		"upstream_target_id":    "jsmn",
+		"native_repro_mode":     "oss_upstream",
+		"hunt_segment_mutating": true,
+		"iterations_per_shard":  8,
+		"depth_tier":            "oss_cve",
+	}
+	cr := ClaimResp{
+		UpstreamTargetID: "jsmn",
+		MaxInputBytes:    hunt.HuntMaxInputBytes(coord),
+		ExecPerUnit:      8,
+		DepthTier:        "oss_cve",
+		CheckSemantics:   "native_crash",
+	}
+	worker := huntShardConfigFromClaim(cr, false)
+	hunt.ApplyHuntMutatorDict(coord, "jsmn")
+	for _, inputN := range []uint64{1, 5} {
+		for _, exec := range []uint64{0, 1, 4, 19} {
+			want := hunt.ShardSegmentExecInput("parity-camp", inputN, exec, coord, nil)
+			got := hunt.ShardSegmentExecInput("parity-camp", inputN, exec, worker, nil)
+			if !bytes.Equal(want, got) {
+				t.Fatalf("inputN=%d exec=%d: coordinator %d bytes vs worker %d bytes", inputN, exec, len(want), len(got))
+			}
+		}
+	}
+}
+
 // Plain campaigns without a corpus keep the anchor fallback on both sides.
 func TestHuntShardNoCorpusParity(t *testing.T) {
 	cr := ClaimResp{
