@@ -63,8 +63,28 @@ func TestReplayDifferentialOneSidedCrash(t *testing.T) {
 	if !got.Complete || got.Divergences != 1 || got.Verdict != "divergence" {
 		t.Fatalf("one-sided crash: %+v", got)
 	}
+	if len(got.Kinds) != 1 || got.Kinds[0] != "sanitizer" {
+		t.Fatalf("one-sided ASAN must record sanitizer, kinds=%v", got.Kinds)
+	}
+}
+
+func TestReplayDifferentialOneSidedBareCrash(t *testing.T) {
+	restoreDiffHooks(t)
+	DiffReplayInput = func(ctx context.Context, harness string, input []byte) (DiffSideObs, error) {
+		if harness == "/left.bin" && string(input) == "boom" {
+			return DiffSideObs{Crash: true, Bucket: "crash|generic"}, nil
+		}
+		return DiffSideObs{}, nil
+	}
+	files := []regressFile{
+		{sha: hex.EncodeToString(sumSHA([]byte("boom"))), bytes: []byte("boom")},
+	}
+	got, err := ReplayDifferential(context.Background(), "/left.bin", "/right.bin", files, 5*time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got.Kinds) != 1 || got.Kinds[0] != "crash_class" {
-		t.Fatalf("kinds=%v", got.Kinds)
+		t.Fatalf("bare crash without sanitizer class stays crash_class, kinds=%v", got.Kinds)
 	}
 }
 
@@ -216,6 +236,16 @@ func TestPrepareDifferentialAcceptsYajlPair(t *testing.T) {
 	}
 	if prep.Family != "yajl_stdin" || left == "" || right == "" || len(files) == 0 {
 		t.Fatalf("prep=%+v files=%d", prep, len(files))
+	}
+	seeds, err := loadDiffCatalogSeeds(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seeds) <= 12 {
+		t.Fatalf("catalog differential must replay the frozen product seeds, got %d (silent 12-seed sample)", len(seeds))
+	}
+	if len(files) != len(seeds) {
+		t.Fatalf("catalog prepare files=%d seeds=%d", len(files), len(seeds))
 	}
 }
 

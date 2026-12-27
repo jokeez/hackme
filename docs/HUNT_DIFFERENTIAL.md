@@ -16,7 +16,7 @@ This is **not** a proof that two versions or two implementations are equivalent.
 - Timeouts and exec failures **fail closed**. They are not CLEAN and not a match.
 - Worker `worker_report` is ignored. Payable or customer-facing divergence cannot come from a worker self-report.
 - Caller-supplied `inputs_hex` / `corpus_dir` are capped at 32 unique inputs, 64 KiB each, 2 MiB total. Overflow, oversized files, and unreadable corpus entries are rejected; later inputs are not dropped and then sold as a complete smoke. Dotfiles and subdirectories are not inputs.
-- Default catalog seeds (when neither `inputs_hex` nor `corpus_dir` is set) take the first 12 non-empty product seeds. That sample is a smoke, not a full-corpus replay.
+- Default catalog seeds (when neither `inputs_hex` nor `corpus_dir` is set) replay every unique non-empty product seed, up to the same 32-input / 64 KiB / 2 MiB fail-closed caps as caller-supplied corpora. Overflow is rejected; later seeds are not dropped and then sold as a complete smoke.
 
 Default Hunt stays ASAN coverage-guided (`hunt_lite` / `hunt_standard` / `hunt_heavy`). Dig and hunt-regress are unchanged.
 
