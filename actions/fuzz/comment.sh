@@ -9,6 +9,7 @@ set -euo pipefail
 case "${HFA_MARKER:-dry-run}" in
   dry-run) marker='<!-- hackme-fuzz-action -->' ;;
   gate)    marker='<!-- hackme-fuzz-action:gate -->' ;;
+  hunt)    marker='<!-- hackme-fuzz-action:hunt -->' ;;
   *) echo "::warning title=HackMe Dig::unknown comment kind: skipping comment"; exit 0 ;;
 esac
 

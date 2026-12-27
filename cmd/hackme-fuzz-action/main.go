@@ -14,6 +14,10 @@
 // gate in the same process. Only on workflow_dispatch, a protected-branch
 // push, or a same-repo PR with -publish-label.
 //
+// -mode hunt-regress is opt-in Hunt CI: POST /api/ci/hunt against a
+// customer/operator node with a frozen baseline. Same event guards as
+// publish. Default remains dry-run Dig. Fork PRs never start Hunt.
+//
 // Exit codes: 0 ok/pass · 1 wasm rejected / gate failed / not finished · 2 bad inputs.
 package main
 
@@ -42,7 +46,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var o Options
 	var planOut, markdownOut, githubOutput string
-	fs.StringVar(&o.Mode, "mode", modeDryRun, "dry-run | gate | publish")
+	fs.StringVar(&o.Mode, "mode", modeDryRun, "dry-run | gate | publish | hunt-regress")
+	var baselineIDFlag string
+	fs.StringVar(&baselineIDFlag, "baseline-id", "", "hunt-regress: frozen Hunt baseline id")
 	var publishLabel, ciLabelFlag, publishTargetFlag, ownerRefFlag string
 	fs.StringVar(&publishLabel, "publish-label", "", "publish mode: PR label that opts a same-repo PR in")
 	fs.StringVar(&publishTargetFlag, "publish-target", publishTargetNode,
@@ -83,6 +89,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if mode == modeGate {
 		g.Token = os.Getenv(reportTokenEnv)
 		return runGate(g, markdownOut, githubOutput, stdout, stderr)
+	}
+	if mode == modeHuntRegress {
+		return runHuntRegress(g, baselineIDFlag, o.Title, ciLabelFlag, publishLabel, markdownOut, githubOutput, stdout, stderr)
 	}
 	publish := mode == modePublish
 	var api *gateClient

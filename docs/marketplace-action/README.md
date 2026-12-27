@@ -10,8 +10,10 @@ a **Dig** order straight to the public HackMe pool, where miners do the fuzzing 
 pay from a prepaid wallet through a **capped delegate key** that is safe to keep in CI.
 
 > **Dig** proves a specific property holds (a guard returns "safe") across many mutated
-> inputs. A crash — the guard tripping — is a finding. **Hunt** (coverage-maximising) is
-> never run per pull request; this action is Dig only.
+> inputs. A crash — the guard tripping — is a finding. Default mode stays Dig dry-run.
+> Coverage-maximising Hunt is never started on a pull request. Opt-in `hunt-regress`
+> replays a frozen corpus on a customer/operator node; CLEAN is corpus smoke, not a
+> claim that the repository is safe.
 
 ---
 
@@ -46,17 +48,40 @@ checksum-verified binary; the action downloads the one matching the runner.
 
 ---
 
-## The three modes
+## The modes
 
 | mode | what it does | needs |
 |------|--------------|-------|
 | **`dry-run`** (default) | builds + gates the guard, posts the planned Dig as a PR comment. Does not fuzz. | nothing |
 | **`gate`** | waits for an already-published campaign and turns its gate into the job result. | node URL, campaign id, report token |
 | **`publish`** | creates one capped Dig order and waits for its gate. Two targets below. | see below |
+| **`hunt-regress`** | opt-in: POST `/api/ci/hunt` on your node and replay a frozen Hunt baseline. | node URL, CI token, baseline id |
 
-`publish` refuses to run unless the event is a manual dispatch, a push to a protected
-branch, or a same-repo pull request carrying your opt-in label — so a fork PR can never
-spend.
+`publish` and `hunt-regress` refuse to run unless the event is a manual dispatch, a push
+to a protected branch, or a same-repo pull request carrying your opt-in label — so a
+fork PR can never spend and can never start Hunt. Default remains Dig dry-run.
+
+### `hunt-regress` — frozen-corpus Hunt smoke on your node
+
+Point `hackme-url` at a customer/operator node the same way Dig `publish-target: node`
+does. The public site does not accept `/api/ci/hunt`. Required: `hackme-url`, `ci-token`,
+`baseline-id`. Optional: `title`, `label` (the Action fills a repo label when omitted).
+The body is only `{ baseline_id, title?, label? }`. The Action does not upload a corpus,
+does not set `pool_distributed`, and does not create a paid Hunt.
+
+An admin freezes the baseline with `POST /api/hunt/regression/baseline`. The CI token
+cannot freeze. Missing token or baseline, HTTP 401/404/409, an incomplete replay, or a
+new crash-class fails the job. CLEAN means those frozen inputs produced no new
+crash-class. It is not a proof that this repository is safe.
+
+```yaml
+- uses: jokeez/hackme-fuzz-action@v1
+  with:
+    mode: hunt-regress
+    hackme-url: https://your-orders-node.example
+    ci-token: ${{ secrets.HACKME_CI_TOKEN }}
+    baseline-id: your-frozen-baseline
+```
 
 ### `publish-target: node` — your own Orders node
 Orders on a HackMe node you run, with a scoped CI token (`ci-token`).
@@ -96,7 +121,8 @@ Full walk-through: **[the fuzz guide](https://hackme.tech/fuzz-guide.html#ci)**.
 
 | input | default | meaning |
 |-------|---------|---------|
-| `mode` | `dry-run` | `dry-run` \| `gate` \| `publish` |
+| `mode` | `dry-run` | `dry-run` \| `gate` \| `publish` \| `hunt-regress` |
+| `baseline-id` | – | `hunt-regress`: frozen Hunt baseline on the node |
 | `dig-preset` / `guard-pack` | – | a shipped guard pack (e.g. `scan_smoke`) |
 | `source` / `wasm` | – | your own guard: Rust source (built on the runner) or a prebuilt module |
 | `language` | auto | guard source language (`rust`) |
