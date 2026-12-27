@@ -843,6 +843,12 @@ func migrateFuzzNativeQueue(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	// Drain joins live campaigns to pending jobs. Without this index SQLite
+	// walks every leftover pending row on terminal campaigns each tick.
+	_, err = db.Exec(`CREATE INDEX IF NOT EXISTS idx_fuzz_native_queue_campaign_status ON fuzz_native_queue(campaign_id, status, created_at)`)
+	if err != nil {
+		return err
+	}
 	_, err = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_fuzz_native_queue_finding ON fuzz_native_queue(finding_id)`)
 	return err
 }
