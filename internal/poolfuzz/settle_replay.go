@@ -102,9 +102,11 @@ func (s *Service) ReplayCampaignSettles(ctx context.Context, campaignID string) 
 			}
 		}
 		miner := minerFromFindingDetail(detail)
+		itemID := workItemIDFromFinding(campaignID, findingID, detail)
 		if miner == "" {
-			_, itemID := minerAndItemFromFindingDetail(detail)
 			miner = s.workItemMinerAddress(ctx, campaignID, itemID)
+		} else if itemMiner := s.workItemMinerAddress(ctx, campaignID, itemID); itemMiner != "" && miner != itemMiner {
+			continue
 		}
 		if miner == "" {
 			continue
