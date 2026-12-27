@@ -94,7 +94,7 @@ func ShardIterationsPer(cfg map[string]any) int {
 func ShardSegmentExecInput(campaignID string, inputN, execIdx uint64, cfg map[string]any, seeds []fuzzengine.PoolCorpusSeed) []byte {
 	if execIdx == 0 && HuntCorpusGuided(cfg) && len(seeds) > 0 {
 		rarity := fuzzengine.BuildEdgeHitCounts(seeds)
-		_, b := fuzzengine.GuidedInputForWorkWithRarity(inputN, cfg, seeds, rarity)
+		_, b := fuzzengine.GuidedInputForWorkWithRarityMax(inputN, cfg, seeds, rarity, HuntMaxInputBytes(cfg))
 		return append([]byte(nil), b...)
 	}
 	if execIdx == 0 || !ShardSegmentMutating(cfg) {

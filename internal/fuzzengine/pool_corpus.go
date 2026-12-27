@@ -135,11 +135,21 @@ func GuidedInputForWork(inputN uint64, cfg map[string]any, seeds []PoolCorpusSee
 
 // GuidedInputForWorkWithRarity applies power schedule using edge rarity when available.
 func GuidedInputForWorkWithRarity(inputN uint64, cfg map[string]any, seeds []PoolCorpusSeed, rarity EdgeHitCounts) (uint64, []byte) {
+	return GuidedInputForWorkWithRarityMax(inputN, cfg, seeds, rarity, ParseMaxInputBytes(cfg))
+}
+
+// GuidedInputForWorkWithRarityMax is GuidedInputForWorkWithRarity with an explicit
+// byte ceiling. Dig/WASM callers keep ParseMaxInputBytes. Hunt L2 exec 0 must
+// pass the native Hunt ceiling so a stored seed is not clamped to the Dig default.
+func GuidedInputForWorkWithRarityMax(inputN uint64, cfg map[string]any, seeds []PoolCorpusSeed, rarity EdgeHitCounts, maxLen int) (uint64, []byte) {
 	if rarity == nil && len(seeds) > 0 {
 		rarity = BuildEdgeHitCounts(seeds)
 	}
 	path := BuildPathHitCounts(seeds)
 	lens := BuildLengthClassHitCounts(seeds)
+	if maxLen <= 0 {
+		maxLen = ParseMaxInputBytes(cfg)
+	}
 	if ParseInputMode(cfg) == InputModeBytes {
 		if len(seeds) == 0 {
 			b := DeriveInputBytes(inputN, cfg)
@@ -161,8 +171,8 @@ func GuidedInputForWorkWithRarity(inputN uint64, cfg map[string]any, seeds []Poo
 		if len(base) == 0 {
 			base = U64LayoutToBytes(seed.Input)
 		}
-		base = CompactCorpusSeed(base, ParseMaxInputBytes(cfg))
-		b := MutateBytesForHunt(base, stage, salt, ParseMaxInputBytes(cfg), cfg, CorpusBytesFromSeeds(seeds))
+		base = CompactCorpusSeed(base, maxLen)
+		b := MutateBytesForHunt(base, stage, salt, maxLen, cfg, CorpusBytesFromSeeds(seeds))
 		return PackInputBytesToU64(b), b
 	}
 	if len(seeds) == 0 {

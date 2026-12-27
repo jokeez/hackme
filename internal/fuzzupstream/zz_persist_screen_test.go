@@ -63,6 +63,13 @@ func TestBatchScreenOffWhenNotRequested(t *testing.T) {
 // A sandboxed runner means customer code. HarnessRunner takes one input per call
 // and cannot express a stream, so batching must refuse rather than quietly run
 // that code outside the cage.
+func TestRunBatchPersistentRejectsOverflowInsteadOfTruncating(t *testing.T) {
+	_, err := RunBatchPersistent(context.Background(), "/usr/bin/true", [][]byte{bytes.Repeat([]byte("B"), 17)}, RunInputOpts{MaxInput: 16})
+	if err == nil {
+		t.Fatal("oversized batch input must fail closed instead of truncating")
+	}
+}
+
 func TestRunBatchPersistentRefusesSandboxedRunner(t *testing.T) {
 	_, err := RunBatchPersistent(context.Background(), "/usr/bin/true", [][]byte{[]byte("a")}, RunInputOpts{
 		Runner: func(context.Context, string, []string, []string, []byte, time.Duration) (string, error) {
