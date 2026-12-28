@@ -11,11 +11,11 @@
     "period": "2026-12",
     "period_label": "December 2026",
     "limit_hmc": 500,
-    "spent_hmc": 480,
-    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25 (170 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (480 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762."
+    "spent_hmc": 500,
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25, Crypto AI MyWay push_work rig storage 20 (190 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (500 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762."
   },
   "stats": {
-    "total_paid_hmc": 3995,
+    "total_paid_hmc": 4015,
     "researchers": 19,
     "reports_accepted": 152
   },
@@ -24,16 +24,17 @@
       "id": "crypto-ai-myway",
       "name": "Crypto AI MyWay",
       "handle": "Crypto AI MyWay",
-      "total_paid_hmc": 0,
+      "total_paid_hmc": 20,
       "findings": [
         {
           "title": "push_work stored unbounded worker ids and never pruned coordinator rigs",
           "severity": "medium",
-          "paid_hmc": 0,
+          "paid_hmc": 20,
           "date": "2026-12-28",
           "reported": "2026-12-28",
           "commit": "a84696e8",
-          "note": "Medium: POST /api/push_work accepted a worker_id the claim path would reject, stored the id and name, and the coordinator never pruned lan_peer_rigs. A public worker token could grow memory and SQLite without a bound. Fixed: heartbeats use the same worker_id rules as claim and submit, names are capped, the registry refuses new rigs past a fixed cap, oversized rows are dropped on load, and the coordinator prunes stale rigs. Payout is 0 HMC until the reporter sends an HMC address."
+          "txid": "2b6c966dc7a59620e9f311379e8193df6e25d932ccc98430205d4f4e00995808",
+          "note": "Medium: POST /api/push_work accepted a worker_id the claim path would reject, stored the id and name, and the coordinator never pruned lan_peer_rigs. A public worker token could grow memory and SQLite without a bound. Fixed: heartbeats use the same worker_id rules as claim and submit, names are capped, the registry refuses new rigs past a fixed cap, oversized rows are dropped on load, and the coordinator prunes stale rigs. Paid 20 HMC → tx 2b6c966d… @672619."
         }
       ]
     },
