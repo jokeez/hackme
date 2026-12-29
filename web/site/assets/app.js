@@ -890,7 +890,7 @@
         ? Math.floor(tipHeight).toLocaleString("en-US")
         : "—";
 
-    // Exact pool target_mod is redacted on public edges; show Blake3 wall hashrate instead.
+    // Exact pool target_mod is redacted on public edges; show delivered share rate instead.
     const pd = work && work.pool_display && typeof work.pool_display === "object" ? work.pool_display : null;
     const deliveredTile = Number(work && work.pool_hashrate_gh_s_delivered);
     const kindTile = String((work && work.pool_hashrate_kind) || (pd && pd.hashrate_kind) || "");
@@ -955,6 +955,9 @@
     writePoolCache(snapshot);
     paintPoolRow(snapshot, { degraded: statusText === "degraded" });
     if (hashEl) hashEl.title = hashTitle;
+    if (dEl) {
+      dEl.title = "Delivered verified share work. Exact pool target_mod is redacted on the public edge.";
+    }
     if (wEl) {
       wEl.title = "Workers with recent submit activity (public coordinator).";
     }
