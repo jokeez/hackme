@@ -46,7 +46,7 @@ Install engines (no miner AFL git clone): `bash scripts/ops/install_hunt_engines
 | `POST /api/hunt/harness/publish` | Admin: publish harness blob to node + coordinator pool (preflight size ≤36MiB; codes `harness_too_large` / `publish_rate_limited` / `harness_sync_failed`) |
 | `POST /api/hunt/campaigns/one-shot` | Admin: publish+create custom inventory in one flow (`binary_path` → sync → escrow); fails before escrow on size/rate-limit/sync |
 | `POST /api/hunt/campaigns` + `harness_hash` | Attach inventory Hunt to an already-published pool harness (Windows Orders OOTB — no local bwrap/ASAN build) |
-| `GET /api/fuzz/pool/hunt/harness/{hash}` | Workers: fetch published ASAN harness (coordinator, worker/admin token). Not a public download. Private-repo Hunt reports and corpus stay payer-token only. |
+| `GET /api/fuzz/pool/hunt/harness/{hash}` | Workers: fetch published ASAN harness only with an active lease for that campaign and hash. Admin may read without a lease. Not a public download. Private-repo Hunt reports and corpus stay payer-token only. |
 | `POST /api/hunt/campaigns` | Create Hunt campaign + 50/50 escrow (catalog or inventory) |
 | `POST /api/hunt/campaigns/{id}/run-local` | Admin: node-local ASAN smoke |
 | `POST /api/hunt/regression/baseline` | Admin: freeze corpus + known crash-class buckets for CI replay |

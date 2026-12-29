@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -248,7 +249,7 @@ func ResolveCoverageHarness(ctx context.Context, repoRoot, targetID string, opts
 	if covHash != "" {
 		fetch := o.HarnessFetchURL
 		if fetch == "" || !strings.Contains(fetch, covHash) {
-			fetch = HarnessFetchURL(covHash)
+			fetch = coverageHarnessFetchURL(covHash, o.HarnessFetchURL)
 		}
 		if p, merr := MaterializeHarness(ctx, repoRoot, covHash, fetch, "", o.ArtifactDB); merr == nil && p != "" {
 			return p, true, nil
@@ -304,4 +305,20 @@ func ResolveCoverageHarness(ctx context.Context, repoRoot, targetID string, opts
 		return "", false, err
 	}
 	return "", false, fmt.Errorf("hunt: no coverage harness for %s", targetID)
+}
+
+func coverageHarnessFetchURL(covHash, parentFetch string) string {
+	fetch := HarnessFetchURL(covHash)
+	if fetch == "" {
+		return ""
+	}
+	parentFetch = strings.TrimSpace(parentFetch)
+	if parentFetch == "" {
+		return fetch
+	}
+	u, err := url.Parse(parentFetch)
+	if err != nil || u.RawQuery == "" {
+		return fetch
+	}
+	return fetch + "?" + u.RawQuery
 }

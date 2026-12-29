@@ -175,21 +175,16 @@ func huntCoverageKind(cfg map[string]any, iter int) string {
 	return "input_fingerprint"
 }
 
-// huntClaimPinPath keeps catalog claims unchanged. Private-repo Hunts omit the
-// customer pin so workers cannot rebuild from the payer's tree; they fetch the
-// published harness on the authenticated coordinator path.
+// huntClaimPinPath never returns a payer tree path. Workers fetch the published
+// harness on the lease-bound coordinator path.
 func huntClaimPinPath(cfg map[string]any) string {
-	if hunt.WorkerClaimOmitsRepoPaths(cfg) {
-		return ""
-	}
-	return strings.TrimSpace(jsonString(cfg["hunt_pin_path"]))
+	_ = cfg
+	return ""
 }
 
 func huntClaimSourceRel(cfg map[string]any) string {
-	if hunt.WorkerClaimOmitsRepoPaths(cfg) {
-		return ""
-	}
-	return strings.TrimSpace(jsonString(cfg["hunt_source_rel"]))
+	_ = cfg
+	return ""
 }
 
 func huntHarnessFetchURL(cfg map[string]any) string {

@@ -126,6 +126,36 @@ func TestHubPoolHuntRejectsCustomerLocalRepoPath(t *testing.T) {
 	}
 }
 
+func TestHubHuntCreateRejectsCustomerInventoryPath(t *testing.T) {
+	a := &app{}
+	payload := map[string]any{
+		"title":            "neg-inventory",
+		"package":          "hunt_lite",
+		"budget_hmc":       20,
+		"budget_shards":    32,
+		"pool_distributed": true,
+		"status":           "running",
+		"inventory_target": map[string]any{"path": "fuzz/customer_secret.c", "source": "inventory"},
+	}
+	body, _ := json.Marshal(payload)
+	req := httptest.NewRequest(http.MethodPost, "/api/orders/pool/hunt", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	a.serveHuntCampaignCreatePoolHub(rec, req, "HMC-aabbccddeeff0011")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("want 400 hub_inventory_path_unsupported, got %d %s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["code"] != "hub_inventory_path_unsupported" {
+		t.Fatalf("code=%v body=%s", resp["code"], rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "customer_secret") {
+		t.Fatalf("error body leaked inventory path: %s", rec.Body.String())
+	}
+}
+
 func TestFuzzCampaignDeliverableURLsPreferHubForCustomer(t *testing.T) {
 	t.Setenv("HACKME_ORDERS_HUB_URL", "https://hackme.tech")
 	t.Setenv("HACKME_CHAIN_MINTING_HUB", "")

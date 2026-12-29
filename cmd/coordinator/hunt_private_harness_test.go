@@ -49,7 +49,7 @@ func TestPrivateRepoHarnessGetUnauthAndTraversal(t *testing.T) {
 	worker.Header.Set("X-Hackme-Worker-Token", "worker-tok")
 	workerRec := httptest.NewRecorder()
 	mux.ServeHTTP(workerRec, worker)
-	if workerRec.Code != http.StatusNotFound {
-		t.Fatalf("authenticated worker missing harness want 404 got %d", workerRec.Code)
+	if workerRec.Code != http.StatusForbidden {
+		t.Fatalf("worker harness GET without lease want 403 got %d", workerRec.Code)
 	}
 }

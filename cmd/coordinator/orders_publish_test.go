@@ -313,8 +313,8 @@ func TestOrdersPublishTokenMayUploadHarness(t *testing.T) {
 	missingINM.RemoteAddr = "203.0.113.50:9"
 	recMissing := httptest.NewRecorder()
 	mux.ServeHTTP(recMissing, missingINM)
-	if recMissing.Code != http.StatusNotFound {
-		t.Fatalf("worker If-None-Match for missing harness want 404, got %d", recMissing.Code)
+	if recMissing.Code != http.StatusForbidden {
+		t.Fatalf("worker If-None-Match without lease want 403, got %d", recMissing.Code)
 	}
 
 	// HUNT-02: publish HEAD must not leak harness metadata (size/etag/content sha).
@@ -337,14 +337,14 @@ func TestOrdersPublishTokenMayUploadHarness(t *testing.T) {
 		t.Fatalf("publish GET with content sha want 200 body, got %d len=%d", recGet.Code, recGet.Body.Len())
 	}
 
-	// Worker may download without content attestation.
+	// Shared worker token without an active lease must not download a published harness.
 	getWorker := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/hunt/harness/"+hash, nil)
 	getWorker.Header.Set("X-Hackme-Worker-Token", "worker-tok")
 	getWorker.RemoteAddr = "203.0.113.50:9"
 	recWorker := httptest.NewRecorder()
 	mux.ServeHTTP(recWorker, getWorker)
-	if recWorker.Code != http.StatusOK || recWorker.Body.String() != string(payload) {
-		t.Fatalf("worker GET want 200 body, got %d", recWorker.Code)
+	if recWorker.Code != http.StatusForbidden {
+		t.Fatalf("worker GET without lease want 403, got %d", recWorker.Code)
 	}
 }
 

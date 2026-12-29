@@ -62,12 +62,71 @@ func TestPrivateRepoHuntClaimOmitsPinAndSourceRel(t *testing.T) {
 	if work.HarnessHash != hash {
 		t.Fatalf("harness hash=%q", work.HarnessHash)
 	}
+	stored, err := svc.CampaignConfig(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"hunt_pin_path", "hunt_git_url", "hunt_source_rel", "hunt_inventory_root", "hunt_inventory_path"} {
+		if _, ok := stored[key]; ok {
+			t.Fatalf("coordinator stored %s: %#v", key, stored[key])
+		}
+	}
 }
 
-func TestCatalogHuntClaimKeepsEmptyPin(t *testing.T) {
+func TestCatalogHuntClaimOmitsRepoPaths(t *testing.T) {
 	cfg := map[string]any{"hunt_source": "catalog", "upstream_target_id": "jsmn"}
-	if hunt.WorkerClaimOmitsRepoPaths(cfg) {
-		t.Fatal("catalog claim should not omit catalog fields")
+	if !hunt.WorkerClaimOmitsRepoPaths(cfg) {
+		t.Fatal("catalog claim must omit repo paths")
+	}
+}
+
+func TestInventoryHuntClaimOmitsPinGitAndSourceRel(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "inv-claim.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	hash := "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	cfg := map[string]any{
+		"pool_distributed":     true,
+		"work_kind":            "hunt_shard",
+		"campaign_type":        "hunt",
+		"hunt_source":          "inventory",
+		"hunt_git_url":         "https://git.example.invalid/customer/publicish.git",
+		"hunt_pin_path":        "/var/lib/hackme/hunt-repos/inventory-customer",
+		"hunt_source_rel":      "fuzz/target.c",
+		"hunt_inventory_root":  "/var/lib/hackme/hunt-repos/inventory-customer",
+		"upstream_target_id":   "inv_target",
+		"harness_hash":         hash,
+		"iterations_per_shard": 2,
+		"max_input_bytes":      256,
+		"depth_tier":           "oss_cve",
+		"check_semantics":      "native_crash",
+	}
+	id := "inv-claim-camp"
+	if err := svc.RegisterCampaign(ctx, Campaign{ID: id, CampaignType: "hunt", Status: "running", BudgetRuns: 1, Config: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	hunt.SetHarnessObjectDir("")
+	t.Cleanup(func() { hunt.SetHarnessObjectDir("") })
+	if err := hunt.PutHarnessArtifact(ctx, db, hash, []byte("inventory-harness-blob"), "inventory"); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.EnsureWorkItems(ctx, id, time.Now().Unix())
+	work, ok, err := svc.Claim(ctx, "inv-worker", time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("expected claim")
+	}
+	if work.HuntPinPath != "" || work.HuntSourceRel != "" {
+		t.Fatalf("inventory claim leaked pin=%q source_rel=%q", work.HuntPinPath, work.HuntSourceRel)
+	}
+	if work.HarnessHash != hash {
+		t.Fatalf("harness hash=%q", work.HarnessHash)
 	}
 }
 

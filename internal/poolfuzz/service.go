@@ -252,6 +252,12 @@ func (s *Service) RegisterCampaign(ctx context.Context, c Campaign) error {
 		cfg["owner_ref"] = own
 	}
 	merged := mergeRegisterConfig(cfg, parseConfigJSON(existingCfgJSON), c.BudgetRuns, prevBudgetRuns)
+	if IsHuntCampaign(merged) {
+		// Stamp from path hints first so inventory stays payer-only, then drop
+		// the tree locations. Coordinator replay uses the published harness hash.
+		hunt.StampPrivateRepoBoundary(merged)
+		hunt.StripCoordinatorRepoPaths(merged)
+	}
 	mergedCfgJSON := marshalConfigJSON(merged)
 	_, err = conn.ExecContext(ctx,
 		`INSERT INTO fuzz_campaigns

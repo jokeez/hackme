@@ -10,6 +10,7 @@ import (
 
 	"hackme/internal/chain"
 	"hackme/internal/fuzzengine"
+	"hackme/internal/hunt"
 	"hackme/internal/logsafe"
 	"hackme/internal/poolfuzz"
 	"hackme/internal/poolsync"
@@ -308,6 +309,12 @@ func (a *app) preparePoolRegisterRequest(ctx context.Context, c fuzzAutoCampaign
 	} else if poolsync.RequireHubPrepaidTicket() || poolsync.OrdersPrepaidHubSecret() != "" {
 		return poolsync.RegisterRequest{}, fmt.Errorf("open escrow required for hub prepaid ticket")
 	}
+	regCfg := cfg
+	if poolfuzz.IsHuntCampaign(cfg) {
+		regCfg = hunt.CloneConfigMap(cfg)
+		hunt.StampPrivateRepoBoundary(regCfg)
+		hunt.StripCoordinatorRepoPaths(regCfg)
+	}
 	return poolsync.RegisterRequest{
 		ID:                c.ID,
 		CampaignType:      ctype,
@@ -319,7 +326,7 @@ func (a *app) preparePoolRegisterRequest(ctx context.Context, c fuzzAutoCampaign
 		BudgetSeconds:     c.BudgetSeconds,
 		BudgetHMC:         budgetHMC,
 		EscrowFingerprint: escrowFP,
-		Config:            cfg,
+		Config:            regCfg,
 	}, nil
 }
 

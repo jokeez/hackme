@@ -127,6 +127,9 @@ func TestSafeHarnessFetchURL(t *testing.T) {
 	if !SafeHarnessFetchURL("/api/fuzz/pool/hunt/harness/abc12345") {
 		t.Fatal("relative harness path")
 	}
+	if !SafeHarnessFetchURL("/api/fuzz/pool/hunt/harness/abc12345?campaign_id=camp-1&worker_id=w1&item_id=7") {
+		t.Fatal("relative harness path with lease query")
+	}
 	if !SafeHarnessFetchURL("/pool/coordinator/api/fuzz/pool/hunt/harness/abc12345") {
 		t.Fatal("pool coordinator relative path")
 	}

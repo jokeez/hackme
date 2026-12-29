@@ -12,6 +12,8 @@ import (
 	"hackme/internal/chain"
 	"hackme/internal/fuzzengine"
 	"hackme/internal/fuzzingcli"
+	"hackme/internal/hunt"
+	"hackme/internal/poolfuzz"
 	"hackme/internal/poolsync"
 )
 
@@ -261,6 +263,12 @@ func (a *app) ensureEscrowV2OwnerSecret(ctx context.Context, campaignID, ownerRe
 		cfg = map[string]any{}
 	}
 	cfg["pool_distributed"] = true
+	regCfg := cfg
+	if poolfuzz.IsHuntCampaign(cfg) || strings.EqualFold(strings.TrimSpace(ctype), "hunt") {
+		regCfg = hunt.CloneConfigMap(cfg)
+		hunt.StampPrivateRepoBoundary(regCfg)
+		hunt.StripCoordinatorRepoPaths(regCfg)
+	}
 	_, rotated, err := poolsync.RegisterOnce(ctx, poolsync.ResolveCoordinatorURL(), token, poolsync.RegisterRequest{
 		ID:                campaignID,
 		CampaignType:      ctype,
@@ -269,7 +277,7 @@ func (a *app) ensureEscrowV2OwnerSecret(ctx context.Context, campaignID, ownerRe
 		Status:            "planned",
 		BudgetRuns:        budgetRuns,
 		BudgetHMC:         claim,
-		Config:            cfg,
+		Config:            regCfg,
 		RotateOwnerSecret: true,
 	})
 	if err != nil {
