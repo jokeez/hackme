@@ -209,7 +209,7 @@ func RemoveRegressionBaseline(dataDir, baselineID string) error {
 	if err != nil {
 		return err
 	}
-	return os.RemoveAll(baseDir)
+	return fsRemoveAll(baseDir)
 }
 
 // LoadRegressionOwner reads the payer binding. Missing owner.json fail-closes
