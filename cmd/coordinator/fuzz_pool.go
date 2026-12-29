@@ -2378,6 +2378,10 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			http.Error(w, "harness hash required", http.StatusBadRequest)
 			return
 		}
+		if !hunt.ValidHarnessHash(hash) {
+			http.Error(w, "invalid harness hash", http.StatusBadRequest)
+			return
+		}
 		etag := `"` + strings.ToLower(strings.TrimSpace(hash)) + `"`
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "private, max-age=3600")
@@ -2563,11 +2567,13 @@ func fuzzClaimPayload(workerID string, work poolfuzz.ClaimedWork) map[string]any
 		if src := strings.TrimSpace(work.HuntSource); src != "" {
 			payload["hunt_source"] = src
 		}
-		if p := strings.TrimSpace(work.HuntPinPath); p != "" {
-			payload["hunt_pin_path"] = p
-		}
-		if rel := strings.TrimSpace(work.HuntSourceRel); rel != "" {
-			payload["hunt_source_rel"] = rel
+		src := strings.ToLower(strings.TrimSpace(work.HuntSource))
+		privateRepo := src == "inventory" || src == "customer_repo" ||
+			strings.TrimSpace(work.HuntPinPath) != ""
+		if !privateRepo {
+			if rel := strings.TrimSpace(work.HuntSourceRel); rel != "" {
+				payload["hunt_source_rel"] = rel
+			}
 		}
 		if u := strings.TrimSpace(work.HarnessFetchURL); u != "" {
 			payload["harness_fetch_url"] = u

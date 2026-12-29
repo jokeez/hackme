@@ -110,6 +110,9 @@ func IsPublicProgressVisible(status, id, title, ownerRef string, cfg map[string]
 	if !poolDistributed(cfg) {
 		return false
 	}
+	if huntPrivateRepoListed(cfg) {
+		return false
+	}
 	st := strings.TrimSpace(strings.ToLower(status))
 	switch st {
 	case "planned", "running", "completed", "cancelled":

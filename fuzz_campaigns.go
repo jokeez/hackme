@@ -369,6 +369,7 @@ func reportTokenHash(token string) string {
 }
 
 func extractReportToken(r *http.Request) string {
+	// Header only. Query tokens land in access logs, Referer, and caches.
 	return strings.TrimSpace(r.Header.Get("X-Hackme-Report-Token"))
 }
 

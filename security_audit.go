@@ -932,7 +932,7 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 	resp["fuzz_engine"] = fuzzEngineMetaFromConfig(cfgMap)
 	resp["depth_tier"] = string(depthTier)
 	mergeDeliverableURLs(resp, campaignID)
-	if publicProofEnabled(cfgMap) {
+	if publicProofVisible(cfgMap) {
 		resp["public_proof"] = true
 		resp["proof_url"] = "/proof/" + campaignID
 		resp["badge_url"] = "/proof/" + campaignID + "/badge.svg"

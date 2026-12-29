@@ -11,9 +11,17 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/hunt"
 )
 
 // Proof of Fuzz — public facts + badge (opt-in). No finding payloads / secrets.
+
+// publicProofVisible is the public-proof flag after the private-repo boundary.
+// Private-repo Hunts never publish proof, even if a stored config still has
+// public_proof true from before the stamp or from a generic campaign create.
+func publicProofVisible(cfg map[string]any) bool {
+	return publicProofEnabled(cfg) && !hunt.IsPrivateRepoHunt(cfg)
+}
 
 func publicProofEnabled(cfg map[string]any) bool {
 	if cfg == nil {
@@ -41,7 +49,7 @@ func (a *app) allowPublicProofAccess(w http.ResponseWriter, r *http.Request, cam
 		writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
 		return fuzzCampaign{}, false
 	}
-	if publicProofEnabled(c.Config) {
+	if publicProofVisible(c.Config) {
 		a.auditFuzzReportAccess(r.Context(), campaignID, "public", accessKind, r)
 		return c, true
 	}
@@ -135,7 +143,7 @@ func buildProofOfFuzz(c fuzzCampaign, report map[string]any) map[string]any {
 		}
 	}
 
-	isPublic := publicProofEnabled(c.Config)
+	isPublic := publicProofVisible(c.Config)
 	title := strings.TrimSpace(c.Title)
 	if isPublic {
 		// Public surface: never echo secret-shaped campaign titles.
@@ -236,7 +244,7 @@ func (a *app) handleFuzzCampaignProof(w http.ResponseWriter, r *http.Request, ca
 		return
 	}
 	proof := buildProofOfFuzz(c, report)
-	isPublic := publicProofEnabled(c.Config)
+	isPublic := publicProofVisible(c.Config)
 	format := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("format")))
 	if format == "" {
 		accept := strings.ToLower(r.Header.Get("Accept"))
@@ -270,8 +278,8 @@ func (a *app) handleFuzzCampaignBadgeSVG(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	proof := buildProofOfFuzz(c, report)
-	setProofCacheHeaders(w, publicProofEnabled(c.Config))
-	if publicProofEnabled(c.Config) {
+	setProofCacheHeaders(w, publicProofVisible(c.Config))
+	if publicProofVisible(c.Config) {
 		w.Header().Set("Cache-Control", "public, max-age=120")
 	}
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")

@@ -123,8 +123,8 @@ func (s *Service) buildHuntClaimedWork(ctx context.Context, campaignID string, i
 		HarnessHash:          hash,
 		UpstreamTargetID:     strings.TrimSpace(jsonString(cfg["upstream_target_id"])),
 		HuntSource:           strings.TrimSpace(jsonString(cfg["hunt_source"])),
-		HuntPinPath:          strings.TrimSpace(jsonString(cfg["hunt_pin_path"])),
-		HuntSourceRel:        strings.TrimSpace(jsonString(cfg["hunt_source_rel"])),
+		HuntPinPath:          huntClaimPinPath(cfg),
+		HuntSourceRel:        huntClaimSourceRel(cfg),
 		HarnessFetchURL:      huntHarnessFetchURL(cfg),
 		HarnessContentSHA256: contentSHA,
 		IterationsPerShard:   iter,
@@ -173,6 +173,23 @@ func huntCoverageKind(cfg map[string]any, iter int) string {
 		return "hunt_segment_mutating"
 	}
 	return "input_fingerprint"
+}
+
+// huntClaimPinPath keeps catalog claims unchanged. Private-repo Hunts omit the
+// customer pin so workers cannot rebuild from the payer's tree; they fetch the
+// published harness on the authenticated coordinator path.
+func huntClaimPinPath(cfg map[string]any) string {
+	if hunt.WorkerClaimOmitsRepoPaths(cfg) {
+		return ""
+	}
+	return strings.TrimSpace(jsonString(cfg["hunt_pin_path"]))
+}
+
+func huntClaimSourceRel(cfg map[string]any) string {
+	if hunt.WorkerClaimOmitsRepoPaths(cfg) {
+		return ""
+	}
+	return strings.TrimSpace(jsonString(cfg["hunt_source_rel"]))
 }
 
 func huntHarnessFetchURL(cfg map[string]any) string {

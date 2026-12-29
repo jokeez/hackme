@@ -122,6 +122,7 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 		if title == "" {
 			title = "Hunt MSAN · " + targetTitle
 		}
+		StampPrivateRepoBoundary(cfg)
 		return cfg, title, nil
 	}
 
@@ -298,6 +299,7 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	if title == "" {
 		title = "Hunt · " + targetTitle
 	}
+	StampPrivateRepoBoundary(cfg)
 	return cfg, title, nil
 }
 
