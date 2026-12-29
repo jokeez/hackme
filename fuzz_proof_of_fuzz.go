@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/hunt"
 )
 
 // Proof of Fuzz — public facts + badge (opt-in). No finding payloads / secrets.
@@ -41,7 +42,7 @@ func (a *app) allowPublicProofAccess(w http.ResponseWriter, r *http.Request, cam
 		writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
 		return fuzzCampaign{}, false
 	}
-	if publicProofEnabled(c.Config) {
+	if publicProofEnabled(c.Config) && !hunt.IsPrivateRepoHunt(c.Config) {
 		a.auditFuzzReportAccess(r.Context(), campaignID, "public", accessKind, r)
 		return c, true
 	}

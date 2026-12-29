@@ -2378,6 +2378,10 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			http.Error(w, "harness hash required", http.StatusBadRequest)
 			return
 		}
+		if !hunt.ValidHarnessHash(hash) {
+			http.Error(w, "invalid harness hash", http.StatusBadRequest)
+			return
+		}
 		etag := `"` + strings.ToLower(strings.TrimSpace(hash)) + `"`
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "private, max-age=3600")
@@ -2569,6 +2573,11 @@ func fuzzClaimPayload(workerID string, work poolfuzz.ClaimedWork) map[string]any
 		if rel := strings.TrimSpace(work.HuntSourceRel); rel != "" {
 			payload["hunt_source_rel"] = rel
 		}
+		// Defense in depth: a private-repo claim must never ship git URL or
+		// inventory roots even if a future builder copies campaign config.
+		delete(payload, "hunt_git_url")
+		delete(payload, "hunt_inventory_path")
+		delete(payload, "hunt_inventory_root")
 		if u := strings.TrimSpace(work.HarnessFetchURL); u != "" {
 			payload["harness_fetch_url"] = u
 		}

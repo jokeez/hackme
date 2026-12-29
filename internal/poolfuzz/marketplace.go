@@ -8,7 +8,12 @@ import (
 	"time"
 
 	"hackme/internal/fuzzengine"
+	"hackme/internal/hunt"
 )
+
+func huntPrivateRepoListed(cfg map[string]any) bool {
+	return hunt.IsPrivateRepoHunt(cfg)
+}
 
 // PublicCampaignTitle is the marketplace label. It never returns the customer title.
 func PublicCampaignTitle(id, ctype string) string {
@@ -67,6 +72,11 @@ func (s *Service) ListPublicCampaigns(ctx context.Context, limit int) ([]map[str
 		}
 		cfg := parseConfigJSON(cfgJSON)
 		if !IsMarketplaceCampaign(status, id, title, ownerRef, cfg) {
+			continue
+		}
+		if huntPrivateRepoListed(cfg) {
+			// Private-repo Hunts stay claimable; they are not a public listing
+			// of harness hashes, pin paths, or corpus.
 			continue
 		}
 		summary := parseConfigJSON(summaryJSON)

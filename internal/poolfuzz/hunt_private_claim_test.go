@@ -1,0 +1,114 @@
+package poolfuzz
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"hackme/internal/hunt"
+	"hackme/internal/store"
+)
+
+func TestPrivateRepoHuntClaimOmitsPinAndSourceRel(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "priv-claim.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	hash := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	cfg := map[string]any{
+		"pool_distributed":     true,
+		"work_kind":            "hunt_shard",
+		"campaign_type":        "hunt",
+		"hunt_source":          "inventory",
+		"hunt_private_repo":    true,
+		"hunt_git_url":         "https://git.example.invalid/customer/private.git",
+		"hunt_pin_path":        "/var/lib/hackme/hunt-repos/private-customer",
+		"hunt_source_rel":      "fuzz/secret_target.c",
+		"upstream_target_id":   "inv_private_target",
+		"harness_hash":         hash,
+		"iterations_per_shard": 2,
+		"max_input_bytes":      256,
+		"depth_tier":           "oss_cve",
+		"check_semantics":      "native_crash",
+	}
+	id := "priv-claim-camp"
+	if err := svc.RegisterCampaign(ctx, Campaign{ID: id, CampaignType: "hunt", Status: "running", BudgetRuns: 1, Config: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	hunt.SetHarnessObjectDir("")
+	t.Cleanup(func() { hunt.SetHarnessObjectDir("") })
+	if err := hunt.PutHarnessArtifact(ctx, db, hash, []byte("private-harness-blob"), "inventory"); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.EnsureWorkItems(ctx, id, time.Now().Unix())
+	work, ok, err := svc.Claim(ctx, "priv-worker", time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("expected claim")
+	}
+	if work.HuntPinPath != "" {
+		t.Fatalf("private claim leaked pin path %q", work.HuntPinPath)
+	}
+	if work.HuntSourceRel != "" {
+		t.Fatalf("private claim leaked source_rel %q", work.HuntSourceRel)
+	}
+	if work.HarnessHash != hash {
+		t.Fatalf("harness hash=%q", work.HarnessHash)
+	}
+}
+
+func TestCatalogHuntClaimKeepsEmptyPin(t *testing.T) {
+	cfg := map[string]any{"hunt_source": "catalog", "upstream_target_id": "jsmn"}
+	if hunt.WorkerClaimOmitsRepoPaths(cfg) {
+		t.Fatal("catalog claim should not omit catalog fields")
+	}
+}
+
+func TestListPublicCampaignsHidesPrivateRepoHunt(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "priv-list.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	id := "campaign-private-listed"
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: id, CampaignType: "hunt", Title: "Secret customer repo", Status: "running",
+		BudgetRuns: 8, Config: map[string]any{
+			"pool_distributed":  true,
+			"budget_hmc":        20.0,
+			"hunt_source":       "inventory",
+			"hunt_private_repo": true,
+			"hunt_git_url":      "https://git.example.invalid/customer/private.git",
+			"harness_hash":      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := svc.ListPublicCampaigns(ctx, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if toStringAny(it["id"]) == id {
+			t.Fatalf("private repo hunt listed: %+v", it)
+		}
+		for _, leak := range []string{"git.example.invalid", "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "Secret customer repo"} {
+			if got, _ := it["title"].(string); got == leak {
+				t.Fatalf("list leaked %q", leak)
+			}
+		}
+	}
+	if IsPublicProgressVisible("running", id, "Secret customer repo", "HMC-x", map[string]any{
+		"pool_distributed": true, "hunt_source": "inventory",
+	}) {
+		t.Fatal("private repo progress must stay off the public filter")
+	}
+}
