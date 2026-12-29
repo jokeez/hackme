@@ -173,6 +173,23 @@ func TestPrivateRepoHuntProofStaysClosed(t *testing.T) {
 	if strings.Contains(okRec.Body.String(), "git.example.invalid") || strings.Contains(okRec.Body.String(), "secret_target") {
 		t.Fatalf("payer proof leaked repo material: %s", okRec.Body.String())
 	}
+	if cc := okRec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("token-gated private proof Cache-Control=%q", cc)
+	}
+	if strings.Contains(okRec.Body.String(), `"public":true`) {
+		t.Fatalf("token-gated private proof must not advertise public: %s", okRec.Body.String())
+	}
+
+	badge := privateHuntGET("/api/fuzz/campaigns/" + camp + "/badge.svg")
+	badge.Header.Set("X-Hackme-Report-Token", token)
+	badgeRec := httptest.NewRecorder()
+	a.handleFuzzCampaigns(badgeRec, badge)
+	if badgeRec.Code != http.StatusOK {
+		t.Fatalf("payer badge want 200 got %d %s", badgeRec.Code, badgeRec.Body.String())
+	}
+	if cc := badgeRec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("token-gated private badge Cache-Control=%q", cc)
+	}
 	_ = db
 }
 

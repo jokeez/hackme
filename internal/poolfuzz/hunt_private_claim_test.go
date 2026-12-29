@@ -3,6 +3,7 @@ package poolfuzz
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,5 +111,61 @@ func TestListPublicCampaignsHidesPrivateRepoHunt(t *testing.T) {
 		"pool_distributed": true, "hunt_source": "inventory",
 	}) {
 		t.Fatal("private repo progress must stay off the public filter")
+	}
+}
+
+func TestListPublicCampaignsKeepsPublicBehindPrivateWindow(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "priv-window.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	now := time.Now().Unix()
+	if err := svc.RegisterCampaign(ctx, Campaign{
+		ID: "campaign-public-older", CampaignType: "hunt", Title: "Public catalog Hunt", Status: "running",
+		BudgetRuns: 8, Config: map[string]any{
+			"pool_distributed": true, "budget_hmc": 20.0, "hunt_source": "catalog",
+			"upstream_target_id": "jsmn",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE fuzz_campaigns SET created_at=? WHERE id=?`, now-10, "campaign-public-older"); err != nil {
+		t.Fatal(err)
+	}
+	// limit*4 used to be 8 when asking for 2 public rows. Nine newer private
+	// hunts would fill that window and hide the older public catalog campaign.
+	for i := 0; i < 9; i++ {
+		id := "campaign-private-newer-" + string(rune('a'+i))
+		if err := svc.RegisterCampaign(ctx, Campaign{
+			ID: id, CampaignType: "hunt", Title: "Secret customer repo", Status: "running",
+			BudgetRuns: 8, Config: map[string]any{
+				"pool_distributed": true, "budget_hmc": 20.0,
+				"hunt_source": "inventory", "hunt_private_repo": true,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE fuzz_campaigns SET created_at=? WHERE id=?`, now+int64(i), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := svc.ListPublicCampaigns(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range items {
+		if toStringAny(it["id"]) == "campaign-public-older" {
+			found = true
+		}
+		if strings.Contains(toStringAny(it["id"]), "private-newer") {
+			t.Fatalf("private hunt listed: %+v", it)
+		}
+	}
+	if !found {
+		t.Fatalf("older public catalog hunt missing behind private window: %+v", items)
 	}
 }

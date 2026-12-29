@@ -2567,17 +2567,14 @@ func fuzzClaimPayload(workerID string, work poolfuzz.ClaimedWork) map[string]any
 		if src := strings.TrimSpace(work.HuntSource); src != "" {
 			payload["hunt_source"] = src
 		}
-		if p := strings.TrimSpace(work.HuntPinPath); p != "" {
-			payload["hunt_pin_path"] = p
+		src := strings.ToLower(strings.TrimSpace(work.HuntSource))
+		privateRepo := src == "inventory" || src == "customer_repo" ||
+			strings.TrimSpace(work.HuntPinPath) != ""
+		if !privateRepo {
+			if rel := strings.TrimSpace(work.HuntSourceRel); rel != "" {
+				payload["hunt_source_rel"] = rel
+			}
 		}
-		if rel := strings.TrimSpace(work.HuntSourceRel); rel != "" {
-			payload["hunt_source_rel"] = rel
-		}
-		// Defense in depth: a private-repo claim must never ship git URL or
-		// inventory roots even if a future builder copies campaign config.
-		delete(payload, "hunt_git_url")
-		delete(payload, "hunt_inventory_path")
-		delete(payload, "hunt_inventory_root")
 		if u := strings.TrimSpace(work.HarnessFetchURL); u != "" {
 			payload["harness_fetch_url"] = u
 		}
