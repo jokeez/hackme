@@ -32,9 +32,10 @@
       <p class="hero-copy">
         Private reports. <strong>On-chain HMC</strong> after a verified fix.
         This page shows the <strong>current month</strong>; open the full ledger for every researcher, PR, and payout.
+        Channel <strong>0.1.1</strong> official downloads, plus the live hub commit.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="./contacts.html">Report privately</a>
+        <a class="btn btn-primary" href="mailto:support@hackme.tech?subject=Security%20report">Report privately</a>
         <a class="btn btn-secondary" href="https://github.com/jokeez/hackme/blob/main/docs/BUG_BOUNTY.md" target="_blank" rel="noreferrer">Full policy</a>
         <a class="btn btn-secondary" href="./security-notes.html">Security notes</a>
       </div>
@@ -66,7 +67,7 @@
         </div>
         <div class="hof-board-actions">
           <button type="button" class="btn btn-secondary hof-open-ledger" id="hof-open-ledger">Open full table</button>
-          <a class="hof-board-cta" href="./contacts.html">Earn a seat →</a>
+          <a class="hof-board-cta" href="mailto:support@hackme.tech?subject=Security%20report">Earn a seat →</a>
         </div>
       </div>
 
@@ -95,38 +96,38 @@
     <section class="panel glass">
       <div class="panel-head">
         <h2>Reward tiers</h2>
-        <p class="subtle">Guidelines per accepted root cause — operator decides each case.</p>
+        <p class="subtle">Maxima per accepted root cause — operator decides each case. High examples: steal operator token from misconfig PoC, settlement logic bug with fund impact, WASM sandbox escape PoC.</p>
       </div>
       <div class="hof-tiers" role="list">
         <article class="hof-tier hof-tier--info" role="listitem">
           <span class="hof-tier-sev">Informational</span>
           <strong class="hof-tier-pay">0 HMC</strong>
-          <p>Docs typo, duplicate known issue — thanks / credit only.</p>
+          <p>Docs typo, duplicate known issue — thanks / credit only. Maximum 0.</p>
         </article>
         <article class="hof-tier hof-tier--low" role="listitem">
           <span class="hof-tier-sev">Low · UI/UX</span>
-          <strong class="hof-tier-pay">1 – 5</strong>
+          <strong class="hof-tier-pay">5 max</strong>
           <p>Broken layout, wrong link on the official site.</p>
         </article>
         <article class="hof-tier hof-tier--lowf" role="listitem">
           <span class="hof-tier-sev">Low · functional</span>
-          <strong class="hof-tier-pay">2 – 10</strong>
+          <strong class="hof-tier-pay">10 max</strong>
           <p>Minor API/validation gap, no exploit path.</p>
         </article>
         <article class="hof-tier hof-tier--med" role="listitem">
           <span class="hof-tier-sev">Medium</span>
-          <strong class="hof-tier-pay">10 – 40</strong>
+          <strong class="hof-tier-pay">40 max</strong>
           <p>Auth leak, DoS with PoC, coordinator issue without drain.</p>
         </article>
         <article class="hof-tier hof-tier--high" role="listitem">
           <span class="hof-tier-sev">High</span>
-          <strong class="hof-tier-pay">40 – 100</strong>
-          <p>Settlement bug with fund impact, sandbox escape PoC.</p>
+          <strong class="hof-tier-pay">100 max</strong>
+          <p>Steal operator token from misconfig PoC, settlement bug with fund impact, sandbox escape PoC.</p>
         </article>
         <article class="hof-tier hof-tier--crit" role="listitem">
           <span class="hof-tier-sev">Critical</span>
-          <strong class="hof-tier-pay">100 – 200</strong>
-          <p>Treasury/pool drain, consensus break.</p>
+          <strong class="hof-tier-pay">200 max</strong>
+          <p>Treasury/pool drain, consensus break, forge settlement to an arbitrary wallet.</p>
         </article>
       </div>
     </section>
@@ -135,22 +136,26 @@
       <section class="panel glass">
         <div class="panel-head"><h2>Rules (short)</h2></div>
         <ul class="list">
-          <li><strong>Private first</strong> — use <a href="./contacts.html">Contacts</a>; do not post working exploits publicly.</li>
-          <li><strong>Official builds only</strong> — verify SHA256 from <a href="./downloads.html">Downloads</a>.</li>
-          <li><strong>One reward per root cause</strong> — duplicates may be declined or split.</li>
-          <li><strong>Monthly cap 500 HMC</strong> — High and Critical findings are paid outside the cap.</li>
-          <li><strong>Payment after fix</strong> — HMC to your <span class="code-inline">HMC-…</span> address when resolved.</li>
-          <li><strong>Public credit optional</strong> — hall listing needs your OK (GitHub or nick).</li>
+          <li><strong>Private first</strong> — email <a href="mailto:support@hackme.tech?subject=Security%20report">support@hackme.tech</a> with subject <span class="code-inline">Security report</span>. There is no web contact form. Do not post working exploits publicly.</li>
+          <li><strong>Production scope</strong> — live hub commit plus official downloads. Miner and desktop reports verify SHA256 from <a href="./downloads.html">Downloads</a>. Hub reports may cite the live commit.</li>
+          <li><strong>One reward per root cause</strong> — duplicates may be declined or split. An accidental second treasury transfer is recorded and is not a second award. We do not claw it back.</li>
+          <li><strong>Monthly cap 500 HMC</strong> — Low, Medium, and Informational from December 2026. High and Critical findings are paid outside the cap. When the cap is full, accepted capped findings wait until the next month.</li>
+          <li><strong>Payment after fix</strong> — paid only from treasury <span class="code-inline">HMC-719006d93916ad52</span> to the exact lowercase <span class="code-inline">HMC-</span>+16 or <span class="code-inline">HMC-</span>+64 address you control. Never from <span class="code-inline">HMC-91fe007e4036c602</span> or the hub node wallet. Never truncate. Short and long forms of one key are distinct accounts.</li>
+          <li><strong>Public credit optional</strong> — hall listing needs your OK (GitHub or nick). A short hall note can appear at fix time with consent. Full disclosure stays 90 days after the fix unless agreed earlier.</li>
+          <li><strong>Safe harbor</strong> — no data theft beyond proof, no fund movement, no sustained DoS, no other customers' campaigns. Stop when asked.</li>
+          <li><strong>Eligibility</strong> — operators and employees are not paid from this program. HMS prelaunch findings are credit-only / 0 HMC until launch, unless a live fund path is affected.</li>
         </ul>
       </section>
 
       <section class="panel glass">
         <div class="panel-head"><h2>In scope</h2></div>
-        <p class="section-lede">Production stack at <strong>hackme.tech</strong>: node, coordinator, worker, nginx, WASM PoH path, hybrid signer, settlement tooling.</p>
+        <p class="section-lede">Live hub commit and official downloads. Surfaces: hub node public APIs (<span class="code-inline">/api/...</span>), coordinator worker and admin gates and claim signatures (<span class="code-inline">/pool/coordinator/...</span>), selected <span class="code-inline">/pool/api/...</span> aliases that exist, official site and deploy, wallet, orders prepaid/escrow, Dig/Hunt packages, CI Dig/Hunt, <a href="https://exchange.hackme.tech">exchange.hackme.tech</a> login/deposit/trade/withdraw, and settlement scripts.</p>
         <ul class="list">
-          <li><strong>Out of scope:</strong> phishing clones, miner payout disputes, scanner noise, the published <code>pool.miner.token</code>, pool-direct cleartext HTTP for miners, documented public wallet aggregates.</li>
+          <li>Official artifacts include <span class="code-inline">hackme-node</span>, <span class="code-inline">hackme-coordinator</span>, <span class="code-inline">workerpoh</span>, <span class="code-inline">HackMe-Setup-0.1.1.exe</span>, <span class="code-inline">hackme-node_0.1.1_amd64.deb</span>, and the other names on Downloads.</li>
+          <li><strong>Out of scope:</strong> phishing clones, low-hashrate economics disputes, scanner noise, the published <code>pool.miner.token</code>, pool-direct cleartext HTTP for miners, documented public wallet aggregates, documented fail-closed Hunt limits unless bypassed, and bugs solely in third-party or customer code found by Hunt unless HackMe isolation, escrow, report honesty, or sandbox is broken. Action <code>v1.2.0</code> is the node CI-token path only; the hub payer path is <code>v1.2.1</code> or newer. Settlement and payout-lock bugs with fund or identity impact stay in scope.</li>
+          <li>OSS and season programs pay from their own pages, including <a href="./frost-hash-27.html">Frost Hash '27</a>.</li>
         </ul>
-        <p class="muted">Full text: <a href="https://github.com/jokeez/hackme/blob/main/docs/BUG_BOUNTY.md" target="_blank" rel="noreferrer">docs/BUG_BOUNTY.md</a> · <a href="https://github.com/jokeez/hackme/blob/main/docs/SECURITY_AUDIT_REDTEAM.md" target="_blank" rel="noreferrer">Red-team baseline</a></p>
+        <p class="muted">Full text: <a href="https://github.com/jokeez/hackme/blob/main/docs/BUG_BOUNTY.md" target="_blank" rel="noreferrer">docs/BUG_BOUNTY.md</a> · dated residual list in that policy · <a href="https://github.com/jokeez/hackme/blob/main/docs/SECURITY_AUDIT_REDTEAM.md" target="_blank" rel="noreferrer">red-team archive</a>. A new exploit path on a listed issue is in scope. This page does not claim escrow v2 is complete.</p>
       </section>
     </div>
   </main>

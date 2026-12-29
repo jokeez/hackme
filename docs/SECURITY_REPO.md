@@ -37,6 +37,6 @@ If anything sensitive was committed: rotate tokens on VPS, rewrite history only 
 
 - Releases: binaries via [hackme.tech/downloads](https://hackme.tech/downloads.html) + GitHub Releases — not committed `dist/` blobs.  
 - Issue templates: no paste of `.env` or coordinator admin token.  
-- Use [contacts.html](https://hackme.tech/contacts.html) for security reports — not public exploits in issues.
+- Email `support@hackme.tech` with subject `Security report` — not public exploits in issues. Channel list: [contacts.html](https://hackme.tech/contacts.html).
 
 See also [SECURITY.md](SECURITY.md) (runtime model).

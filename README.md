@@ -219,7 +219,7 @@ Release: `VERSION=0.1.1 bash scripts/release/make_release_bundle.sh` — [script
 | Secrets | `.secrets/*` — **never commit** · [SECURITY_REPO.md](docs/SECURITY_REPO.md) |
 | Official site | **https://hackme.tech** only |
 | Downloads | Always verify **SHA256** on [downloads.html](https://hackme.tech/downloads.html) |
-| Disclosure / bounty | [contacts.html](https://hackme.tech/contacts.html) · [BUG_BOUNTY.md](docs/BUG_BOUNTY.md) |
+| Disclosure / bounty | `support@hackme.tech` subject `Security report` · [BUG_BOUNTY.md](docs/BUG_BOUNTY.md) |
 | Threat model | [docs/SECURITY.md](docs/SECURITY.md) |
 
 Docs map: [docs/INDEX.md](docs/INDEX.md) · API: [docs/API.md](docs/API.md) · Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

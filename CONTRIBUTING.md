@@ -36,7 +36,7 @@ Occasional HMC tips for exceptional accepted work are **gratitude**, not a bount
 
 ## Reporting security issues
 
-Do not open public issues for exploitable vulnerabilities. Contact the operator via [hackme.tech/contacts.html](https://hackme.tech/contacts.html) with reproduction steps and impact.
+Do not open public issues for exploitable vulnerabilities. Email `support@hackme.tech` with subject `Security report`, reproduction steps, and impact. Channel list: [hackme.tech/contacts.html](https://hackme.tech/contacts.html).
 
 ## Releases
 

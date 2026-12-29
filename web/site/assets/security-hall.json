@@ -4,20 +4,20 @@
     "asset": "HMC",
     "monthly_budget_hmc": 500,
     "policy_url": "https://github.com/jokeez/hackme/blob/main/docs/BUG_BOUNTY.md",
-    "report_url": "./contacts.html",
-    "note": "Discretionary on-chain grants after a verified fix. Monthly cap 500 HMC from December 2026; High and Critical findings are paid outside the cap. Names appear only with researcher consent."
+    "report_url": "mailto:support@hackme.tech?subject=Security%20report",
+    "note": "Discretionary on-chain grants after a verified fix. Monthly cap 500 HMC from December 2026; High and Critical findings are paid outside the cap. Names appear only with researcher consent. When the Low/Medium/Informational cap is full, accepted capped findings wait until the next month. Duplicate treasury transfers are recorded and are not a second award."
   },
   "budget": {
     "period": "2026-12",
     "period_label": "December 2026",
     "limit_hmc": 500,
     "spent_hmc": 500,
-    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25, Crypto AI MyWay push_work rig storage 20 (190 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (500 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762. Nio High reports are DM-01 fleet owner selection, 60 HMC, and AL-01 heartbeat IP rebind, 50 HMC, both outside the cap. The 110 HMC was sent once from the treasury in tx 4730e2a4… @675784. His five Medium reports stay at 0 HMC because the December Low/Medium cap is 500 of 500."
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25, Crypto AI MyWay push_work rig storage 20 (190 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (500 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762. Nio High reports are DM-01 fleet owner selection, 60 HMC, and AL-01 heartbeat IP rebind, 50 HMC, both outside the cap. The 110 HMC was sent once from the treasury in tx 4730e2a4… @675784. His five Medium reports stay at 0 HMC because the December Low/Medium cap is 500 of 500. Accepted Nio Medium reports stay at 0 HMC in December and wait for the next month because the December Low/Medium cap is 500 of 500."
   },
   "stats": {
-    "total_paid_hmc": 4125,
+    "total_paid_hmc": 4111,
     "researchers": 19,
-    "reports_accepted": 152
+    "reports_accepted": 155
   },
   "researchers": [
     {
@@ -307,7 +307,7 @@
       "id": "fimasw",
       "name": "fimasw",
       "handle": "fimasw",
-      "total_paid_hmc": 1285,
+      "total_paid_hmc": 1215,
       "findings": [
         {
           "title": "SUP fee-ref rename collided inside one second",
@@ -1596,7 +1596,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: the element pre-parser checked segment count and section size, not each segment's inner init count. A child out-of-memory after validation had started was treated as transient, and the bytes ABI probe compiled untrusted modules in process. Fixed: inner counts are parsed and capped, a post-marker child OOM is quarantined, and the ABI probe reads the export section only. DM-02, DM-03, and DM-04 were already fixed on main before this review. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
+          "note": "Medium: the element pre-parser checked segment count and section size, not each segment's inner init count. A child out-of-memory after validation had started was treated as transient, and the bytes ABI probe compiled untrusted modules in process. Fixed: inner counts are parsed and capped, a post-marker child OOM is quarantined, and the ABI probe reads the export section only. DM-02, DM-03, and DM-04 were already fixed on main before this review. December Low/Medium budget is 500 of 500, so this accepted Medium waits until the next month."
         },
         {
           "title": "Check WASM validation reused one instance name and quarantined the collision",
@@ -1605,7 +1605,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: ValidateCheckWasm instantiated as a name derived only from the module hash, and any instantiate error was quarantined, including a name collision from a concurrent validate. Fixed: instance names include a serial, and a name collision is not treated as a hostile module. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
+          "note": "Medium: ValidateCheckWasm instantiated as a name derived only from the module hash, and any instantiate error was quarantined, including a name collision from a concurrent validate. Fixed: instance names include a serial, and a name collision is not treated as a hostile module. December Low/Medium budget is 500 of 500, so this accepted Medium waits until the next month."
         },
         {
           "title": "A reused check session restored memory but not mutable globals or tables",
@@ -1614,7 +1614,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: CheckSession restored linear memory between inputs. A mutable global or table could carry state from the previous input into the next check. Fixed: those modules are reinstantiated before the next exec. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
+          "note": "Medium: CheckSession restored linear memory between inputs. A mutable global or table could carry state from the previous input into the next check. Fixed: those modules are reinstantiated before the next exec. December Low/Medium budget is 500 of 500, so this accepted Medium waits until the next month."
         },
         {
           "title": "Fleet settlement picked the owner from one GPU row instead of the summed address",
@@ -1633,7 +1633,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: RunSUP fetched balance and nonce, then waited for the pool, so the next worker could reuse a nonce the in-flight send already consumed. Fixed: the wait happens before the payer state is read. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
+          "note": "Medium: RunSUP fetched balance and nonce, then waited for the pool, so the next worker could reuse a nonce the in-flight send already consumed. Fixed: the wait happens before the payer state is read. December Low/Medium budget is 500 of 500, so this accepted Medium waits until the next month."
         },
         {
           "title": "A heartbeat could rebind a worker IP used by claim and lease checks",
@@ -1652,7 +1652,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: POST /api/push_work passed the client's share_accepted flag into the peer registry. Fixed: the HTTP heartbeat clears that flag. Only a verified submit can mark a share accepted. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
+          "note": "Medium: POST /api/push_work passed the client's share_accepted flag into the peer registry. Fixed: the HTTP heartbeat clears that flag. Only a verified submit can mark a share accepted. December Low/Medium budget is 500 of 500, so this accepted Medium waits until the next month."
         }
       ]
     },
