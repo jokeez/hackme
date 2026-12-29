@@ -1164,6 +1164,8 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			if strings.TrimSpace(configString(req.Config, "work_kind")) == "" {
 				req.Config["work_kind"] = "hunt_shard"
 			}
+			hunt.StampPrivateRepoBoundary(req.Config)
+			hunt.StripCoordinatorRepoPaths(req.Config)
 		}
 		// Tenant-scope corpus namespaces for Hunt and Dig. A customer config
 		// owner_ref must not survive into registration.
@@ -2360,12 +2362,15 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		// Workers + admin: full fetch. Orders publish: HEAD is forbidden; GET body
-		// requires content attestation (HUNT-02).
-		workOK := coordinatorWorkPOSTAuthed(r, adminToken, workerToken, allowInsecure)
-		pubOK := !workOK && coordPublishOK(r, publishToken)
-		if !workOK && !pubOK {
+		// Admin: operator read. Worker: lease-bound fetch for that campaign+hash.
+		// Orders publish: HEAD is forbidden; GET body requires content attestation (HUNT-02).
+		adminOK := (adminToken != "" && coordPublishRouteOK(r, adminToken)) ||
+			(adminToken == "" && workerToken == "" && allowInsecure)
+		workerOK := !adminOK && workerToken != "" && coordAdminOK(r, workerToken)
+		pubOK := !adminOK && !workerOK && coordPublishOK(r, publishToken)
+		if !adminOK && !workerOK && !pubOK {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="hackme-coordinator"`)
+			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "coordinator authentication required", http.StatusUnauthorized)
 			return
 		}
@@ -2382,9 +2387,39 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 			http.Error(w, "invalid harness hash", http.StatusBadRequest)
 			return
 		}
+		if workerOK {
+			campaignID := strings.TrimSpace(r.URL.Query().Get("campaign_id"))
+			if campaignID == "" {
+				campaignID = strings.TrimSpace(r.Header.Get("X-Hackme-Campaign-Id"))
+			}
+			leaseWorker := strings.TrimSpace(r.URL.Query().Get("worker_id"))
+			if leaseWorker == "" {
+				leaseWorker = strings.TrimSpace(r.Header.Get("X-Hackme-Worker-Id"))
+			}
+			itemRaw := strings.TrimSpace(r.URL.Query().Get("item_id"))
+			if itemRaw == "" {
+				itemRaw = strings.TrimSpace(r.Header.Get("X-Hackme-Item-Id"))
+			}
+			var itemID int64
+			if itemRaw != "" {
+				n, perr := strconv.ParseInt(itemRaw, 10, 64)
+				if perr != nil || n <= 0 {
+					w.Header().Set("Cache-Control", "no-store")
+					http.Error(w, "harness lease required", http.StatusForbidden)
+					return
+				}
+				itemID = n
+			}
+			okLease, lerr := pf.WorkerMayFetchHuntHarness(r.Context(), leaseWorker, campaignID, itemID, hash, time.Now().Unix())
+			if lerr != nil || !okLease {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "harness lease required", http.StatusForbidden)
+				return
+			}
+		}
 		etag := `"` + strings.ToLower(strings.TrimSpace(hash)) + `"`
 		w.Header().Set("ETag", etag)
-		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("Cache-Control", "no-store")
 		storedFP, fpErr := hunt.GetHarnessContentSHA256(r.Context(), pf.DB, hash)
 		storedFP = strings.ToLower(strings.TrimSpace(storedFP))
 		if pubOK && r.Method == http.MethodGet {
@@ -2567,16 +2602,8 @@ func fuzzClaimPayload(workerID string, work poolfuzz.ClaimedWork) map[string]any
 		if src := strings.TrimSpace(work.HuntSource); src != "" {
 			payload["hunt_source"] = src
 		}
-		src := strings.ToLower(strings.TrimSpace(work.HuntSource))
-		privateRepo := src == "inventory" || src == "customer_repo" ||
-			strings.TrimSpace(work.HuntPinPath) != ""
-		if !privateRepo {
-			if rel := strings.TrimSpace(work.HuntSourceRel); rel != "" {
-				payload["hunt_source_rel"] = rel
-			}
-		}
 		if u := strings.TrimSpace(work.HarnessFetchURL); u != "" {
-			payload["harness_fetch_url"] = u
+			payload["harness_fetch_url"] = poolfuzz.LeaseBoundHarnessFetchURL(u, work.CampaignID, workerID, work.ItemID)
 		}
 		if sha := strings.TrimSpace(work.HarnessContentSHA256); sha != "" {
 			payload["harness_content_sha256"] = sha

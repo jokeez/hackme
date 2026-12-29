@@ -34,11 +34,43 @@ func StampPrivateRepoBoundary(cfg map[string]any) {
 	cfg["public_proof"] = false
 }
 
-// WorkerClaimOmitsRepoPaths is true when a pool claim must not carry the
-// customer's pin, git URL, or inventory root. Workers fetch the published
-// harness on the authenticated coordinator path.
+// WorkerClaimOmitsRepoPaths is true for every Hunt claim. Workers fetch the
+// published harness bytes and the current input; they do not need the payer
+// tree path, git URL, inventory root, or source-relative path.
 func WorkerClaimOmitsRepoPaths(cfg map[string]any) bool {
-	return IsPrivateRepoHunt(cfg)
+	return cfg != nil
+}
+
+// CloneConfigMap copies a campaign config so register can strip coordinator
+// fields without mutating the payer node's local Hunt record.
+func CloneConfigMap(cfg map[string]any) map[string]any {
+	if cfg == nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(cfg))
+	for k, v := range cfg {
+		out[k] = v
+	}
+	return out
+}
+
+// StripCoordinatorRepoPaths removes customer tree locations from a Hunt
+// campaign config before the coordinator stores it. Replay uses the published
+// harness hash. Catalog OSS Hunts keep upstream_target_id.
+func StripCoordinatorRepoPaths(cfg map[string]any) {
+	if cfg == nil {
+		return
+	}
+	for _, key := range []string{
+		"hunt_pin_path",
+		"hunt_git_url",
+		"hunt_git_ref",
+		"hunt_inventory_root",
+		"hunt_inventory_path",
+		"hunt_source_rel",
+	} {
+		delete(cfg, key)
+	}
 }
 
 func truthyConfig(v any) bool {

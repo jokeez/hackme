@@ -16,8 +16,10 @@ import (
 
 	"hackme/internal/chain"
 	"hackme/internal/fuzzingcli"
+	"hackme/internal/hunt"
 	"hackme/internal/logsafe"
 	"hackme/internal/netutil"
+	"hackme/internal/poolfuzz"
 	"hackme/internal/poolsync"
 )
 
@@ -503,6 +505,12 @@ func (a *app) registerPoolCampaignOnCoordinatorStatus(ctx context.Context, campa
 	if status == "" {
 		status = "running"
 	}
+	regCfg := cfg
+	if poolfuzz.IsHuntCampaign(cfg) || strings.EqualFold(strings.TrimSpace(ctype), "hunt") {
+		regCfg = hunt.CloneConfigMap(cfg)
+		hunt.StampPrivateRepoBoundary(regCfg)
+		hunt.StripCoordinatorRepoPaths(regCfg)
+	}
 	req := poolsync.RegisterRequest{
 		ID:                 campaignID,
 		CampaignType:       ctype,
@@ -514,7 +522,7 @@ func (a *app) registerPoolCampaignOnCoordinatorStatus(ctx context.Context, campa
 		BudgetHMC:          budgetHMC,
 		PrepaidAttestation: ticket,
 		EscrowFingerprint:  escrowFP,
-		Config:             cfg,
+		Config:             regCfg,
 	}
 	if req.Title == "" {
 		req.Title = campaignID

@@ -182,6 +182,11 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 			"hub pool Hunt cannot PinRepo path/git_url — use catalog:true + target_id only (or attach harness_hash without repo)", nil)
 		return
 	}
+	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
+		writeAPIError(w, http.StatusBadRequest, "hub_inventory_path_unsupported",
+			"hub pool Hunt cannot accept a customer inventory.path — publish the harness and attach harness_hash", nil)
+		return
+	}
 	req.PoolDistributed = true
 	req.OwnerRef = owner
 	a.serveHuntCampaignCreate(w, r, req, owner)

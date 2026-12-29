@@ -586,6 +586,15 @@ func fetchHarnessHTTP(ctx context.Context, rawURL string) ([]byte, error) {
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
+		if cid := strings.TrimSpace(u.Query().Get("campaign_id")); cid != "" {
+			req.Header.Set("X-Hackme-Campaign-Id", cid)
+		}
+		if wid := strings.TrimSpace(u.Query().Get("worker_id")); wid != "" {
+			req.Header.Set("X-Hackme-Worker-Id", wid)
+		}
+		if iid := strings.TrimSpace(u.Query().Get("item_id")); iid != "" {
+			req.Header.Set("X-Hackme-Item-Id", iid)
+		}
 	}
 	// Never use http.DefaultClient: no timeout + follows redirects (worker bearer leak).
 	// Multi-MB ASAN harnesses need headroom (esp. via HACKME_POOL_ORIGIN_DIAL).
@@ -629,8 +638,11 @@ func SafeHarnessFetchURL(raw string) bool {
 		if strings.Contains(raw, "\\") {
 			return false
 		}
-		u := &url.URL{Path: raw}
-		_, ok := harnessFetchPathHash(u)
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Host != "" || parsed.Scheme != "" || parsed.User != nil {
+			return false
+		}
+		_, ok := harnessFetchPathHash(parsed)
 		return ok
 	}
 	u, err := url.Parse(raw)
