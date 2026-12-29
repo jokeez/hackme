@@ -3,6 +3,8 @@ package hunt
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -263,6 +265,50 @@ func TestMaterializeHarnessRejectsTamperedCache(t *testing.T) {
 	}
 	if string(got) != string(good) {
 		t.Fatalf("expected good bytes after quarantine+reload")
+	}
+}
+
+func TestFetchHarnessHTTPSignsLeaseBoundGET(t *testing.T) {
+	good := []byte("SIGNED-HARNESS-PAYLOAD")
+	want := ContentFingerprint(good)
+	hash := "aabbccddeeff0011"
+	var sawSig, sawNonce, sawPub bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(r.Header.Get("X-Hackme-Miner-Sig")) != "" {
+			sawSig = true
+		}
+		if strings.TrimSpace(r.Header.Get("X-Hackme-Harness-Nonce")) != "" {
+			sawNonce = true
+		}
+		if strings.TrimSpace(r.Header.Get("X-Hackme-Miner-Pubkey")) != "" {
+			sawPub = true
+		}
+		if r.URL.Query().Get("campaign_id") != "camp-sign" || r.URL.Query().Get("worker_id") != "w-sign" {
+			http.Error(w, "lease required", http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write(good)
+	}))
+	defer srv.Close()
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", srv.URL)
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetHarnessFetchAuth(priv, hex.EncodeToString(pub), "")
+	t.Cleanup(func() { SetHarnessFetchAuth(nil, "", "") })
+	dir := t.TempDir()
+	fetch := srv.URL + "/api/fuzz/pool/hunt/harness/" + hash + "?campaign_id=camp-sign&worker_id=w-sign&item_id=7"
+	path, err := MaterializeHarness(context.Background(), dir, hash, fetch, want, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	if string(got) != string(good) {
+		t.Fatal("payload mismatch")
+	}
+	if !sawSig || !sawNonce || !sawPub {
+		t.Fatalf("official harness GET missing PoP headers sig=%v nonce=%v pub=%v", sawSig, sawNonce, sawPub)
 	}
 }
 

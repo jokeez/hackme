@@ -145,8 +145,76 @@ func SaveRegressionOwner(dataDir, baselineID string, owner RegressionOwner) erro
 	return fsWriteFile(path, raw, 0o600)
 }
 
-// LoadRegressionOwner reads the payer binding. Missing owner means an
-// admin-frozen baseline that still uses the scoped CI token.
+// OperatorSmokeBaselineIDs are hub smoke freezes that predate owner.json.
+// Missing owner.json is CI-token readable only for these ids.
+func OperatorSmokeBaselineIDs() []string {
+	return []string{"ci-hunt-incomplete-sleep", "ci-hunt-smoke-lua-pay"}
+}
+
+// OperatorSmokeBaseline reports whether id is an allowlisted operator smoke freeze.
+func OperatorSmokeBaseline(baselineID string) bool {
+	baselineID = strings.TrimSpace(strings.ToLower(baselineID))
+	for _, id := range OperatorSmokeBaselineIDs() {
+		if baselineID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// SaveRegressionOperator marks an admin-frozen baseline as operator-owned.
+func SaveRegressionOperator(dataDir, baselineID string) error {
+	baselineID = strings.TrimSpace(strings.ToLower(baselineID))
+	if !ValidBaselineID(baselineID) {
+		return fmt.Errorf("hunt regress: invalid baseline id")
+	}
+	store, err := RegressionStoreDir(dataDir)
+	if err != nil {
+		return err
+	}
+	baseDir, err := SafeJoinUnder(store, baselineID)
+	if err != nil {
+		return err
+	}
+	path, err := SafeJoinUnder(baseDir, "operator.json")
+	if err != nil {
+		return err
+	}
+	return fsWriteFile(path, []byte("{\"operator\":true}\n"), 0o600)
+}
+
+func regressionOperatorBound(baseDir string) bool {
+	path, err := SafeJoinUnder(baseDir, "operator.json")
+	if err != nil {
+		return false
+	}
+	raw, err := fsReadFile(path)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(raw), `"operator"`)
+}
+
+// RemoveRegressionBaseline deletes a freeze that failed owner bind.
+func RemoveRegressionBaseline(dataDir, baselineID string) error {
+	baselineID = strings.TrimSpace(strings.ToLower(baselineID))
+	if !ValidBaselineID(baselineID) {
+		return fmt.Errorf("hunt regress: invalid baseline id")
+	}
+	store, err := RegressionStoreDir(dataDir)
+	if err != nil {
+		return err
+	}
+	baseDir, err := SafeJoinUnder(store, baselineID)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(baseDir)
+}
+
+// LoadRegressionOwner reads the payer binding. Missing owner.json fail-closes
+// unless the baseline is an allowlisted operator smoke id or an admin freeze
+// that wrote operator.json.
 func LoadRegressionOwner(dataDir, baselineID string) (*RegressionOwner, error) {
 	baselineID = strings.TrimSpace(strings.ToLower(baselineID))
 	if !ValidBaselineID(baselineID) {
@@ -167,7 +235,10 @@ func LoadRegressionOwner(dataDir, baselineID string) (*RegressionOwner, error) {
 	raw, err := fsReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			if OperatorSmokeBaseline(baselineID) || regressionOperatorBound(baseDir) {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("hunt regress: owner binding required")
 		}
 		return nil, err
 	}

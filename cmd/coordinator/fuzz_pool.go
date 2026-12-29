@@ -2410,11 +2410,44 @@ func addFuzzPoolRoutes(mux *http.ServeMux, adminToken, workerToken, publishToken
 				}
 				itemID = n
 			}
+			if !validCoordinatorWorkerID(leaseWorker) {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "harness fetch signature required", http.StatusForbidden)
+				return
+			}
+			pop := corpusPoPFields{
+				MinerPubKey:   strings.TrimSpace(r.Header.Get("X-Hackme-Miner-Pubkey")),
+				MinerPubKeyEd: strings.TrimSpace(r.Header.Get("X-Hackme-Miner-Pubkey-Ed25519")),
+				MinerAddress:  strings.TrimSpace(r.Header.Get("X-Hackme-Miner-Address")),
+				MinerSig:      strings.TrimSpace(r.Header.Get("X-Hackme-Miner-Sig")),
+				MinerSigAlg:   strings.TrimSpace(r.Header.Get("X-Hackme-Miner-Sig-Alg")),
+			}
+			if nonceRaw := strings.TrimSpace(r.Header.Get("X-Hackme-Harness-Nonce")); nonceRaw != "" {
+				n, nerr := strconv.ParseUint(nonceRaw, 10, 64)
+				if nerr != nil {
+					w.Header().Set("Cache-Control", "no-store")
+					http.Error(w, "harness fetch signature required", http.StatusForbidden)
+					return
+				}
+				pop.CorpusNonce = n
+			}
+			_, nonceAddr, nonce, popOK := requireCorpusPoP(w, r, adminToken, wm, leaseWorker, campaignID, itemID, "hunt_harness", poolfuzz.HarnessFetchSignBody{HarnessHash: strings.ToLower(strings.TrimSpace(hash))}, pop)
+			if !popOK {
+				return
+			}
+			if wm != nil && !wm.workerLeaseCallerOK(leaseWorker, clientIPKey(r)) {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "harness lease required", http.StatusForbidden)
+				return
+			}
 			okLease, lerr := pf.WorkerMayFetchHuntHarness(r.Context(), leaseWorker, campaignID, itemID, hash, time.Now().Unix())
 			if lerr != nil || !okLease {
 				w.Header().Set("Cache-Control", "no-store")
 				http.Error(w, "harness lease required", http.StatusForbidden)
 				return
+			}
+			if wm != nil {
+				wm.commitFuzzCorpusNonce(nonceAddr, nonce)
 			}
 		}
 		etag := `"` + strings.ToLower(strings.TrimSpace(hash)) + `"`

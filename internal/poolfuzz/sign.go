@@ -122,3 +122,8 @@ type CatalogSeedsSignBody struct {
 
 // CorpusSnapshotSignBody is the empty payload hashed into a corpus_snapshot signature.
 type CorpusSnapshotSignBody struct{}
+
+// HarnessFetchSignBody binds a hunt harness GET to the published hash.
+type HarnessFetchSignBody struct {
+	HarnessHash string `json:"harness_hash"`
+}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"hackme/internal/hunt"
 )
 
 func ciHuntBaselinePost(t *testing.T, a *app, reportToken string, body any) *httptest.ResponseRecorder {
@@ -232,5 +234,45 @@ func TestCIHuntCustomerReplayRequiresPinOnPrivateBaseline(t *testing.T) {
 	})
 	if trav.Code != http.StatusBadRequest {
 		t.Fatalf("replay traversal %d: %s", trav.Code, trav.Body.String())
+	}
+}
+
+func TestCIHuntUnownedCustomerFreezeNotCIReadable(t *testing.T) {
+	a := newCIHuntTestApp(t)
+	seedCompletedHuntCorpus(t, a, "hunt-base-orphan", "payer-token-orphan", `{"upstream_target_id":"jsmn","hunt_package":"hunt_lite"}`, []byte("seed-orphan"))
+	rec := ciHuntBaselinePost(t, a, "payer-token-orphan", map[string]any{
+		"campaign_id": "hunt-base-orphan",
+		"baseline_id": "cust-orphan",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("freeze %d: %s", rec.Code, rec.Body.String())
+	}
+	ownerPath := filepath.Join(a.dataDir, "hunt-regression", "cust-orphan", "owner.json")
+	if err := os.Remove(ownerPath); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "1")
+	ciHub := ciHuntPostAuth(t, a, testCIToken, "", map[string]any{"baseline_id": "cust-orphan"})
+	if ciHub.Code != http.StatusNotFound {
+		t.Fatalf("unowned customer freeze must not be CI-token readable: %d %s", ciHub.Code, ciHub.Body.String())
+	}
+}
+
+func TestCIHuntAllowlistedSmokeReplayWithoutOwner(t *testing.T) {
+	a := newCIHuntTestApp(t)
+	store := filepath.Join(a.dataDir, "hunt-regression", "ci-hunt-smoke-lua-pay")
+	if err := os.MkdirAll(filepath.Join(store, "corpus"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store, "corpus", "seed"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	man := []byte(`{"id":"ci-hunt-smoke-lua-pay","target_id":"jsmn","harness_source":"catalog","known_buckets":[],"corpus_sha256":"00","corpus_files":1,"created_at":1,"note":"smoke"}`)
+	if err := os.WriteFile(filepath.Join(store, "manifest.json"), man, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := hunt.LoadRegressionOwner(a.dataDir, "ci-hunt-smoke-lua-pay")
+	if err != nil || owner != nil {
+		t.Fatalf("allowlisted smoke owner load: %v %#v", err, owner)
 	}
 }

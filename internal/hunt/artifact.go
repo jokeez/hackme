@@ -2,9 +2,11 @@ package hunt
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,11 +15,88 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"hackme/internal/netutil"
 )
+
+type harnessFetchAuth struct {
+	Priv      ed25519.PrivateKey
+	PubHex    string
+	MinerAddr string
+}
+
+var harnessFetchAuthStore atomic.Value
+
+// SetHarnessFetchAuth binds the official worker key used to sign coordinator
+// hunt harness GETs. A nil key clears the signer.
+func SetHarnessFetchAuth(priv ed25519.PrivateKey, pubHex, minerAddr string) {
+	if len(priv) == 0 {
+		harnessFetchAuthStore.Store(harnessFetchAuth{})
+		return
+	}
+	harnessFetchAuthStore.Store(harnessFetchAuth{
+		Priv:      append(ed25519.PrivateKey(nil), priv...),
+		PubHex:    strings.TrimSpace(pubHex),
+		MinerAddr: strings.TrimSpace(minerAddr),
+	})
+}
+
+func currentHarnessFetchAuth() harnessFetchAuth {
+	v, _ := harnessFetchAuthStore.Load().(harnessFetchAuth)
+	return v
+}
+
+var harnessFetchNonce atomic.Uint64
+
+func nextHarnessFetchNonce() uint64 {
+	n := harnessFetchNonce.Add(1)
+	now := uint64(time.Now().UnixNano())
+	if now > n {
+		return now
+	}
+	return n
+}
+
+func attachHarnessFetchPoP(req *http.Request, campaignID, workerID string, itemID int64, hash string) {
+	if req == nil {
+		return
+	}
+	auth := currentHarnessFetchAuth()
+	if len(auth.Priv) == 0 || campaignID == "" || workerID == "" || itemID <= 0 || hash == "" {
+		return
+	}
+	nonce := nextHarnessFetchNonce()
+	pubHex := auth.PubHex
+	if pubHex == "" && len(auth.Priv) == ed25519.PrivateKeySize {
+		pubHex = hex.EncodeToString(auth.Priv.Public().(ed25519.PublicKey))
+	}
+	payload, _ := json.Marshal(struct {
+		HarnessHash string `json:"harness_hash"`
+	}{HarnessHash: strings.ToLower(strings.TrimSpace(hash))})
+	sum := sha256.Sum256(payload)
+	signBody, _ := json.Marshal(struct {
+		Route         string `json:"route"`
+		WorkerID      string `json:"worker_id"`
+		CampaignID    string `json:"campaign_id"`
+		ItemID        int64  `json:"item_id"`
+		CorpusNonce   uint64 `json:"corpus_nonce"`
+		PayloadSHA256 string `json:"payload_sha256"`
+	}{
+		Route: "hunt_harness", WorkerID: strings.TrimSpace(workerID), CampaignID: strings.TrimSpace(campaignID),
+		ItemID: itemID, CorpusNonce: nonce, PayloadSHA256: hex.EncodeToString(sum[:]),
+	})
+	req.Header.Set("X-Hackme-Miner-Pubkey", pubHex)
+	if auth.MinerAddr != "" {
+		req.Header.Set("X-Hackme-Miner-Address", auth.MinerAddr)
+	}
+	req.Header.Set("X-Hackme-Miner-Sig", hex.EncodeToString(ed25519.Sign(auth.Priv, signBody)))
+	req.Header.Set("X-Hackme-Miner-Sig-Alg", "ed25519")
+	req.Header.Set("X-Hackme-Harness-Nonce", strconv.FormatUint(nonce, 10))
+}
 
 // CoordinatorHarnessUploadMaxBytes matches coordinator MaxBytesReader on
 // POST /api/fuzz/pool/hunt/harness (octet-stream / JSON body cap).
@@ -595,6 +674,12 @@ func fetchHarnessHTTP(ctx context.Context, rawURL string) ([]byte, error) {
 		if iid := strings.TrimSpace(u.Query().Get("item_id")); iid != "" {
 			req.Header.Set("X-Hackme-Item-Id", iid)
 		}
+		cid := strings.TrimSpace(u.Query().Get("campaign_id"))
+		wid := strings.TrimSpace(u.Query().Get("worker_id"))
+		iidRaw := strings.TrimSpace(u.Query().Get("item_id"))
+		itemID, _ := strconv.ParseInt(iidRaw, 10, 64)
+		hash, _ := harnessFetchPathHash(u)
+		attachHarnessFetchPoP(req, cid, wid, itemID, hash)
 	}
 	// Never use http.DefaultClient: no timeout + follows redirects (worker bearer leak).
 	// Multi-MB ASAN harnesses need headroom (esp. via HACKME_POOL_ORIGIN_DIAL).

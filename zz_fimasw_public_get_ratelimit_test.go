@@ -30,6 +30,8 @@ func TestFimaswPublicGETHandlersHaveAllowRate(t *testing.T) {
 		{"main.go", "func (a *app) handleExplorerJS(", "explorer_js:"},
 		{"status_api.go", "func (a *app) handleStatus(", "status_get:"},
 		{"sup_api.go", "func (a *app) handleSUPEarnings(", "sup_earnings:"},
+		{"hunt_handlers.go", "func (a *app) handleHuntPackages(", "hunt_packages:"},
+		{"hunt_handlers.go", "func (a *app) handleHuntTargets(", "hunt_targets:"},
 	}
 	for _, tc := range cases {
 		src, err := os.ReadFile(tc.file)

@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,9 @@ import (
 	"hackme/internal/store"
 )
 
+var huntHarnessTestPub ed25519.PublicKey
+var huntHarnessTestPriv ed25519.PrivateKey
+
 func huntLeaseMux(t *testing.T) (*http.ServeMux, *poolfuzz.Service) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "hunt-lease.db"))
@@ -23,19 +29,48 @@ func huntLeaseMux(t *testing.T) (*http.ServeMux, *poolfuzz.Service) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	pf := &poolfuzz.Service{DB: db}
-	wm := &workManager{
-		hybridSignerEnabled: true,
-		claimRequirePubKey:  true,
-		claimPerMin:         60,
-		submitPerMin:        60,
-		abuse:               make(map[string]workerAbuseState),
-		ipAbuse:             make(map[string]workerAbuseState),
-		worker:              map[string]workerPayoutStat{},
-		dropReasonCount:     make(map[string]uint64),
+	if huntHarnessTestPriv == nil {
+		huntHarnessTestPub, huntHarnessTestPriv, err = ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
+	wm := &workManager{
+		hybridSignerEnabled:  true,
+		hybridSignerStrict:   true,
+		claimRequirePubKey:   true,
+		claimPerMin:          60,
+		submitPerMin:         60,
+		acceptedSubmitNonces: make(map[string]struct{}),
+		signedSubmitNonceMax: make(map[string]uint64),
+		abuse:                make(map[string]workerAbuseState),
+		ipAbuse:              make(map[string]workerAbuseState),
+		worker:               map[string]workerPayoutStat{},
+		dropReasonCount:      make(map[string]uint64),
+	}
+	wm.notePayoutLock("lease-worker", signerAddr(huntHarnessTestPub))
 	mux := http.NewServeMux()
 	addFuzzPoolRoutes(mux, "admin-tok", "worker-tok", "publish-tok", false, wm, pf)
 	return mux, pf
+}
+
+func signHuntHarnessGET(t *testing.T, req *http.Request, workerID, campaignID string, itemID int64, hash string) {
+	t.Helper()
+	if huntHarnessTestPriv == nil {
+		t.Fatal("harness test key missing")
+	}
+	nonce := uint64(time.Now().UnixNano())
+	signBody := poolfuzz.CanonicalCorpusBytes(poolfuzz.CorpusSignPayload{
+		Route: "hunt_harness", WorkerID: workerID, CampaignID: campaignID, ItemID: itemID,
+		CorpusNonce: nonce, PayloadSHA256: poolfuzz.CorpusPayloadSHA256(poolfuzz.HarnessFetchSignBody{
+			HarnessHash: strings.ToLower(strings.TrimSpace(hash)),
+		}),
+	})
+	req.Header.Set("X-Hackme-Miner-Pubkey", hex.EncodeToString(huntHarnessTestPub))
+	req.Header.Set("X-Hackme-Miner-Address", signerAddr(huntHarnessTestPub))
+	req.Header.Set("X-Hackme-Miner-Sig", hex.EncodeToString(ed25519.Sign(huntHarnessTestPriv, signBody)))
+	req.Header.Set("X-Hackme-Miner-Sig-Alg", "ed25519")
+	req.Header.Set("X-Hackme-Harness-Nonce", strconv.FormatUint(nonce, 10))
 }
 
 func seedLeasedHuntHarness(t *testing.T, pf *poolfuzz.Service, campaignID, workerID, hash string, blob []byte) poolfuzz.ClaimedWork {
@@ -99,8 +134,20 @@ func TestHuntHarnessGetRequiresActiveLease(t *testing.T) {
 	}
 
 	okURL := poolfuzz.LeaseBoundHarnessFetchURL("/api/fuzz/pool/hunt/harness/"+hash, work.CampaignID, "lease-worker", work.ItemID)
+	unsigned := httptest.NewRequest(http.MethodGet, okURL, nil)
+	unsigned.Header.Set("X-Hackme-Worker-Token", "worker-tok")
+	unsignedRec := httptest.NewRecorder()
+	mux.ServeHTTP(unsignedRec, unsigned)
+	if unsignedRec.Code != http.StatusForbidden {
+		t.Fatalf("unsigned worker-token lease URL want 403 got %d %s", unsignedRec.Code, unsignedRec.Body.String())
+	}
+	if unsignedRec.Body.String() == string(blob) {
+		t.Fatal("unsigned worker-token lease URL must not return harness bytes")
+	}
+
 	okReq := httptest.NewRequest(http.MethodGet, okURL, nil)
 	okReq.Header.Set("X-Hackme-Worker-Token", "worker-tok")
+	signHuntHarnessGET(t, okReq, "lease-worker", work.CampaignID, work.ItemID, hash)
 	okRec := httptest.NewRecorder()
 	mux.ServeHTTP(okRec, okReq)
 	if okRec.Code != http.StatusOK || okRec.Body.String() != string(blob) {
@@ -117,6 +164,7 @@ func TestHuntHarnessGetRequiresActiveLease(t *testing.T) {
 	wrongURL := poolfuzz.LeaseBoundHarnessFetchURL("/api/fuzz/pool/hunt/harness/"+wrongHash, work.CampaignID, "lease-worker", work.ItemID)
 	wrongReq := httptest.NewRequest(http.MethodGet, wrongURL, nil)
 	wrongReq.Header.Set("X-Hackme-Worker-Token", "worker-tok")
+	signHuntHarnessGET(t, wrongReq, "lease-worker", work.CampaignID, work.ItemID, wrongHash)
 	wrongRec := httptest.NewRecorder()
 	mux.ServeHTTP(wrongRec, wrongReq)
 	if wrongRec.Code != http.StatusForbidden {
@@ -129,6 +177,7 @@ func TestHuntHarnessGetRequiresActiveLease(t *testing.T) {
 	}
 	expReq := httptest.NewRequest(http.MethodGet, okURL, nil)
 	expReq.Header.Set("X-Hackme-Worker-Token", "worker-tok")
+	signHuntHarnessGET(t, expReq, "lease-worker", work.CampaignID, work.ItemID, hash)
 	expRec := httptest.NewRecorder()
 	mux.ServeHTTP(expRec, expReq)
 	if expRec.Code != http.StatusForbidden {
@@ -149,6 +198,38 @@ func TestHuntHarnessGetRequiresActiveLease(t *testing.T) {
 	mux.ServeHTTP(travRec, trav)
 	if travRec.Code == http.StatusOK {
 		t.Fatalf("hash traversal must not return bytes")
+	}
+}
+
+func TestHuntHarnessGetRejectsForeignKey(t *testing.T) {
+	mux, pf := huntLeaseMux(t)
+	hash := "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	blob := []byte("leased-foreign-key")
+	work := seedLeasedHuntHarness(t, pf, "hunt-lease-foreign", "lease-worker", hash, blob)
+	otherPub, otherPriv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	okURL := poolfuzz.LeaseBoundHarnessFetchURL("/api/fuzz/pool/hunt/harness/"+hash, work.CampaignID, "lease-worker", work.ItemID)
+	req := httptest.NewRequest(http.MethodGet, okURL, nil)
+	req.Header.Set("X-Hackme-Worker-Token", "worker-tok")
+	nonce := uint64(time.Now().UnixNano())
+	signBody := poolfuzz.CanonicalCorpusBytes(poolfuzz.CorpusSignPayload{
+		Route: "hunt_harness", WorkerID: "lease-worker", CampaignID: work.CampaignID, ItemID: work.ItemID,
+		CorpusNonce: nonce, PayloadSHA256: poolfuzz.CorpusPayloadSHA256(poolfuzz.HarnessFetchSignBody{HarnessHash: hash}),
+	})
+	req.Header.Set("X-Hackme-Miner-Pubkey", hex.EncodeToString(otherPub))
+	req.Header.Set("X-Hackme-Miner-Address", signerAddr(otherPub))
+	req.Header.Set("X-Hackme-Miner-Sig", hex.EncodeToString(ed25519.Sign(otherPriv, signBody)))
+	req.Header.Set("X-Hackme-Miner-Sig-Alg", "ed25519")
+	req.Header.Set("X-Hackme-Harness-Nonce", strconv.FormatUint(nonce, 10))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("foreign key want 403 got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Body.String() == string(blob) {
+		t.Fatal("foreign key must not return harness bytes")
 	}
 }
 
