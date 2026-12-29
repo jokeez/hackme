@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "program": {
     "asset": "HMC",
     "monthly_budget_hmc": 500,
@@ -12,10 +12,10 @@
     "period_label": "December 2026",
     "limit_hmc": 500,
     "spent_hmc": 500,
-    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25, Crypto AI MyWay push_work rig storage 20 (190 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (500 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762."
+    "note": "Low/Medium/Informational cap is 500 HMC. Counted once: reopen 10, CSV 5, br_table 5, SUP fee-ref 10, findings summary 5, publish-token oracle 5, hunt lease proof 5, SUP daily cap 10, Forex coverage stall 20, Forex Unicode Hunt path 15, Kriptodh auth-empty close 25, Kriptodh finalize order 30, sen share-nonce mutex DoS 25, Crypto AI MyWay push_work rig storage 20 (190 of 500). The pool-escrow takeover is High, 80 HMC, the Forex omitted hunt_engine pay path is High, 50 HMC, the Kriptodh Hunt replay close is High, 60 HMC, and the sen SUP watermark rollback is High, 60 HMC, all outside the cap. Duplicate transfers of the 80 and the reopen 10 are not added again. Hishashi27 medium reports are 31 times 10 HMC, 310, counted in the cap (500 of 500). His 11 High reports are 670 HMC, outside the cap. The 980 HMC was sent once from the treasury in tx c7a0e133… @667762. Nio High reports are DM-01 fleet owner selection, 60 HMC, and AL-01 heartbeat IP rebind, 50 HMC, both outside the cap. The 110 HMC was sent once from the treasury in tx 4730e2a4… @675784. His five Medium reports stay at 0 HMC because the December Low/Medium cap is 500 of 500."
   },
   "stats": {
-    "total_paid_hmc": 4015,
+    "total_paid_hmc": 4125,
     "researchers": 19,
     "reports_accepted": 152
   },
@@ -1587,7 +1587,7 @@
       "id": "nio",
       "name": "Nio",
       "handle": "Nio",
-      "total_paid_hmc": 0,
+      "total_paid_hmc": 110,
       "findings": [
         {
           "title": "A WASM element segment could declare more entries than the section held",
@@ -1596,7 +1596,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: the element pre-parser checked segment count and section size, not each segment's inner init count. A child out-of-memory after validation had started was treated as transient, and the bytes ABI probe compiled untrusted modules in process. Fixed: inner counts are parsed and capped, a post-marker child OOM is quarantined, and the ABI probe reads the export section only. DM-02, DM-03, and DM-04 were already fixed on main before this review. Payout is 0 HMC for now."
+          "note": "Medium: the element pre-parser checked segment count and section size, not each segment's inner init count. A child out-of-memory after validation had started was treated as transient, and the bytes ABI probe compiled untrusted modules in process. Fixed: inner counts are parsed and capped, a post-marker child OOM is quarantined, and the ABI probe reads the export section only. DM-02, DM-03, and DM-04 were already fixed on main before this review. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
         },
         {
           "title": "Check WASM validation reused one instance name and quarantined the collision",
@@ -1605,7 +1605,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: ValidateCheckWasm instantiated as a name derived only from the module hash, and any instantiate error was quarantined, including a name collision from a concurrent validate. Fixed: instance names include a serial, and a name collision is not treated as a hostile module. Payout is 0 HMC for now."
+          "note": "Medium: ValidateCheckWasm instantiated as a name derived only from the module hash, and any instantiate error was quarantined, including a name collision from a concurrent validate. Fixed: instance names include a serial, and a name collision is not treated as a hostile module. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
         },
         {
           "title": "A reused check session restored memory but not mutable globals or tables",
@@ -1614,16 +1614,17 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: CheckSession restored linear memory between inputs. A mutable global or table could carry state from the previous input into the next check. Fixed: those modules are reinstantiated before the next exec. Payout is 0 HMC for now."
+          "note": "Medium: CheckSession restored linear memory between inputs. A mutable global or table could carry state from the previous input into the next check. Fixed: those modules are reinstantiated before the next exec. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
         },
         {
           "title": "Fleet settlement picked the owner from one GPU row instead of the summed address",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 60,
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "High: fleet owner selection compared a single row's payout units. A foreign sibling with one larger row could eject a multi-GPU fleet onto a fresh export key. Fixed: the owner is the payout address with the largest summed unpaid units. Payout is 0 HMC for now."
+          "note": "High: fleet owner selection compared a single row's payout units. A foreign sibling with one larger row could eject a multi-GPU fleet onto a fresh export key. Fixed: the owner is the payout address with the largest summed unpaid units. Paid 60 HMC in the single 110 HMC transfer → tx 4730e2a4… @675784.",
+          "txid": "4730e2a4dbba6a3d7702bceaca956cb3615bb07c998a52c62c35bc5ed84d6170"
         },
         {
           "title": "Sequential SUP settlement read the payer nonce before the previous transfer cleared",
@@ -1632,16 +1633,17 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: RunSUP fetched balance and nonce, then waited for the pool, so the next worker could reuse a nonce the in-flight send already consumed. Fixed: the wait happens before the payer state is read. Payout is 0 HMC for now."
+          "note": "Medium: RunSUP fetched balance and nonce, then waited for the pool, so the next worker could reuse a nonce the in-flight send already consumed. Fixed: the wait happens before the payer state is read. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
         },
         {
           "title": "A heartbeat could rebind a worker IP used by claim and lease checks",
           "severity": "high",
-          "paid_hmc": 0,
+          "paid_hmc": 50,
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "High: after a rig went idle, a heartbeat could rewrite the registry IP, and claim and lease checks fell back to that registry IP. Fixed: the heartbeat registry is not a security identity. The recorded submit or claim IP stays the binding. Payout is 0 HMC for now."
+          "note": "High: after a rig went idle, a heartbeat could rewrite the registry IP, and claim and lease checks fell back to that registry IP. Fixed: the heartbeat registry is not a security identity. The recorded submit or claim IP stays the binding. Paid 50 HMC in the single 110 HMC transfer → tx 4730e2a4… @675784.",
+          "txid": "4730e2a4dbba6a3d7702bceaca956cb3615bb07c998a52c62c35bc5ed84d6170"
         },
         {
           "title": "A heartbeat could declare share_accepted and inflate the peer share count",
@@ -1650,7 +1652,7 @@
           "date": "2026-12-26",
           "reported": "2026-12-26",
           "commit": "29870eba",
-          "note": "Medium: POST /api/push_work passed the client's share_accepted flag into the peer registry. Fixed: the HTTP heartbeat clears that flag. Only a verified submit can mark a share accepted. Payout is 0 HMC for now."
+          "note": "Medium: POST /api/push_work passed the client's share_accepted flag into the peer registry. Fixed: the HTTP heartbeat clears that flag. Only a verified submit can mark a share accepted. December Low/Medium budget is 500 of 500, so this Medium stays unpaid in December."
         }
       ]
     },
