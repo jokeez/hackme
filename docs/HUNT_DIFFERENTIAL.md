@@ -17,9 +17,18 @@ A customer names two sides of the **same target family**:
 - two published harness hashes plus a `family` label (binaries the customer already built), or
 - two full 40-hex commits, a `family` label, a harness `source_rel` or synth spec, and `repo.git_url` (public `https` on the hub) or a customer-node `repo.path`.
 
-When both commits are full SHAs and a harness source is named, Hunt pins both commits, builds both harnesses, and then runs the same coordinator recheck. Abbreviated commit strings on a catalog or hash order stay labels only. Two hashes produced by [harness-for-hire](HUNT_HARNESS_FOR_HIRE.md) (`hunt_harness`) may still be named here.
+When both commits are full SHAs and a harness source or synth spec is named, Hunt pins both commits, builds both harnesses, and then runs the same coordinator recheck. That order must also send the frozen `inputs_hex` (or, on a customer node, `corpus_dir`). Catalog seeds are the default only for catalog-id and published-hash orders. Abbreviated commit strings on a catalog or hash order stay labels only. Two hashes produced by [harness-for-hire](HUNT_HARNESS_FOR_HIRE.md) (`hunt_harness`) may still be named here.
 
-Hub create still rejects customer `inventory.path`, local `left_harness` / `right_harness`, and `corpus_dir`. Frozen inputs are catalog seeds or caller `inputs_hex`.
+On a funded node:
+
+```bash
+hackme-fuzzing hunt create --package hunt_diff --family packet \
+  --left-commit <40-hex> --right-commit <40-hex> \
+  --git-url https://github.com/example/repo.git --source fuzz/target.c \
+  --input-hex 7b7d
+```
+
+Hub create still rejects customer `inventory.path`, local `left_harness` / `right_harness`, and `corpus_dir`. Catalog and hash orders replay catalog seeds unless the caller sends `inputs_hex`. Two-commit orders must send `inputs_hex`.
 
 Execution stays on the **hub/coordinator recheck path**. Pool workers do not run differential shards. `pool_distributed` worker execution is off for this SKU because a fail-closed pool replay of both sides is not in this stage. The Hub order still charges prepaid escrow.
 

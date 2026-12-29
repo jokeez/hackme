@@ -62,7 +62,7 @@
         <li><strong>hunt_lite</strong> — ~20 HMC · libFuzzer fleet wall · 50/50 escrow</li>
         <li><strong>hunt_standard</strong> — ~60 HMC · libFuzzer fleet wall</li>
         <li><strong>hunt_heavy</strong> — ~150 HMC · AFL++ when present · severity-tier bounty</li>
-        <li><strong>hunt_diff</strong> — ~20 HMC · was/became coordinator recheck of ≤32 frozen inputs · two catalog ids, two harness hashes, or two 40-hex commits plus a harness source or synth spec · not equivalence · pool workers off</li>
+        <li><strong>hunt_diff</strong> — ~20 HMC · was/became coordinator recheck of ≤32 frozen inputs · two catalog ids, two harness hashes, or two 40-hex commits plus a harness source or synth spec and <code>inputs_hex</code> · CLI <code>hunt create --package hunt_diff --left-commit … --right-commit … --input-hex …</code> · not equivalence · pool workers off</li>
         <li><strong>hunt_harness</strong> — ~20 HMC · 40-hex commit, <code>target_desc</code>, and either <code>source_rel</code> or <code>synth_include</code> + <code>synth_symbol</code> + <code>synth_shape</code> · CLI <code>hunt create --package hunt_harness</code> sends those fields · synth writes <code>LLVMFuzzerTestOneInput</code> that calls the named C symbol · not arbitrary crate compile</li>
         <li><strong>Pay</strong> — full PayRun for coordinator-proven <code>afl-showmap</code> edges and/or ASAN crash; structural ≠ pay; CLEAN without delta = <strong>floor</strong> (worker <code>edges_touched</code> untrusted)</li>
         <li>Pool miners claim <code>hunt_shard</code> engine leases; isolation prefers <code>bwrap</code> (STRICT default ON; opt out <code>HACKME_HUNT_ISOLATE_STRICT=0</code> only if userns broken).</li>

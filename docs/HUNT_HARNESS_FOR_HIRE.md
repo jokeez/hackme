@@ -6,7 +6,7 @@ Package **`hunt_harness`**, list price **20 HMC** (floor **15**). Same 50/50 Hun
 
 The customer pins **one commit**, names a target description, and either:
 
-1. asks the **hub** to clone a **public** `https` git URL at that commit and build **one** C/C++ harness from `source_rel`, or
+1. asks the **hub** to clone a **public** `https` git URL at that commit and build **one** C/C++ harness from `source_rel`, or from `synth_include` + `synth_symbol` + `synth_shape`, or
 2. builds on the **customer's own node** and uploads / attaches the published harness hash, or
 3. uploads one compiled C/C++ harness with `POST /api/orders/pool/hunt/harness` (36 MiB max) and attaches the returned hash.
 
@@ -35,11 +35,11 @@ Default Hunt stays ASAN. Do not advertise MSAN as this SKU.
 
 ## Hub rules
 
-Hub create still rejects customer `inventory.path` and customer filesystem `repo.path`. `hunt_lite` / Standard / Heavy still reject `git_url`. Only `hunt_harness` may clone a public git URL on the hub, and only at a commit pin.
+Hub create still rejects customer `inventory.path` and customer filesystem `repo.path`. `hunt_lite` / Standard / Heavy still reject `git_url`. `hunt_harness`, and `hunt_diff` with two full commit pins, may clone a public git URL on the hub at those pins.
 
 Fail closed on missing pin, path traversal, SSRF / private git hosts, build failure, oversized harness, and hash / content mismatch. Build happens **before** escrow.
 
-`hunt_diff` can compare two harness hashes produced by this path. The differential order itself still does not clone git or build from source. `no_divergence_on_inputs` is not equivalence.
+`hunt_diff` can compare two harness hashes produced by this path, or pin two commits and build both harnesses itself. A two-commit order must name the frozen `inputs_hex`. `no_divergence_on_inputs` is not equivalence.
 
 ## Example (hub build, public repo)
 
@@ -58,6 +58,6 @@ curl -sS -X POST "$HUB/api/orders/pool/hunt" \
   -d '{"package":"hunt_harness","commit":"0123456789abcdef0123456789abcdef01234567","target_desc":"packet parser","source_rel":"fuzz/target.c","template_accept":true,"budget_hmc":20,"repo":{"git_url":"https://github.com/example/repo.git"}}'
 ```
 
-`hackme-fuzzing hunt create` does not send `commit`, `target_desc`, or top-level `source_rel`. Buy `hunt_harness` through the Orders API above, or `POST /api/hunt/campaigns` on a funded node with those fields.
+On a funded node, `hackme-fuzzing hunt create --package hunt_harness --commit <40-hex> --target-desc "packet parser" --source fuzz/target.c --git-url https://github.com/example/repo.git` sends those fields. A synth order uses `--synth-include`, `--synth-symbol`, and `--synth-shape` instead of `--source`. Hub buyers can also `POST /api/orders/pool/hunt` with the signed Orders headers.
 
 Read the report with `X-Hackme-Report-Token`.

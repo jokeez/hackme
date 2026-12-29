@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -78,6 +79,21 @@ func TestPaidDiffCommitBuildUsesBothPins(t *testing.T) {
 	}
 	if seen["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] != 1 || seen["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"] != 1 {
 		t.Fatalf("pins=%v", seen)
+	}
+}
+
+func TestPaidDiffCommitBuildRequiresCustomerInputs(t *testing.T) {
+	_, _, err := PaidDiffCampaignConfig(context.Background(), t.TempDir(), CreateRequest{
+		Package:     DiffPackageKey,
+		Family:      "packet",
+		LeftCommit:  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		RightCommit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		SourceRel:   "fuzz/target.c",
+		BudgetHMC:   20,
+		Repo:        &RepoPinRequest{GitURL: "https://github.com/example/repo.git"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "inputs_hex") {
+		t.Fatalf("commit build without customer inputs must fail closed, err=%v", err)
 	}
 }
 

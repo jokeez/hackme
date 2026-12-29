@@ -68,6 +68,9 @@ func PaidDiffCampaignConfig(ctx context.Context, repoRoot string, req CreateRequ
 	if commitBuild && nSides != 0 {
 		return nil, "", fmt.Errorf("hunt diff: commit build cannot mix catalog ids or harness hashes")
 	}
+	if commitBuild && len(req.InputsHex) == 0 && strings.TrimSpace(req.CorpusDir) == "" {
+		return nil, "", fmt.Errorf("hunt diff: two commit pins need inputs_hex; catalog seeds are not the customer's frozen corpus")
+	}
 	if nSides > 1 {
 		return nil, "", fmt.Errorf("hunt diff: use catalog target ids, published harness hashes, or local harness paths, not a mix")
 	}

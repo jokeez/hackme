@@ -12,4 +12,19 @@ func TestHuntCreateIdentityStableOnRetry(t *testing.T) {
 	if id3 != "hunt-explicit" || key3 != "retry-key-1" {
 		t.Fatalf("explicit hunt identity %q/%q", id3, key3)
 	}
+	id4, _ := huntCreateIdentity("", "", "hire", "hunt_harness", "", "fuzz/a.c", "", "https://github.com/example/repo.git", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	id5, _ := huntCreateIdentity("", "", "hire", "hunt_harness", "", "fuzz/a.c", "", "https://github.com/example/repo.git", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+	if id4 == id5 {
+		t.Fatal("different commit pins must not reuse one paid hunt id")
+	}
+}
+
+func TestHuntDiffCommitCLIRequiresCustomerInputs(t *testing.T) {
+	err := huntDiffCommitCLI("packet", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "", "https://github.com/example/repo.git", "fuzz/target.c", "", "", "", "", "", nil)
+	if err == nil {
+		t.Fatal("commit diff without --input-hex must fail closed")
+	}
+	if err := huntDiffCommitCLI("packet", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "", "https://github.com/example/repo.git", "fuzz/target.c", "", "", "", "", "", []string{"7b7d"}); err != nil {
+		t.Fatal(err)
+	}
 }
