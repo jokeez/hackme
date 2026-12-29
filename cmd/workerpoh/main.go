@@ -1070,6 +1070,8 @@ func main() {
 	}
 	if !signHybrid {
 		fmt.Fprintln(os.Stderr, "workerpoh: unsigned submits (set HACKME_MINER_ED25519_SEED_HEX when the pool requires hybrid signatures)")
+	} else {
+		fmt.Fprintln(os.Stderr, "workerpoh: claim signatures on (claim_nonce + ed25519)")
 	}
 	nonceFile := strings.TrimSpace(os.Getenv("HACKME_MINER_NONCE_FILE"))
 	if nonceFile == "" {

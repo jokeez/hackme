@@ -2357,16 +2357,34 @@ func applyPoolHashrateToNetwork(networkPart, workPart map[string]any) {
 		sumRigsGH += parseAnyFloat(m["hashrate_gh_s"])
 	}
 	poolGH := float64(0)
+	deliveredGH := float64(0)
+	deviceGH := float64(0)
 	if workPart != nil {
 		poolGH = parseAnyFloat(workPart["pool_hashrate_gh_s"])
+		deliveredGH = parseAnyFloat(workPart["pool_hashrate_gh_s_delivered"])
+		deviceGH = parseAnyFloat(workPart["pool_hashrate_gh_s_device"])
 	}
-	totalGH := sumRigsGH
-	if poolGH > totalGH {
+	// Prefer verified delivered search work. Named-fleet board cards and
+	// pool_hashrate_gh_s_device can sit well above shares that actually landed.
+	totalGH := deliveredGH
+	if !(totalGH > 0) {
 		totalGH = poolGH
+	}
+	if !(totalGH > 0) {
+		totalGH = deviceGH
+	}
+	if !(totalGH > 0) {
+		totalGH = sumRigsGH
 	}
 	if totalGH > 0 {
 		networkPart["global_hashrate_th_s"] = totalGH / 1000.0
 		networkPart["pool_hashrate_gh_s"] = totalGH
+	}
+	if deviceGH > 0 {
+		networkPart["pool_hashrate_gh_s_device"] = deviceGH
+	}
+	if deliveredGH > 0 {
+		networkPart["pool_hashrate_gh_s_delivered"] = deliveredGH
 	}
 }
 

@@ -7947,24 +7947,16 @@
 		}
 		function poolGhFromWorkStats(ws) {
 			if (!ws || typeof ws !== 'object') return 0;
-			// Operator Mining strip: prefer board Σ (cards / device) — that is the fleet
-			// declare band (~0.1–0.8 × N + kapa). Public hackme.tech uses delivered
-			// pool_hashrate_gh_s (~shares/10m); those two numbers intentionally differ.
+			// Headline pool hash is verified delivered share work. Named-fleet board
+			// cards can declare ~0.1–0.8 GH/s each without finding blocks; that display
+			// Σ stays on pool_hashrate_gh_s_device and is not the search figure.
+			let delivered = Number(ws.pool_hashrate_gh_s_delivered || 0);
+			if (delivered > 0) return Math.min(delivered, 5000);
 			const kind = String(ws.pool_hashrate_kind || '');
-			let deviceField = Number(ws.pool_hashrate_gh_s_device || 0);
-			if (deviceField > 0) return Math.min(deviceField, 5000);
-			const workers = ws.workers;
-			if (workers && typeof workers === 'object') {
-				let sum = 0;
-				for (const id of Object.keys(workers)) {
-					const h = clampRigHashrateGHS(workers[id] && workers[id].hashrate_gh_s);
-					if (h > 0) sum += h;
-				}
-				if (sum > 0) return Math.min(sum, 5000);
+			if (kind === 'delivered_verified_shares_10m') {
+				let poolField = Number(ws.pool_hashrate_gh_s || 0);
+				if (poolField > 0) return Math.min(poolField, 5000);
 			}
-			let gh = sumActiveRigsGh(ws.active_rigs);
-			if (gh > 0) return Math.min(gh, 5000);
-			// Fallback to public delivered only if device Σ unavailable.
 			let poolField = Number(ws.pool_hashrate_gh_s || 0);
 			if (!(poolField > 0) && ws.pool_display && typeof ws.pool_display === 'object') {
 				poolField = Number(ws.pool_display.hashrate_gh_s || 0);
@@ -7979,8 +7971,8 @@
 			return 0;
 		}
 		function poolGhIsPublicAggregate(ws) {
-			// Mining strip now prefers device Σ; never treat that as the public site figure.
-			return false;
+			return !!(ws && (Number(ws.pool_hashrate_gh_s_delivered || 0) > 0
+				|| String(ws.pool_hashrate_kind || '') === 'delivered_verified_shares_10m'));
 		}
 		/** Same GH/s source as pool strip / Mining → Pool hash (coordinator Σ, then network fallback). */
 		function resolvePoolAggregateGh(wsOpt) {
@@ -8006,8 +7998,8 @@
 			if ($('mining-strip-th')) $('mining-strip-th').textContent = pretty;
 			if ($('mining-strip-th-label')) {
 				$('mining-strip-th-label').textContent = suffix
-					? ((estTH > 0 && estTH < 0.001) ? 'Pool hash (Σ GH/s)*' : 'Pool hash*')
-					: ((estTH > 0 && estTH < 0.001) ? 'Pool hash (Σ GH/s)' : 'Pool hash');
+					? ((estTH > 0 && estTH < 0.001) ? 'Pool hash (delivered GH/s)*' : 'Pool hash*')
+					: ((estTH > 0 && estTH < 0.001) ? 'Pool hash (delivered GH/s)' : 'Pool hash');
 			}
 			if ($('hive-global-th')) $('hive-global-th').textContent = pretty;
 		}
@@ -12597,13 +12589,14 @@
 			const totalAttempts = Number(ws.accepted_attempts || 0);
 			const rigsGhNow = poolGhFromWorkStats(ws);
 			if (rigsGhNow > 0) {
-				// * = board/device Σ (ops). Site/MiningBoard use delivered (~shares/10m), often lower.
-				applyPoolHashDisplayGh(rigsGhNow, '*');
+				// Headline is delivered verified shares. Board/device Σ is labeled separately.
+				applyPoolHashDisplayGh(rigsGhNow, '');
 				if ($('hive-note')) {
-					const del = Number(ws.pool_hashrate_gh_s || 0);
+					const del = Number(ws.pool_hashrate_gh_s_delivered || ws.pool_hashrate_gh_s || 0);
+					const dev = Number(ws.pool_hashrate_gh_s_device || 0);
 					$('hive-note').textContent = del > 0
-						? `board Σ (device)*; public site/listings ≈ ${del.toFixed(2)} GH/s delivered`
-						: 'board Σ from coordinator worker cards (device)*';
+						? `delivered search ≈ ${del.toFixed(2)} GH/s` + (dev > 0 ? `; board display Σ ≈ ${dev.toFixed(2)} GH/s` : '')
+						: 'delivered verified shares when the ~10m window is ready';
 				}
 			} else if (workTotalAttemptsPrevTs > 0 && sampleUnix > workTotalAttemptsPrevTs && totalAttempts >= workTotalAttemptsPrev) {
 				const dt = sampleUnix - workTotalAttemptsPrevTs;
@@ -12612,10 +12605,10 @@
 					const estTH = (dAttempts / dt) / 1e12;
 					const shownTH = Number((latestNetworkStats && latestNetworkStats.global_hashrate_th_s) || 0);
 					if (shownTH <= 0 && estTH > 0) {
-						if ($('pool-strip-hash')) $('pool-strip-hash').textContent = fmtPoolAggHashrate(estTH, '*');
-						if ($('mining-strip-th')) $('mining-strip-th').textContent = fmtPoolAggHashrate(estTH, '*');
+						if ($('pool-strip-hash')) $('pool-strip-hash').textContent = fmtPoolAggHashrate(estTH, '');
+						if ($('mining-strip-th')) $('mining-strip-th').textContent = fmtPoolAggHashrate(estTH, '');
 						if ($('mining-strip-th-label')) $('mining-strip-th-label').textContent =
-							(estTH > 0 && estTH < 0.001) ? 'Pool hash (Σ GH/s)*' : 'Pool hash*';
+							(estTH > 0 && estTH < 0.001) ? 'Pool hash (delivered GH/s)' : 'Pool hash';
 						if ($('hive-global-th')) $('hive-global-th').textContent = fmtPoolAggHashrate(estTH, '*');
 						if ($('hive-note')) $('hive-note').textContent = 'derived from coordinator work stream (* from accepted attempts delta)';
 					}

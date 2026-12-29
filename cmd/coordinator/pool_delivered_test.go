@@ -60,17 +60,51 @@ func TestEnrichPoolStatsPrefersDeliveredOverDeviceGH(t *testing.T) {
 	out := map[string]any{}
 	enrichPoolStatsForPublic(out, nil, wm)
 	gh, _ := out["pool_hashrate_gh_s"].(float64)
-	if gh < 14 {
-		t.Fatalf("public pool_hashrate_gh_s=%v want board/device ~15", gh)
+	if math.Abs(gh-3) > 0.2 {
+		t.Fatalf("public pool_hashrate_gh_s=%v want delivered ~3, not board/device 15", gh)
 	}
-	if out["pool_hashrate_kind"] != "board_device_sum" {
-		t.Fatalf("kind=%v want board_device_sum", out["pool_hashrate_kind"])
+	if out["pool_hashrate_kind"] != "delivered_verified_shares_10m" {
+		t.Fatalf("kind=%v want delivered_verified_shares_10m", out["pool_hashrate_kind"])
 	}
 	if del, _ := out["pool_hashrate_gh_s_delivered"].(float64); math.Abs(del-3) > 0.2 {
 		t.Fatalf("delivered side-channel=%v want ~3", del)
 	}
 	if dev, _ := out["pool_hashrate_gh_s_device"].(float64); dev < 14 {
 		t.Fatalf("device GH/s must stay visible separately, got %v", dev)
+	}
+	if out["pool_hashrate_device_kind"] != "board_device_sum" {
+		t.Fatalf("device kind=%v want board_device_sum", out["pool_hashrate_device_kind"])
+	}
+}
+
+func TestEnrichPoolStatsDoesNotPublishNamedFleetDisplayAsSearchGH(t *testing.T) {
+	now := time.Now().Unix()
+	wm := &workManager{
+		worker: map[string]workerPayoutStat{
+			"worker-kapa-pc": {LastHashrateGHS: 6.5, LastSeenUnix: now, LastPoHSeenUnix: now},
+		},
+	}
+	// Named fleet: ~30 cards at the declared 0.3 GH/s display band.
+	for i := 0; i < 30; i++ {
+		id := "named-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		wm.worker[id] = workerPayoutStat{LastHashrateGHS: 0.3, LastSeenUnix: now, LastPoHSeenUnix: now}
+	}
+	for i := int64(-600); i <= 0; i += 10 {
+		wm.noteShareWorkLocked(1, 1_000_000_000, now+i) // 0.1 GH/s actually delivered
+	}
+	out := map[string]any{}
+	enrichPoolStatsForPublic(out, nil, wm)
+	dev, _ := out["pool_hashrate_gh_s_device"].(float64)
+	if dev < 14 {
+		t.Fatalf("device Σ should include named-fleet display cards, got %v", dev)
+	}
+	gh, _ := out["pool_hashrate_gh_s"].(float64)
+	if gh > 0.3 {
+		t.Fatalf("public pool_hashrate_gh_s=%v must follow delivered work, not named-fleet display Σ %v", gh, dev)
+	}
+	hr, _ := poolListingHashrateAndMiners(out)
+	if hr > 0.3e9 {
+		t.Fatalf("listing hashrate=%v must follow delivered work", hr)
 	}
 }
 

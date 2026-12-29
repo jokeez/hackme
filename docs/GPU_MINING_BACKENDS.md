@@ -154,7 +154,23 @@ curl -fsS http://127.0.0.1:18083/api/work/stats | jq .pool_hashrate_gh_s
 
 ## Pool hashrate
 
-Pool API exposes `pool_hashrate_gh_s` from live worker submits. Use **CUDA on the main GPU rig** so the published hashrate reflects real contribution; MSK CPU worker stays on low OpenCL/CPU settings. The public tracker is MiningBoard. miningpoolstats.app is closed.
+Public `pool_hashrate_gh_s` is verified delivered share work (`pool_hashrate_gh_s_delivered`, ~10 minute window) once that window is ready. Board/device Σ from worker cards stays on `pool_hashrate_gh_s_device`. Named-fleet cards can show about 0.3 GH/s each without finding blocks; do not treat that display sum as block-search throughput. Miner payouts still follow accepted shares, not the public GH/s headline.
+
+Use **CUDA on the main GPU rig** so delivered work reflects real contribution; MSK CPU worker stays on low OpenCL/CPU settings. The public tracker is MiningBoard. miningpoolstats.app is closed.
+
+## Desktop CUDA worker update (claim signatures)
+
+`worker-kapa-pc` must run a `workerpoh-cuda` that signs claims (`claim_nonce` + ed25519). An older binary can keep submitting shares and then fail `claim_signature_required` after a coordinator IP change.
+
+```bash
+# from the checkout you intend to run
+bash scripts/ops/update_desktop_cuda_worker.sh
+# optional: restart only the user unit (does not reboot the machine)
+RESTART=1 bash scripts/ops/update_desktop_cuda_worker.sh
+bash scripts/ops/check_workerpoh_claim_sign.sh bin/workerpoh-cuda
+```
+
+Keep `COORD_TOKEN` in the unit EnvironmentFile. Do not pass `-token` on the command line. Example unit: `scripts/ops/systemd/hackme-kapa-worker.service.example`. After restart, confirm `submit ok` in the worker log and that the chain tip is advancing.
 
 ## Multi-GPU fleet (one worker per card, up to 20)
 
@@ -163,7 +179,7 @@ When `HACKME_GPU_FLEET=1` (default) and multiple GPUs are visible:
 - **NVIDIA:** `worker_autostart.sh` spawns `WORKER_ID-gpu0`, `-gpu1`, … each with `-gpu-device N` (CUDA)
 - **OpenCL:** same pattern for AMD/Intel discrete GPUs
 - **Hybrid (NVIDIA + AMD on one PC):** `HACKME_GPU_HYBRID=auto` (default) runs **CUDA fleet + OpenCL fleet** with per-GPU rig profiles (`bin/fleetplan` prints the plan)
-- Coordinator sees **separate rows** in `active_rigs` — pool hash is the **sum** of all worker GH/s
+- Coordinator sees **separate rows** in `active_rigs`. Public pool hash is delivered verified share work, not the sum of board-card GH/s
 
 One `workerpoh` process still uses **one backend**; hybrid rigs use **multiple processes** (not CPU fallback on the second vendor).
 
