@@ -1077,7 +1077,8 @@
       "title": "atomicobject/heatshrink · heatshrink_decoder",
       "driver": "heatshrink_stdin",
       "upstream_src": [
-        "heatshrink_decoder.c"
+        "heatshrink_decoder.c",
+        "heatshrink_encoder.c"
       ],
       "include_dirs": [
         "."

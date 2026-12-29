@@ -289,10 +289,6 @@ func TestWaitForCatalogInprocUsesCachedBinary(t *testing.T) {
 	}
 	git("add", "jsmn.h")
 	git("commit", "-m", "fixture")
-	head, err := exec.Command("git", "-C", clone, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if catalogClonePresent(dir, "../jsmn") {
 		t.Fatal("catalog id must not escape the clone dir")
 	}
@@ -312,9 +308,14 @@ func TestWaitForCatalogInprocUsesCachedBinary(t *testing.T) {
 	if err := os.WriteFile(inprocMarkerPath(bin), []byte("jsmn\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(libFuzzerBinRevPath(bin), head, 0o644); err != nil {
+	driverDir := filepath.Join(dir, "tasks", "sources", "fuzz", "benchmark")
+	if err := os.MkdirAll(driverDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(driverDir, "jsmn_libfuzzer.c"), []byte("int LLVMFuzzerTestOneInput(){return 0;}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stampLibFuzzerBinRev(dir, "jsmn", bin)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	waited, got, ok := waitForCatalogInproc(ctx, dir, "jsmn", 300)

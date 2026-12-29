@@ -3,6 +3,8 @@ package hunt
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -196,7 +198,40 @@ func libFuzzerCacheMatchesClone(repoRoot, targetID, binPath string) bool {
 	if err != nil {
 		return false
 	}
-	return strings.TrimSpace(string(b)) == head
+	if strings.TrimSpace(string(b)) != head {
+		return false
+	}
+	// Clone HEAD alone kept a binary built from an older driver. A driver fix
+	// must rebuild even when the upstream checkout did not move.
+	want := catalogDriverStamp(repoRoot, targetID)
+	if want == "" {
+		return false
+	}
+	got, err := ReadRegularCorpusFileUnder(filepath.Dir(binPath), libFuzzerBinDrvPath(binPath), 80)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(got)) == want
+}
+
+func libFuzzerBinDrvPath(binPath string) string {
+	return binPath + ".drv"
+}
+
+func catalogDriverStamp(repoRoot, targetID string) string {
+	path := DedicatedLibFuzzerHarness(repoRoot, targetID)
+	if path == "" {
+		path = catalogStdinDriverPath(repoRoot, targetID)
+	}
+	if path == "" {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func stampLibFuzzerBinRev(repoRoot, targetID, binPath string) {
@@ -205,6 +240,9 @@ func stampLibFuzzerBinRev(repoRoot, targetID, binPath string) {
 		return
 	}
 	_ = writeFileBeneath(filepath.Dir(binPath), libFuzzerBinRevPath(binPath), []byte(head+"\n"), 0o644)
+	if stamp := catalogDriverStamp(repoRoot, targetID); stamp != "" {
+		_ = writeFileBeneath(filepath.Dir(binPath), libFuzzerBinDrvPath(binPath), []byte(stamp+"\n"), 0o644)
+	}
 }
 
 func readLibFuzzerBinKind(binPath string) string {
@@ -1550,12 +1588,26 @@ func libFuzzerExecutedUnits(stderr string) int {
 // readLibFuzzerSessionExecs reads the execs field written beside the corpus.
 // A missing file or an explicit 0 both return 0.
 func readLibFuzzerSessionExecs(corpusDir string) int {
+	return readLibFuzzerSessionExecsSince(corpusDir, time.Time{})
+}
+
+// readLibFuzzerSessionExecsSince returns execs only when session_stats.json was
+// written at or after since. A zero since keeps the previous read. Leftover
+// stats from an earlier wall must not look like a fresh CLEAN run.
+func readLibFuzzerSessionExecsSince(corpusDir string, since time.Time) int {
 	if strings.TrimSpace(corpusDir) == "" {
 		return 0
 	}
-	b, err := ReadRegularCorpusFileUnder(corpusDir, filepath.Join(corpusDir, ".hunt-run", "session_stats.json"), 1<<20)
+	statsPath := filepath.Join(corpusDir, ".hunt-run", "session_stats.json")
+	b, err := ReadRegularCorpusFileUnder(corpusDir, statsPath, 1<<20)
 	if err != nil || len(b) == 0 {
 		return 0
+	}
+	if !since.IsZero() {
+		st, serr := os.Lstat(statsPath)
+		if serr != nil || st.ModTime().Before(since) {
+			return 0
+		}
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
