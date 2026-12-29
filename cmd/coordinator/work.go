@@ -5171,9 +5171,21 @@ func addWorkRoutes(mux *http.ServeMux, adminToken, workerToken string, allowInse
 		pub := map[string]any{
 			"status":   "ok",
 			"pool":     "HackMe Official Pool",
-			"hashrate": hr,
+			"hashrate": hr, // MiningPoolStats H/s; GH/s fields below are the search figure
 			"workers":  wc,
 			"miners":   wc,
+		}
+		for _, k := range []string{
+			"pool_hashrate_gh_s",
+			"pool_hashrate_gh_s_delivered",
+			"pool_hashrate_gh_s_device",
+			"pool_hashrate_kind",
+			"pool_hashrate_device_kind",
+			"pool_hashrate_note",
+		} {
+			if v, ok := out[k]; ok {
+				pub[k] = v
+			}
 		}
 		if tip, ok := wm.liveCanonicalTipHeightFromNode(); ok {
 			// Common keys for pool listing pollers (e.g. MiningPoolStats). Not pool-found blocks.
