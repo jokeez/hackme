@@ -93,8 +93,8 @@
             <tr><td><strong>Quick scan</strong></td><td>~1 HMC</td><td>Property checks on a small function or format guard, 64 runs. Good for a first look and for every CI build.</td><td>minutes</td></tr>
             <tr><td><strong>Standard Hunt</strong></td><td>~60 HMC</td><td>Coverage-guided libFuzzer on a C/C++ library, 4,000 work units.</td><td>6–16 h on the pool</td></tr>
             <tr><td><strong>Deep Hunt</strong></td><td>~150 HMC</td><td>AFL++ and libFuzzer, 12,000 work units, for parsers you really care about.</td><td>about 1 day on the pool</td></tr>
-            <tr><td><strong>Hunt Differential</strong></td><td>~20 HMC</td><td>Was / became: the same frozen inputs on two catalog builds or two harnesses of one family. The coordinator rechecks crash-class, sanitizer, or output differences. Not equivalence and not a CVE claim. Pool workers do not run this package.</td><td>seconds to a few minutes</td></tr>
-            <tr><td><strong>Harness for hire</strong></td><td>~20 HMC</td><td>Pin a commit, produce one C/C++ libFuzzer harness on the hub or your node, then run Hunt Lite. The report stays on your token. We do not invent a harness from a function name, and we do not compile arbitrary crates.</td><td>build, then Hunt Lite (hours)</td></tr>
+            <tr><td><strong>Hunt Differential</strong></td><td>~20 HMC</td><td>Was / became: the same frozen inputs on two catalog builds, two harnesses, or two commit pins. The coordinator rechecks crash-class, sanitizer, or output differences. Not equivalence and not a CVE claim. Pool workers do not run this package.</td><td>build both pins, then seconds to a few minutes</td></tr>
+            <tr><td><strong>Harness for hire</strong></td><td>~20 HMC</td><td>Pin a commit, produce one C/C++ libFuzzer harness on the hub or your node, then run Hunt Lite. Supply a file that already exports LLVMFuzzerTestOneInput, or name a header, a C symbol, and a call shape. We do not discover a function from prose, and we do not compile arbitrary crates.</td><td>build, then Hunt Lite (hours)</td></tr>
           </tbody>
         </table>
       </div>
@@ -150,8 +150,10 @@
     <section class="panel glass" id="closed-source">
       <div class="panel-head"><h2>Closed source</h2></div>
       <p>
-        Your source never reaches us in either mode below. You build the harness on your own
-        machine and send only the compiled binary. What differs is where that binary then runs,
+        For closed source, build the harness on your own machine and send only the compiled binary.
+        A public https pin is different: hunt_harness and a two-commit hunt_diff clone that public
+        tree on the hub to build the harness. The tree still stays off worker claims and public listings.
+        What differs after the harness exists is where that binary then runs,
         and we would rather you choose on the facts than find out afterwards.
       </p>
       <h3>On the pool &mdash; faster</h3>
@@ -194,7 +196,7 @@
       </details>
       <details>
         <summary><strong>Which languages and targets?</strong></summary>
-        <p class="subtle">C and C++ libraries and parsers with a libFuzzer-style entry point work best. If the tree has no harness, <code>hunt_harness</code> can pin a commit and compile one C/C++ file that already exports <code>LLVMFuzzerTestOneInput</code> (or wraps it after you accept the stdin template). It does not write that entry from a function name and does not compile arbitrary crates. Quick scans also take a WASM guard. If you are unsure, <a href="./contacts.html">ask us</a> first.</p>
+        <p class="subtle">C and C++ libraries and parsers work best. If the tree already has <code>LLVMFuzzerTestOneInput</code>, <code>hunt_harness</code> pins the commit and compiles that file. If it does not, name <code>synth_include</code>, <code>synth_symbol</code>, and <code>synth_shape</code> (<code>bytes_size</code> or <code>bytes_size_cstr</code>). Hunt writes the entry that calls that symbol. It does not discover the function from prose, and a missing symbol or a project that needs CMake/Meson/Make fails closed. Quick scans also take a WASM guard. If you are unsure, <a href="./contacts.html">ask us</a> first.</p>
       </details>
     </section>
 

@@ -61,15 +61,15 @@ checksum-verified binary; the action downloads the one matching the runner.
 to a protected branch, or a same-repo pull request carrying your opt-in label — so a
 fork PR can never spend and can never start Hunt. Default remains Dig dry-run.
 
-### `hunt-regress` — frozen-corpus Hunt smoke on your node
+### `hunt-regress` — frozen-corpus Hunt smoke
 
-Point `hackme-url` at a customer/operator node the same way Dig `publish-target: node`
-does. Required: `hackme-url`, `ci-token`,
-`baseline-id`. Optional: `title`, `label` (the Action fills a repo label when omitted).
-The Action body is only `{ baseline_id, title?, label? }`. The Action does not upload a corpus,
-does not set `pool_distributed`, and does not create a paid Hunt. The public hub also
-accepts payer-token `POST /api/ci/hunt/baseline` and pinned `POST /api/ci/hunt`; that
-path is separate from this Action mode.
+Node path: point `hackme-url` at a customer/operator node. Required: `hackme-url`, `ci-token`,
+`baseline-id`. The node body stays `{ baseline_id, title?, label? }`.
+
+Public hub path: point `hackme-url` at `https://hackme.tech`, pass the payer `report-token`,
+`baseline-id`, and a 40-hex `commit` (default `GITHUB_SHA`). Optional `git-url` is public
+`https` only. Private trees stay on the customer node. The Action does not upload a corpus,
+does not set `pool_distributed`, and does not create a paid Hunt.
 
 An admin freezes the baseline with `POST /api/hunt/regression/baseline`. The CI token
 cannot freeze. Missing token or baseline, HTTP 401/404/409, an incomplete replay, or a

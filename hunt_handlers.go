@@ -191,34 +191,37 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	hire := false
+	diff := false
 	if pkg, err := hunt.ResolveHuntCreatePackage(req); err == nil {
 		hire = hunt.IsHirePackage(pkg)
+		diff = hunt.IsDiffPackage(pkg)
 	}
+	hubPin := hire || (diff && hunt.DiffCommitBuildRequested(req))
 	// Hub pool never PinRepo's customer path. Catalog Hunt still rejects git_url.
-	// hunt_harness may clone a public git URL on the hub at a commit pin; workers
-	// never receive the tree. Customer filesystem paths stay rejected.
+	// hunt_harness, and hunt_diff with two full commit pins, may clone a public
+	// git URL on the hub. Workers never receive the tree. Customer paths stay rejected.
 	if req.Repo != nil && strings.TrimSpace(req.Repo.Path) != "" {
 		writeAPIError(w, http.StatusBadRequest, "hub_local_repo_unsupported",
-			"hub pool Hunt cannot PinRepo a customer path — use catalog:true + target_id, attach harness_hash, or hunt_harness with git_url + commit", nil)
+			"hub pool Hunt cannot PinRepo a customer path — use catalog:true + target_id, attach harness_hash, or a public git_url + commit pin", nil)
 		return
 	}
-	if req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" && !hire {
+	if req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" && !hubPin {
 		writeAPIError(w, http.StatusBadRequest, "hub_local_repo_unsupported",
-			"hub pool Hunt cannot PinRepo path/git_url — use catalog:true + target_id only (or attach harness_hash without repo)", nil)
+			"hub pool Hunt cannot PinRepo path/git_url — use catalog:true + target_id, published harness hashes, or hunt_diff/hunt_harness with git_url + commit", nil)
 		return
 	}
-	if hire && req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" {
+	if hubPin && req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" {
 		if err := hunt.ValidateHireHubGitURL(req.Repo.GitURL); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "hub_git_url_rejected", "git_url rejected", nil)
 			return
 		}
 	}
 	if strings.TrimSpace(req.SourceRel) != "" {
-		if _, err := hunt.ValidateHireSourceRel(req.SourceRel); err != nil && hire {
+		if _, err := hunt.ValidateHireSourceRel(req.SourceRel); err != nil && (hire || hubPin) {
 			writeAPIError(w, http.StatusBadRequest, "source_rel_rejected", "source_rel rejected", nil)
 			return
 		}
-		if !hire && (strings.Contains(req.SourceRel, "..") || strings.HasPrefix(strings.TrimSpace(req.SourceRel), "/")) {
+		if !hire && !hubPin && (strings.Contains(req.SourceRel, "..") || strings.HasPrefix(strings.TrimSpace(req.SourceRel), "/")) {
 			writeAPIError(w, http.StatusBadRequest, "source_rel_rejected", "source_rel rejected", nil)
 			return
 		}
@@ -260,6 +263,12 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		}
 	}
 	if hunt.IsDiffHunt(cfgMap) {
+		if truthy(cfgMap["hunt_diff_commit_build"]) {
+			if err := a.publishPaidDiffCommitHarnesses(r.Context(), cfgMap); err != nil {
+				writeAPIError(w, http.StatusBadRequest, "diff_harness_build_failed", err.Error(), nil)
+				return
+			}
+		}
 		if err := a.ensurePaidDiffHarnessesReady(r.Context(), cfgMap); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "diff_harness_missing", err.Error(), nil)
 			return

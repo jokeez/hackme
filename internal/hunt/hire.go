@@ -21,7 +21,7 @@ const (
 	HireBudgetHMC     = 20.0
 	HireMinBudgetHMC  = 15.0
 	hireMaxTargetDesc = 500
-	hireAssuranceNote = "Harness-for-hire pins one commit, produces one C/C++ LLVMFuzzer harness on the hub or the customer node, publishes the harness hash, and starts Hunt Lite. Pool workers receive only the published harness under an active lease. The tree, harness bytes, and corpus stay off public listings. This SKU does not invent LLVMFuzzerTestOneInput from a function name, does not compile arbitrary crates, and does not run CMake/Meson/Make project builds. CLEAN is a Hunt Lite budget statement, not a CVE claim and not better than OSS-Fuzz."
+	hireAssuranceNote = "Harness-for-hire pins one commit, produces one C/C++ LLVMFuzzer harness on the hub or the customer node, publishes the harness hash, and starts Hunt Lite. Pool workers receive only the published harness under an active lease. The tree, harness bytes, and corpus stay off public listings. The customer either supplies a file that already exports LLVMFuzzerTestOneInput, or names a header, a C symbol, and a call shape so Hunt writes that entry. Hunt does not discover a function from prose, does not compile arbitrary crates, and does not run CMake/Meson/Make project builds. A synth harness links only the companion sources inventory Hunt already knows how to find; a missing symbol fails closed. CLEAN is a Hunt Lite budget statement, not a CVE claim and not better than OSS-Fuzz."
 )
 
 var reCommitSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
@@ -275,8 +275,13 @@ func attachHirePublishedHarness(ctx context.Context, repoRoot string, req Create
 }
 
 func buildHireHarness(ctx context.Context, repoRoot string, req CreateRequest, cfg map[string]any, commit string) error {
-	sourceRel, err := ValidateHireSourceRel(req.SourceRel)
-	if err != nil {
+	if !SynthRequested(req) {
+		if _, err := ValidateHireSourceRel(req.SourceRel); err != nil {
+			return err
+		}
+	} else if strings.TrimSpace(req.SourceRel) != "" {
+		return fmt.Errorf("hunt synth: send source_rel or synth fields, not both")
+	} else if _, _, _, err := ValidateSynthSpec(req.SynthInclude, req.SynthSymbol, req.SynthShape); err != nil {
 		return err
 	}
 	pinReq := RepoPinRequest{Ref: commit}
@@ -305,10 +310,14 @@ func buildHireHarness(ctx context.Context, repoRoot string, req CreateRequest, c
 	if !commitMatches(pin.CommitSHA, commit) {
 		return fmt.Errorf("hunt hire: pinned HEAD does not match commit %s", commit)
 	}
+	sourceRel, err := PrepareHireSource(pin.Path, req)
+	if err != nil {
+		return err
+	}
 	build, err := HireBuild(ctx, repoRoot, HarnessBuildRequest{
 		Pin:            pin,
 		SourceRel:      sourceRel,
-		TemplateAccept: req.TemplateAccept,
+		TemplateAccept: req.TemplateAccept || SynthRequested(req),
 	})
 	if err != nil {
 		return fmt.Errorf("hunt hire: build failed: %w", err)
@@ -339,6 +348,11 @@ func buildHireHarness(ctx context.Context, repoRoot string, req CreateRequest, c
 	}
 	cfg["hunt_inventory_root"] = pin.Path
 	cfg["hunt_source_rel"] = sourceRel
+	if SynthRequested(req) {
+		cfg["hunt_synth"] = true
+		cfg["hunt_synth_symbol"] = strings.TrimSpace(req.SynthSymbol)
+		cfg["hunt_synth_shape"] = strings.TrimSpace(strings.ToLower(req.SynthShape))
+	}
 	cfg["harness_hash"] = strings.ToLower(build.HarnessHash)
 	cfg["harness_fetch_path"] = HarnessFetchURL(build.HarnessHash)
 	cfg["upstream_target_id"] = inventoryTargetID(sourceRel)

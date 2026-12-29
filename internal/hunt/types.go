@@ -98,11 +98,20 @@ type CreateRequest struct {
 	CorpusDir                 string   `json:"corpus_dir,omitempty"`
 	InputsHex                 []string `json:"inputs_hex,omitempty"`
 	// Harness-for-hire (package hunt_harness). Commit is a git SHA pin.
-	// TargetDesc names the function or file the customer wants fuzzed; this
-	// stage does not synthesize LLVMFuzzerTestOneInput from that text.
+	// TargetDesc is a job label. Synth fields, when set, write one
+	// LLVMFuzzerTestOneInput that calls the named C symbol. They do not
+	// discover a function from prose.
 	Commit     string `json:"commit,omitempty"`
 	SourceRel  string `json:"source_rel,omitempty"`
 	TargetDesc string `json:"target_desc,omitempty"`
+	// Two-commit differential may name a different harness file per pin.
+	LeftSourceRel  string `json:"left_source_rel,omitempty"`
+	RightSourceRel string `json:"right_source_rel,omitempty"`
+	// Constrained harness synthesis. All three are required together.
+	// Shape is bytes_size or bytes_size_cstr. The named function must match.
+	SynthInclude string `json:"synth_include,omitempty"`
+	SynthSymbol  string `json:"synth_symbol,omitempty"`
+	SynthShape   string `json:"synth_shape,omitempty"`
 }
 
 // HarnessBuildAPIRequest is POST /api/hunt/harness/build body.

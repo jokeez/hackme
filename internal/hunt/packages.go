@@ -95,7 +95,7 @@ func packages(includeAdminSKU bool) []PackageInfo {
 			LocalTimeLimitSec:  huntLocalSecLite,
 			MinPerShard:        0.002,
 			WallHours:          "build on hub or customer node, then Hunt Lite (6–24h)",
-			Summary:            fmt.Sprintf("Paid pin + one C/C++ LLVMFuzzer harness + Hunt Lite · %ds leases · 20 HMC · workers get the published harness under an active lease · tree/corpus stay payer-only · not arbitrary crate compile · CLEAN ≠ CVE", PoolEngineLeaseSecLite),
+			Summary:            fmt.Sprintf("Paid pin + one C/C++ harness + Hunt Lite · %ds leases · 20 HMC · supply LLVMFuzzerTestOneInput or name header+symbol+shape · workers get the published harness under an active lease · tree/corpus stay payer-only · not arbitrary crate compile · CLEAN ≠ CVE", PoolEngineLeaseSecLite),
 			EscrowSplit:        fuzzescrow.EscrowSplit5050,
 		},
 		{
@@ -108,7 +108,7 @@ func packages(includeAdminSKU bool) []PackageInfo {
 			LocalTimeLimitSec:  90,
 			MinPerShard:        0,
 			WallHours:          "coordinator replay of ≤32 frozen inputs (seconds to a few minutes)",
-			Summary:            "Paid was/became differential · same frozen corpus on two catalog builds or two harnesses of one family · coordinator rechecks crash-class, sanitizer, or stable output · no_divergence_on_inputs is not equivalence · not a CVE claim · pool workers do not execute this SKU",
+			Summary:            "Paid was/became differential · same frozen corpus on two catalog builds, two harnesses, or two commit pins · coordinator rechecks crash-class, sanitizer, or stable output · no_divergence_on_inputs is not equivalence · not a CVE claim · pool workers do not execute this SKU",
 			EscrowSplit:        fuzzescrow.EscrowSplit5050,
 		},
 	}

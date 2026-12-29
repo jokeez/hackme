@@ -49,6 +49,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.Mode, "mode", modeDryRun, "dry-run | gate | publish | hunt-regress")
 	var baselineIDFlag string
 	fs.StringVar(&baselineIDFlag, "baseline-id", "", "hunt-regress: frozen Hunt baseline id")
+	var huntCommitFlag, huntGitURLFlag string
+	fs.StringVar(&huntCommitFlag, "commit", "", "hunt-regress on the public hub: 40 hex commit under test (default GITHUB_SHA)")
+	fs.StringVar(&huntGitURLFlag, "git-url", "", "hunt-regress on the public hub: https git URL of a public repo")
 	var publishLabel, ciLabelFlag, publishTargetFlag, ownerRefFlag string
 	fs.StringVar(&publishLabel, "publish-label", "", "publish mode: PR label that opts a same-repo PR in")
 	fs.StringVar(&publishTargetFlag, "publish-target", publishTargetNode,
@@ -91,7 +94,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runGate(g, markdownOut, githubOutput, stdout, stderr)
 	}
 	if mode == modeHuntRegress {
-		return runHuntRegress(g, baselineIDFlag, o.Title, ciLabelFlag, publishLabel, markdownOut, githubOutput, stdout, stderr)
+		return runHuntRegress(g, baselineIDFlag, o.Title, ciLabelFlag, publishLabel, huntCommitFlag, huntGitURLFlag, markdownOut, githubOutput, stdout, stderr)
 	}
 	publish := mode == modePublish
 	var api *gateClient

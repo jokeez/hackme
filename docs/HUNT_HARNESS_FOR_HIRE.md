@@ -1,6 +1,6 @@
 # Harness for hire
 
-Most repositories do not ship `LLVMFuzzerTestOneInput`. This paid SKU builds and publishes a harness the customer already has, or one C/C++ file that already exports that entry. It does not invent the entry from a function name.
+Most repositories do not ship `LLVMFuzzerTestOneInput`. This paid SKU builds and publishes a harness the customer already has, or writes one C harness that calls a function the customer named. It does not discover that function from prose.
 
 Package **`hunt_harness`**, list price **20 HMC** (floor **15**). Same 50/50 Hunt escrow as Lite. Buy through Orders (`POST /api/orders/pool/hunt` or paid `POST /api/hunt/campaigns`).
 
@@ -23,7 +23,8 @@ Pool workers receive **only** the published harness under an **active lease**. T
 
 ## What is not automatic
 
-- Writing `LLVMFuzzerTestOneInput` from a function name or prose `target_desc`. That field is a label for the job, not a synthesizer.
+- Discovering a function from prose `target_desc`. That field is a label for the job.
+- A synth call whose header, symbol, or shape does not compile and link. Supported shapes are `bytes_size` (`symbol(data, size)`) and `bytes_size_cstr` (NUL-terminated copy, then `symbol(text, size)`). The symbol must have C linkage.
 - Arbitrary CMake / Meson / Make / Bazel project builds.
 - Arbitrary Rust crates. Customer Rust inventory auto-build stays fail-closed. Catalog Rust targets are separate.
 - Cloning a private git URL on the hub. Hub clone is public `https` only: no SSH, no redirects, and private / link-local / metadata hosts are rejected. Private trees stay on the customer node; upload or attach the compiled harness.
