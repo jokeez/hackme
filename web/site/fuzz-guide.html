@@ -106,6 +106,7 @@
         <li>Disclaimer on every page: <em>pass ≠ proven secure</em> · not a CVE warranty.</li>
       </ul>
       <p class="muted">Private full report remains <span class="code-inline">/api/fuzz/campaigns/{id}/report.html</span> + <span class="code-inline">X-Hackme-Report-Token</span>.</p>
+      <p class="muted">Hunt payer bundle: <span class="code-inline">GET /api/fuzz/campaigns/{id}/deliverable</span> with the same report token. It includes corpus, coordinator-rechecked coverage, repro, stack, and crash-class dedup. <span class="code-inline">portable=true</span> only after showmap proof completes. Private-repo stacks stay withheld. Anonymous access is 401.</p>
     </section>
 
     <section class="panel glass">

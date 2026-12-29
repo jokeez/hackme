@@ -538,6 +538,18 @@ func (a *app) handleFuzzCampaigns(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.handleFuzzCampaignCoverageExport(w, r, campaignID)
+	case "deliverable":
+		if r.Method != http.MethodGet {
+			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
+			return
+		}
+		if !a.requireFuzzReportAccess(w, r, campaignID, "deliverable") {
+			return
+		}
+		if a.maybeProxyHubPoolFuzzGET(w, r, campaignID, "/api/fuzz/campaigns/"+campaignID+"/deliverable") {
+			return
+		}
+		a.handleFuzzCampaignDeliverable(w, r, campaignID)
 	case "crashes":
 		if r.Method != http.MethodGet {
 			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)

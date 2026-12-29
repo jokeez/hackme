@@ -137,3 +137,46 @@ func TestHuntDeliverableCoverageIgnoresWorkerEdges(t *testing.T) {
 		t.Fatalf("stored proven_edge rows sold as proven_edges: %#v", cov)
 	}
 }
+
+func TestHuntDeliverableStacksAdminOnlyPrivateWithheld(t *testing.T) {
+	mux, pf := huntDeliverableMux(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	if err := pf.RegisterCampaign(ctx, poolfuzz.Campaign{
+		ID: "camp-priv-stack", CampaignType: "hunt", Title: "priv", Status: "completed",
+		Config: map[string]any{"pool_distributed": true, "hunt_private_repo": true, "upstream_target_id": "inv"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pf.DB.ExecContext(ctx,
+		`INSERT INTO fuzz_pool_corpus (campaign_id, input_u64, input_bytes, energy, edge_bucket, path_bucket, is_crash, first_seen_at, last_seen_at, exec_count)
+		 VALUES ('camp-priv-stack', 1, ?, 1, 1, 1, 1, ?, ?, 1)`,
+		[]byte("private-crash"), now, now); err != nil {
+		t.Fatal(err)
+	}
+
+	unauth := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/campaigns/stacks?id=camp-priv-stack", nil)
+	unauthRec := httptest.NewRecorder()
+	mux.ServeHTTP(unauthRec, unauth)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth stacks %d", unauthRec.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/fuzz/pool/campaigns/stacks?id=camp-priv-stack", nil)
+	req.Header.Set("X-Hackme-Admin-Token", "admin-tok")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin stacks %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "private-crash") || strings.Contains(rec.Body.String(), "#0") {
+		t.Fatalf("private stacks leaked: %s", rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["withheld"] != true {
+		t.Fatalf("private stacks must be withheld: %#v", payload)
+	}
+}

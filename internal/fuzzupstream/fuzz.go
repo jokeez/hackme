@@ -38,6 +38,13 @@ func RunInput(ctx context.Context, binPath string, input []byte, maxInput int) (
 // Hunt stdin drivers get the bytes on stdin. cargo-fuzz / libFuzzer binaries ignore stdin and
 // would spin forever — those are run once via a temp file and -runs=1.
 func RunInputDetailed(ctx context.Context, binPath string, input []byte, opts RunInputOpts) (crash bool, info SanitizerInfo, tail string, err error) {
+	crash, info, blob, err := RunInputDetailedBlob(ctx, binPath, input, opts)
+	return crash, info, huntOutputTail(blob), err
+}
+
+// RunInputDetailedBlob is RunInputDetailed with the full harness output. Stack
+// recapture needs frames that the 800-byte tail can drop.
+func RunInputDetailedBlob(ctx context.Context, binPath string, input []byte, opts RunInputOpts) (crash bool, info SanitizerInfo, blob string, err error) {
 	if opts.MaxInput <= 0 {
 		opts.MaxInput = 65536
 	}
@@ -57,18 +64,26 @@ func RunInputDetailed(ctx context.Context, binPath string, input []byte, opts Ru
 	return runStdinOnce(ctx, bin, input, opts)
 }
 
+func huntOutputTail(blob string) string {
+	if len(blob) > 800 {
+		return strings.TrimSpace(blob[len(blob)-800:])
+	}
+	return strings.TrimSpace(blob)
+}
+
 // harnessProveWall is the one-shot sanitizer/prove exec budget. 3s was too tight
 // under bwrap+UBSan cold start on loaded CI hosts (wall exceeded flakes).
 func harnessProveWall() time.Duration { return 8 * time.Second }
 
-func runStdinOnce(ctx context.Context, bin string, input []byte, opts RunInputOpts) (crash bool, info SanitizerInfo, tail string, err error) {
+func runStdinOnce(ctx context.Context, bin string, input []byte, opts RunInputOpts) (crash bool, info SanitizerInfo, blob string, err error) {
 	wall := harnessProveWall()
 	runCtx, cancel := context.WithTimeout(ctx, wall)
 	defer cancel()
 	env := harnessExecEnv(opts)
 	if opts.Runner != nil {
 		out, runErr := opts.Runner(runCtx, bin, nil, env, input, wall)
-		return classifyHarnessRun(runCtx, runErr, out)
+		crash, info, _, err = classifyHarnessRun(runCtx, runErr, out)
+		return crash, info, out, err
 	}
 	cmd := exec.CommandContext(runCtx, bin)
 	cmd.Stdin = bytes.NewReader(input)
@@ -77,10 +92,12 @@ func runStdinOnce(ctx context.Context, bin string, input []byte, opts RunInputOp
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
-	return classifyHarnessRun(runCtx, runErr, stdout.String()+stderr.String())
+	out := stdout.String() + stderr.String()
+	crash, info, _, err = classifyHarnessRun(runCtx, runErr, out)
+	return crash, info, out, err
 }
 
-func runLibFuzzerOnce(ctx context.Context, bin string, input []byte, opts RunInputOpts) (crash bool, info SanitizerInfo, tail string, err error) {
+func runLibFuzzerOnce(ctx context.Context, bin string, input []byte, opts RunInputOpts) (crash bool, info SanitizerInfo, blob string, err error) {
 	dir, err := os.MkdirTemp("", "hunt-lf-in-*")
 	if err != nil {
 		return false, SanitizerInfo{}, "", err
@@ -97,7 +114,8 @@ func runLibFuzzerOnce(ctx context.Context, bin string, input []byte, opts RunInp
 	env := harnessExecEnv(opts)
 	if opts.Runner != nil {
 		out, runErr := opts.Runner(runCtx, bin, args, env, nil, wall)
-		return classifyHarnessRun(runCtx, runErr, out)
+		crash, info, _, err = classifyHarnessRun(runCtx, runErr, out)
+		return crash, info, out, err
 	}
 	// One-shot: feed a single corpus file; never start the interactive fuzz loop.
 	cmd := exec.CommandContext(runCtx, bin, args...)
@@ -106,7 +124,9 @@ func runLibFuzzerOnce(ctx context.Context, bin string, input []byte, opts RunInp
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
-	return classifyHarnessRun(runCtx, runErr, stdout.String()+stderr.String())
+	out := stdout.String() + stderr.String()
+	crash, info, _, err = classifyHarnessRun(runCtx, runErr, out)
+	return crash, info, out, err
 }
 
 func harnessExecEnv(opts RunInputOpts) []string {

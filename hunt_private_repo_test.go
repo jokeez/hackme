@@ -73,6 +73,7 @@ func TestPrivateRepoHuntDenyAndPayerAllow(t *testing.T) {
 		"/api/fuzz/campaigns/" + camp + "/report.html",
 		"/api/fuzz/campaigns/" + camp + "/corpus/export",
 		"/api/fuzz/campaigns/" + camp + "/coverage",
+		"/api/fuzz/campaigns/" + camp + "/deliverable",
 		"/api/fuzz/campaigns/" + camp + "/crashes",
 		"/api/fuzz/campaigns/" + camp + "/gate",
 		"/api/fuzz/campaigns/" + camp + "/pulse",
@@ -115,6 +116,7 @@ func TestPrivateRepoHuntDenyAndPayerAllow(t *testing.T) {
 		"/api/fuzz/campaigns/" + camp + "/report?format=json",
 		"/api/fuzz/campaigns/" + camp + "/corpus/export",
 		"/api/fuzz/campaigns/" + camp + "/coverage",
+		"/api/fuzz/campaigns/" + camp + "/deliverable",
 	}
 	for _, path := range allow {
 		req := privateHuntGET(path)
