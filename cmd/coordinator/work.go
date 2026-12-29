@@ -4048,6 +4048,8 @@ func enrichPoolStatsForPublic(out map[string]any, reg *lanpool.Registry, wm *wor
 	out["hashrate_hs"] = publicGH * 1e9
 	out["pool_hashrate_kind"] = publicKind
 	out["pool_hashrate_note"] = publicNote
+	// Device EMA used for load retarget is not a public search figure.
+	delete(out, "pool_hashrate_gh_s_smoothed")
 	out["miners"] = online
 	out["workers_online"] = online
 	if len(rigs) > 0 {
