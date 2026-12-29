@@ -66,10 +66,11 @@ crash_bonus = min(0.01 × bounty_pool_hmc, 0.05 HMC)
 | **Hunt Standard** | **60** | **4000** | **224** | **200k iter · 8h** | 1–3d | **≥ 0.003** | + template harness after Accept |
 | **Hunt Heavy** | **150+** | **12000** | **256** | **500k iter · 12h** | 3d+ | dynamic | Pool-scale depth |
 | **Hunt MSAN** | **40** | **256** | **1** | **coordinator corpus replay · 1h** | minutes–1h | **≥ 0.002** | Explicit triage SKU · catalog C/C++ · coordinator MSAN rebuild/replay · hits need triage · not coverage proof · pool scheduling off |
+| **Hunt Differential** | **20** | **8** | **1** | **coordinator replay of ≤32 frozen inputs** | seconds–minutes | — | Paid was/became SKU · coordinator rechecks both sides · pool workers off · `no_divergence_on_inputs` ≠ equivalence |
 
 Pool `iterations_per_shard` matches `internal/hunt/depth.go` (v2.9: lite 64 / standard 224 / heavy 256). Coverage fleet wall: `engine_lease_sec` **180s lite · 240s standard · 300s heavy** (not the old 60/90 shallow caps). Campaigns that already stored `engine_lease_sec` keep it.
 
-**Minimum campaign budget (Hunt):** **15 HMC** (Lite floor in UI), **50 HMC** (Standard), **30 HMC** (MSAN). MSAN list price is **40 HMC** and stays **50/50**. The 50% bounty slice does **not** auto-unlock on MSAN hits — those findings are triage-only. Unused bounty refunds on finalize.
+**Minimum campaign budget (Hunt):** **15 HMC** (Lite floor in UI), **50 HMC** (Standard), **30 HMC** (MSAN), **15 HMC** (Differential floor; list price **20 HMC**). MSAN list price is **40 HMC** and stays **50/50**. Differential stays **50/50** Hunt escrow and does not pay miners for worker-reported divergence. The 50% bounty slice does **not** auto-unlock on MSAN hits — those findings are triage-only. Unused bounty refunds on finalize.
 
 Compare Dig: Scan **1** · Audit **5** · Deep **40** HMC ([b2b_packages.go](../internal/fuzzingcli/b2b_packages.go)); smoke Dig **20/80**, Deep Dig **40/60**.
 

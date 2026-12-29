@@ -85,6 +85,19 @@ func packages(includeAdminSKU bool) []PackageInfo {
 			Summary:            "Local CI replay of a frozen corpus. Fails only on a new crash-class bucket. CLEAN is a smoke of those inputs, not a proof the repository is safe.",
 			EscrowSplit:        "none",
 		},
+		{
+			Key:                DiffPackageKey,
+			Title:              "Hunt Differential",
+			BudgetHMC:          DiffBudgetHMC,
+			BudgetShards:       8,
+			IterationsPerShard: 1,
+			LocalBudgetIters:   32,
+			LocalTimeLimitSec:  90,
+			MinPerShard:        0,
+			WallHours:          "coordinator replay of ≤32 frozen inputs (seconds to a few minutes)",
+			Summary:            "Paid was/became differential · same frozen corpus on two catalog builds or two harnesses of one family · coordinator rechecks crash-class, sanitizer, or stable output · no_divergence_on_inputs is not equivalence · not a CVE claim · pool workers do not execute this SKU",
+			EscrowSplit:        fuzzescrow.EscrowSplit5050,
+		},
 	}
 	if includeAdminSKU {
 		return out

@@ -94,6 +94,12 @@ func TestPackageSummariesMatchLeaseConstants(t *testing.T) {
 			}
 			continue
 		}
+		if p.Key == DiffPackageKey {
+			if p.BudgetHMC != DiffBudgetHMC || !strings.Contains(p.Summary, "not equivalence") {
+				t.Fatalf("differential package must stay a coordinator recheck SKU: %+v", p)
+			}
+			continue
+		}
 		want := strconv.Itoa(PoolEngineLeaseSecForPackage(p.Key)) + "s"
 		if !strings.Contains(p.Summary, want) {
 			t.Fatalf("%s summary %q missing %s", p.Key, p.Summary, want)

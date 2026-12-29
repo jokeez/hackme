@@ -3224,6 +3224,25 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 		gatePass = false
 		gateReasons = []string{"coordinator sync failed — gate fail-closed"}
 	}
+	if nv, note, ok := huntDiffReportOverride(c, verdict); ok {
+		verdict = nv
+		assuranceNote = note
+		if verdict == "no_divergence_on_inputs" {
+			recommendations = append([]string{
+				"No coordinator-observed difference on the frozen inputs. That is not a proof the two sides are equivalent.",
+			}, recommendations...)
+		}
+		if verdict == "incomplete" {
+			gatePass = false
+			gateReasons = []string{"differential coordinator replay incomplete — gate fail-closed"}
+		} else if verdict == "divergence" {
+			gatePass = false
+			gateReasons = []string{"coordinator-rechecked differential divergence"}
+		} else {
+			gatePass = true
+			gateReasons = []string{"no coordinator-observed difference on the frozen inputs; not equivalence"}
+		}
+	}
 	verdictCard := buildVerdictCard(runsDone, crashCount, crashCrit, gatePass, moneySpent)
 	fingerprint := buildTargetFingerprint(c.Config)
 	baseline := a.buildReportBaselineDiff(ctx, campaignID, c.Config)
@@ -3372,6 +3391,15 @@ func (a *app) buildFuzzReport(ctx context.Context, campaignID string, limit int)
 			"runs_done":               runsDone,
 		},
 		"findings": findings,
+	}
+	if hunt.IsDiffHunt(c.Config) {
+		if c.Summary != nil {
+			if diff, ok := c.Summary["hunt_differential"]; ok {
+				report["hunt_differential"] = diff
+			}
+		}
+		report["equivalent"] = false
+		report["coordinator_recheck"] = true
 	}
 	return redactSealedReport(c, report), nil
 }

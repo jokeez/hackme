@@ -59,6 +59,8 @@ func LocalOvernightTimeLimitSec(pkgKey string) int {
 		return huntLocalSecHeavy
 	case "hunt_msan", "msan":
 		return msanLocalSec
+	case "hunt_diff", "differential", "diff":
+		return 90
 	default:
 		return huntLocalSecLite
 	}

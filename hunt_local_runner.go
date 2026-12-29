@@ -24,6 +24,9 @@ func huntLocalAutorunCampaign(cfg map[string]any) bool {
 }
 
 func (a *app) huntLocalAutorunTick(ctx context.Context, c fuzzAutoCampaign, cfg map[string]any, now int64) error {
+	if hunt.IsDiffHunt(cfg) {
+		return a.huntDiffAutorunTick(ctx, c, cfg, now)
+	}
 	summary := parseMapJSON(c.SummaryJSON)
 	st := hunt.ParseLocalAutorunState(summary)
 	if st.Completed {

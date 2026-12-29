@@ -82,6 +82,21 @@ type CreateRequest struct {
 	HuntEngine string `json:"hunt_engine,omitempty"`
 	// EngineLeaseSec optional coverage-engine wall seconds (fleet ~60, deep ~90–180).
 	EngineLeaseSec int `json:"engine_lease_sec,omitempty"`
+	// Paid differential (package hunt_diff). Two catalog ids or two harnesses
+	// of one family. Hub create rejects local harness paths and corpus_dir.
+	Family                    string   `json:"family,omitempty"`
+	LeftTargetID              string   `json:"left_target_id,omitempty"`
+	RightTargetID             string   `json:"right_target_id,omitempty"`
+	LeftHarness               string   `json:"left_harness,omitempty"`
+	RightHarness              string   `json:"right_harness,omitempty"`
+	LeftHarnessHash           string   `json:"left_harness_hash,omitempty"`
+	RightHarnessHash          string   `json:"right_harness_hash,omitempty"`
+	LeftHarnessContentSHA256  string   `json:"left_harness_content_sha256,omitempty"`
+	RightHarnessContentSHA256 string   `json:"right_harness_content_sha256,omitempty"`
+	LeftCommit                string   `json:"left_commit,omitempty"`
+	RightCommit               string   `json:"right_commit,omitempty"`
+	CorpusDir                 string   `json:"corpus_dir,omitempty"`
+	InputsHex                 []string `json:"inputs_hex,omitempty"`
 }
 
 // HarnessBuildAPIRequest is POST /api/hunt/harness/build body.

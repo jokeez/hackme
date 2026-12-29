@@ -1,33 +1,52 @@
-# Hunt differential (first slice)
+# Hunt differential (was / became)
 
-Local/admin smoke: replay the **same frozen inputs** on two catalog builds or two pinned harnesses of one target family. The node rechecks every input.
+Two products share this replay:
 
-This is **not** a proof that two versions or two implementations are equivalent. No divergence on those inputs means those inputs did not show a coordinator-observed difference.
+1. **Local/admin smoke** — `POST /api/hunt/differential`. Admin token. Budget **0**. `pool_distributed` is rejected.
+2. **Paid Hub Order** — package **`hunt_diff`**, list price **20 HMC** (floor **15**). Same 50/50 Hunt escrow as Lite. Buy through Orders (`POST /api/orders/pool/hunt` or paid `POST /api/hunt/campaigns`). There is no free public differential path.
 
-## What shipped
+The node/coordinator rechecks every frozen input on both sides. A worker self-report is ignored. Worker `edges_touched` is untrusted here as everywhere else in Hunt.
 
-- `POST /api/hunt/differential` (admin). Budget **0**. `pool_distributed` is rejected.
-- Catalog pair: two distinct `target_id`s that share one stdin driver (`yajl` vs `yajl-210`).
+This is **not** a proof that two versions or two implementations are equivalent. No divergence on those inputs means those inputs did not show a coordinator-observed difference. It is **not** a CVE claim, not OSS-Fuzz, and not faster-than-libFuzzer marketing.
+
+## Paid Hub Order
+
+A customer names two sides of the **same target family**:
+
+- two catalog target ids that share one stdin driver (`yajl` vs `yajl-210`), or
+- two published harness hashes plus a `family` label (binaries the customer already built, including from two commits).
+
+Commit strings are optional labels on the report. This SKU does **not** clone a customer git URL, pin a customer path, or build a harness from source. That is a later harness-for-hire stage.
+
+Hub create still rejects customer `inventory.path`, local `left_harness` / `right_harness`, and `corpus_dir`. Frozen inputs are catalog seeds or caller `inputs_hex`.
+
+Execution stays on the **hub/coordinator recheck path**. Pool workers do not run differential shards. `pool_distributed` worker execution is off for this SKU because a fail-closed pool replay of both sides is not in this stage. The Hub order still charges prepaid escrow.
+
+Customer-facing results are only coordinator-rechecked differences:
+
+- crash-class on one side, or a different crash-class bucket
+- sanitizer hit on one side
+- stable observable output mismatch when a harness actually prints output
+
+Timeouts, exec failures, cap overflow, missing harness, and family mismatch **fail closed**. They are not CLEAN and not a match.
+
+Private-repo rules apply. The report opens with `X-Hackme-Report-Token` for the payer. Harness bytes and corpus are not a public download. Claims and coordinator rows do not carry payer pin path, git URL, inventory root, or source-relative path. `public_proof` stays off.
+
+Input caps: **32** unique inputs, **64 KiB** each, **2 MiB** total. Overflow is rejected; later inputs are not dropped and then sold as a complete run.
+
+Default Hunt stays ASAN coverage-guided (`hunt_lite` / `hunt_standard` / `hunt_heavy`). Dig and hunt-regress are unchanged. Do not advertise MSAN as this SKU.
+
+## Local/admin smoke
+
+- Catalog pair: two distinct `target_id`s that share one stdin driver.
 - Local pair: two harness binaries under the repo or node data dir, plus a `family` label.
-- Recorded differences, after coordinator/node replay only:
-  - crash-class on one side, or a different crash-class bucket
-  - sanitizer hit on one side
-  - stable observable output mismatch when a harness actually prints output
-- Timeouts and exec failures **fail closed**. They are not CLEAN and not a match.
-- Worker `worker_report` is ignored. Payable or customer-facing divergence cannot come from a worker self-report.
-- Caller-supplied `inputs_hex` / `corpus_dir` are capped at 32 unique inputs, 64 KiB each, 2 MiB total. Overflow, oversized files, and unreadable corpus entries are rejected; later inputs are not dropped and then sold as a complete smoke. Dotfiles and subdirectories are not inputs.
-- Default catalog seeds (when neither `inputs_hex` nor `corpus_dir` is set) replay every unique non-empty product seed, up to the same 32-input / 64 KiB / 2 MiB fail-closed caps as caller-supplied corpora. Overflow is rejected; later seeds are not dropped and then sold as a complete smoke.
+- Recorded differences after coordinator/node replay only, same kinds as the paid order.
+- Caller-supplied `inputs_hex` / `corpus_dir` use the same 32 / 64 KiB / 2 MiB fail-closed caps.
+- Default catalog seeds replay every unique non-empty product seed, up to those caps.
 
-Default Hunt stays ASAN coverage-guided (`hunt_lite` / `hunt_standard` / `hunt_heavy`). Dig and hunt-regress are unchanged.
+CLEAN / `no_divergence_on_inputs` is a smoke of those inputs.
 
-## What this is not
-
-- Not OSS-Fuzz, not a CVE claim, not equivalence.
-- Not a paid Hub Order. Do not list this on public Orders until a real buy path exists.
-- Not a pool campaign. First slice is local/admin only.
-- CLEAN / `no_divergence_on_inputs` is a smoke of those inputs.
-
-## Example
+## Example (admin smoke)
 
 ```bash
 # Admin token on the local node. Catalog versions of yajl.
@@ -37,4 +56,15 @@ curl -sS -X POST http://127.0.0.1:8080/api/hunt/differential \
   -d '{"family":"yajl_stdin","left_target_id":"yajl","right_target_id":"yajl-210"}'
 ```
 
-Isolation stays on (`HACKME_HUNT_ISOLATE_STRICT` default). Differential catalog builds and replay ignore desk isolate/sandbox opt-out and use the same Hunt isolate runner as coordinator prove. A missing cage fail-closes; it is not a match.
+## Example (paid Hub order)
+
+```bash
+curl -sS -X POST "$HUB/api/orders/pool/hunt" \
+  -H "X-Hackme-Admin-Token: $ORDERS_PUBLISH_TOKEN" \
+  -H "X-Hackme-Orders-Owner-Ref: $OWNER" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: diff-yajl-once" \
+  -d '{"package":"hunt_diff","family":"yajl_stdin","left_target_id":"yajl","right_target_id":"yajl-210","budget_hmc":20}'
+```
+
+Read the report with `X-Hackme-Report-Token`. Isolation stays on (`HACKME_HUNT_ISOLATE_STRICT` default). Differential catalog builds and replay ignore desk isolate/sandbox opt-out and use the same Hunt isolate runner as coordinator prove. A missing cage fail-closes; it is not a match.
