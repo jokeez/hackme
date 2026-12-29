@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/logsafe"
 	"hackme/internal/poolsync"
 )
 
@@ -301,17 +302,21 @@ func (a *app) pullFuzzSettleOutboxWindow(ctx context.Context, campaignID string,
 // completed or cancelled while escrow is still open or bounty_paid. Progress
 // sync and customer finalize/cancel are the primary close paths; this tick
 // covers the leftover when those paths returned without a settle. Running and
-// paused campaigns stay locked. Drain refusal leaves the row open.
+// paused campaigns stay locked. A missing campaign row stays locked for review.
+// Drain refusal leaves the row open.
 func (a *app) retryStrandedPoolEscrows(ctx context.Context) {
 	if a == nil || a.db == nil || a.chain == nil {
 		return
 	}
 	rows, err := a.db.QueryContext(ctx, `
-SELECT e.campaign_id, LOWER(TRIM(c.status))
+SELECT e.campaign_id, LOWER(TRIM(COALESCE(c.status,'')))
 FROM fuzz_campaign_escrow e
-JOIN fuzz_campaigns c ON c.id = e.campaign_id
+LEFT JOIN fuzz_campaigns c ON c.id = e.campaign_id
 WHERE e.status IN ('open','bounty_paid')
-  AND LOWER(TRIM(c.status)) IN ('completed','cancelled','failed')
+  AND (
+    LOWER(TRIM(COALESCE(c.status,''))) IN ('completed','cancelled','failed')
+    OR c.id IS NULL
+  )
 ORDER BY e.campaign_id ASC
 LIMIT 50`)
 	if err != nil {
@@ -342,6 +347,12 @@ LIMIT 50`)
 	for _, row := range list {
 		if err := ctx.Err(); err != nil {
 			return
+		}
+		if row.status == "" {
+			// Drain plan marks a missing campaign as hold_for_review. Do not invent
+			// a close or refund from this ticker; keep the remainder locked and visible.
+			log.Printf("fuzz escrow: stranded %s has no campaign row; remainder stays locked for review", logsafe.ID(row.id))
+			continue
 		}
 		closeStatus := row.status
 		if closeStatus == "failed" {

@@ -157,3 +157,50 @@ func TestRetryStrandedPoolEscrowKeepsOpenWhenDrainRefuses(t *testing.T) {
 		t.Fatalf("wallet changed on refused stranded close: before=%d after=%d", walletBefore, walletUnits(t, db))
 	}
 }
+
+func TestRetryStrandedPoolEscrowHoldsMissingCampaign(t *testing.T) {
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", "")
+	t.Setenv("HACKME_ORDERS_HUB_URL", "")
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "")
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "1")
+
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "stranded-missing.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := chain.New(db)
+	payer := "HMC-1111111111111111"
+	if _, _, err := svc.InitGenesis(ctx, payer); err != nil {
+		t.Fatal(err)
+	}
+	preFundMainEscrow(t, ctx, db, payer, 50)
+	const camp = "stranded-pool-missing"
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO fuzz_campaigns
+		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		 VALUES (?, 'hunt', 'completed', 't', '', '', '', '', 8, 3600, '{"pool_distributed":true}', '{}', '', 0, 1, 1, 2)`,
+		camp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.OpenHuntEscrow(ctx, camp, 20.0, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM fuzz_campaigns WHERE id=?`, camp); err != nil {
+		t.Fatal(err)
+	}
+	walletBefore := walletUnits(t, db)
+	a := &app{db: db, chain: svc}
+	a.retryStrandedPoolEscrows(ctx)
+	row, err := svc.GetFuzzEscrow(ctx, camp)
+	if err != nil || row == nil {
+		t.Fatal(err)
+	}
+	if row.Status == "closed" {
+		t.Fatal("missing campaign row closed the stranded escrow")
+	}
+	if walletUnits(t, db) != walletBefore {
+		t.Fatalf("wallet changed on missing-campaign stranded scan: before=%d after=%d", walletBefore, walletUnits(t, db))
+	}
+}
