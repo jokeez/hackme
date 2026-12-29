@@ -819,7 +819,7 @@ func skipZeroProgressCancel(id, title, ownerRef, cfgJSON string) bool {
 		return true
 	}
 	huntPkg := strings.ToLower(strings.TrimSpace(jsonString(cfg["hunt_package"])))
-	if huntPkg == "hunt_heavy" || huntPkg == "hunt_std" || huntPkg == "hunt_lite" || huntPkg == "hunt_msan" {
+	if huntPkg == "hunt_heavy" || huntPkg == "hunt_std" || huntPkg == "hunt_lite" || huntPkg == "hunt_msan" || huntPkg == "hunt_diff" {
 		return true
 	}
 	digPkg := strings.ToLower(strings.TrimSpace(jsonString(cfg["dig_package"])))
@@ -1084,6 +1084,11 @@ func (s *Service) EnsureWorkItems(ctx context.Context, campaignID string, now in
 		return nil
 	}
 	if escrowV2PlannedHold(status, cfg) {
+		return nil
+	}
+	// Paid differential is coordinator-rechecked on the hub. Workers must not
+	// receive shards or self-report a divergence.
+	if hunt.IsDiffHunt(cfg) {
 		return nil
 	}
 	queueDepth := 128

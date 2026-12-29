@@ -24,6 +24,8 @@ import (
 
 const (
 	DiffPackageKey     = "hunt_diff"
+	DiffBudgetHMC      = 20.0
+	DiffMinBudgetHMC   = 15.0
 	diffMaxFiles       = 32
 	diffMaxFileBytes   = 64 << 10
 	diffMaxTotalBytes  = 2 << 20
@@ -176,15 +178,37 @@ func NewDiffID() (string, error) {
 	return "hunt-diff-" + hex.EncodeToString(b[:]), nil
 }
 
-// RejectDiffPaidOrPool fail-closes paid or pool differential requests.
+// RejectDiffPaidOrPool fail-closes paid or pool requests on the local/admin
+// smoke path. Paid Hub orders use package hunt_diff instead.
 func RejectDiffPaidOrPool(req DiffRequest) error {
 	if req.PoolDistributed {
-		return fmt.Errorf("hunt diff: pool_distributed is not enabled; first slice is local/admin only")
+		return fmt.Errorf("hunt diff: pool_distributed is not enabled on the admin smoke; paid hunt_diff stays on coordinator recheck")
 	}
 	if req.BudgetHMC > 0 {
-		return fmt.Errorf("hunt diff: budget_hmc must be 0; paid differential is not for sale")
+		return fmt.Errorf("hunt diff: admin smoke budget_hmc must be 0; buy package hunt_diff for a paid Hub order")
 	}
 	return nil
+}
+
+// IsDiffPackage reports the paid Hunt differential SKU.
+func IsDiffPackage(pkg string) bool {
+	switch strings.TrimSpace(strings.ToLower(pkg)) {
+	case DiffPackageKey, "differential", "diff":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsDiffHunt reports a campaign that bought the differential SKU.
+func IsDiffHunt(cfg map[string]any) bool {
+	if cfg == nil {
+		return false
+	}
+	if IsDiffPackage(cfgString(cfg, "hunt_package")) {
+		return true
+	}
+	return truthyConfig(cfg["hunt_diff"])
 }
 
 // PrepareDifferential resolves the two harnesses and freezes the input set.

@@ -31,7 +31,7 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 		return nil, "", fmt.Errorf("hunt: %s is a CI replay package; freeze a baseline and POST /api/ci/hunt", RegressPackageKey)
 	}
 	if pkgKey == DiffPackageKey {
-		return nil, "", fmt.Errorf("hunt: %s is a local/admin differential smoke; POST /api/hunt/differential", DiffPackageKey)
+		return PaidDiffCampaignConfig(ctx, repoRoot, req)
 	}
 	if err := rejectMSANCreateBeforePin(req, pkgKey); err != nil {
 		return nil, "", err
@@ -385,7 +385,21 @@ func BudgetForCreate(req CreateRequest) (budgetHMC float64, shards int, pkgKey s
 		return 0, 0, "", fmt.Errorf("hunt: %s is a CI replay package; freeze a baseline and POST /api/ci/hunt", RegressPackageKey)
 	}
 	if pkgKey == DiffPackageKey {
-		return 0, 0, "", fmt.Errorf("hunt: %s is a local/admin differential smoke; POST /api/hunt/differential", DiffPackageKey)
+		budgetHMC = req.BudgetHMC
+		if budgetHMC <= 0 {
+			budgetHMC = preset.BudgetHMC
+		}
+		if budgetHMC < DiffMinBudgetHMC {
+			return 0, 0, "", fmt.Errorf("hunt: budget_hmc below minimum %.0f for %s", DiffMinBudgetHMC, pkgKey)
+		}
+		shards = req.BudgetShards
+		if shards <= 0 {
+			shards = preset.BudgetShards
+		}
+		if shards < fuzzescrow.HuntMinShards {
+			shards = fuzzescrow.HuntMinShards
+		}
+		return budgetHMC, shards, pkgKey, nil
 	}
 	budgetHMC = req.BudgetHMC
 	if budgetHMC <= 0 {

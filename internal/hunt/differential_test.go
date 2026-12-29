@@ -370,12 +370,68 @@ func TestReplayDifferentialDeskOptOutCannotMatchWithoutCage(t *testing.T) {
 	}
 }
 
-func TestCampaignConfigRejectsHuntDiff(t *testing.T) {
+func TestCampaignConfigRejectsHuntDiffWithoutSides(t *testing.T) {
 	_, _, err := CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
 		Package: DiffPackageKey, TargetID: "yajl", Catalog: true, BudgetHMC: 20,
 	})
 	if err == nil {
-		t.Fatal("hunt_diff must not open a paid Hunt campaign")
+		t.Fatal("hunt_diff must fail closed without two catalog ids or two harnesses")
+	}
+}
+
+func TestPaidDiffCampaignConfigCatalogPair(t *testing.T) {
+	cfg, title, err := CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
+		Package: DiffPackageKey, LeftTargetID: "yajl", RightTargetID: "yajl-210",
+		InputsHex: []string{"7b7d"}, BudgetHMC: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg["hunt_package"] != DiffPackageKey {
+		t.Fatalf("package=%v", cfg["hunt_package"])
+	}
+	if cfg["pool_distributed"] != false || cfg["hunt_diff_coordinator_recheck"] != true {
+		t.Fatalf("paid differential must stay on coordinator recheck: %#v", cfg)
+	}
+	if title == "" {
+		t.Fatal("missing title")
+	}
+	files, err := PaidDiffFilesFromConfig(cfg)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("frozen inputs: %v %d", err, len(files))
+	}
+}
+
+func TestPaidDiffCampaignConfigRejectsOverflowAndFamily(t *testing.T) {
+	hexes := make([]string, 0, diffMaxFiles+1)
+	for i := 0; i < diffMaxFiles+1; i++ {
+		hexes = append(hexes, hex.EncodeToString([]byte{byte(i + 1)}))
+	}
+	_, _, err := CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
+		Package: DiffPackageKey, LeftTargetID: "yajl", RightTargetID: "yajl-210", InputsHex: hexes,
+	})
+	if err == nil {
+		t.Fatal("cap overflow must fail closed")
+	}
+	_, _, err = CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
+		Package: DiffPackageKey, LeftTargetID: "yajl", RightTargetID: "cjson", InputsHex: []string{"7b7d"},
+	})
+	if err == nil {
+		t.Fatal("mismatched family must fail closed")
+	}
+}
+
+func TestCustomerDiffResultIsNotEquivalence(t *testing.T) {
+	got := CustomerDiffResult(DiffResult{Verdict: "no_divergence_on_inputs", Complete: true, Family: "yajl_stdin"})
+	if got["equivalent"] != false {
+		t.Fatalf("no-divergence labeled equivalent: %#v", got)
+	}
+	if got["verdict"] != "no_divergence_on_inputs" {
+		t.Fatalf("verdict=%v", got["verdict"])
+	}
+	note, _ := got["assurance_note"].(string)
+	if !strings.Contains(strings.ToLower(note), "not equivalence") && !strings.Contains(strings.ToLower(note), "not a proof") {
+		t.Fatalf("assurance=%q", note)
 	}
 }
 

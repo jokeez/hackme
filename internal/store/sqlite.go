@@ -184,6 +184,9 @@ func migrateFuzzOnly(db *sql.DB) error {
 	if err := migrateLocalFuzzEscrowReservations(db); err != nil {
 		return err
 	}
+	if err := migrateScrubHuntCoordinatorRepoPaths(db); err != nil {
+		return err
+	}
 	return bumpUserVersion(db)
 }
 
@@ -325,6 +328,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := migrateEscrowSUPHolds(db); err != nil {
+		return err
+	}
+	if err := migrateScrubHuntCoordinatorRepoPaths(db); err != nil {
 		return err
 	}
 	return bumpUserVersion(db)

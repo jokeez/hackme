@@ -61,10 +61,10 @@ func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) handleHuntPackages(w http.ResponseWriter, r *http.Request) {
 	pkgs := hunt.PublicPackages()
-	note := "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN."
+	note := "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_diff is a paid coordinator-rechecked was/became smoke, not equivalence."
 	if adminAuthEnabled() && adminRequestAuthed(r) {
 		pkgs = hunt.Packages()
-		note = "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_msan is an explicit triage SKU."
+		note = "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_msan is an explicit triage SKU. hunt_diff is a paid coordinator-rechecked was/became smoke, not equivalence."
 	}
 	writeJSON(w, map[string]any{
 		"ok":       true,
@@ -187,6 +187,11 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 			"hub pool Hunt cannot accept a customer inventory.path — publish the harness and attach harness_hash", nil)
 		return
 	}
+	if strings.TrimSpace(req.LeftHarness) != "" || strings.TrimSpace(req.RightHarness) != "" || strings.TrimSpace(req.CorpusDir) != "" {
+		writeAPIError(w, http.StatusBadRequest, "hub_diff_path_unsupported",
+			"hub differential cannot accept local harness paths or corpus_dir — use catalog target ids or published harness hashes", nil)
+		return
+	}
 	req.PoolDistributed = true
 	req.OwnerRef = owner
 	a.serveHuntCampaignCreate(w, r, req, owner)
@@ -202,8 +207,22 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	if hubOwner != "" {
-		cfgMap["pool_distributed"] = true
 		cfgMap["hub_pool"] = true
+		if hunt.IsDiffHunt(cfgMap) {
+			// Paid differential stays on hub/coordinator recheck. Pool workers
+			// must not execute it or self-report a customer-facing divergence.
+			cfgMap["pool_distributed"] = false
+			cfgMap["hunt_diff_pool"] = false
+			cfgMap["hunt_local_runner"] = true
+		} else {
+			cfgMap["pool_distributed"] = true
+		}
+	}
+	if hunt.IsDiffHunt(cfgMap) {
+		if err := a.ensurePaidDiffHarnessesReady(r.Context(), cfgMap); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "diff_harness_missing", err.Error(), nil)
+			return
+		}
 	}
 	budgetHMC, shards, _, err := hunt.BudgetForCreate(req)
 	if err != nil {
@@ -356,6 +375,13 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		resp["coverage_proven"] = false
 		resp["hunt_msan_pool"] = false
 		resp["prepay_disclaimer"] = hunt.MSANTriageNote()
+	}
+	if hunt.IsDiffHunt(cfgMap) {
+		resp["product"] = "hunt_diff"
+		resp["coordinator_recheck"] = true
+		resp["pool_distributed"] = false
+		resp["equivalent"] = false
+		resp["prepay_disclaimer"] = hunt.PaidDiffAssurance()
 	}
 	// Surface honest edge-pay posture (inventory without afl-cc → floor_only).
 	if v, ok := cfgMap["showmap_instrumented"]; ok {
