@@ -67,6 +67,26 @@ func TestFuzzEscrowV2DrainPlanAvailableWhileHTTPOff(t *testing.T) {
 	if pending.Code != http.StatusNotFound {
 		t.Fatalf("pending HTTP still hidden status %d", pending.Code)
 	}
+
+	invDenied := httptest.NewRecorder()
+	a.handleFuzzEscrowV2(invDenied, httptest.NewRequest(http.MethodGet, "/api/fuzz/escrow/v2/open-inventory", nil))
+	if invDenied.Code != http.StatusUnauthorized {
+		t.Fatalf("v2 open inventory without admin status %d", invDenied.Code)
+	}
+	invReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/escrow/v2/open-inventory", nil)
+	invReq.Header.Set("X-Hackme-Admin-Token", "admin-drain-plan")
+	invRec := httptest.NewRecorder()
+	a.handleFuzzEscrowV2(invRec, invReq)
+	if invRec.Code != http.StatusOK {
+		t.Fatalf("v2 open inventory status %d body %s", invRec.Code, invRec.Body.String())
+	}
+	var inv map[string]any
+	if err := json.Unmarshal(invRec.Body.Bytes(), &inv); err != nil {
+		t.Fatal(err)
+	}
+	if inv["drain"] != "read_only" {
+		t.Fatalf("v2 open inventory %#v", inv)
+	}
 }
 
 func TestFuzzEscrowV2HTTPAdmitRefusedWhileInactive(t *testing.T) {

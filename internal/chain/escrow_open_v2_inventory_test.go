@@ -106,3 +106,69 @@ func TestLegacyDrainPlanHoldsRunningAndClosesIdle(t *testing.T) {
 		t.Fatalf("classified plan mutated open rows %d %v", open, err)
 	}
 }
+
+func TestLegacyDrainPlanHoldsPausedCampaign(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "legacy-drain-paused.db", owner)
+	ctx := context.Background()
+	setAccountUnits(t, db, owner, 40*UnitsPerHMC)
+	if _, err := db.Exec(`UPDATE wallet SET balance_units=?, balance_hmc=? WHERE id=1`, 40*UnitsPerHMC, 40.0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.OpenFuzzEscrow(ctx, "drain-paused", 10.0, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,created_at) VALUES
+		('drain-paused','hunt','paused','pause',1)`); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := svc.PlanLegacyFuzzEscrowDrain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 1 || plan[0].Action != "hold_until_idle" {
+		t.Fatalf("paused plan %#v", plan)
+	}
+}
+
+func TestInventoryOpenFuzzEscrowV2IsReadOnlyAndSeparateFromLegacy(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "v2-open-inventory.db", owner)
+	ctx := context.Background()
+	setAccountUnits(t, db, owner, 80*UnitsPerHMC)
+	if _, err := db.Exec(`UPDATE wallet SET balance_units=?, balance_hmc=? WHERE id=1`, 80*UnitsPerHMC, 80.0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.OpenFuzzEscrow(ctx, "legacy-open", 10.0, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.OpenFuzzEscrow(ctx, "v2-open", 10.0, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO fuzz_escrow_open_receipts(operation_id, campaign_id, body_hash, outcome, block_index, block_time)
+		VALUES ('op-v2-open', 'v2-open', 'hash-v2-open', 'accepted', 645001, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	before := accountUnits(t, db, owner)
+	legacy, err := svc.InventoryLegacyFuzzEscrow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := svc.InventoryOpenFuzzEscrowV2(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legacy) != 1 || legacy[0].CampaignID != "legacy-open" {
+		t.Fatalf("legacy inventory %#v", legacy)
+	}
+	if len(v2) != 1 || v2[0].CampaignID != "v2-open" {
+		t.Fatalf("v2 inventory %#v", v2)
+	}
+	if accountUnits(t, db, owner) != before {
+		t.Fatal("v2 inventory changed balances")
+	}
+	var open int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM fuzz_campaign_escrow WHERE status='open'`).Scan(&open); err != nil || open != 2 {
+		t.Fatalf("inventory mutated open rows %d %v", open, err)
+	}
+}
