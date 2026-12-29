@@ -33,18 +33,38 @@ type fuzzAutoCampaign struct {
 	SummaryJSON   string
 }
 
-func (a *app) startFuzzAutoRunner(ctx context.Context) {
-	if !envBool("HACKME_FUZZ_AUTORUN", true) {
-		log.Printf("fuzz autorunner: disabled (HACKME_FUZZ_AUTORUN=0)")
-		return
-	}
+func fuzzAutorunTickInterval() time.Duration {
 	interval := 2 * time.Second
 	if s := strings.TrimSpace(os.Getenv("HACKME_FUZZ_AUTORUN_TICK_SEC")); s != "" {
 		if n, err := strconv.Atoi(s); err == nil && n >= 1 && n <= 60 {
 			interval = time.Duration(n) * time.Second
 		}
 	}
-	log.Printf("fuzz autorunner: enabled tick=%s", interval)
+	return interval
+}
+
+// huntLocalAutorunEnabled is independent of Dig/pool autorun. The public hub
+// keeps HACKME_FUZZ_AUTORUN=0 so miners run pool campaigns; paid hunt_diff and
+// other hunt_local_runner campaigns still need a coordinator replay tick.
+func huntLocalAutorunEnabled() bool {
+	return envBool("HACKME_HUNT_LOCAL_AUTORUN", true)
+}
+
+func (a *app) startFuzzAutoRunner(ctx context.Context) {
+	fuzzOn := envBool("HACKME_FUZZ_AUTORUN", true)
+	huntOn := huntLocalAutorunEnabled()
+	if !fuzzOn {
+		log.Printf("fuzz autorunner: disabled (HACKME_FUZZ_AUTORUN=0)")
+	}
+	if !fuzzOn && !huntOn {
+		return
+	}
+	interval := fuzzAutorunTickInterval()
+	if fuzzOn {
+		log.Printf("fuzz autorunner: enabled tick=%s", interval)
+	} else {
+		log.Printf("hunt local autorunner: enabled tick=%s (Dig autorun off)", interval)
+	}
 	go a.finalizeStrandedLocalEscrows(ctx)
 	go func() {
 		t := time.NewTicker(interval)
@@ -55,11 +75,20 @@ func (a *app) startFuzzAutoRunner(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if err := a.fuzzAutoRunnerTick(ctx); err != nil {
-					log.Printf("fuzz autorunner tick error: %v", err)
+				if fuzzOn {
+					if err := a.fuzzAutoRunnerTick(ctx); err != nil {
+						log.Printf("fuzz autorunner tick error: %v", err)
+					}
+					if err := a.fuzzNativeBridgeTick(ctx); err != nil {
+						log.Printf("fuzz native bridge tick error: %v", err)
+					}
+				} else if huntOn {
+					if err := a.huntLocalAutoRunnerTick(ctx); err != nil {
+						log.Printf("hunt local autorunner tick error: %v", err)
+					}
 				}
-				if err := a.fuzzNativeBridgeTick(ctx); err != nil {
-					log.Printf("fuzz native bridge tick error: %v", err)
+				if !fuzzOn {
+					continue
 				}
 				cleanupEverySec := int64(60)
 				if s := strings.TrimSpace(os.Getenv("HACKME_FUZZ_RETENTION_INTERVAL_SEC")); s != "" {
@@ -77,6 +106,51 @@ func (a *app) startFuzzAutoRunner(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// huntLocalAutoRunnerTick runs coordinator Hunt replay only. It does not lease
+// local Dig work, register pool campaigns, or flip hunt_diff onto pool workers.
+func (a *app) huntLocalAutoRunnerTick(ctx context.Context) error {
+	rows, err := a.db.QueryContext(ctx,
+		`SELECT id, task_id, status, budget_runs, budget_seconds, started_at, created_at, config_json, summary_json
+		 FROM fuzz_campaigns
+		 WHERE status IN ('planned','running')
+		 ORDER BY created_at ASC
+		 LIMIT 200`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	now := time.Now().Unix()
+	for rows.Next() {
+		var c fuzzAutoCampaign
+		if err := rows.Scan(&c.ID, &c.TaskID, &c.Status, &c.BudgetRuns, &c.BudgetSeconds, &c.StartedAt, &c.CreatedAt, &c.ConfigJSON, &c.SummaryJSON); err != nil {
+			return err
+		}
+		cfg := parseMapJSON(c.ConfigJSON)
+		if a.escrowV2LaunchIncomplete(ctx, c.ID) {
+			continue
+		}
+		if a.escrowV2OpenRequired(ctx) && c.BudgetRuns > 0 {
+			if esc, err := a.chain.GetFuzzEscrow(ctx, c.ID); err != nil || esc == nil || !strings.EqualFold(strings.TrimSpace(esc.Status), "open") {
+				continue
+			}
+		}
+		if !huntLocalAutorunCampaign(cfg) {
+			continue
+		}
+		status := strings.TrimSpace(strings.ToLower(c.Status))
+		if status == "planned" {
+			status = "running"
+		}
+		if status != "running" {
+			continue
+		}
+		if err := a.huntLocalAutorunTick(ctx, c, cfg, now); err != nil {
+			log.Printf("hunt local autorun error campaign=%s: %v", c.ID, err)
+		}
+	}
+	return rows.Err()
 }
 
 func (a *app) fuzzAutoRunnerTick(ctx context.Context) error {

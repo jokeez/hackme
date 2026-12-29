@@ -32,8 +32,9 @@ jobs:
           # Pin the monorepo source the binary is built from. Independent of this
           # repo's release tag, so the action version and the source version are
           # decoupled — bump this (or pass monorepo_ref on a manual run) to ship a
-          # new source. jokeez/hackme main @ 7b7e4e7d: current pool gate and owner-proof v2.
-          DEFAULT_MONOREPO_REF: "7b7e4e7d7ed71d80b06d7b95bcbbd94ce8bc7cec"
+          # new source. Pin a jokeez/hackme SHA that includes the hub payer hunt-regress path.
+          # v1.2.0 was built from 7b7e4e7d and does not include that path.
+          DEFAULT_MONOREPO_REF: "5ad36632d27d7aaeac283a1f1ae0eb3cf01d9a35"
         run: |
           set -euo pipefail
           r="${{ github.event.inputs.monorepo_ref }}"

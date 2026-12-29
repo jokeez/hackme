@@ -182,7 +182,8 @@ MODE=lang_static bash scripts/tests/run_daily.sh
 
 | Env | Role |
 |-----|------|
-| `HACKME_FUZZ_AUTORUN` | Server-side campaign ticking (default on) |
+| `HACKME_FUZZ_AUTORUN` | Dig/pool campaign ticking (default on). `0` stops Dig leases. |
+| `HACKME_HUNT_LOCAL_AUTORUN` | Coordinator Hunt replay, including paid `hunt_diff` (default on, even when Dig autorun is off). Does not enable pool workers for `hunt_diff`. |
 | `HACKME_FUZZ_AUTORUN_TICK_SEC` | Tick interval 1–60s |
 | `HACKME_FUZZ_ARTIFACT_DIR` | Artifact root |
 | Per-campaign `config.auto_runner=false` | Skip autorunner for one row |

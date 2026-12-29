@@ -130,7 +130,8 @@
     <section class="panel glass">
       <div class="panel-head"><h2>3. Autorunner &amp; disk</h2></div>
       <ul class="list">
-        <li><span class="code-inline">HACKME_FUZZ_AUTORUN</span> — default on; set <span class="code-inline">0</span> to disable in-process ticking.</li>
+        <li><span class="code-inline">HACKME_FUZZ_AUTORUN</span> — default on; set <span class="code-inline">0</span> to disable Dig/pool in-process ticking.</li>
+        <li><span class="code-inline">HACKME_HUNT_LOCAL_AUTORUN</span> — default on; coordinator Hunt replay, including paid <span class="code-inline">hunt_diff</span>, even when Dig autorun is off. Set <span class="code-inline">0</span> to freeze those ticks. Does not put <span class="code-inline">hunt_diff</span> on pool workers.</li>
         <li><span class="code-inline">HACKME_FUZZ_AUTORUN_TICK_SEC</span> — tick cadence (1–60).</li>
         <li><span class="code-inline">HACKME_FUZZ_ARTIFACT_DIR</span>, <span class="code-inline">HACKME_FUZZ_ARTIFACT_TTL_SEC</span>, <span class="code-inline">HACKME_FUZZ_ARTIFACT_MAX_BYTES</span> — artifact lifecycle.</li>
         <li>Per campaign: <span class="code-inline">config.auto_runner = false</span> to skip autorunner for that row.</li>
