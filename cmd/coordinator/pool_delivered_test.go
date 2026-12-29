@@ -57,7 +57,7 @@ func TestEnrichPoolStatsPrefersDeliveredOverDeviceGH(t *testing.T) {
 	for i := int64(-600); i <= 0; i += 10 {
 		wm.noteShareWorkLocked(30, 1_000_000_000, now+i) // 3 GH/s actually delivered
 	}
-	out := map[string]any{}
+	out := map[string]any{"pool_hashrate_gh_s_smoothed": 15.0}
 	enrichPoolStatsForPublic(out, nil, wm)
 	gh, _ := out["pool_hashrate_gh_s"].(float64)
 	if math.Abs(gh-3) > 0.2 {
@@ -74,6 +74,9 @@ func TestEnrichPoolStatsPrefersDeliveredOverDeviceGH(t *testing.T) {
 	}
 	if out["pool_hashrate_device_kind"] != "board_device_sum" {
 		t.Fatalf("device kind=%v want board_device_sum", out["pool_hashrate_device_kind"])
+	}
+	if _, ok := out["pool_hashrate_gh_s_smoothed"]; ok {
+		t.Fatalf("public stats must not publish device EMA as pool_hashrate_gh_s_smoothed: %v", out["pool_hashrate_gh_s_smoothed"])
 	}
 }
 
