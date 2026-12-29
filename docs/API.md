@@ -218,7 +218,8 @@ Operator HTTP, default-off in code and enabled on the live hub:
 | GET | `/api/fuzz/escrow/v2/pending/{operation_id}` | Local pending status. Never a spendable escrow. Requires the publish token, owner ref, and a fresh owner proof bound to method and path. |
 | POST | `/api/fuzz/escrow/v2/pending/{operation_id}/cancel` | Cancel an unqueued or queued open. Selected bodies stay locked. Same publish-token and owner-proof headers as status. |
 | GET | `/api/fuzz/escrow/v2/legacy-inventory` | Admin read-only list of still-open legacy escrow rows. Requires the admin token. |
-| GET | `/api/fuzz/escrow/v2/legacy-drain-plan` | Admin read-only drain plan. Running campaigns stay `hold_until_idle`. Requires the admin token. |
+| GET | `/api/fuzz/escrow/v2/legacy-drain-plan` | Admin read-only drain plan. Running and paused campaigns stay `hold_until_idle`. Requires the admin token. |
+| GET | `/api/fuzz/escrow/v2/open-inventory` | Admin read-only list of still-open rows that already have an accepted `fuzz_escrow_open_v2` receipt. Never closes or refunds. Requires the admin token. This is not a claim that escrow v2 is complete. |
 
 HTTP admit checks the live order-fee schedule, strips unsigned hub-only work
 keys, and collapses a long prepaid Owner-Ref to the short prepaid key after the

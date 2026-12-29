@@ -19,7 +19,7 @@ func escrowOpenV2HTTPEnabled() bool {
 
 func (a *app) handleFuzzEscrowV2(w http.ResponseWriter, r *http.Request) {
 	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/fuzz/escrow/v2"), "/")
-	drainRead := r.Method == http.MethodGet && (path == "legacy-inventory" || path == "legacy-drain-plan")
+	drainRead := r.Method == http.MethodGet && (path == "legacy-inventory" || path == "legacy-drain-plan" || path == "open-inventory")
 	if !drainRead && !escrowOpenV2HTTPEnabled() {
 		http.NotFound(w, r)
 		return
@@ -34,6 +34,8 @@ func (a *app) handleFuzzEscrowV2(w http.ResponseWriter, r *http.Request) {
 		a.handleFuzzEscrowV2LegacyInventory(w, r)
 	case path == "legacy-drain-plan" && r.Method == http.MethodGet:
 		a.handleFuzzEscrowV2LegacyDrainPlan(w, r)
+	case path == "open-inventory" && r.Method == http.MethodGet:
+		a.handleFuzzEscrowV2OpenInventory(w, r)
 	case path == "pending" && r.Method == http.MethodPost:
 		a.handleFuzzEscrowV2Admit(w, r)
 	case strings.HasPrefix(path, "pending/"):
@@ -229,6 +231,25 @@ func (a *app) handleFuzzEscrowV2LegacyInventory(w http.ResponseWriter, r *http.R
 		"ok":      true,
 		"drain":   "read_only",
 		"note":    "legacy rows stay until they close; this inventory never refunds or reverses",
+		"count":   len(rows),
+		"escrows": rows,
+	})
+}
+
+func (a *app) handleFuzzEscrowV2OpenInventory(w http.ResponseWriter, r *http.Request) {
+	if !requireAdminAuthStrict(w, r) {
+		return
+	}
+	rows, err := a.chain.InventoryOpenFuzzEscrowV2(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "inventory_failed", "v2 escrow inventory failed", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":      true,
+		"drain":   "read_only",
+		"note":    "open rows with an accepted fuzz_escrow_open_v2 receipt; this inventory never closes, refunds, or mixes address formats. Escrow v2 is not complete.",
 		"count":   len(rows),
 		"escrows": rows,
 	})

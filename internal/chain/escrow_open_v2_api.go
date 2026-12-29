@@ -308,7 +308,7 @@ func legacyFuzzEscrowDrainAction(campaignStatus string) (action, hold string) {
 	switch strings.ToLower(strings.TrimSpace(campaignStatus)) {
 	case "completed", "cancelled":
 		return "close_unpaid_remainder", ""
-	case "running", "planned", "pending_escrow", "awaiting_launch":
+	case "running", "planned", "paused", "pending_escrow", "awaiting_launch":
 		return "hold_until_idle", "campaign still active"
 	case "":
 		return "hold_for_review", "campaign row missing"
@@ -320,16 +320,34 @@ func legacyFuzzEscrowDrainAction(campaignStatus string) (action, hold string) {
 // InventoryLegacyFuzzEscrow lists canonical escrow rows that have no accepted
 // v2 receipt. This is read-only: it never refunds, reverses, or rewrites rows.
 func (s *Service) InventoryLegacyFuzzEscrow(ctx context.Context) ([]LegacyFuzzEscrowInventoryRow, error) {
+	return s.inventoryOpenFuzzEscrow(ctx, false)
+}
+
+// InventoryOpenFuzzEscrowV2 lists still-open rows that already have an accepted
+// fuzz_escrow_open_v2 receipt. Read-only: it never closes, refunds, or mixes
+// long and short accounts. This is not a claim that escrow v2 is complete.
+func (s *Service) InventoryOpenFuzzEscrowV2(ctx context.Context) ([]LegacyFuzzEscrowInventoryRow, error) {
+	return s.inventoryOpenFuzzEscrow(ctx, true)
+}
+
+func (s *Service) inventoryOpenFuzzEscrow(ctx context.Context, v2 bool) ([]LegacyFuzzEscrowInventoryRow, error) {
+	receiptPred := `NOT EXISTS (
+  SELECT 1 FROM fuzz_escrow_open_receipts r
+  WHERE r.campaign_id=e.campaign_id AND r.outcome='accepted'
+)`
+	if v2 {
+		receiptPred = `EXISTS (
+  SELECT 1 FROM fuzz_escrow_open_receipts r
+  WHERE r.campaign_id=e.campaign_id AND r.outcome='accepted'
+)`
+	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT e.campaign_id, e.status, COALESCE(c.status,''), COALESCE(e.debit_address,''), COALESCE(e.payer_address,''),
        e.budget_units, e.runs_pool_units, e.runs_paid_units, e.bounty_pool_units, e.bounty_paid_units,
        COALESCE(e.crash_bonus_paid_units,0), COALESCE(e.refunded_bounty_units,0), COALESCE(e.fee_asset,'')
 FROM fuzz_campaign_escrow e
 LEFT JOIN fuzz_campaigns c ON c.id=e.campaign_id
-WHERE e.status='open' AND NOT EXISTS (
-  SELECT 1 FROM fuzz_escrow_open_receipts r
-  WHERE r.campaign_id=e.campaign_id AND r.outcome='accepted'
-)
+WHERE e.status='open' AND `+receiptPred+`
 ORDER BY e.campaign_id`)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

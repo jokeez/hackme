@@ -24,6 +24,8 @@ v1 settle and v2 settle share one paid-event gate. A pay recorded by either path
 
 Reopen after a close-v2 receipt is `fuzz_escrow_reopen_v2` on the same activation height. The reopen kernel debits only the stored debit account and writes a receipt. A separate local projection debits `orders_prepaid` only when this node already credited that claim on the matching close. A long debit is not rewritten to the legacy 16-hex account. A campaign closed by v1 keeps `fuzz_escrow_reopen_v1`, including a v2-opened campaign closed before activation. At or above the activation height, v1 reopen of a campaign with a close-v2 receipt is `v2_escrow`.
 
+Admin `GET /api/fuzz/escrow/v2/open-inventory` lists still-open rows that already have an accepted open-v2 receipt. Legacy inventory stays the complementary list. Both reads are non-mutating. A paused campaign stays `hold_until_idle` on the legacy drain plan. None of this declares escrow v2 complete.
+
 ## Still required before escrow v2 is complete
 
 Live recovery on 2026-12-24 closed several money-path holes. It is not a completion claim.
