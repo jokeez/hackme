@@ -77,6 +77,28 @@ func TestEnrichPoolStatsPrefersDeliveredOverDeviceGH(t *testing.T) {
 	}
 }
 
+func TestPoolListingHashrateFollowsDeliveredPublicGH(t *testing.T) {
+	now := time.Now().Unix()
+	wm := &workManager{
+		worker: map[string]workerPayoutStat{
+			"rig-gpu": {LastHashrateGHS: 15, LastSeenUnix: now, LastPoHSeenUnix: now},
+		},
+	}
+	for i := int64(-600); i <= 0; i += 10 {
+		wm.noteShareWorkLocked(30, 1_000_000_000, now+i)
+	}
+	out := map[string]any{}
+	enrichPoolStatsForPublic(out, nil, wm)
+	gh, _ := out["pool_hashrate_gh_s"].(float64)
+	hr, _ := poolListingHashrateAndMiners(out)
+	if math.Abs(hr-gh*1e9) > 2e8 {
+		t.Fatalf("listing H/s=%v want delivered public GH/s %v as H/s", hr, gh)
+	}
+	if math.Abs(gh-3) > 0.2 {
+		t.Fatalf("public GH/s=%v want delivered ~3", gh)
+	}
+}
+
 func TestEnrichPoolStatsDoesNotPublishNamedFleetDisplayAsSearchGH(t *testing.T) {
 	now := time.Now().Unix()
 	wm := &workManager{

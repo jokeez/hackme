@@ -1,6 +1,17 @@
+function poolStatsGHs(j) {
+  if (!j || typeof j !== 'object') return null;
+  const delivered = Number(j.pool_hashrate_gh_s_delivered);
+  if (Number.isFinite(delivered) && delivered > 0) return delivered;
+  const gh = Number(j.pool_hashrate_gh_s ?? j.hashrate_gh_s);
+  if (Number.isFinite(gh) && gh > 0) return gh;
+  // /api/pool/stats.hashrate is MiningPoolStats H/s, not GH/s.
+  const raw = Number(j.hashrate);
+  if (!Number.isFinite(raw) || raw <= 0) return null;
+  return raw > 1e6 ? raw / 1e9 : raw;
+}
 function summarizePool(j) {
   if (!j || typeof j !== 'object') return '—';
-  const gh = j.pool_hashrate_gh_s_delivered ?? j.pool_hashrate_gh_s ?? j.hashrate_gh_s ?? j.hashrate;
+  const gh = poolStatsGHs(j);
   const miners = j.miners ?? j.workers_online ?? j.online;
   const tip = j.tip_height ?? j.height ?? j.canonical_tip_height;
   const parts = [];
