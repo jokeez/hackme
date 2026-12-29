@@ -11,8 +11,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"hackme/internal/chain"
 	"hackme/internal/poolfuzz"
 )
+
+func chainLongFromPub(pub ed25519.PublicKey) (string, error) {
+	return chain.LongAddressFromPubKeyHex(hex.EncodeToString(pub))
+}
 
 func TestCorpusRoutesRequireProofOfPossession(t *testing.T) {
 	mux, _, id, itemID := corpusDeltaMux(t)
@@ -205,6 +210,29 @@ func TestCorpusHybridOffFailsClosedWithoutMinerAddress(t *testing.T) {
 	off.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("hybrid-off unsigned corpus want 403, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCorpusPoPAcceptsSameKeyLongSibling(t *testing.T) {
+	mux, _, id, itemID := corpusDeltaMux(t)
+	longAddr, err := chainLongFromPub(corpusTestPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := map[string]any{
+		"worker_id": "w1", "campaign_id": id, "item_id": itemID,
+		"miner_address": longAddr,
+	}
+	signCorpusTestBody("corpus_snapshot", snap, poolfuzz.CorpusSnapshotSignBody{})
+	snap["miner_address"] = longAddr
+	body, _ := json.Marshal(snap)
+	req := httptest.NewRequest(http.MethodPost, "/api/fuzz/work/corpus_snapshot", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "worker-tok")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("same-key long sibling must not lock out corpus snapshot: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

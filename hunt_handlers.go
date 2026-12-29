@@ -75,6 +75,10 @@ func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleHuntPackages(w http.ResponseWriter, r *http.Request) {
+	if !a.allowRate("hunt_packages:"+clientIP(r), allowRatePublicOrLoopback(r, 20, 240)) {
+		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
+		return
+	}
 	pkgs := hunt.PublicPackages()
 	note := "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_harness pins a commit, builds one C/C++ harness on the hub or customer node, then runs Hunt Lite. hunt_diff is a paid coordinator-rechecked was/became smoke, not equivalence."
 	if adminAuthEnabled() && adminRequestAuthed(r) {
@@ -89,6 +93,10 @@ func (a *app) handleHuntPackages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleHuntTargets(w http.ResponseWriter, r *http.Request) {
+	if !a.allowRate("hunt_targets:"+clientIP(r), allowRatePublicOrLoopback(r, 20, 240)) {
+		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
+		return
+	}
 	root := a.repoRoot()
 	targets, err := hunt.ListCatalogTargets(root, 0)
 	if err != nil {

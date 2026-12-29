@@ -99,7 +99,7 @@ func requireCorpusPoP(w http.ResponseWriter, r *http.Request, adminToken string,
 		return "", "", 0, false
 	}
 	if payoutAddr != "" {
-		if locked := strings.TrimSpace(wm.lockedPayoutAddress(workerID)); locked != "" && !strings.EqualFold(locked, payoutAddr) {
+		if locked := strings.TrimSpace(wm.lockedPayoutAddress(workerID)); locked != "" && !payoutLockCompatible(pub, locked, payoutAddr) {
 			writeCorpusJSON(w, http.StatusForbidden, map[string]any{"ok": false, "reason": "payout_locked"})
 			return "", "", 0, false
 		}

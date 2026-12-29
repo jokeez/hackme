@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # One-shot: move HMC onto the settler payer (primary node wallet) so unpaid can drain.
 #
-# Hub settler spends TREASURY_ADDR / node wallet (HMC-dfc…), NOT the legacy float (HMC-381…).
-# Default fund seed is the operator treasury hex (maps to HMC-719… on hub) — not genesis mint.
+# Hub settler spends TREASURY_ADDR / node wallet HMC-dfc143732a1fc3bc, not the legacy float HMC-381c0c5e2cfcc714.
+# Default fund seed is the operator treasury hex (maps to HMC-719006d93916ad52 on hub) — not genesis mint.
+# Bounty payouts stay treasury-only; this script only tops up the live settler wallet.
 #
 #   DRY_RUN=1 bash scripts/ops/heal_settlement_primary_float.sh
 #   CONFIRM=1 bash scripts/ops/heal_settlement_primary_float.sh
@@ -35,6 +36,13 @@ if [[ -f "${DEPLOY}/.env.settlement" ]]; then
   set -a && source "${DEPLOY}/.env.settlement" && set +a
   PRIMARY="${SETTLEMENT_PRIMARY:-${TREASURY_ADDR:-$PRIMARY}}"
   FUND_SEED_HEX="${TREASURY_FUND_SEED_HEX:-$FUND_SEED_HEX}"
+fi
+
+LIVE_SETTLER_ADDR="${LIVE_SETTLER_ADDR:-HMC-dfc143732a1fc3bc}"
+CHAIN_WALLET="$(curl -fsS --max-time 8 "${CHAIN_BASE}/api/status" 2>/dev/null | jq -r '.node_address // empty' 2>/dev/null || true)"
+if [[ -z "$CHAIN_WALLET" || "$CHAIN_WALLET" != "$PRIMARY" || "$PRIMARY" != "$LIVE_SETTLER_ADDR" ]]; then
+  echo "[heal-settlement] ERROR resolved ChainBase wallet ${CHAIN_WALLET:-missing} is not live settler ${LIVE_SETTLER_ADDR}" >&2
+  exit 1
 fi
 
 bal() {

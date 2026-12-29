@@ -124,6 +124,11 @@ func (a *app) handleHuntRegressionBaseline(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusBadRequest, "baseline_freeze_failed", err.Error(), nil)
 		return
 	}
+	if err := hunt.SaveRegressionOperator(dataDir, spec.ID); err != nil {
+		_ = hunt.RemoveRegressionBaseline(dataDir, spec.ID)
+		writeAPIError(w, http.StatusInternalServerError, "baseline_freeze_failed", "could not bind operator baseline", nil)
+		return
+	}
 	writeJSON(w, map[string]any{
 		"ok":       true,
 		"baseline": spec,
@@ -336,6 +341,7 @@ func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
 		owner.Path = path
 	}
 	if err := hunt.SaveRegressionOwner(dataDir, frozen.ID, owner); err != nil {
+		_ = hunt.RemoveRegressionBaseline(dataDir, frozen.ID)
 		writeAPIError(w, http.StatusInternalServerError, "baseline_freeze_failed", "could not bind baseline owner", nil)
 		return
 	}

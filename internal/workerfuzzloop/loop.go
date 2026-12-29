@@ -331,6 +331,11 @@ func Run(ctx context.Context, cfg Config, st *Stats) error {
 	_ = os.Setenv("COORD_URL", base)
 	_ = os.Setenv("HACKME_COORDINATOR_WORKER_TOKEN", cfg.Token)
 	_ = os.Setenv("COORD_TOKEN", cfg.Token)
+	if cfg.Priv != nil {
+		hunt.SetHarnessFetchAuth(cfg.Priv, cfg.PubHex, cfg.MinerAddr)
+	} else if priv, pubHex, addr, _, err := LoadHybridKey(); err == nil {
+		hunt.SetHarnessFetchAuth(priv, pubHex, addr)
+	}
 
 	sem := make(chan struct{}, cfg.Concurrency)
 	var pbuf prefetchBuf

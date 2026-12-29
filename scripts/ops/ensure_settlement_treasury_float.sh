@@ -11,7 +11,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-TREASURY_ADDR="${TREASURY_ADDR:-HMC-381c0c5e2cfcc714}"
+# Live hub settler spends the node wallet, not the legacy float or genesis treasury.
+LIVE_SETTLER_ADDR="${LIVE_SETTLER_ADDR:-HMC-dfc143732a1fc3bc}"
+TREASURY_ADDR="${TREASURY_ADDR:-$LIVE_SETTLER_ADDR}"
 CHAIN_BASE="${CHAIN_BASE:-http://127.0.0.1:18080}"
 MIN_FLOAT_HMC="${MIN_FLOAT_HMC:-15}"
 TOPUP_HMC="${TOPUP_HMC:-20}"
@@ -26,6 +28,29 @@ DATA_DIR="${HACKME_DATA_DIR:-${DATA_DIR:-$ROOT/logs/desktop/data}}"
 TREASURY_FUND_SEED_HEX="${TREASURY_FUND_SEED_HEX:-${ROOT}/.secrets/hackme_treasury_ed25519_seed.hex}"
 CURL_MAX_TIME="${CURL_MAX_TIME:-8}"
 FUND_TMP_DIR=""
+
+resolve_chain_wallet() {
+  local raw=""
+  raw="$(curl -fsS --max-time "$CURL_MAX_TIME" "${CHAIN_BASE}/api/status" 2>/dev/null || true)"
+  if [[ -z "$raw" ]]; then
+    return 1
+  fi
+  jq -r '.node_address // empty' <<<"$raw" 2>/dev/null
+}
+
+CHAIN_WALLET="$(resolve_chain_wallet || true)"
+if [[ -z "$CHAIN_WALLET" ]]; then
+  echo "[treasury-float] ERROR cannot resolve ChainBase wallet from ${CHAIN_BASE}/api/status" >&2
+  exit 1
+fi
+if [[ "$CHAIN_WALLET" != "$TREASURY_ADDR" ]]; then
+  echo "[treasury-float] ERROR resolved ChainBase wallet ${CHAIN_WALLET} is not settlement payer ${TREASURY_ADDR}" >&2
+  exit 1
+fi
+if [[ "$TREASURY_ADDR" != "$LIVE_SETTLER_ADDR" ]]; then
+  echo "[treasury-float] ERROR settlement payer ${TREASURY_ADDR} is not live settler ${LIVE_SETTLER_ADDR}" >&2
+  exit 1
+fi
 
 cleanup() {
   [[ -n "$FUND_TMP_DIR" && -d "$FUND_TMP_DIR" ]] && rm -rf "$FUND_TMP_DIR"
