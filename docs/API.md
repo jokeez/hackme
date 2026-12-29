@@ -217,9 +217,10 @@ Operator HTTP, default-off in code and enabled on the live hub:
 | POST | `/api/fuzz/escrow/v2/pending` | Admit and queue a canonical v2 open. Returns 503 `escrow_v2_inactive` while the next block is below the activation height. Live hub is already past 645000. Body is `{ "body": <canonical v2 body>, "work": { "campaign_type", "title", "target_ref", "task_id", "config" } }`. Requires the orders publish token, `X-Hackme-Orders-Owner-Ref`, and a nonce owner proof bound to method, path, and body fingerprint (`X-Hackme-Orders-Owner-PubKey`, `X-Hackme-Orders-Owner-Sig`, `X-Hackme-Orders-Owner-Ts`, `X-Hackme-Orders-Owner-Nonce`). |
 | GET | `/api/fuzz/escrow/v2/pending/{operation_id}` | Local pending status. Never a spendable escrow. Requires the publish token, owner ref, and a fresh owner proof bound to method and path. |
 | POST | `/api/fuzz/escrow/v2/pending/{operation_id}/cancel` | Cancel an unqueued or queued open. Selected bodies stay locked. Same publish-token and owner-proof headers as status. |
-| GET | `/api/fuzz/escrow/v2/legacy-inventory` | Admin read-only list of still-open legacy escrow rows. Requires the admin token. |
+| GET | `/api/fuzz/escrow/v2/legacy-inventory` | Admin read-only list of still-locked legacy escrow rows (`open` or `bounty_paid`). Requires the admin token. |
 | GET | `/api/fuzz/escrow/v2/legacy-drain-plan` | Admin read-only drain plan. Running and paused campaigns stay `hold_until_idle`. Requires the admin token. |
-| GET | `/api/fuzz/escrow/v2/open-inventory` | Admin read-only list of still-open rows that already have an accepted `fuzz_escrow_open_v2` receipt. Never closes or refunds. Requires the admin token. This is not a claim that escrow v2 is complete. |
+| GET | `/api/fuzz/escrow/v2/open-inventory` | Admin read-only list of still-locked rows (`open` or `bounty_paid`) that already have an accepted `fuzz_escrow_open_v2` receipt. Never closes or refunds. Requires the admin token. This is not a claim that escrow v2 is complete. |
+| GET | `/api/fuzz/escrow/v2/open-drain-plan` | Admin read-only drain plan for still-locked v2 rows. Running and paused campaigns stay `hold_until_idle`. Never closes or refunds. Requires the admin token. This is not a claim that escrow v2 is complete. |
 
 HTTP admit checks the live order-fee schedule, strips unsigned hub-only work
 keys, and collapses a long prepaid Owner-Ref to the short prepaid key after the

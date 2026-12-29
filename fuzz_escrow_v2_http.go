@@ -19,7 +19,7 @@ func escrowOpenV2HTTPEnabled() bool {
 
 func (a *app) handleFuzzEscrowV2(w http.ResponseWriter, r *http.Request) {
 	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/fuzz/escrow/v2"), "/")
-	drainRead := r.Method == http.MethodGet && (path == "legacy-inventory" || path == "legacy-drain-plan" || path == "open-inventory")
+	drainRead := r.Method == http.MethodGet && (path == "legacy-inventory" || path == "legacy-drain-plan" || path == "open-inventory" || path == "open-drain-plan")
 	if !drainRead && !escrowOpenV2HTTPEnabled() {
 		http.NotFound(w, r)
 		return
@@ -36,6 +36,8 @@ func (a *app) handleFuzzEscrowV2(w http.ResponseWriter, r *http.Request) {
 		a.handleFuzzEscrowV2LegacyDrainPlan(w, r)
 	case path == "open-inventory" && r.Method == http.MethodGet:
 		a.handleFuzzEscrowV2OpenInventory(w, r)
+	case path == "open-drain-plan" && r.Method == http.MethodGet:
+		a.handleFuzzEscrowV2OpenDrainPlan(w, r)
 	case path == "pending" && r.Method == http.MethodPost:
 		a.handleFuzzEscrowV2Admit(w, r)
 	case strings.HasPrefix(path, "pending/"):
@@ -230,7 +232,7 @@ func (a *app) handleFuzzEscrowV2LegacyInventory(w http.ResponseWriter, r *http.R
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":      true,
 		"drain":   "read_only",
-		"note":    "legacy rows stay until they close; this inventory never refunds or reverses",
+		"note":    "legacy rows stay until they close, including bounty_paid remainder; this inventory never refunds or reverses",
 		"count":   len(rows),
 		"escrows": rows,
 	})
@@ -249,7 +251,26 @@ func (a *app) handleFuzzEscrowV2OpenInventory(w http.ResponseWriter, r *http.Req
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":      true,
 		"drain":   "read_only",
-		"note":    "open rows with an accepted fuzz_escrow_open_v2 receipt; this inventory never closes, refunds, or mixes address formats. Escrow v2 is not complete.",
+		"note":    "locked rows (open or bounty_paid) with an accepted fuzz_escrow_open_v2 receipt; this inventory never closes, refunds, or mixes address formats. Escrow v2 is not complete.",
+		"count":   len(rows),
+		"escrows": rows,
+	})
+}
+
+func (a *app) handleFuzzEscrowV2OpenDrainPlan(w http.ResponseWriter, r *http.Request) {
+	if !requireAdminAuthStrict(w, r) {
+		return
+	}
+	rows, err := a.chain.PlanOpenFuzzEscrowV2Drain(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "drain_plan_failed", "v2 escrow drain plan failed", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":      true,
+		"drain":   "read_only",
+		"note":    "close_unpaid_remainder is only for completed or cancelled v2 rows after settle drain; running and paused campaigns stay hold_until_idle; this plan never closes, refunds, or reverses. Escrow v2 is not complete.",
 		"count":   len(rows),
 		"escrows": rows,
 	})

@@ -291,6 +291,22 @@ func (s *Service) PlanLegacyFuzzEscrowDrain(ctx context.Context) ([]LegacyFuzzEs
 	if err != nil {
 		return nil, err
 	}
+	return drainPlanFromInventory(rows), nil
+}
+
+// PlanOpenFuzzEscrowV2Drain lists still-locked v2 rows and the close each one
+// still needs. It does not close, refund, reverse, or rewrite any row.
+// Running work stays hold_until_idle. Only a completed or cancelled campaign
+// is close-ready. This is not a claim that escrow v2 is complete.
+func (s *Service) PlanOpenFuzzEscrowV2Drain(ctx context.Context) ([]LegacyFuzzEscrowDrainPlanRow, error) {
+	rows, err := s.InventoryOpenFuzzEscrowV2(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return drainPlanFromInventory(rows), nil
+}
+
+func drainPlanFromInventory(rows []LegacyFuzzEscrowInventoryRow) []LegacyFuzzEscrowDrainPlanRow {
 	out := make([]LegacyFuzzEscrowDrainPlanRow, 0, len(rows))
 	for _, row := range rows {
 		action, hold := legacyFuzzEscrowDrainAction(row.CampaignStatus)
@@ -301,7 +317,7 @@ func (s *Service) PlanLegacyFuzzEscrowDrain(ctx context.Context) ([]LegacyFuzzEs
 			HoldReason:                   hold,
 		})
 	}
-	return out, nil
+	return out
 }
 
 func legacyFuzzEscrowDrainAction(campaignStatus string) (action, hold string) {
@@ -318,14 +334,17 @@ func legacyFuzzEscrowDrainAction(campaignStatus string) (action, hold string) {
 }
 
 // InventoryLegacyFuzzEscrow lists canonical escrow rows that have no accepted
-// v2 receipt. This is read-only: it never refunds, reverses, or rewrites rows.
+// v2 receipt and are still locked (`open` or `bounty_paid`). This is read-only:
+// it never refunds, reverses, or rewrites rows.
 func (s *Service) InventoryLegacyFuzzEscrow(ctx context.Context) ([]LegacyFuzzEscrowInventoryRow, error) {
 	return s.inventoryOpenFuzzEscrow(ctx, false)
 }
 
-// InventoryOpenFuzzEscrowV2 lists still-open rows that already have an accepted
-// fuzz_escrow_open_v2 receipt. Read-only: it never closes, refunds, or mixes
-// long and short accounts. This is not a claim that escrow v2 is complete.
+// InventoryOpenFuzzEscrowV2 lists still-locked rows that already have an accepted
+// fuzz_escrow_open_v2 receipt. Hunt leftover after a finding sits in `bounty_paid`
+// until close; that remainder is still locked. Read-only: it never closes,
+// refunds, or mixes long and short accounts. This is not a claim that escrow v2
+// is complete.
 func (s *Service) InventoryOpenFuzzEscrowV2(ctx context.Context) ([]LegacyFuzzEscrowInventoryRow, error) {
 	return s.inventoryOpenFuzzEscrow(ctx, true)
 }
@@ -347,7 +366,7 @@ SELECT e.campaign_id, e.status, COALESCE(c.status,''), COALESCE(e.debit_address,
        COALESCE(e.crash_bonus_paid_units,0), COALESCE(e.refunded_bounty_units,0), COALESCE(e.fee_asset,'')
 FROM fuzz_campaign_escrow e
 LEFT JOIN fuzz_campaigns c ON c.id=e.campaign_id
-WHERE e.status='open' AND `+receiptPred+`
+WHERE e.status IN ('open','bounty_paid') AND `+receiptPred+`
 ORDER BY e.campaign_id`)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
