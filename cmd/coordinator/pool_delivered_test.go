@@ -30,7 +30,7 @@ func TestDeliveredPoolGHNeedsMinSpan(t *testing.T) {
 	m.noteShareWorkLocked(10, 1_000_000_000, 100)
 	m.noteShareWorkLocked(10, 1_000_000_000, 150)
 	if _, ok := m.deliveredPoolGHLocked(150 + deliveredGHMinSpanSec - 51); ok {
-		t.Fatal("span below minimum must fall back to device GH/s")
+		t.Fatal("span below minimum must not report delivered GH/s")
 	}
 }
 
@@ -74,6 +74,43 @@ func TestEnrichPoolStatsPrefersDeliveredOverDeviceGH(t *testing.T) {
 	}
 	if out["pool_hashrate_device_kind"] != "board_device_sum" {
 		t.Fatalf("device kind=%v want board_device_sum", out["pool_hashrate_device_kind"])
+	}
+}
+
+func TestEnrichPoolStatsDoesNotPublishDeviceGHWhenDeliveredUnavailable(t *testing.T) {
+	now := time.Now().Unix()
+	wm := &workManager{
+		worker: map[string]workerPayoutStat{
+			"rig-gpu": {LastHashrateGHS: 15, LastSeenUnix: now, LastPoHSeenUnix: now},
+		},
+	}
+	// Fresh restart: share samples exist but the ~120s delivered window is not ready.
+	wm.noteShareWorkLocked(30, 1_000_000_000, now-20)
+	wm.noteShareWorkLocked(30, 1_000_000_000, now)
+	out := map[string]any{}
+	enrichPoolStatsForPublic(out, nil, wm)
+	if _, ok := out["pool_hashrate_gh_s_delivered"]; ok {
+		t.Fatalf("delivered field must stay unset until the window is ready, got %v", out["pool_hashrate_gh_s_delivered"])
+	}
+	gh, _ := out["pool_hashrate_gh_s"].(float64)
+	if gh != 0 {
+		t.Fatalf("public pool_hashrate_gh_s=%v want 0/unavailable, not board/device 15", gh)
+	}
+	if out["pool_hashrate_kind"] != "delivered_unavailable" {
+		t.Fatalf("kind=%v want delivered_unavailable", out["pool_hashrate_kind"])
+	}
+	if hr, _ := out["hashrate"].(float64); hr != 0 {
+		t.Fatalf("listing hashrate=%v want 0 while delivered window is unavailable", hr)
+	}
+	if hs, _ := out["hashrate_hs"].(float64); hs != 0 {
+		t.Fatalf("hashrate_hs=%v want 0 while delivered window is unavailable", hs)
+	}
+	if dev, _ := out["pool_hashrate_gh_s_device"].(float64); dev < 14 {
+		t.Fatalf("device GH/s must stay visible separately, got %v", dev)
+	}
+	hr, _ := poolListingHashrateAndMiners(out)
+	if hr != 0 {
+		t.Fatalf("listing H/s=%v want 0, not board/device", hr)
 	}
 }
 

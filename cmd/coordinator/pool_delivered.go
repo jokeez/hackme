@@ -42,7 +42,8 @@ func (m *workManager) sampleShareWorkLocked(now int64) {
 }
 
 // deliveredPoolGHLocked returns verified-share GH/s over the window; ok=false until
-// deliveredGHMinSpanSec of history exists (fresh restart falls back to device GH/s).
+// deliveredGHMinSpanSec of history exists. A fresh restart must not publish board
+// GH/s as the public pool_hashrate_gh_s headline.
 func (m *workManager) deliveredPoolGHLocked(now int64) (gh float64, ok bool) {
 	if m == nil || len(m.shareWorkSamples) == 0 {
 		return 0, false

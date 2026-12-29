@@ -1937,6 +1937,9 @@ func (a *app) handleGlobalMetrics(w http.ResponseWriter, r *http.Request) {
 			workPart["accepted_attempts"] = asUint64(ws["accepted_attempts"])
 			workPart["total_payout_hmc"] = ws["total_payout_hmc"]
 			workPart["pool_hashrate_gh_s"] = ws["pool_hashrate_gh_s"]
+			workPart["pool_hashrate_gh_s_delivered"] = ws["pool_hashrate_gh_s_delivered"]
+			workPart["pool_hashrate_gh_s_device"] = ws["pool_hashrate_gh_s_device"]
+			workPart["pool_hashrate_kind"] = ws["pool_hashrate_kind"]
 			workPart["base_reward_hmc"] = ws["base_reward_hmc"]
 			workPart["found_bonus_hmc"] = ws["found_bonus_hmc"]
 			workPart["tip_height"] = ws["tip_height"]
@@ -2346,35 +2349,27 @@ func mergeWorkActiveRigsIntoNetwork(networkPart, workPart map[string]any) {
 	networkPart["active_rigs"] = out
 }
 
-// applyPoolHashrateToNetwork sets global_hashrate_th_s from work pool_hashrate_gh_s and active rigs (best of both).
+// applyPoolHashrateToNetwork sets global_hashrate_th_s from verified delivered
+// share work. Named-fleet board cards and device Σ stay off the public headline.
 func applyPoolHashrateToNetwork(networkPart, workPart map[string]any) {
 	if networkPart == nil {
 		return
 	}
-	var sumRigsGH float64
-	for _, row := range anySlice(networkPart["active_rigs"]) {
-		m := mapFromAny(row)
-		sumRigsGH += parseAnyFloat(m["hashrate_gh_s"])
-	}
 	poolGH := float64(0)
 	deliveredGH := float64(0)
 	deviceGH := float64(0)
+	kind := ""
 	if workPart != nil {
 		poolGH = parseAnyFloat(workPart["pool_hashrate_gh_s"])
 		deliveredGH = parseAnyFloat(workPart["pool_hashrate_gh_s_delivered"])
 		deviceGH = parseAnyFloat(workPart["pool_hashrate_gh_s_device"])
+		if s, ok := workPart["pool_hashrate_kind"].(string); ok {
+			kind = s
+		}
 	}
-	// Prefer verified delivered search work. Named-fleet board cards and
-	// pool_hashrate_gh_s_device can sit well above shares that actually landed.
 	totalGH := deliveredGH
-	if !(totalGH > 0) {
+	if !(totalGH > 0) && kind == "delivered_verified_shares_10m" {
 		totalGH = poolGH
-	}
-	if !(totalGH > 0) {
-		totalGH = deviceGH
-	}
-	if !(totalGH > 0) {
-		totalGH = sumRigsGH
 	}
 	if totalGH > 0 {
 		networkPart["global_hashrate_th_s"] = totalGH / 1000.0
@@ -2661,15 +2656,11 @@ func (a *app) fillMetricsFleetHashrate(ctx context.Context, s *MetricsSnapshot) 
 	if err != nil || ws == nil {
 		return
 	}
-	gh := parseAnyFloat(ws["pool_hashrate_gh_s"])
+	gh := parseAnyFloat(ws["pool_hashrate_gh_s_delivered"])
 	if gh <= 0 {
-		for _, row := range anySlice(ws["active_rigs"]) {
-			gh += parseAnyFloat(mapFromAny(row)["hashrate_gh_s"])
-		}
-	}
-	if gh <= 0 {
-		for _, row := range coordinatorWorkersMap(ws) {
-			gh += parseAnyFloat(mapFromAny(row)["hashrate_gh_s"])
+		kind, _ := ws["pool_hashrate_kind"].(string)
+		if kind == "delivered_verified_shares_10m" {
+			gh = parseAnyFloat(ws["pool_hashrate_gh_s"])
 		}
 	}
 	if gh > 0 {

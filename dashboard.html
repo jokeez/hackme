@@ -7957,32 +7957,28 @@
 				let poolField = Number(ws.pool_hashrate_gh_s || 0);
 				if (poolField > 0) return Math.min(poolField, 5000);
 			}
-			let poolField = Number(ws.pool_hashrate_gh_s || 0);
-			if (!(poolField > 0) && ws.pool_display && typeof ws.pool_display === 'object') {
-				poolField = Number(ws.pool_display.hashrate_gh_s || 0);
-			}
-			if (!(poolField > 0)) {
-				const hs = Number(ws.hashrate_hs || 0);
-				if (hs > 0) poolField = hs / 1e9;
-			}
-			if (poolField > 0) return Math.min(poolField, 5000);
-			const fromDelta = poolGhFromAttemptsDelta(ws);
-			if (fromDelta > 0) return fromDelta;
+			// Delivered window not ready, or an older coordinator still putting
+			// board/device Σ on pool_hashrate_gh_s. Keep the public headline unknown.
 			return 0;
 		}
 		function poolGhIsPublicAggregate(ws) {
 			return !!(ws && (Number(ws.pool_hashrate_gh_s_delivered || 0) > 0
 				|| String(ws.pool_hashrate_kind || '') === 'delivered_verified_shares_10m'));
 		}
-		/** Same GH/s source as pool strip / Mining → Pool hash (coordinator Σ, then network fallback). */
+		/** Same GH/s source as pool strip / Mining → Pool hash. Named-fleet cards stay on the rig list. */
 		function resolvePoolAggregateGh(wsOpt) {
 			const ws = wsOpt || latestWorkStats || {};
 			let gh = poolGhFromWorkStats(ws);
 			if (!(gh > 0)) {
-				const netTh = Number((latestNetworkStats && latestNetworkStats.global_hashrate_th_s) || 0);
-				if (netTh > 0 && netTh <= 10) gh = netTh * 1000;
+				const netDel = Number((latestNetworkStats && latestNetworkStats.pool_hashrate_gh_s_delivered) || 0);
+				if (netDel > 0) gh = netDel;
 			}
-			if (!(gh > 0)) gh = sumActiveRigsGh((latestNetworkStats && latestNetworkStats.active_rigs) || []);
+			if (!(gh > 0)) {
+				const netGh = Number((latestNetworkStats && latestNetworkStats.pool_hashrate_gh_s) || 0);
+				if (netGh > 0 && Number((latestNetworkStats && latestNetworkStats.pool_hashrate_gh_s_delivered) || 0) > 0) {
+					gh = netGh;
+				}
+			}
 			if (gh > 5000) gh = 5000;
 			return gh;
 		}
@@ -12592,7 +12588,7 @@
 				// Headline is delivered verified shares. Board/device Σ is labeled separately.
 				applyPoolHashDisplayGh(rigsGhNow, '');
 				if ($('hive-note')) {
-					const del = Number(ws.pool_hashrate_gh_s_delivered || ws.pool_hashrate_gh_s || 0);
+					const del = Number(ws.pool_hashrate_gh_s_delivered || 0);
 					const dev = Number(ws.pool_hashrate_gh_s_device || 0);
 					$('hive-note').textContent = del > 0
 						? `delivered search ≈ ${del.toFixed(2)} GH/s` + (dev > 0 ? `; board display Σ ≈ ${dev.toFixed(2)} GH/s` : '')

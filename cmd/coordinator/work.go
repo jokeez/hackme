@@ -4032,10 +4032,12 @@ func enrichPoolStatsForPublic(out map[string]any, reg *lanpool.Registry, wm *wor
 	// Public strip / MiningBoard / site: verified delivered share work when the
 	// window is ready. Named-fleet board cards can declare 0.1–0.8 GH/s each
 	// without finding blocks; that display sum stays on pool_hashrate_gh_s_device.
+	// After a coordinator restart the delivered window is not ready for ~120s.
+	// Do not put board/device Σ on the public headline during that gap.
 	// Load retarget below still prefers verified delivered when available (solvency).
-	publicGH := deviceGH
-	publicKind := "board_device_sum"
-	publicNote := "board/device Σ from worker cards; not verified block-search work"
+	publicGH := 0.0
+	publicKind := "delivered_unavailable"
+	publicNote := "delivered share window not ready; board/device Σ is pool_hashrate_gh_s_device and is not the public headline"
 	if deliveredOK {
 		publicGH = deliveredGH
 		publicKind = "delivered_verified_shares_10m"

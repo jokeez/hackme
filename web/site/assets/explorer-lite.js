@@ -2,12 +2,15 @@ function poolStatsGHs(j) {
   if (!j || typeof j !== 'object') return null;
   const delivered = Number(j.pool_hashrate_gh_s_delivered);
   if (Number.isFinite(delivered) && delivered > 0) return delivered;
-  const gh = Number(j.pool_hashrate_gh_s ?? j.hashrate_gh_s);
-  if (Number.isFinite(gh) && gh > 0) return gh;
-  // /api/pool/stats.hashrate is MiningPoolStats H/s, not GH/s.
-  const raw = Number(j.hashrate);
-  if (!Number.isFinite(raw) || raw <= 0) return null;
-  return raw > 1e6 ? raw / 1e9 : raw;
+  const kind = String(j.pool_hashrate_kind || "");
+  if (kind === "delivered_verified_shares_10m") {
+    const gh = Number(j.pool_hashrate_gh_s ?? j.hashrate_gh_s);
+    if (Number.isFinite(gh) && gh > 0) return gh;
+    // /api/pool/stats.hashrate is MiningPoolStats H/s, not GH/s.
+    const raw = Number(j.hashrate);
+    if (Number.isFinite(raw) && raw > 0) return raw > 1e6 ? raw / 1e9 : raw;
+  }
+  return null;
 }
 function summarizePool(j) {
   if (!j || typeof j !== 'object') return '—';

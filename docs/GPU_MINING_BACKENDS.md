@@ -154,7 +154,7 @@ curl -fsS http://127.0.0.1:18083/api/work/stats | jq .pool_hashrate_gh_s
 
 ## Pool hashrate
 
-Public `pool_hashrate_gh_s` is verified delivered share work (`pool_hashrate_gh_s_delivered`, ~10 minute window) once that window is ready. Board/device Σ from worker cards stays on `pool_hashrate_gh_s_device`. Named-fleet cards can show about 0.3 GH/s each without finding blocks; do not treat that display sum as block-search throughput. Miner payouts still follow accepted shares, not the public GH/s headline.
+Public `pool_hashrate_gh_s` is verified delivered share work (`pool_hashrate_gh_s_delivered`, ~10 minute window) once that window is ready. Until then, including after a coordinator restart, the public headline stays unavailable and is not board/device Σ. Board/device Σ from worker cards stays on `pool_hashrate_gh_s_device`. Named-fleet cards can show about 0.3 GH/s each without finding blocks; do not treat that display sum as block-search throughput. Miner payouts still follow accepted shares, not the public GH/s headline.
 
 Use **CUDA on the main GPU rig** so delivered work reflects real contribution; MSK CPU worker stays on low OpenCL/CPU settings. The public tracker is MiningBoard. miningpoolstats.app is closed.
 
