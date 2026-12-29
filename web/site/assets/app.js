@@ -469,17 +469,20 @@
     const tip = String((global && global.chain && global.chain.tip_hash) || "");
     const kind = String((work && work.pool_hashrate_kind) || "");
     // Honest search throughput: delivered verified shares, then public pool_hashrate_gh_s.
-    const ghPow = Number(
-      (work && work.pool_hashrate_gh_s_delivered) ||
-        (work && work.pool_hashrate_gh_s) ||
-        NaN
-    );
+    const deliveredGH = Number(work && work.pool_hashrate_gh_s_delivered);
+    const kindReady = kind === "delivered_verified_shares_10m";
+    const ghPow = Number.isFinite(deliveredGH) && deliveredGH > 0
+      ? deliveredGH
+      : kindReady
+        ? Number(work && work.pool_hashrate_gh_s)
+        : NaN;
     let poolTH = NaN;
     const mock = !!(global && global.network && global.network.global_mock === true);
     if (Number.isFinite(ghPow) && ghPow > 0) {
       poolTH = ghPow / 1000;
     } else {
-      poolTH = Number(global && global.network && global.network.global_hashrate_th_s);
+      const netDel = Number(global && global.network && global.network.pool_hashrate_gh_s_delivered);
+      if (Number.isFinite(netDel) && netDel > 0) poolTH = netDel / 1000;
     }
     if ((!Number.isFinite(poolTH) || poolTH <= 0) && Number.isFinite(ghPow) && ghPow > 0) {
       poolTH = ghPow / 1000;
@@ -834,18 +837,19 @@
     let poolMock = false;
     const workBlob = work || (global && global.work) || null;
     const kind = String((workBlob && workBlob.pool_hashrate_kind) || "");
-    const ghPow = Number(
-      (workBlob && workBlob.pool_hashrate_gh_s_delivered) ||
-        (workBlob && workBlob.pool_hashrate_gh_s) ||
-        NaN
-    );
+    const deliveredGH = Number(workBlob && workBlob.pool_hashrate_gh_s_delivered);
+    const kindReady = kind === "delivered_verified_shares_10m";
+    const ghPow = Number.isFinite(deliveredGH) && deliveredGH > 0
+      ? deliveredGH
+      : kindReady
+        ? Number(workBlob && workBlob.pool_hashrate_gh_s)
+        : NaN;
     if (Number.isFinite(ghPow) && ghPow > 0) {
       poolTH = ghPow / 1000;
     }
     if ((!Number.isFinite(poolTH) || poolTH <= 0) && global && global.network) {
       const netDel = Number(global.network.pool_hashrate_gh_s_delivered);
       if (Number.isFinite(netDel) && netDel > 0) poolTH = netDel / 1000;
-      else poolTH = Number(global.network.global_hashrate_th_s);
       poolMock = global.network.global_mock === true;
     }
     if ((!Number.isFinite(poolTH) || poolTH <= 0) && Number.isFinite(ghPow) && ghPow > 0) {
@@ -861,8 +865,8 @@
         ? "Simulated totals (HACKME_NETWORK_MOCK)."
         : kind === "delivered_verified_shares_10m" || Number(workBlob && workBlob.pool_hashrate_gh_s_delivered) > 0
           ? "Verified share work (~10m). Board/device display Σ is separate and is not block-search throughput."
-          : kind === "blake3_pow_ghs"
-            ? "Coordinator blake3_pow_ghs (shares/wall · ~5–10m window)."
+          : kind === "delivered_unavailable"
+            ? "Delivered share window not ready. Board/device display Σ is not block-search throughput."
             : "Live coordinator aggregate (sub-1 TH/s shown as GH/s).";
       if (!poolMock && Number.isFinite(deviceGH) && deviceGH > 0) {
         hashTitle += " Board display Σ ≈ " + deviceGH.toFixed(2) + " GH/s.";
@@ -888,12 +892,18 @@
 
     // Exact pool target_mod is redacted on public edges; show Blake3 wall hashrate instead.
     const pd = work && work.pool_display && typeof work.pool_display === "object" ? work.pool_display : null;
+    const deliveredTile = Number(work && work.pool_hashrate_gh_s_delivered);
+    const kindTile = String((work && work.pool_hashrate_kind) || (pd && pd.hashrate_kind) || "");
     const gh =
-      Number(
-        (pd && pd.hashrate_gh_s) ||
-          (work && (work.pool_hashrate_gh_s != null ? work.pool_hashrate_gh_s : work.hashrate_hs / 1e9)) ||
-          (global && global.work && global.work.pool_hashrate_gh_s)
-      );
+      Number.isFinite(deliveredTile) && deliveredTile > 0
+        ? deliveredTile
+        : kindTile === "delivered_verified_shares_10m"
+          ? Number(
+              (pd && pd.hashrate_gh_s) ||
+                (work && (work.pool_hashrate_gh_s != null ? work.pool_hashrate_gh_s : work.hashrate_hs / 1e9)) ||
+                (global && global.work && global.work.pool_hashrate_gh_s)
+            )
+          : NaN;
     const diffText = (() => {
       if (!Number.isFinite(gh) || gh <= 0) return "—";
       if (gh >= 1000) return `${(gh / 1000).toFixed(2)} TH/s`;
