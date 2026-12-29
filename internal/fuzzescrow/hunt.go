@@ -17,6 +17,7 @@ const (
 	HuntMinHeavyBudgetHMC    = 150.0
 	HuntMinMSANBudgetHMC     = 30.0
 	HuntMinDiffBudgetHMC     = 15.0
+	HuntMinHireBudgetHMC     = 15.0
 	HuntMinShards            = 8
 	EscrowSplit2080          = "20_80"
 	EscrowSplit4060          = "40_60" // Dig Deep — larger runs pool for paid depth
@@ -117,6 +118,8 @@ func MinBudgetHMCForHuntPackage(pkg string) float64 {
 		return HuntMinMSANBudgetHMC
 	case "hunt_diff", "differential", "diff":
 		return HuntMinDiffBudgetHMC
+	case "hunt_harness", "harness_for_hire", "hunt_hire", "harness-for-hire":
+		return HuntMinHireBudgetHMC
 	default:
 		return HuntMinLiteBudgetHMC
 	}

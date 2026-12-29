@@ -97,4 +97,7 @@ func TestMinBudgetHMCForHuntMSAN(t *testing.T) {
 	if got := MinBudgetHMCForHuntPackage("hunt_diff"); got != HuntMinDiffBudgetHMC {
 		t.Fatalf("diff min=%v want %v", got, HuntMinDiffBudgetHMC)
 	}
+	if got := MinBudgetHMCForHuntPackage("hunt_harness"); got != HuntMinHireBudgetHMC {
+		t.Fatalf("hire min=%v want %v", got, HuntMinHireBudgetHMC)
+	}
 }

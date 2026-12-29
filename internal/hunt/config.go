@@ -33,6 +33,9 @@ func CampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (ma
 	if pkgKey == DiffPackageKey {
 		return PaidDiffCampaignConfig(ctx, repoRoot, req)
 	}
+	if pkgKey == HirePackageKey {
+		return HireCampaignConfig(ctx, repoRoot, req)
+	}
 	if err := rejectMSANCreateBeforePin(req, pkgKey); err != nil {
 		return nil, "", err
 	}
@@ -383,6 +386,23 @@ func BudgetForCreate(req CreateRequest) (budgetHMC float64, shards int, pkgKey s
 	}
 	if pkgKey == RegressPackageKey {
 		return 0, 0, "", fmt.Errorf("hunt: %s is a CI replay package; freeze a baseline and POST /api/ci/hunt", RegressPackageKey)
+	}
+	if pkgKey == HirePackageKey {
+		budgetHMC = req.BudgetHMC
+		if budgetHMC <= 0 {
+			budgetHMC = preset.BudgetHMC
+		}
+		if budgetHMC < HireMinBudgetHMC {
+			return 0, 0, "", fmt.Errorf("hunt: budget_hmc below minimum %.0f for %s", HireMinBudgetHMC, pkgKey)
+		}
+		shards = req.BudgetShards
+		if shards <= 0 {
+			shards = preset.BudgetShards
+		}
+		if shards < fuzzescrow.HuntMinShards {
+			shards = fuzzescrow.HuntMinShards
+		}
+		return budgetHMC, shards, pkgKey, nil
 	}
 	if pkgKey == DiffPackageKey {
 		budgetHMC = req.BudgetHMC

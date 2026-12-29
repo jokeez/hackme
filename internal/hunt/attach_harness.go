@@ -62,3 +62,9 @@ func (req CreateRequest) SkipLocalHarnessBuild() bool {
 var ProbeCoordinatorHarness = func(ctx context.Context, hash string) (ok bool, contentSHA256 string) {
 	return false, ""
 }
+
+// ProbeCoordinatorHarnessAttested probes with the expected content SHA so an
+// Orders publish token can GET the blob under HUNT-02 attestation rules.
+var ProbeCoordinatorHarnessAttested = func(ctx context.Context, hash, contentSHA256 string) (ok bool, gotSHA string) {
+	return ProbeCoordinatorHarness(ctx, hash)
+}

@@ -17,6 +17,21 @@ import (
 	"hackme/internal/poolsync"
 )
 
+func scrubHuntResponseCampaign(c fuzzCampaign) fuzzCampaign {
+	if !strings.EqualFold(strings.TrimSpace(c.CampaignType), "hunt") {
+		return c
+	}
+	if c.Config != nil {
+		c.Config = hunt.CloneConfigMap(c.Config)
+		hunt.StripCoordinatorRepoPaths(c.Config)
+	}
+	if c.Summary != nil {
+		c.Summary = hunt.CloneConfigMap(c.Summary)
+		hunt.StripCoordinatorRepoPaths(c.Summary)
+	}
+	return c
+}
+
 func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/hunt")
 	path = strings.Trim(path, "/")
@@ -61,10 +76,10 @@ func (a *app) handleHuntAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) handleHuntPackages(w http.ResponseWriter, r *http.Request) {
 	pkgs := hunt.PublicPackages()
-	note := "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_diff is a paid coordinator-rechecked was/became smoke, not equivalence."
+	note := "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_harness pins a commit, builds one C/C++ harness on the hub or customer node, then runs Hunt Lite. hunt_diff is a paid coordinator-rechecked was/became smoke, not equivalence."
 	if adminAuthEnabled() && adminRequestAuthed(r) {
 		pkgs = hunt.Packages()
-		note = "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_msan is an explicit triage SKU. hunt_diff is a paid coordinator-rechecked was/became smoke, not equivalence."
+		note = "Hunt uses 50/50 escrow — see docs/HUNT_ECONOMICS.md. Default Hunt is ASAN. hunt_msan is an explicit triage SKU. hunt_harness pins a commit, builds one C/C++ harness on the hub or customer node, then runs Hunt Lite. hunt_diff is a paid coordinator-rechecked was/became smoke, not equivalence."
 	}
 	writeJSON(w, map[string]any{
 		"ok":       true,
@@ -175,12 +190,38 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid json", nil)
 		return
 	}
-	// Hub pool never PinRepo's customer path/git_url — catalog:true alone does not
-	// authorize overlays under $HOME/$TMPDIR allowlists (catalog+path was a bypass).
-	if req.Repo != nil && (strings.TrimSpace(req.Repo.Path) != "" || strings.TrimSpace(req.Repo.GitURL) != "") {
+	hire := false
+	if pkg, err := hunt.ResolveHuntCreatePackage(req); err == nil {
+		hire = hunt.IsHirePackage(pkg)
+	}
+	// Hub pool never PinRepo's customer path. Catalog Hunt still rejects git_url.
+	// hunt_harness may clone a public git URL on the hub at a commit pin; workers
+	// never receive the tree. Customer filesystem paths stay rejected.
+	if req.Repo != nil && strings.TrimSpace(req.Repo.Path) != "" {
+		writeAPIError(w, http.StatusBadRequest, "hub_local_repo_unsupported",
+			"hub pool Hunt cannot PinRepo a customer path — use catalog:true + target_id, attach harness_hash, or hunt_harness with git_url + commit", nil)
+		return
+	}
+	if req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" && !hire {
 		writeAPIError(w, http.StatusBadRequest, "hub_local_repo_unsupported",
 			"hub pool Hunt cannot PinRepo path/git_url — use catalog:true + target_id only (or attach harness_hash without repo)", nil)
 		return
+	}
+	if hire && req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" {
+		if err := hunt.ValidateHireHubGitURL(req.Repo.GitURL); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "hub_git_url_rejected", "git_url rejected", nil)
+			return
+		}
+	}
+	if strings.TrimSpace(req.SourceRel) != "" {
+		if _, err := hunt.ValidateHireSourceRel(req.SourceRel); err != nil && hire {
+			writeAPIError(w, http.StatusBadRequest, "source_rel_rejected", "source_rel rejected", nil)
+			return
+		}
+		if !hire && (strings.Contains(req.SourceRel, "..") || strings.HasPrefix(strings.TrimSpace(req.SourceRel), "/")) {
+			writeAPIError(w, http.StatusBadRequest, "source_rel_rejected", "source_rel rejected", nil)
+			return
+		}
 	}
 	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
 		writeAPIError(w, http.StatusBadRequest, "hub_inventory_path_unsupported",
@@ -250,6 +291,14 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 			"pool_distributed Hunt requires owner_ref (not derived from campaign id)", nil)
 		return
 	}
+	if hunt.IsHireHunt(cfgMap) {
+		if hash := strings.TrimSpace(toString(cfgMap["harness_hash"])); hash != "" && ownerRef != "" {
+			if err := hunt.BindHireHarnessOwner(root, hash, ownerRef); err != nil {
+				writeAPIError(w, http.StatusConflict, "harness_owner_mismatch", "harness_hash is bound to another owner", nil)
+				return
+			}
+		}
+	}
 	now := time.Now().Unix()
 	reportToken := newReportToken()
 	reportTokenHashHex := reportTokenHash(reportToken)
@@ -299,6 +348,15 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
 		}
+		if hunt.IsHireHunt(cfgMap) && poolDistributedCampaign(cfgMap) {
+			if pubErr := a.publishHireHarnessBeforeEscrow(r.Context(), cfgMap); pubErr != nil {
+				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
+				writeAPIError(w, http.StatusBadRequest, "harness_publish_failed", pubErr.Error(), nil)
+				return
+			}
+			cfg = marshalMapJSON(cfgMap)
+			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, id)
+		}
 		if a.escrowV2OpenRequired(r.Context()) && poolDistributedCampaign(cfgMap) {
 			if pubErr := a.publishHuntHarnessForConfig(r.Context(), cfgMap); pubErr != nil {
 				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
@@ -324,6 +382,15 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
 			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
 			return
+		}
+		if hunt.IsHireHunt(cfgMap) && poolDistributedCampaign(cfgMap) {
+			if pubErr := a.publishHireHarnessBeforeEscrow(r.Context(), cfgMap); pubErr != nil {
+				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, id)
+				writeAPIError(w, http.StatusBadRequest, "harness_publish_failed", pubErr.Error(), nil)
+				return
+			}
+			cfg = marshalMapJSON(cfgMap)
+			_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, cfg, id)
 		}
 		if a.escrowV2OpenRequired(r.Context()) && poolDistributedCampaign(cfgMap) {
 			if pubErr := a.publishHuntHarnessForConfig(r.Context(), cfgMap); pubErr != nil {
@@ -382,6 +449,22 @@ func (a *app) serveHuntCampaignCreate(w http.ResponseWriter, r *http.Request, re
 		resp["pool_distributed"] = false
 		resp["equivalent"] = false
 		resp["prepay_disclaimer"] = hunt.PaidDiffAssurance()
+	}
+	if hunt.IsHireHunt(cfgMap) {
+		resp["product"] = "hunt_harness"
+		resp["automatic"] = false
+		resp["prepay_disclaimer"] = hunt.HireAssurance()
+		c = scrubHuntResponseCampaign(c)
+		resp["campaign"] = c
+		if hash := strings.TrimSpace(toString(cfgMap["harness_hash"])); hash != "" {
+			resp["harness_hash"] = hash
+		}
+		if sha := strings.TrimSpace(toString(cfgMap["harness_content_sha256"])); sha != "" {
+			resp["harness_content_sha256"] = sha
+		}
+		if commit := strings.TrimSpace(toString(cfgMap["hunt_commit"])); commit != "" {
+			resp["commit"] = commit
+		}
 	}
 	// Surface honest edge-pay posture (inventory without afl-cc → floor_only).
 	if v, ok := cfgMap["showmap_instrumented"]; ok {

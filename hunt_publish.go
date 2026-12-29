@@ -39,6 +39,13 @@ func isClangRequiredErr(err error) bool {
 	return strings.Contains(msg, "clang required")
 }
 
+func (a *app) publishHireHarnessBeforeEscrow(ctx context.Context, cfg map[string]any) error {
+	if err := a.publishHuntHarnessForConfig(ctx, cfg); err != nil {
+		return err
+	}
+	return a.syncHuntHarnessToCoordinator(ctx, cfg)
+}
+
 func (a *app) publishHuntHarnessForConfig(ctx context.Context, cfg map[string]any) error {
 	if cfg == nil || !poolfuzz.IsHuntCampaign(cfg) {
 		return nil

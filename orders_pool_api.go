@@ -35,6 +35,8 @@ func (a *app) handleOrdersPoolAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleOrdersPoolDig(w, r)
 	case path == "hunt" && r.Method == http.MethodPost:
 		a.handleOrdersPoolHunt(w, r)
+	case path == "hunt/harness" && r.Method == http.MethodPost:
+		a.handleOrdersPoolHuntHarness(w, r)
 	case path == "fund/confirm" && r.Method == http.MethodPost:
 		a.handleOrdersPoolFundConfirm(w, r)
 	case path == "cancel" && r.Method == http.MethodPost:
@@ -321,7 +323,7 @@ func (a *app) writePoolCreateIdempotencyReplay(w http.ResponseWriter, r *http.Re
 		"replayed": true,
 	}
 	if c, cerr := a.getFuzzCampaign(r.Context(), existing); cerr == nil {
-		resp["campaign"] = c
+		resp["campaign"] = scrubHuntResponseCampaign(c)
 		st := strings.ToLower(strings.TrimSpace(c.Status))
 		if st == escrowV2CampaignPending || st == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), existing) {
 			resp["pending"] = true

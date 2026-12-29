@@ -16,7 +16,7 @@ A customer names two sides of the **same target family**:
 - two catalog target ids that share one stdin driver (`yajl` vs `yajl-210`), or
 - two published harness hashes plus a `family` label (binaries the customer already built, including from two commits).
 
-Commit strings are optional labels on the report. This SKU does **not** clone a customer git URL, pin a customer path, or build a harness from source. That is a later harness-for-hire stage.
+Commit strings are optional labels on the report. This SKU does **not** clone a customer git URL, pin a customer path, or build a harness from source. Two hashes produced by [harness-for-hire](HUNT_HARNESS_FOR_HIRE.md) (`hunt_harness`) may be named here; the differential order itself still does not clone.
 
 Hub create still rejects customer `inventory.path`, local `left_harness` / `right_harness`, and `corpus_dir`. Frozen inputs are catalog seeds or caller `inputs_hex`.
 

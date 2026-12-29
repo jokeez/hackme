@@ -202,3 +202,68 @@ func CoordinatorHarnessProbe(ctx context.Context, coordURL, token, hash string) 
 	}
 	return false, ""
 }
+
+// CoordinatorHarnessProbeAttested GETs a harness with the expected content SHA.
+// Orders publish tokens cannot HEAD metadata; GET requires this attestation (HUNT-02).
+func CoordinatorHarnessProbeAttested(ctx context.Context, coordURL, token, hash, contentSHA256 string) (ok bool, gotSHA string) {
+	coordURL = strings.TrimRight(strings.TrimSpace(coordURL), "/")
+	hash = strings.TrimSpace(hash)
+	contentSHA256 = strings.ToLower(strings.TrimSpace(contentSHA256))
+	if coordURL == "" || hash == "" || contentSHA256 == "" {
+		return false, ""
+	}
+	tokens := []string{}
+	add := func(t string) {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			return
+		}
+		for _, e := range tokens {
+			if e == t {
+				return
+			}
+		}
+		tokens = append(tokens, t)
+	}
+	add(token)
+	add(CoordinatorAdminToken())
+	add(OrdersPublishToken())
+	if len(tokens) == 0 {
+		tokens = []string{""}
+	}
+	for _, tok := range tokens {
+		reqCtx, cancel := context.WithTimeout(ctx, timeoutDuration())
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, coordURL+"/api/fuzz/pool/hunt/harness/"+hash, nil)
+		if err != nil {
+			cancel()
+			continue
+		}
+		if tok != "" {
+			req.Header.Set("X-Hackme-Admin-Token", tok)
+			req.Header.Set("X-Hackme-Worker-Token", tok)
+		}
+		req.Header.Set("X-Hackme-Harness-Content-SHA256", contentSHA256)
+		res, err := netutil.HTTPClientPoolOriginDial(timeoutDuration()).Do(req)
+		if err != nil {
+			cancel()
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+		sha := strings.TrimSpace(res.Header.Get("X-Hackme-Content-SHA256"))
+		_ = res.Body.Close()
+		cancel()
+		if res.StatusCode != http.StatusOK || len(body) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(body)
+		got := hex.EncodeToString(sum[:])
+		if sha != "" && !strings.EqualFold(sha, got) {
+			continue
+		}
+		if !strings.EqualFold(got, contentSHA256) {
+			continue
+		}
+		return true, got
+	}
+	return false, ""
+}

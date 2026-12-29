@@ -134,7 +134,7 @@ func (a *app) finishEscrowV2ClientOpen(w http.ResponseWriter, r *http.Request, c
 		extra["customer_report_header"] = "X-Hackme-Report-Token"
 	}
 	if c, cerr := a.getFuzzCampaign(r.Context(), campaignID); cerr == nil {
-		extra["campaign"] = c
+		extra["campaign"] = scrubHuntResponseCampaign(c)
 	}
 	if cfg != nil {
 		if _, ok := cfg["escrow_v2_sup_burn"]; ok {

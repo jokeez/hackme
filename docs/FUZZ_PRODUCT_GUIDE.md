@@ -36,7 +36,7 @@ Install engines (no miner AFL git clone): `bash scripts/ops/install_hunt_engines
 
 | API | Purpose |
 |-----|---------|
-| `GET /api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets. Admin token also lists explicit Hunt MSAN (`hunt_msan`). |
+| `GET /api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets, paid Differential (`hunt_diff`), and paid Harness for hire (`hunt_harness`). Admin token also lists explicit Hunt MSAN (`hunt_msan`). |
 | `GET /api/hunt/targets` | Curated OSS catalog (`upstream/oss_cve_targets.json`) |
 | `POST /api/hunt/inventory` | Admin: scan local path for `LLVMFuzzerTestOneInput` / Rust `fuzz_target!` + **pack-map suggest** |
 | `POST /api/hunt/pack-suggest` | Admin: Dig/Hunt pack hints for one path |
@@ -53,6 +53,8 @@ Install engines (no miner AFL git clone): `bash scripts/ops/install_hunt_engines
 | `POST /api/ci/hunt` | CI token: replay a frozen baseline; gate fails only on a new crash-class. Action `mode: hunt-regress` is opt-in against a customer/operator node; default Action mode stays Dig dry-run. Public site does not accept this path. |
 | `POST /api/hunt/differential` | Admin: local unpaid differential smoke of the same frozen inputs on two catalog builds or two pinned harnesses. Coordinator rechecks crash/behavior divergence. Not equivalence. See [HUNT_DIFFERENTIAL.md](HUNT_DIFFERENTIAL.md). |
 | `POST /api/orders/pool/hunt` + `package: hunt_diff` | Paid Hub Order, **20 HMC** (floor 15). Same frozen corpus on two catalog builds or two published harness hashes. Coordinator rechecks differences. Not equivalence. Not a CVE claim. Pool workers do not execute this SKU. |
+| `POST /api/orders/pool/hunt` + `package: hunt_harness` | Paid Hub Order, **20 HMC** (floor 15). Pin a commit, produce one C/C++ harness on the hub or customer node, run Hunt Lite, payer-only report. Not arbitrary crate compile. See [HUNT_HARNESS_FOR_HIRE.md](HUNT_HARNESS_FOR_HIRE.md). |
+| `POST /api/orders/pool/hunt/harness` | Orders publish token: upload one compiled harness (≤36 MiB) for `hunt_harness` attach. Workers still fetch only with an active lease. |
 
 CLI: `hackme-fuzzing hunt pin|inventory|template|build|create|pack-suggest|packages|targets`
 
