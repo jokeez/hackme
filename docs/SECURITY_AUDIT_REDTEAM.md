@@ -106,8 +106,8 @@ Automated smoke: `scripts/tests/security_assertions.sh`, `scripts/tests/redteam_
 |----|--------|------------|
 | H1 | Attempt-based payout trusts reported `attempts` (capped by batch) | `PAYOUT_FOUND_ONLY=1` **or** sampled missed-found recheck (`ATTEMPT_RECHECK_PCT`, default 1%) + hybrid strict |
 | H2 | Hybrid signer optional | `HYBRID_SIGNER_STRICT=1` |
-| H3 | Cheap `found=true` via `PohEval(n)=n*7+13` | Found-only payout + monitoring |
-| H4 | Coordinator state in RAM (restart clears dedup) | Treat restart as accrual reset; reconcile settlement state |
+| H3 | Cheap `found=true` via `PohEval(n)=n*7+13` | **Superseded:** Blake3 PoH v3 is live; the algebraic shortcut is rejected after activation |
+| H4 | Coordinator state in RAM (restart clears dedup) | **Superseded:** coordinator state is persisted in SQLite (`data/coordinator.db`); restart is not an accrual wipe |
 | H5 | `WORKER_PAYOUT_MAP` misconfiguration | Ops discipline; audit map before cron |
 | H6 | P2P open if `HACKME_P2P_TOKEN` unset | Always set P2P token when P2P is exposed |
 | H7 | `tasks/from_code` = compiler execution | Admin-only; disable on public followers |
@@ -154,14 +154,21 @@ HACKME_P2P_TOKEN=<strong-secret>   # if P2P enabled
 
 ## Residual accepted risks (document honestly)
 
+Dated **2026-12-29**. Bounty known-issue law is the dated list in [BUG_BOUNTY.md](BUG_BOUNTY.md). A new exploit path on a listed issue is in scope.
+
 - No per-nonce re-verification of full batch (cost).
-- No coordinator persistence (restart semantics).
+- Coordinator persistence **exists** (SQLite). Restart is not an accepted “RAM wipe” residual.
+- Blake3 PoH v3 is live. The `7n+13` algebraic shortcut is not an accepted residual.
+- The live hub API is public via nginx, not localhost-only.
 - Settlement JSON state is file-based, not DB-transactional (mitigated by `flock` on one host).
 - Public read APIs (`/api/status`, `/api/work/stats` without details) remain for transparency.
+- HMS storage lane is prelaunch.
 
 ---
 
 ## Related docs
 
-- [SECURITY.md](SECURITY.md) — threat model  
+- [SECURITY.md](../SECURITY.md) — GitHub security policy  
+- [docs/SECURITY.md](SECURITY.md) — threat model  
+- [BUG_BOUNTY.md](BUG_BOUNTY.md) — dated residual list used as bounty law  
 - [POOL_SECURITY_THREATS_VERDICT.md](archive/verdicts/POOL_SECURITY_THREATS_VERDICT.md) — payout abuse scenarios  

@@ -1,9 +1,11 @@
-# Security and Boundaries HackMe (MVP)
+# Security and Boundaries HackMe
 
-## Threat model (local node)
+## Threat model
 
-- The dashboard and API listen to **127.0.0.1** by default - they are not accessible from the network without explicit port forwarding. **`POST /api/tasks`** does not have separate authentication: in production, TLS, roles and limits are needed before publishing to the open network.
-- Base **`data/hackme.db`** contains copies of blocks; file access = full control over the "balance" on this machine (MVP without cryptographic file protection).
+- A **local developer node** still listens to **127.0.0.1** by default. That default is not the live hub.
+- The live hub **https://hackme.tech** publishes selected `/api/...` and `/pool/coordinator/...` routes through nginx. The hub API is public, not localhost-only.
+- **Fail-closed production defaults:** coordinator admin token is required (`HACKME_COORDINATOR_REQUIRE_ADMIN_TOKEN` defaults on). **`POST /api/tasks` requires developer authentication**. Node mutating routes require `HACKME_ADMIN_TOKEN`.
+- Base **`data/hackme.db`** contains copies of blocks; file access = full control over the "balance" on this machine (no cryptographic file protection against the same OS user).
 
 ## WASM sandbox
 
@@ -15,10 +17,11 @@
 ## Legal (reminder)
 
 - Do not use the network for unauthorized access to third party systems.
-- Token/"coin" in MVP - **local simulation**; Before a public launch, an analysis of the jurisdiction (securities, advertising of profitability, etc.) is required.
+- Token/"coin" on the live network is HMC with a published genesis treasury; this file is not a listing or investment claim.
 
-## Recommended production node settings (future)
+## Recommended production node settings
 
-- TLS for API, admin authentication, secrets outside the repository.
+- TLS on the reverse proxy, admin authentication, secrets outside the repository.
 - Backup `data/hackme.db`.
 - Dependency audit (`govulncheck`).
+- Coordinator bind remains loopback; public clients use the nginx prefixes.

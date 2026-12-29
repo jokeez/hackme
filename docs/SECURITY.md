@@ -1,6 +1,6 @@
-# HackMe - security model (MVP / local node)
+# HackMe - security model (local node and live hub)
 
-Honest expectations: what is protected now, what is deliberately out of MVP scope, and what changes when the node is reachable beyond localhost.
+Honest expectations: what is protected now, what is deliberately out of MVP scope, and what the live hub already publishes.
 
 This is not a “bank-like” audit or a legal guarantee.
 
@@ -10,7 +10,10 @@ This is not a “bank-like” audit or a legal guarantee.
 
 | Aspect | Behavior |
 |--------|-----------|
-| Network | The HTTP server listens to **`127.0.0.1`** - the remote Internet **will not** reach the API until you forward the port / reverse-proxy yourself. |
+| Local node default | A developer node HTTP server still listens to **`127.0.0.1`**. On that default, the remote Internet will not reach the API until you forward the port or reverse-proxy yourself. |
+| Live hub | Production **https://hackme.tech** is public. nginx publishes selected **`/api/...`** routes and **`/pool/coordinator/...`** routes, plus the selected **`/pool/api/...`** aliases that exist. Unlisted `/api/` and `/pool/api/` paths return 403. The hub API is **not** localhost-only. |
+| Coordinator start | **`HACKME_COORDINATOR_REQUIRE_ADMIN_TOKEN` defaults on.** The coordinator refuses to start without **`HACKME_COORDINATOR_ADMIN_TOKEN`**. |
+| Orders publish | **`POST /api/tasks` requires developer authentication** (`requireDeveloperTasksAuth`). Admin token is also accepted. Unauthenticated POST is rejected. |
 | OS user | Any process **on your behalf** on the same machine can call `http://127.0.0.1:8080/...` just like a browser. |
 | "Wallet" | One line **`wallet`** in SQLite (`balance_hmc`) - **accounting within a node**, not a separate hardware/HSM wallet. |
 | Key **Ed25519** (`data/node_ed25519.seed`) | Signing of API responses (for example, orders), access rights to the file are with the OS user. |
@@ -22,7 +25,7 @@ This is not a “bank-like” audit or a legal guarantee.
 
 - **Admin token policy:** by default launch requires **`HACKME_ADMIN_TOKEN`** (`HACKME_REQUIRE_ADMIN_TOKEN=1`). Explicit mitigation for local debugging only: `HACKME_REQUIRE_ADMIN_TOKEN=0`.
 - Mutating **POST** require a **`X-Hackme-Admin-Token: <token>`** or **`Authorization: Bearer <token>`** header. In case of error - **401 Unauthorized** with `WWW-Authenticate`.
-- Defended by: **`POST /api/genesis`**, **`POST /api/mining/start`**, **`POST /api/mining/stop`**, **`POST /api/worker/start`**, **`POST /api/worker/stop`**, **`POST /api/tasks`**, **`POST /api/tasks/from_code`**, **`POST /api/push_work`** (body up to **1 MiB**, as for other large JSON), **`POST /api/hardware/tune`**, as well as the admin branches **fuzz** (see `fuzz_campaigns.go`). Reading (GET metrics, chain, logs, SSE logs, **`GET /api/hardware/tune`**, **`GET /api/worker/status`**) - without a token.
+- Defended by: **`POST /api/genesis`**, **`POST /api/mining/start`**, **`POST /api/mining/stop`**, **`POST /api/worker/start`**, **`POST /api/worker/stop`**, **`POST /api/tasks/from_code`**, **`POST /api/push_work`** (body up to **1 MiB**, as for other large JSON), **`POST /api/hardware/tune`**, as well as the admin branches **fuzz** (see `fuzz_campaigns.go`). **`POST /api/tasks`** requires developer auth (admin token also accepted). Reading (GET metrics, chain, logs, SSE logs, **`GET /api/hardware/tune`**, **`GET /api/worker/status`**) - without a token.
 - For private testnet P2P: given **`HACKME_P2P_TOKEN`** endpoints **`/api/p2p/*`** require `X-Hackme-P2P-Token`.
 - A basic rate-limit has been introduced for anti-spam: `POST /api/tx/send`, `POST /api/tasks`, `POST /api/p2p/tx`, `POST /api/push_work` get **429** when there is a surge.
 - Added anti-drain limits on escrow orders: `HACKME_MAX_ORDER_ESCROW_PER_HOUR_HMC` (default limit is per hour).
@@ -57,7 +60,7 @@ Demo / current emission policy:
 
 ## 4. Exposure beyond localhost
 
-When the bind address is not loopback-only, the threat model widens:
+The live hub is already exposed through nginx on https://hackme.tech. A self-hosted node that binds beyond loopback has the same class of risk:
 
 | Area | Notes |
 |------|--------|

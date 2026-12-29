@@ -35,7 +35,7 @@
       "id": "2026-05-19-security-rewards-hmc",
       "date": "2026-05-19",
       "title": "Security rewards program — small HMC bug bounty",
-      "summary": "Private security and UI reports can earn discretionary on-chain HMC after verified fixes. Tiers are modest (roughly 1–200 HMC per issue, ~200 HMC/month program cap) — not investment income. Full policy on security-rewards.html and GitHub docs/BUG_BOUNTY.md.",
+      "summary": "Historical May 2026 launch note: private security and UI reports could earn discretionary on-chain HMC after verified fixes. At launch, tiers were roughly 1–200 HMC per issue with a ~200 HMC/month program cap. Current policy (from December 2026) is 500 HMC/month for Low, Medium, and Informational; High and Critical are paid outside that cap. Full policy on security-rewards.html and GitHub docs/BUG_BOUNTY.md.",
       "impact": "Researchers and miners know how to report without public 0-days; rewards stay aligned with treasury economics.",
       "action": "Report: https://hackme.tech/contacts.html · Tiers: https://hackme.tech/security-rewards.html · Policy: https://github.com/jokeez/hackme/blob/main/docs/BUG_BOUNTY.md",
       "tags": [

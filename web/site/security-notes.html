@@ -34,12 +34,12 @@
     <section class="doc-grid">
       <article class="doc-card glass">
         <h3>Current trust model</h3>
-        <p>Node is typically local-first, with explicit operator control over external exposure and reverse-proxy policy.</p>
+        <p>A local developer node still defaults to loopback. The live hub is different: https://hackme.tech publishes selected <span class="code-inline">/api/...</span> and <span class="code-inline">/pool/coordinator/...</span> routes through nginx. The hub API is public, not localhost-only.</p>
         <p>Process-level isolation and OS permissions remain a core assumption.</p>
       </article>
       <article class="doc-card glass">
         <h3>Implemented controls</h3>
-        <p>Admin token gate for mutating POST routes, baseline rate limits, schema version checks, and protected artifact paths.</p>
+        <p>Fail-closed defaults: coordinator admin token is required, <span class="code-inline">POST /api/tasks</span> requires developer auth, and mutating POST routes need the admin token. Baseline rate limits, schema version checks, and protected artifact paths still apply.</p>
         <p>WASM validation includes strict interface checks, timeout/memory limits, and quarantine policy.</p>
       </article>
       <article class="doc-card glass">
@@ -65,8 +65,8 @@
       </div>
       <ul class="list">
         <li>Keep <span class="code-inline">HACKME_ADMIN_TOKEN</span> enabled in all non-dev environments.</li>
-        <li>Pool coordinator: set <span class="code-inline">HACKME_COORDINATOR_ADMIN_TOKEN</span> before exposing <span class="code-inline">HACKME_COORDINATOR_ADDR</span> beyond loopback; optional fail-closed startup with <span class="code-inline">HACKME_COORDINATOR_REQUIRE_ADMIN_TOKEN=1</span>.</li>
-        <li>Restrict sensitive ports to trusted IPs and internal loopback.</li>
+        <li>Pool coordinator: <span class="code-inline">HACKME_COORDINATOR_REQUIRE_ADMIN_TOKEN</span> defaults on. The process refuses to start without <span class="code-inline">HACKME_COORDINATOR_ADMIN_TOKEN</span>. Bind stays loopback; nginx publishes the live hub.</li>
+        <li><span class="code-inline">POST /api/tasks</span> requires developer authentication. Restrict remaining sensitive ports to trusted IPs and internal loopback.</li>
         <li>Treat <span class="code-inline">429</span>, invalid nonce/signature spikes, and stale peers as alertable events.</li>
         <li>Re-run security and release readiness scripts before each public upgrade.</li>
       </ul>

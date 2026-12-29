@@ -36,7 +36,7 @@ Examples of unacceptable behavior:
 
 Do **not** post exploitable vulnerability details, admin tokens, seed phrases,
 or private keys in issues, PRs, or discussions. Report security issues privately
-via [SECURITY.md](SECURITY.md) and [hackme.tech/contacts.html](https://hackme.tech/contacts.html).
+via [SECURITY.md](SECURITY.md) by emailing `support@hackme.tech` with subject `Security report`.
 
 ## Enforcement Responsibilities
 
