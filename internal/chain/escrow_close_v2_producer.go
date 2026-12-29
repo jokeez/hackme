@@ -1,9 +1,9 @@
 package chain
 
-// Gated producer for close and settle v2. The live hub leaves
-// HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT unset, so these queues stay on
-// fuzz_escrow_close_v1 and fuzz_settle_v1. This file does not set that height
-// and does not claim escrow v2 is complete.
+// Gated producer for close and settle v2. Queues stay on fuzz_escrow_close_v1
+// and fuzz_settle_v1 until HACKME_ESCROW_CLOSE_V2_ACTIVATION_HEIGHT is set and
+// the next block is at or above that height. This file does not set that
+// height and does not claim escrow v2 is complete.
 
 import (
 	"context"

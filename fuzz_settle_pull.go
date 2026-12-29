@@ -297,6 +297,60 @@ func (a *app) pullFuzzSettleOutboxWindow(ctx context.Context, campaignID string,
 	return fmt.Errorf("fuzz settle pull: outbox still pending after %d passes (acked=%d)", maxPasses, totalAcked)
 }
 
+// retryStrandedPoolEscrows closes unpaid remainder on campaigns that are already
+// completed or cancelled while escrow is still open or bounty_paid. Progress
+// sync and customer finalize/cancel are the primary close paths; this tick
+// covers the leftover when those paths returned without a settle. Running and
+// paused campaigns stay locked. Drain refusal leaves the row open.
+func (a *app) retryStrandedPoolEscrows(ctx context.Context) {
+	if a == nil || a.db == nil || a.chain == nil {
+		return
+	}
+	rows, err := a.db.QueryContext(ctx, `
+SELECT e.campaign_id, LOWER(TRIM(c.status))
+FROM fuzz_campaign_escrow e
+JOIN fuzz_campaigns c ON c.id = e.campaign_id
+WHERE e.status IN ('open','bounty_paid')
+  AND LOWER(TRIM(c.status)) IN ('completed','cancelled','failed')
+ORDER BY e.campaign_id ASC
+LIMIT 50`)
+	if err != nil {
+		log.Printf("fuzz escrow: stranded close scan: %v", err)
+		return
+	}
+	defer rows.Close()
+	type stranded struct {
+		id, status string
+	}
+	var list []stranded
+	for rows.Next() {
+		var row stranded
+		if err := rows.Scan(&row.id, &row.status); err != nil {
+			log.Printf("fuzz escrow: stranded close scan row: %v", err)
+			return
+		}
+		row.id = strings.TrimSpace(row.id)
+		if row.id == "" {
+			continue
+		}
+		list = append(list, row)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("fuzz escrow: stranded close scan: %v", err)
+		return
+	}
+	for _, row := range list {
+		if err := ctx.Err(); err != nil {
+			return
+		}
+		closeStatus := row.status
+		if closeStatus == "failed" {
+			closeStatus = "cancelled"
+		}
+		a.tryCloseFuzzEscrowForStatus(ctx, row.id, closeStatus)
+	}
+}
+
 func (a *app) localOpenFuzzEscrowCampaignIDs(ctx context.Context) ([]string, error) {
 	if a.db == nil {
 		return nil, nil
@@ -507,6 +561,10 @@ func (a *app) startFuzzSettlePullTicker() {
 			// shared deadline previously false-skipped later campaigns as legacy.
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 			err := a.pullFuzzSettleOutbox(ctx)
+			// Completed/cancelled campaigns whose escrow stayed locked used to
+			// wait for a later customer finalize/cancel. Retry the unpaid-
+			// remainder close after the settle pull; running work stays open.
+			a.retryStrandedPoolEscrows(ctx)
 			cancel()
 			next := interval
 			if poolsync.SettleOutboxErrAuth(err) {
