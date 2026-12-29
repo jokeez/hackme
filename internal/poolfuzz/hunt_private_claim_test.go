@@ -228,3 +228,63 @@ func TestListPublicCampaignsKeepsPublicBehindPrivateWindow(t *testing.T) {
 		t.Fatalf("older public catalog hunt missing behind private window: %+v", items)
 	}
 }
+
+func TestHireHuntClaimOmitsPinGitAndSourceRel(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "hire-claim.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := &Service{DB: db}
+	ctx := context.Background()
+	hash := "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	cfg := map[string]any{
+		"pool_distributed":     true,
+		"work_kind":            "hunt_shard",
+		"campaign_type":        "hunt",
+		"hunt_package":         "hunt_harness",
+		"hunt_hire":            true,
+		"hunt_source":          "inventory",
+		"hunt_private_repo":    true,
+		"hunt_git_url":         "https://git.example.invalid/customer/private.git",
+		"hunt_pin_path":        "/var/lib/hackme/hunt-repos/hire-customer",
+		"hunt_source_rel":      "fuzz/secret_target.c",
+		"hunt_inventory_root":  "/var/lib/hackme/hunt-repos/hire-customer",
+		"hunt_target_desc":     "secret parser",
+		"upstream_target_id":   "inv_hire_target",
+		"harness_hash":         hash,
+		"iterations_per_shard": 2,
+		"max_input_bytes":      256,
+		"depth_tier":           "oss_cve",
+		"check_semantics":      "native_crash",
+	}
+	id := "hire-claim-camp"
+	if err := svc.RegisterCampaign(ctx, Campaign{ID: id, CampaignType: "hunt", Status: "running", BudgetRuns: 1, Config: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	hunt.SetHarnessObjectDir("")
+	t.Cleanup(func() { hunt.SetHarnessObjectDir("") })
+	if err := hunt.PutHarnessArtifact(ctx, db, hash, []byte("hire-harness-blob"), "hire"); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.EnsureWorkItems(ctx, id, time.Now().Unix())
+	work, ok, err := svc.Claim(ctx, "hire-worker", time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("expected claim")
+	}
+	if work.HuntPinPath != "" || work.HuntSourceRel != "" {
+		t.Fatalf("hire claim leaked pin=%q source_rel=%q", work.HuntPinPath, work.HuntSourceRel)
+	}
+	stored, err := svc.CampaignConfig(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"hunt_pin_path", "hunt_git_url", "hunt_source_rel", "hunt_inventory_root", "hunt_target_desc"} {
+		if _, ok := stored[key]; ok {
+			t.Fatalf("coordinator stored %s", key)
+		}
+	}
+}

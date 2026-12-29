@@ -19,6 +19,9 @@ var huntCoordinatorPathKeys = []string{
 	"hunt_diff_right_harness",
 	"corpus_dir",
 	"hunt_diff_corpus_dir",
+	"hunt_target_desc",
+	"hunt_hire_source_rel",
+	"source_rel",
 }
 
 // migrateScrubHuntCoordinatorRepoPaths removes leftover payer path fields from

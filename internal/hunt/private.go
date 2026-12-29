@@ -72,6 +72,9 @@ func StripCoordinatorRepoPaths(cfg map[string]any) {
 		"hunt_diff_right_harness",
 		"corpus_dir",
 		"hunt_diff_corpus_dir",
+		"hunt_target_desc",
+		"hunt_hire_source_rel",
+		"source_rel",
 	} {
 		delete(cfg, key)
 	}

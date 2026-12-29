@@ -94,6 +94,7 @@
             <tr><td><strong>Standard Hunt</strong></td><td>~60 HMC</td><td>Coverage-guided libFuzzer on a C/C++ library, 4,000 work units.</td><td>6–16 h on the pool</td></tr>
             <tr><td><strong>Deep Hunt</strong></td><td>~150 HMC</td><td>AFL++ and libFuzzer, 12,000 work units, for parsers you really care about.</td><td>about 1 day on the pool</td></tr>
             <tr><td><strong>Hunt Differential</strong></td><td>~20 HMC</td><td>Was / became: the same frozen inputs on two catalog builds or two harnesses of one family. The coordinator rechecks crash-class, sanitizer, or output differences. Not equivalence and not a CVE claim. Pool workers do not run this package.</td><td>seconds to a few minutes</td></tr>
+            <tr><td><strong>Harness for hire</strong></td><td>~20 HMC</td><td>Pin a commit, produce one C/C++ libFuzzer harness on the hub or your node, then run Hunt Lite. The report stays on your token. We do not invent a harness from a function name, and we do not compile arbitrary crates.</td><td>build, then Hunt Lite (hours)</td></tr>
           </tbody>
         </table>
       </div>
@@ -193,7 +194,7 @@
       </details>
       <details>
         <summary><strong>Which languages and targets?</strong></summary>
-        <p class="subtle">C and C++ libraries and parsers with a libFuzzer-style entry point work best. Quick scans also take a WASM guard. If you are unsure, <a href="./contacts.html">ask us</a> first.</p>
+        <p class="subtle">C and C++ libraries and parsers with a libFuzzer-style entry point work best. If the tree has no harness, <code>hunt_harness</code> can pin a commit and compile one C/C++ file that already exports <code>LLVMFuzzerTestOneInput</code> (or wraps it after you accept the stdin template). It does not write that entry from a function name and does not compile arbitrary crates. Quick scans also take a WASM guard. If you are unsure, <a href="./contacts.html">ask us</a> first.</p>
       </details>
     </section>
 
@@ -217,6 +218,7 @@
               <tr><td><code>hunt_standard</code></td><td>~60</td><td>4,000 · 240s · 224 iters</td><td>libFuzzer ASAN</td></tr>
               <tr><td><code>hunt_heavy</code></td><td>~150</td><td>12,000 · 300s · 256 iters</td><td>AFL++ / libFuzzer</td></tr>
               <tr><td><code>hunt_diff</code></td><td>~20</td><td>≤32 frozen inputs · coordinator recheck</td><td>was / became differential</td></tr>
+              <tr><td><code>hunt_harness</code></td><td>~20</td><td>commit pin · one C/C++ harness · Hunt Lite</td><td>harness for hire</td></tr>
             </tbody>
           </table>
         </div>

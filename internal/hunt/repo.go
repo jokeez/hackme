@@ -22,6 +22,7 @@ var (
 	reRepoSSH     = regexp.MustCompile(`^git@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+\.git$`)
 	reRepoRef     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$`)
 	reRepoAbsPath = regexp.MustCompile(`^(/[\p{L}\p{N} ._+-]+)+$`)
+	reRepoCommit  = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 )
 
 // RepoPinRequest pins a local path or git clone at ref.
@@ -166,6 +167,61 @@ func checkoutCloneRef(ctx context.Context, dest, ref string) error {
 		return nil
 	}
 	return fmt.Errorf("hunt pin: git checkout %s failed", ref)
+}
+
+func hireCloneDest(repoRoot, gitURL, commit string) (string, error) {
+	sum := sha256.Sum256([]byte(gitURL + "\x00" + commit))
+	return SafeJoinUnder(repoRoot, ".cache", "hunt-repos", "hire-"+hex.EncodeToString(sum[:8]))
+}
+
+func cloneAndCheckoutCommit(ctx context.Context, gitURL, commit, dest string) error {
+	var err error
+	gitURL, err = ValidateGitURL(gitURL)
+	if err != nil {
+		return err
+	}
+	commit, err = ValidateCommitSHA(commit)
+	if err != nil {
+		return err
+	}
+	dest = filepath.Clean(dest)
+	if !(reRepoHTTPS.MatchString(gitURL) || reRepoSSH.MatchString(gitURL)) {
+		return fmt.Errorf("hunt pin: sanitized git url empty")
+	}
+	if !reRepoCommit.MatchString(commit) {
+		return fmt.Errorf("hunt pin: sanitized commit empty")
+	}
+	if !reRepoAbsPath.MatchString(dest) {
+		return fmt.Errorf("hunt pin: sanitized git dest empty")
+	}
+	if _, err := os.Stat(filepath.Join(dest, ".git")); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		cloneCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(cloneCtx, "git", "clone", "--depth", "1", "--", gitURL, dest)
+		gitutil.IsolateCmd(cmd)
+		if err := cmd.Run(); err != nil {
+			_ = os.RemoveAll(dest)
+			return fmt.Errorf("hunt pin: git clone: %w", err)
+		}
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	fetch := exec.CommandContext(fetchCtx, "git", "-C", dest, "fetch", "--depth", "1", "origin", commit)
+	gitutil.IsolateCmd(fetch)
+	if err := fetch.Run(); err != nil {
+		_ = os.RemoveAll(dest)
+		return fmt.Errorf("hunt pin: git fetch commit failed")
+	}
+	co := exec.CommandContext(fetchCtx, "git", "-C", dest, "checkout", "--force", "--", commit)
+	gitutil.IsolateCmd(co)
+	if err := co.Run(); err != nil {
+		_ = os.RemoveAll(dest)
+		return fmt.Errorf("hunt pin: git checkout commit failed")
+	}
+	return nil
 }
 
 func gitHead(ctx context.Context, dir string) (string, error) {

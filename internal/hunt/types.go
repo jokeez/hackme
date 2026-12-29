@@ -97,6 +97,12 @@ type CreateRequest struct {
 	RightCommit               string   `json:"right_commit,omitempty"`
 	CorpusDir                 string   `json:"corpus_dir,omitempty"`
 	InputsHex                 []string `json:"inputs_hex,omitempty"`
+	// Harness-for-hire (package hunt_harness). Commit is a git SHA pin.
+	// TargetDesc names the function or file the customer wants fuzzed; this
+	// stage does not synthesize LLVMFuzzerTestOneInput from that text.
+	Commit     string `json:"commit,omitempty"`
+	SourceRel  string `json:"source_rel,omitempty"`
+	TargetDesc string `json:"target_desc,omitempty"`
 }
 
 // HarnessBuildAPIRequest is POST /api/hunt/harness/build body.

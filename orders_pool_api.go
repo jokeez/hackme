@@ -35,6 +35,8 @@ func (a *app) handleOrdersPoolAPI(w http.ResponseWriter, r *http.Request) {
 		a.handleOrdersPoolDig(w, r)
 	case path == "hunt" && r.Method == http.MethodPost:
 		a.handleOrdersPoolHunt(w, r)
+	case path == "hunt/harness" && r.Method == http.MethodPost:
+		a.handleOrdersPoolHuntHarness(w, r)
 	case path == "fund/confirm" && r.Method == http.MethodPost:
 		a.handleOrdersPoolFundConfirm(w, r)
 	case path == "cancel" && r.Method == http.MethodPost:

@@ -150,7 +150,7 @@ func ApplyCoverageEngineDefaults(cfg map[string]any, pkgKey string) {
 	}
 	pkgKey = strings.TrimSpace(strings.ToLower(pkgKey))
 	inv := isInventoryHuntCfg(cfg)
-	lite := pkgKey == "hunt_lite" || pkgKey == "lite" || pkgKey == ""
+	lite := pkgKey == "hunt_lite" || pkgKey == "lite" || pkgKey == "" || pkgKey == HirePackageKey
 	if inv || lite {
 		cfg["hunt_engine_profile"] = EngineProfileFleet
 		cfg["hunt_engine"] = EngineLibFuzzer
