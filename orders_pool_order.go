@@ -97,14 +97,15 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 
-	from := strings.TrimSpace(a.signer.Address())
-	if camp, txHash, storedOrder, found := a.inFlightPoolOrder(ctx, from); found {
+	localOwner := strings.TrimSpace(a.signer.Address())
+	if camp, txHash, storedOrder, found := a.inFlightPoolOrder(ctx, localOwner); found {
 		if !bytes.Equal(bytes.TrimSpace(storedOrder), bytes.TrimSpace(orderJSON)) {
 			writeAPIError(w, http.StatusConflict, "pool_order_in_flight",
 				"a paid pool order is still being claimed; retry that order instead of paying again",
 				map[string]any{"campaign_id": camp, "tx_hash": txHash})
 			return
 		}
+		from := a.poolOrderConcreteFrom(ctx, camp)
 		if strings.TrimSpace(txHash) == "" {
 			paid, payErr := a.payOrRecoverPoolOrder(ctx, base, camp, from, storedOrder, audit)
 			if payErr != nil {
@@ -124,14 +125,14 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	price := chain.HMCToUnits(audit.BudgetHMC)
 	fee := chain.DefaultTransferMinFee
-	bal, nonce, ok := a.fetchCanonicalAddressState(ctx, from)
-	if !ok {
-		writeAPIError(w, http.StatusBadGateway, "canonical_balance_unavailable", "could not read the on-chain balance", nil)
+	from, nonce, bal, debitErr := a.selectPoolOrderDebit(ctx, base, price+fee)
+	if debitErr != nil {
+		writeAPIError(w, debitErr.HTTPStatus, debitErr.Code, debitErr.Msg, debitErr.Extra)
 		return
 	}
 	if bal < price+fee {
 		writeAPIError(w, http.StatusPaymentRequired, "insufficient_on_chain",
-			fmt.Sprintf("%s costs %.8f HMC (+%.8f network fee); this wallet has %.8f HMC", audit.DigPackage,
+			fmt.Sprintf("%s costs %.8f HMC (+%.8f network fee); this account has %.8f HMC", audit.DigPackage,
 				chain.UnitsToHMC(price), chain.UnitsToHMC(fee), chain.UnitsToHMC(bal)),
 			map[string]any{"price_hmc": chain.UnitsToHMC(price), "on_chain_hmc": chain.UnitsToHMC(bal), "address": from})
 		return
@@ -140,10 +141,16 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 
 	// Record the intent, including the payer nonce and campaign-scoped memo, before
 	// submitting payment. A crash after submit then resumes this campaign instead of
-	// minting a new id and paying the hub again.
+	// minting a new id and paying the hub again. Local owner_ref stays the legacy
+	// wallet key; funding_from is the concrete on-chain debit.
 	if err := a.savePoolOrderMirror(ctx, campaignID, audit, "", nonce, orderJSON); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "pool_order_intent_failed",
 			"could not record the pool order before payment", nil)
+		return
+	}
+	if err := a.recordPoolOrderFundingFrom(ctx, campaignID, from); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "pool_order_intent_failed",
+			"could not record the pool order debit account", nil)
 		return
 	}
 	txHash, err := a.payOrRecoverPoolOrder(ctx, base, campaignID, from, orderJSON, audit)
@@ -187,10 +194,96 @@ func (a *app) inFlightPoolOrder(ctx context.Context, owner string) (campaignID, 
 	return "", "", nil, false
 }
 
+// selectPoolOrderDebit picks the concrete account that pays a pool order.
+// Long is preferred when that account alone covers price+fee. Balances are never added.
+func (a *app) selectPoolOrderDebit(ctx context.Context, base string, need uint64) (from string, nonce, balUnits uint64, err *ordersAutoFundError) {
+	short := strings.TrimSpace(a.signer.Address())
+	long := strings.TrimSpace(a.signer.LongAddress())
+	addrCtx, addrCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer addrCancel()
+	shortBal, shortNonce, shortOK := a.fetchCanonicalAddressState(addrCtx, short)
+	longActive := long != "" && long != short && a.canonicalLongAddressesActive(addrCtx, base)
+	var longBal, longNonce uint64
+	var longOK bool
+	if longActive {
+		longBal, longNonce, longOK = a.fetchCanonicalAddressState(addrCtx, long)
+	}
+	if longActive && longOK && longBal >= need {
+		return long, longNonce, longBal, nil
+	}
+	if shortOK && shortBal >= need {
+		return short, shortNonce, shortBal, nil
+	}
+	if !shortOK && !(longActive && longOK) {
+		return "", 0, 0, &ordersAutoFundError{
+			HTTPStatus: http.StatusBadGateway,
+			Code:       "canonical_balance_unavailable",
+			Msg:        "could not read the on-chain balance",
+		}
+	}
+	extra := map[string]any{
+		"price_hmc":      chain.UnitsToHMC(need - chain.DefaultTransferMinFee),
+		"fee_units":      chain.DefaultTransferMinFee,
+		"orders_address": short,
+		"on_chain_hmc":   chain.UnitsToHMC(shortBal),
+	}
+	if longActive && longOK {
+		extra["on_chain_long_hmc"] = chain.UnitsToHMC(longBal)
+		extra["orders_long_address"] = long
+	}
+	msg := fmt.Sprintf("legacy on-chain balance %.8f HMC < need %.8f HMC (price+fee)",
+		chain.UnitsToHMC(shortBal), chain.UnitsToHMC(need))
+	if longActive && longOK {
+		msg += fmt.Sprintf("; long account %.8f HMC is a separate balance and is also short", chain.UnitsToHMC(longBal))
+	}
+	return "", 0, 0, &ordersAutoFundError{
+		HTTPStatus: http.StatusPaymentRequired,
+		Code:       "insufficient_on_chain",
+		Msg:        msg,
+		Extra:      extra,
+	}
+}
+
+// poolOrderConcreteFrom is the stored debit account, or the legacy wallet for
+// intents recorded before funding_from existed. It never collapses a long debit.
+func (a *app) poolOrderConcreteFrom(ctx context.Context, campaignID string) string {
+	cfg := a.poolOrderConfig(ctx, campaignID)
+	if got, ok := a.ordersFundOwnedDebit(toString(cfg["funding_from"])); ok {
+		return got
+	}
+	if a.signer == nil {
+		return ""
+	}
+	return strings.TrimSpace(a.signer.Address())
+}
+
+func (a *app) recordPoolOrderFundingFrom(ctx context.Context, campaignID, from string) error {
+	owned, ok := a.ordersFundOwnedDebit(from)
+	if !ok {
+		return fmt.Errorf("pool order debit is not this wallet's legacy or long account")
+	}
+	var cfgRaw string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgRaw); err != nil {
+		return err
+	}
+	cfg := parseMapJSON(cfgRaw)
+	cfg["funding_from"] = owned
+	_, err := a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET config_json=? WHERE id=?`, marshalMapJSON(cfg), campaignID)
+	return err
+}
+
 // payOrRecoverPoolOrder pays the hub for campaignID, or adopts a transfer already
 // submitted with that campaign's memo. The memo is the payment idempotency key.
 func (a *app) payOrRecoverPoolOrder(ctx context.Context, base, campaignID, from string, orderJSON []byte, audit securityAuditRequest) (string, error) {
+	if owned, ok := a.ordersFundOwnedDebit(from); ok {
+		from = owned
+	} else {
+		return "", fmt.Errorf("pool order debit is not this wallet's legacy or long account")
+	}
 	cfg := a.poolOrderConfig(ctx, campaignID)
+	if stored, ok := a.ordersFundOwnedDebit(toString(cfg["funding_from"])); ok {
+		from = stored
+	}
 	if tx := strings.TrimSpace(toString(cfg["funding_tx_hash"])); tx != "" {
 		return tx, nil
 	}
@@ -428,7 +521,7 @@ func (a *app) finishPaidPoolOrder(w http.ResponseWriter, ctx context.Context, ba
 
 // claimHubPoolEscrow sends the signed claim, retrying while the hub has not seen the block yet.
 func (a *app) claimHubPoolEscrow(ctx context.Context, base, path, campaignID, txHash string, orderJSON []byte) (map[string]any, int, error) {
-	from := strings.TrimSpace(a.signer.Address())
+	from := a.poolOrderConcreteFrom(ctx, campaignID)
 	var lastErr error
 	lastStatus := 0
 	for attempt := 0; attempt < 12; attempt++ {
@@ -505,6 +598,9 @@ func (a *app) savePoolOrderMirror(ctx context.Context, campaignID string, audit 
 		"budget_hmc":         audit.BudgetHMC,
 		"funding_tx_hash":    txHash,
 		"funding_nonce":      nonce,
+	}
+	if existingFrom := strings.TrimSpace(toString(a.poolOrderConfig(ctx, campaignID)["funding_from"])); existingFrom != "" {
+		cfg["funding_from"] = existingFrom
 	}
 	sum := map[string]any{
 		"execution":            "pool",
@@ -629,10 +725,7 @@ func (a *app) resumePoolOrderClaim(campaignID string, cfg map[string]any) {
 		return
 	}
 	if txHash == "" {
-		from := ""
-		if a.signer != nil {
-			from = strings.TrimSpace(a.signer.Address())
-		}
+		from := a.poolOrderConcreteFrom(ctx, campaignID)
 		hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, asUint64(cfg["funding_nonce"]), hub.MemoPrefix+campaignID, hub.Address)
 		if lookErr != nil || !found {
 			return

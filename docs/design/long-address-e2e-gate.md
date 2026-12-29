@@ -98,9 +98,16 @@ Progress:
   to this key's legacy or long form and refuses a prefix-sharing long from.
   Prepaid collapse stays limited to the local prepaid key. Local Orders
   spendable stays on the primary wallet row; the long and legacy chain
-  accounts stay distinct. Per-order pool payment still spends the legacy
-  account. Exchange login/deposit/trade/withdraw is still outside this
-  slice. This is not a claim that the long-address E2E gate is closed.
+  accounts stay distinct. Exchange login/deposit/trade/withdraw is still
+  outside this slice. This is not a claim that the long-address E2E gate
+  is closed.
+- **Pool-order debit (this slice):** a self-serve pool order can debit the
+  long account when that account alone covers price+fee. The claim names
+  that same concrete debit, and the hub refunds that account. Local
+  `owner_ref` stays the legacy wallet key. Prepaid collapse stays limited
+  to the local prepaid key. Exchange login/deposit/trade/withdraw is still
+  outside this slice. This is not a claim that the long-address E2E gate
+  is closed.
 
 ## Why this was a separate gate
 
