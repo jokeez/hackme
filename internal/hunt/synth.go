@@ -45,6 +45,10 @@ func ValidateSynthSpec(include, symbol, shape string) (string, string, string, e
 		if r == '\\' || unicode.IsControl(r) {
 			return "", "", "", fmt.Errorf("hunt synth: synth_include rejected")
 		}
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '.' || r == '/' || r == '-' {
+			continue
+		}
+		return "", "", "", fmt.Errorf("hunt synth: synth_include rejected")
 	}
 	ext := strings.ToLower(filepath.Ext(include))
 	if ext != ".h" && ext != ".hpp" && ext != ".hh" {
@@ -120,8 +124,19 @@ func WriteSynthHarness(pinPath, include, symbol, shape string) (string, error) {
 	return sourceRel, nil
 }
 
+func synthIncludeLiteral(include string) string {
+	include = filepath.ToSlash(include)
+	var b strings.Builder
+	for _, r := range include {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '.' || r == '/' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func synthHarnessSource(include, symbol, shape string) string {
-	includeSlash := filepath.ToSlash(include)
+	includeSlash := synthIncludeLiteral(include)
 	var call string
 	switch shape {
 	case synthShapeBytesSizeCStr:

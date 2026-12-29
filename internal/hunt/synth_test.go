@@ -19,6 +19,7 @@ func TestValidateSynthSpecFailClosed(t *testing.T) {
 		{"include/parser.h", "LLVMFuzzerTestOneInput", "bytes_size"},
 		{"include/parser.c", "parse_packet", "bytes_size"},
 		{"include/parser.h", "parse_packet", "whatever"},
+		{"include/parser\".h", "parse_packet", "bytes_size"},
 	} {
 		if _, _, _, err := ValidateSynthSpec(tc[0], tc[1], tc[2]); err == nil {
 			t.Fatalf("expected reject %#v", tc)

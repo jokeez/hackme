@@ -11,6 +11,8 @@ func TestSynthHarnessBuildsAndCallsNamedSymbol(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/clang"); err != nil {
 		t.Skip("clang required")
 	}
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "0")
+	t.Setenv("HACKME_HUNT_BUILD_SANDBOX", "0")
 	pin := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(pin, "include"), 0o755); err != nil {
 		t.Fatal(err)
