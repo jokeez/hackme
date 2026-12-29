@@ -2,17 +2,12 @@ package hunt
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
 
-// Local FindString allowlists (same file as path sinks) for CodeQL path-injection.
-var (
-	reHireOwnerHash = regexp.MustCompile(`^[a-f0-9]{8,128}$`)
-	reHireOwnerPath = regexp.MustCompile(`^(/[\p{L}\p{N} ._+-]+)+$`)
-)
+// Local FindString allowlist (same file as path construction) for CodeQL path-injection.
+var reHireOwnerHash = regexp.MustCompile(`^[a-f0-9]{8,128}$`)
 
 func hireOwnerFile(repoRoot, hash string) (string, error) {
 	hash = strings.ToLower(strings.TrimSpace(hash))
@@ -23,24 +18,14 @@ func hireOwnerFile(repoRoot, hash string) (string, error) {
 	if repoRoot == "" {
 		repoRoot = RepoRoot()
 	}
-	joined, err := SafeJoinUnder(repoRoot, ".cache", "hunt-hire-owners", safeHash)
-	if err != nil {
-		return "", err
-	}
-	safePath := reHireOwnerPath.FindString(joined)
-	if safePath == "" || safePath != joined {
-		return "", fmt.Errorf("hunt hire: owner bind path rejected")
-	}
-	return safePath, nil
+	return SafeJoinUnder(repoRoot, ".cache", "hunt-hire-owners", safeHash)
 }
 
-func hireOwnerSinkPath(path string) (string, error) {
-	path = filepath.Clean(strings.TrimSpace(path))
-	safePath := reHireOwnerPath.FindString(path)
-	if safePath == "" || safePath != path {
-		return "", fmt.Errorf("hunt hire: owner bind path rejected")
+func hireOwnerDir(repoRoot string) (string, error) {
+	if repoRoot == "" {
+		repoRoot = RepoRoot()
 	}
-	return safePath, nil
+	return SafeJoinUnder(repoRoot, ".cache", "hunt-hire-owners")
 }
 
 // BindHireHarnessOwner records the payer that published or built a hire harness.
@@ -49,15 +34,14 @@ func BindHireHarnessOwner(repoRoot, hash, owner string) error {
 	if owner == "" {
 		return fmt.Errorf("hunt hire: owner required to bind harness")
 	}
+	if repoRoot == "" {
+		repoRoot = RepoRoot()
+	}
 	path, err := hireOwnerFile(repoRoot, hash)
 	if err != nil {
 		return err
 	}
-	path, err = hireOwnerSinkPath(path)
-	if err != nil {
-		return err
-	}
-	if raw, rerr := os.ReadFile(path); rerr == nil {
+	if raw, rerr := fsReadFileUnderRoot(repoRoot, path); rerr == nil {
 		got := strings.TrimSpace(string(raw))
 		if got != "" && got != owner {
 			return fmt.Errorf("hunt hire: harness_hash is bound to another owner")
@@ -66,11 +50,11 @@ func BindHireHarnessOwner(repoRoot, hash, owner string) error {
 			return nil
 		}
 	}
-	dir, err := hireOwnerSinkPath(filepath.Dir(path))
+	dir, err := hireOwnerDir(repoRoot)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := fsMkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	return SafeWriteFileUnder(repoRoot, path, []byte(owner+"\n"), 0o600)
@@ -82,15 +66,14 @@ func CheckHireHarnessOwner(repoRoot, hash, owner string) error {
 	if owner == "" {
 		return fmt.Errorf("hunt hire: owner required to attach harness")
 	}
+	if repoRoot == "" {
+		repoRoot = RepoRoot()
+	}
 	path, err := hireOwnerFile(repoRoot, hash)
 	if err != nil {
 		return err
 	}
-	path, err = hireOwnerSinkPath(path)
-	if err != nil {
-		return err
-	}
-	raw, rerr := os.ReadFile(path)
+	raw, rerr := fsReadFileUnderRoot(repoRoot, path)
 	if rerr != nil {
 		return fmt.Errorf("hunt hire: harness_hash is not bound to this owner — upload or build first")
 	}
