@@ -30,7 +30,7 @@ hackme-fuzzing hunt create --package hunt_diff --family packet \
 
 Hub create still rejects customer `inventory.path`, local `left_harness` / `right_harness`, and `corpus_dir`. Catalog and hash orders replay catalog seeds unless the caller sends `inputs_hex`. Two-commit orders must send `inputs_hex`.
 
-Execution stays on the **hub/coordinator recheck path**. Pool workers do not run differential shards. `pool_distributed` worker execution is off for this SKU because a fail-closed pool replay of both sides is not in this stage. The Hub order still charges prepaid escrow.
+Execution stays on the **hub/coordinator recheck path**. Pool workers do not run differential shards. A two-commit build stays in the local harness store of the node that compiled it and is not uploaded for pool workers. `pool_distributed` worker execution is off for this SKU because a fail-closed pool replay of both sides is not in this stage. The Hub order still charges prepaid escrow.
 
 Customer-facing results are only coordinator-rechecked differences:
 

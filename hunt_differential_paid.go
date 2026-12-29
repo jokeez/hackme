@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"hackme/internal/hunt"
-	"hackme/internal/poolsync"
 )
 
 func (a *app) publishPaidDiffCommitHarnesses(ctx context.Context, cfg map[string]any) error {
@@ -41,20 +40,9 @@ func (a *app) publishPaidDiffCommitHarnesses(ctx context.Context, cfg map[string
 		if hex.EncodeToString(sum[:]) != want {
 			return fmt.Errorf("hunt diff: published harness content mismatch")
 		}
-		coord := poolsync.ResolveCoordinatorURL()
-		token := poolsync.AdminToken()
-		if coord == "" || token == "" {
-			return nil
-		}
-		if err := poolsync.UploadHuntHarness(ctx, coord, token, hash, blob, "diff-commit"); err != nil {
-			if poolsync.IsHarnessAlreadyBound(err) {
-				ok, remote := poolsync.CoordinatorHarnessProbe(ctx, coord, token, hash)
-				if ok && strings.EqualFold(strings.TrimSpace(remote), want) {
-					return nil
-				}
-			}
-			return err
-		}
+		// hunt_diff never schedules pool workers. Coordinator replay reads the
+		// local harness store. Uploading the blob would put a private-tree
+		// build on the shared coordinator without a worker that needs it.
 		return nil
 	}
 	if err := publish("left_harness_hash", "left_harness_content_sha256"); err != nil {
