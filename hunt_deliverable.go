@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"hackme/internal/fuzzengine"
 	"hackme/internal/fuzzreport"
 	"hackme/internal/hunt"
 	"hackme/internal/netutil"
@@ -80,6 +81,287 @@ func writeSealedCorpusExport(w http.ResponseWriter, campaignID string, count int
 		"withheld":    true,
 		"note":        "Corpus payload is withheld on a sealed campaign.",
 	})
+}
+
+func (a *app) handleFuzzCampaignDeliverable(w http.ResponseWriter, r *http.Request, campaignID string) {
+	c, err := a.getFuzzCampaign(r.Context(), campaignID)
+	if err != nil {
+		writeAPIError(w, http.StatusNotFound, "campaign_not_found", "campaign not found", nil)
+		return
+	}
+	if poolDistributedCampaign(c.Config) {
+		_, _ = a.pullPoolFindingsFromCoordinator(r.Context(), campaignID, 100)
+	}
+	units, truncated, err := a.loadCampaignCorpusUnits(r.Context(), campaignID)
+	if err != nil {
+		writeCorpusLoadError(w, err, "deliverable_failed", "deliverable failed")
+		return
+	}
+	sealed := fuzzreport.Pub(c.Config) != nil
+	private := hunt.IsPrivateRepoHunt(c.Config)
+	cov := a.proveCampaignCoverage(r.Context(), campaignID, units)
+	kept := units
+	minimized := false
+	if cov.Proven {
+		kept = cov.Kept
+		minimized = cov.Minimized
+	}
+	findings, err := a.loadCampaignFindings(r.Context(), campaignID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "findings_load_failed", "findings load failed", nil)
+		return
+	}
+	issues, stacksMissing := a.buildDeliverableIssues(r.Context(), c, findings, units, private, sealed)
+	portable := hunt.DeliverablePortable(cov.Proven, minimized, sealed, stacksMissing && !private)
+	note := "Portable Hunt deliverable: coordinator-rechecked coverage, minimized corpus, repro, stack, and crash-class dedup."
+	if !portable {
+		note = "This is not a portable bundle. Showmap proof did not complete, the corpus was not minimized, the campaign is sealed, or a public crash stack was not recaptured."
+	}
+	corpusItems := make([]map[string]any, 0, len(kept))
+	if !sealed {
+		for _, u := range kept {
+			corpusItems = append(corpusItems, map[string]any{
+				"sha256":    u.SHA256,
+				"size":      u.Size,
+				"crash":     u.Crash,
+				"input_hex": hex.EncodeToString(u.Bytes),
+			})
+		}
+	}
+	keptSHA := make([]string, 0, len(kept))
+	if cov.Proven {
+		for _, u := range kept {
+			if u.SHA256 != "" {
+				keptSHA = append(keptSHA, u.SHA256)
+			}
+		}
+	}
+	writeJSON(w, map[string]any{
+		"ok":           true,
+		"campaign_id":  campaignID,
+		"portable":     portable,
+		"note":         note,
+		"private_repo": private,
+		"corpus": map[string]any{
+			"count":     len(kept),
+			"truncated": truncated,
+			"minimized": minimized && cov.Proven && !sealed,
+			"withheld":  sealed,
+			"items":     corpusItems,
+			"note":      hunt.DeliverableCorpusNote(minimized && cov.Proven && !sealed),
+		},
+		"coverage": map[string]any{
+			"proven":               cov.Proven,
+			"proven_edges":         cov.ProvenEdges,
+			"seeds_checked":        cov.SeedsChecked,
+			"seeds_with_signal":    cov.SeedsWithSignal,
+			"bitmap_sha256":        cov.BitmapSHA256,
+			"minimized":            cov.Minimized && cov.Proven,
+			"kept_sha256":          keptSHA,
+			"worker_edges_trusted": false,
+			"note":                 cov.Note,
+		},
+		"issues": issues,
+		"dedup": map[string]any{
+			"unique_crash_classes": len(issues),
+			"finding_count":        countCrashClassFindings(findings),
+		},
+	})
+}
+
+func countCrashClassFindings(findings []fuzzFinding) int {
+	n := 0
+	for _, f := range findings {
+		if fuzzengine.IsCrashClass(f.FindingType) {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *app) buildDeliverableIssues(ctx context.Context, c fuzzCampaign, findings []fuzzFinding, units []hunt.CorpusUnit, private, sealed bool) ([]map[string]any, bool) {
+	bySHA := map[string]hunt.CorpusUnit{}
+	for _, u := range units {
+		bySHA[strings.ToLower(u.SHA256)] = u
+	}
+	stacks := a.loadDeliverableStacks(ctx, c, units, private, sealed)
+	type group struct {
+		key     string
+		finding fuzzFinding
+		count   int
+	}
+	order := []string{}
+	groups := map[string]*group{}
+	for _, f := range findings {
+		if !fuzzengine.IsCrashClass(f.FindingType) {
+			continue
+		}
+		key := deliverableCrashKey(f)
+		if g, ok := groups[key]; ok {
+			g.count++
+			continue
+		}
+		groups[key] = &group{key: key, finding: f, count: 1}
+		order = append(order, key)
+	}
+	missingPublicStack := false
+	issues := make([]map[string]any, 0, len(order))
+	for _, key := range order {
+		g := groups[key]
+		sha := strings.ToLower(strings.TrimSpace(g.finding.InputSHA256))
+		item := map[string]any{
+			"stable_crash_key": g.key,
+			"count":            g.count,
+			"finding_type":     g.finding.FindingType,
+			"title":            g.finding.Title,
+			"input_sha256":     sha,
+		}
+		if sealed {
+			item["repro_cmd"] = ""
+			item["repro_ready"] = false
+			item["stack"] = hunt.WithheldCrashStack(sha, "Stacks are withheld on a sealed campaign.")
+			issues = append(issues, item)
+			continue
+		}
+		inputHex := ""
+		if u, ok := bySHA[sha]; ok {
+			inputHex = hex.EncodeToString(u.Bytes)
+		}
+		repro := hunt.PortableHuntReproCmd(inputHex)
+		item["repro_cmd"] = repro
+		item["repro_ready"] = repro != ""
+		if private {
+			item["stack"] = hunt.WithheldCrashStack(sha, "Stacks are withheld for a private-repository Hunt.")
+			issues = append(issues, item)
+			continue
+		}
+		st, ok := stacks[sha]
+		if !ok {
+			st = hunt.CrashStack{InputSHA256: sha, Note: "Stack was not recaptured. Worker trap text is not a customer stack. Recapture runs only on the coordinator or local node, isolated, and fail-closed."}
+		}
+		if !st.Captured {
+			missingPublicStack = true
+		}
+		item["stack"] = st
+		issues = append(issues, item)
+	}
+	return issues, missingPublicStack
+}
+
+func deliverableCrashKey(f fuzzFinding) string {
+	if f.Detail != nil {
+		if k := strings.TrimSpace(toString(f.Detail["stable_crash_key"])); k != "" && k != "crash|generic" {
+			return k
+		}
+		if trap := strings.TrimSpace(toString(f.Detail["trap"])); trap != "" {
+			if k := fuzzengine.StableCrashBucket(f.FindingType, trap); k != "" {
+				return k
+			}
+		}
+	}
+	if k := fuzzengine.StableCrashBucket(f.FindingType, f.Title); k != "" {
+		return k
+	}
+	return "crash|generic|" + strings.ToLower(strings.TrimSpace(f.InputSHA256))
+}
+
+func (a *app) loadDeliverableStacks(ctx context.Context, c fuzzCampaign, units []hunt.CorpusUnit, private, sealed bool) map[string]hunt.CrashStack {
+	out := map[string]hunt.CrashStack{}
+	if private || sealed {
+		return out
+	}
+	if a.campaignUsesCoordinatorCorpus(ctx, c.ID) {
+		if stacks, err := a.fetchCoordinatorCampaignStacks(ctx, c.ID); err == nil {
+			return stacks
+		}
+	}
+	target := strings.TrimSpace(toString(c.Config["upstream_target_id"]))
+	hash := strings.TrimSpace(toString(c.Config["harness_hash"]))
+	pctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	harness := hunt.ASANHarnessForDeliverable(pctx, a.repoRoot(), target, hash)
+	want := map[string]struct{}{}
+	for _, u := range units {
+		if u.Crash && u.SHA256 != "" {
+			want[strings.ToLower(u.SHA256)] = struct{}{}
+		}
+	}
+	if findings, err := a.loadCampaignFindings(ctx, c.ID); err == nil {
+		for _, f := range findings {
+			if fuzzengine.IsCrashClass(f.FindingType) {
+				if sha := strings.ToLower(strings.TrimSpace(f.InputSHA256)); sha != "" {
+					want[sha] = struct{}{}
+				}
+			}
+		}
+	}
+	n := 0
+	for _, u := range units {
+		if len(u.Bytes) == 0 {
+			continue
+		}
+		sha := strings.ToLower(u.SHA256)
+		if _, ok := want[sha]; !ok {
+			continue
+		}
+		st := hunt.RecaptureCrashStackFn(pctx, harness, u.Bytes)
+		st.InputSHA256 = u.SHA256
+		out[sha] = st
+		n++
+		if n >= hunt.DeliverableMaxStacks {
+			break
+		}
+	}
+	return out
+}
+
+func (a *app) fetchCoordinatorCampaignStacks(ctx context.Context, campaignID string) (map[string]hunt.CrashStack, error) {
+	payload, err := a.fetchCoordinatorHuntJSONTimeout(ctx, "/api/fuzz/pool/campaigns/stacks?id="+url.QueryEscape(campaignID), 1<<20, 90*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(toString(payload["campaign_id"])) != campaignID {
+		return nil, fmt.Errorf("%w: campaign mismatch", errCoordinatorCorpusUnavailable)
+	}
+	if payload["withheld"] == true {
+		return map[string]hunt.CrashStack{}, nil
+	}
+	out := map[string]hunt.CrashStack{}
+	raw, _ := payload["stacks"].([]any)
+	for _, item := range raw {
+		row, _ := item.(map[string]any)
+		sha := strings.ToLower(strings.TrimSpace(toString(row["input_sha256"])))
+		if sha == "" {
+			continue
+		}
+		st := hunt.CrashStack{
+			InputSHA256: sha,
+			Captured:    row["captured"] == true,
+			Withheld:    row["withheld"] == true,
+			PC:          strings.TrimSpace(toString(row["pc"])),
+			Site:        strings.TrimSpace(toString(row["site"])),
+			Note:        strings.TrimSpace(toString(row["note"])),
+		}
+		if frames, ok := row["frames"].([]any); ok {
+			for _, fr := range frames {
+				line := strings.TrimSpace(toString(fr))
+				if line == "" || strings.ContainsAny(line, `/\`) || strings.Contains(line, "..") {
+					st.Captured = false
+					st.Frames = nil
+					break
+				}
+				st.Frames = append(st.Frames, line)
+			}
+		}
+		if st.Captured && len(st.Frames) == 0 {
+			st.Captured = false
+		}
+		if strings.ContainsAny(st.Site, `/\`) || strings.Contains(st.Site, "..") {
+			st.Site = ""
+		}
+		out[sha] = st
+	}
+	return out, nil
 }
 
 func (a *app) handleFuzzCampaignCoverageExport(w http.ResponseWriter, r *http.Request, campaignID string) {
@@ -331,6 +613,13 @@ func coordinatorHuntAdminURLAllowed(base string) bool {
 }
 
 func (a *app) fetchCoordinatorHuntJSON(ctx context.Context, pathQuery string, limit int64) (map[string]any, error) {
+	return a.fetchCoordinatorHuntJSONTimeout(ctx, pathQuery, limit, 45*time.Second)
+}
+
+func (a *app) fetchCoordinatorHuntJSONTimeout(ctx context.Context, pathQuery string, limit int64, timeout time.Duration) (map[string]any, error) {
+	if timeout <= 0 {
+		timeout = 45 * time.Second
+	}
 	base := coordinatorHuntAdminURL()
 	if base == "" {
 		return nil, fmt.Errorf("%w: coordinator url empty", errCoordinatorCorpusUnavailable)
@@ -342,14 +631,14 @@ func (a *app) fetchCoordinatorHuntJSON(ctx context.Context, pathQuery string, li
 	if tok == "" {
 		return nil, fmt.Errorf("%w: coordinator admin token missing", errCoordinatorCorpusUnavailable)
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+pathQuery, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errCoordinatorCorpusUnavailable, err)
 	}
 	req.Header.Set("X-Hackme-Admin-Token", tok)
-	res, err := netutil.HTTPClientNoRedirect(45 * time.Second).Do(req)
+	res, err := netutil.HTTPClientNoRedirect(timeout).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errCoordinatorCorpusUnavailable, err)
 	}

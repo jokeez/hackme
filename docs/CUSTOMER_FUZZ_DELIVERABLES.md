@@ -46,7 +46,7 @@ Two things a reader should know about the input:
 
 Auth: **`X-Hackme-Report-Token`** (issued once at create / `POST …/token`) or admin token.
 
-**Hunt** (separate product): coverage-guided ASAN (libFuzzer fleet · AFL++ Deep) with **50/50** escrow and Hunt reports — not this Dig gate URL shape. Pay = coordinator-proven showmap edges and/or ASAN crash (CLEAN without delta = floor). Not better than OSS-Fuzz. See [HUNT_COVERAGE_ENGINES.md](HUNT_COVERAGE_ENGINES.md) · [HUNT_ECONOMICS.md](HUNT_ECONOMICS.md) · [FUZZ_PRODUCT_GUIDE.md](FUZZ_PRODUCT_GUIDE.md).
+**Hunt** (separate product): coverage-guided ASAN (libFuzzer fleet · AFL++ Deep) with **50/50** escrow and Hunt reports — not this Dig gate URL shape. Pay = coordinator-proven showmap edges and/or ASAN crash (CLEAN without delta = floor). After a Hunt, the payer token can also fetch `GET /api/fuzz/campaigns/{id}/deliverable`: unique corpus (minimized only after showmap proof), coordinator-rechecked coverage, portable repro, recaptured stack, and crash-class dedup. `portable=true` is refused when proof did not complete. Worker edges stay untrusted. Private-repo stacks are withheld. Not better than OSS-Fuzz. See [HUNT_COVERAGE_ENGINES.md](HUNT_COVERAGE_ENGINES.md) · [HUNT_ECONOMICS.md](HUNT_ECONOMICS.md) · [FUZZ_PRODUCT_GUIDE.md](FUZZ_PRODUCT_GUIDE.md).
 
 ## SLA-style norms (operator-facing)
 
