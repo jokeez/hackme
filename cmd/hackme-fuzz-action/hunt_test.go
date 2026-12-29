@@ -34,7 +34,8 @@ func (f *fakeHunt) server(t *testing.T) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/ci/hunt", func(w http.ResponseWriter, r *http.Request) {
 		f.calls.Add(1)
-		if r.Method != http.MethodPost || r.Header.Get("X-Hackme-CI-Token") != testCIToken {
+		payer := r.Header.Get("X-Hackme-Report-Token") == testReportToken
+		if r.Method != http.MethodPost || (!payer && r.Header.Get("X-Hackme-CI-Token") != testCIToken) {
 			http.Error(w, "ci authentication required", http.StatusUnauthorized)
 			return
 		}
@@ -48,6 +49,11 @@ func (f *fakeHunt) server(t *testing.T) *httptest.Server {
 		for k := range raw {
 			switch k {
 			case "baseline_id", "title", "label":
+			case "commit", "git_url":
+				if !payer {
+					http.Error(w, `{"error":"invalid_json"}`, http.StatusBadRequest)
+					return
+				}
 			default:
 				http.Error(w, `{"error":"invalid_json"}`, http.StatusBadRequest)
 				return
@@ -243,6 +249,33 @@ func TestHFAEventOverridesGitHubEventName(t *testing.T) {
 	var out, errb strings.Builder
 	if code := run(huntArgs(srv.URL, t.TempDir()), &out, &errb); code != 0 {
 		t.Fatalf("HFA_EVENT should allow the CI job to name a dispatch: exit=%d %s", code, errb.String())
+	}
+}
+
+func TestHuntRegressPayerHubPin(t *testing.T) {
+	f := &fakeHunt{complete: true}
+	srv := f.server(t)
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+	t.Setenv(ciTokenEnv, "")
+	t.Setenv(reportTokenEnv, testReportToken)
+	commit := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	var out, errb strings.Builder
+	args := huntArgs(srv.URL, dir, "-commit", commit, "-git-url", "https://github.com/example/repo.git")
+	if code := run(args, &out, &errb); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, errb.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(f.lastBody.Load().(string)), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["commit"] != commit || body["git_url"] != "https://github.com/example/repo.git" {
+		t.Fatalf("payer body=%#v", body)
+	}
+	all := out.String() + errb.String()
+	if strings.Contains(all, testReportToken) {
+		t.Fatal("report token leaked")
 	}
 }
 

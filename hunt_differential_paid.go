@@ -11,6 +11,49 @@ import (
 	"hackme/internal/hunt"
 )
 
+func (a *app) publishPaidDiffCommitHarnesses(ctx context.Context, cfg map[string]any) error {
+	if cfg == nil || !truthy(cfg["hunt_diff_commit_build"]) {
+		return nil
+	}
+	if a == nil || a.db == nil {
+		return fmt.Errorf("hunt diff: harness store required")
+	}
+	root := a.repoRoot()
+	publish := func(hashKey, shaKey string) error {
+		hash := strings.ToLower(strings.TrimSpace(toString(cfg[hashKey])))
+		want := strings.ToLower(strings.TrimSpace(toString(cfg[shaKey])))
+		if hash == "" || want == "" {
+			return fmt.Errorf("hunt diff: commit build missing harness hash")
+		}
+		cachePath, err := hunt.SafeCacheFile(root, "hunt-harness", hash, "bin")
+		if err != nil {
+			return err
+		}
+		if err := hunt.PublishHarnessFile(ctx, a.db, hash, cachePath, "diff-commit"); err != nil {
+			return err
+		}
+		blob, err := hunt.GetHarnessArtifact(ctx, a.db, hash)
+		if err != nil || len(blob) == 0 {
+			return fmt.Errorf("hunt diff: published harness missing")
+		}
+		sum := sha256.Sum256(blob)
+		if hex.EncodeToString(sum[:]) != want {
+			return fmt.Errorf("hunt diff: published harness content mismatch")
+		}
+		// hunt_diff never schedules pool workers. Coordinator replay reads the
+		// local harness store. Uploading the blob would put a private-tree
+		// build on the shared coordinator without a worker that needs it.
+		return nil
+	}
+	if err := publish("left_harness_hash", "left_harness_content_sha256"); err != nil {
+		return fmt.Errorf("hunt diff: left harness publish: %w", err)
+	}
+	if err := publish("right_harness_hash", "right_harness_content_sha256"); err != nil {
+		return fmt.Errorf("hunt diff: right harness publish: %w", err)
+	}
+	return nil
+}
+
 func (a *app) ensurePaidDiffHarnessesReady(ctx context.Context, cfg map[string]any) error {
 	if cfg == nil {
 		return fmt.Errorf("hunt diff: campaign config required")

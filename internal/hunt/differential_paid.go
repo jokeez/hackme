@@ -12,21 +12,24 @@ import (
 	"hackme/internal/fuzzupstream"
 )
 
-const paidDiffNote = "Paid Hunt differential (was / became) replays the same frozen inputs on two catalog builds or two harnesses of one target family. The hub/coordinator rechecks every input before any customer-facing result. Pool workers do not execute this SKU. Worker self-report is ignored. no_divergence_on_inputs is a smoke of those inputs, not equivalence and not a CVE claim. Timeouts, exec failures, cap overflow, missing harness, and family mismatch fail closed."
+const paidDiffNote = "Paid Hunt differential (was / became) replays the same frozen inputs on two catalog builds, two harnesses of one target family, or two commit pins that Hunt builds itself. The hub/coordinator rechecks every input before any customer-facing result. Pool workers do not execute this SKU. Worker self-report is ignored. no_divergence_on_inputs is a smoke of those inputs, not equivalence and not a CVE claim. Timeouts, exec failures, cap overflow, missing harness, build failure, and family mismatch fail closed."
 
 // PaidDiffCampaignConfig builds a paid hunt_diff campaign. Execution stays on
 // the hub/coordinator recheck path. This release does not schedule pool workers
 // for differential because a worker-reported divergence is untrusted.
 func PaidDiffCampaignConfig(ctx context.Context, repoRoot string, req CreateRequest) (map[string]any, string, error) {
-	_ = ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if repoRoot == "" {
 		repoRoot = RepoRoot()
 	}
 	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
 		return nil, "", fmt.Errorf("hunt diff: inventory.path is not accepted; publish harnesses or use catalog target ids")
 	}
-	if req.Repo != nil && (strings.TrimSpace(req.Repo.Path) != "" || strings.TrimSpace(req.Repo.GitURL) != "") {
-		return nil, "", fmt.Errorf("hunt diff: hub differential does not pin a customer git URL or path; use two catalog ids or two published harness hashes")
+	commitBuild := DiffCommitBuildRequested(req)
+	if !commitBuild && req.Repo != nil && (strings.TrimSpace(req.Repo.Path) != "" || strings.TrimSpace(req.Repo.GitURL) != "") {
+		return nil, "", fmt.Errorf("hunt diff: pin a git URL only when left_commit and right_commit are full SHAs and a harness source or synth spec is named; otherwise use two catalog ids or two published harness hashes")
 	}
 	budget := req.BudgetHMC
 	if budget <= 0 {
@@ -56,11 +59,17 @@ func PaidDiffCampaignConfig(ctx context.Context, repoRoot string, req CreateRequ
 	if local {
 		nSides++
 	}
-	if nSides == 0 {
+	if nSides == 0 && !commitBuild {
 		if strings.TrimSpace(req.LeftCommit) != "" || strings.TrimSpace(req.RightCommit) != "" {
-			return nil, "", fmt.Errorf("hunt diff: two commits need two catalog target ids or two published harness hashes; building from git is not this SKU")
+			return nil, "", fmt.Errorf("hunt diff: two commits need a harness source or synth spec plus repo.git_url, or two published harness hashes")
 		}
-		return nil, "", fmt.Errorf("hunt diff: two catalog target ids or two harnesses of one family required")
+		return nil, "", fmt.Errorf("hunt diff: two catalog target ids, two harnesses of one family, or two commit pins required")
+	}
+	if commitBuild && nSides != 0 {
+		return nil, "", fmt.Errorf("hunt diff: commit build cannot mix catalog ids or harness hashes")
+	}
+	if commitBuild && len(req.InputsHex) == 0 && strings.TrimSpace(req.CorpusDir) == "" {
+		return nil, "", fmt.Errorf("hunt diff: two commit pins need inputs_hex; catalog seeds are not the customer's frozen corpus")
 	}
 	if nSides > 1 {
 		return nil, "", fmt.Errorf("hunt diff: use catalog target ids, published harness hashes, or local harness paths, not a mix")
@@ -138,6 +147,28 @@ func PaidDiffCampaignConfig(ctx context.Context, repoRoot string, req CreateRequ
 		cfg["hunt_private_repo"] = true
 		cfg["upstream_target"] = "inventory"
 		cfg["upstream_target_id"] = "diff_" + family
+	case commitBuild:
+		if family == "" {
+			return nil, "", fmt.Errorf("hunt diff: family required for two commit pins")
+		}
+		leftHash, leftSHA, rightHash, rightSHA, _, _, berr := BuildDiffCommitHarnesses(ctx, repoRoot, req)
+		if berr != nil {
+			return nil, "", berr
+		}
+		cfg["left_harness_hash"] = leftHash
+		cfg["right_harness_hash"] = rightHash
+		cfg["left_harness_content_sha256"] = leftSHA
+		cfg["right_harness_content_sha256"] = rightSHA
+		cfg["hunt_diff_commit_build"] = true
+		cfg["hunt_source"] = "inventory"
+		cfg["hunt_private_repo"] = true
+		cfg["upstream_target"] = "inventory"
+		cfg["upstream_target_id"] = "diff_" + family
+		cfg["left_commit"] = strings.ToLower(strings.TrimSpace(req.LeftCommit))
+		cfg["right_commit"] = strings.ToLower(strings.TrimSpace(req.RightCommit))
+		if req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" {
+			cfg["hunt_git_url"] = strings.TrimSpace(req.Repo.GitURL)
+		}
 	default:
 		if family == "" {
 			return nil, "", fmt.Errorf("hunt diff: family required for local harnesses")

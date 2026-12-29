@@ -131,7 +131,12 @@ func (a *app) proxyOrdersPoolHub(w http.ResponseWriter, r *http.Request, path st
 	}
 	base := ordersHubURL()
 	url := base + path
-	reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	timeout := 90 * time.Second
+	if strings.Contains(path, "/api/orders/pool/hunt") {
+		// Hire and two-commit differential pin and compile before escrow.
+		timeout = 12 * time.Minute
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -141,7 +146,7 @@ func (a *app) proxyOrdersPoolHub(w http.ResponseWriter, r *http.Request, path st
 	httpReq.Header = hdr
 	// HTTP/1.1 with public TLS. Go HTTP/2 to hackme.tech stalls on some Windows
 	// paths. The origin pin is not used here: origin TLS is not publicly trusted.
-	resp, err := netutil.HTTPClientHTTP1NoRedirect(90 * time.Second).Do(httpReq)
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(timeout).Do(httpReq)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "pool_unavailable",
 			"hub pool unreachable: "+err.Error(), map[string]any{"hub_url": base})

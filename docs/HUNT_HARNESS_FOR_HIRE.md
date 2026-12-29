@@ -1,12 +1,12 @@
 # Harness for hire
 
-Most repositories do not ship `LLVMFuzzerTestOneInput`. This paid SKU builds and publishes a harness the customer already has, or one C/C++ file that already exports that entry. It does not invent the entry from a function name.
+Most repositories do not ship `LLVMFuzzerTestOneInput`. This paid SKU builds and publishes a harness the customer already has, or writes one C harness that calls a function the customer named. It does not discover that function from prose.
 
 Package **`hunt_harness`**, list price **20 HMC** (floor **15**). Same 50/50 Hunt escrow as Lite. Buy through Orders (`POST /api/orders/pool/hunt` or paid `POST /api/hunt/campaigns`).
 
 The customer pins **one commit**, names a target description, and either:
 
-1. asks the **hub** to clone a **public** `https` git URL at that commit and build **one** C/C++ harness from `source_rel`, or
+1. asks the **hub** to clone a **public** `https` git URL at that commit and build **one** C/C++ harness from `source_rel`, or from `synth_include` + `synth_symbol` + `synth_shape`, or
 2. builds on the **customer's own node** and uploads / attaches the published harness hash, or
 3. uploads one compiled C/C++ harness with `POST /api/orders/pool/hunt/harness` (36 MiB max) and attaches the returned hash.
 
@@ -23,7 +23,8 @@ Pool workers receive **only** the published harness under an **active lease**. T
 
 ## What is not automatic
 
-- Writing `LLVMFuzzerTestOneInput` from a function name or prose `target_desc`. That field is a label for the job, not a synthesizer.
+- Discovering a function from prose `target_desc`. That field is a label for the job.
+- A synth call whose header, symbol, or shape does not compile and link. Supported shapes are `bytes_size` (`symbol(data, size)`) and `bytes_size_cstr` (NUL-terminated copy, then `symbol(text, size)`). The symbol must have C linkage.
 - Arbitrary CMake / Meson / Make / Bazel project builds.
 - Arbitrary Rust crates. Customer Rust inventory auto-build stays fail-closed. Catalog Rust targets are separate.
 - Cloning a private git URL on the hub. Hub clone is public `https` only: no SSH, no redirects, and private / link-local / metadata hosts are rejected. Private trees stay on the customer node; upload or attach the compiled harness.
@@ -34,11 +35,11 @@ Default Hunt stays ASAN. Do not advertise MSAN as this SKU.
 
 ## Hub rules
 
-Hub create still rejects customer `inventory.path` and customer filesystem `repo.path`. `hunt_lite` / Standard / Heavy still reject `git_url`. Only `hunt_harness` may clone a public git URL on the hub, and only at a commit pin.
+Hub create still rejects customer `inventory.path` and customer filesystem `repo.path`. `hunt_lite` / Standard / Heavy still reject `git_url`. `hunt_harness`, and `hunt_diff` with two full commit pins, may clone a public git URL on the hub at those pins.
 
 Fail closed on missing pin, path traversal, SSRF / private git hosts, build failure, oversized harness, and hash / content mismatch. Build happens **before** escrow.
 
-`hunt_diff` can compare two harness hashes produced by this path. The differential order itself still does not clone git or build from source. `no_divergence_on_inputs` is not equivalence.
+`hunt_diff` can compare two harness hashes produced by this path, or pin two commits and build both harnesses itself. A two-commit order must name the frozen `inputs_hex`. `no_divergence_on_inputs` is not equivalence.
 
 ## Example (hub build, public repo)
 
@@ -57,6 +58,6 @@ curl -sS -X POST "$HUB/api/orders/pool/hunt" \
   -d '{"package":"hunt_harness","commit":"0123456789abcdef0123456789abcdef01234567","target_desc":"packet parser","source_rel":"fuzz/target.c","template_accept":true,"budget_hmc":20,"repo":{"git_url":"https://github.com/example/repo.git"}}'
 ```
 
-`hackme-fuzzing hunt create` does not send `commit`, `target_desc`, or top-level `source_rel`. Buy `hunt_harness` through the Orders API above, or `POST /api/hunt/campaigns` on a funded node with those fields.
+On a funded node, `hackme-fuzzing hunt create --package hunt_harness --commit <40-hex> --target-desc "packet parser" --source fuzz/target.c --git-url https://github.com/example/repo.git` sends those fields. A synth order uses `--synth-include`, `--synth-symbol`, and `--synth-shape` instead of `--source`. Hub buyers can also `POST /api/orders/pool/hunt` with the signed Orders headers.
 
 Read the report with `X-Hackme-Report-Token`.

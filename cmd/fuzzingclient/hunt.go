@@ -167,13 +167,27 @@ func doHunt(base string, args []string) error {
 		return nil
 	case "create":
 		fs := flag.NewFlagSet("hunt-create", flag.ExitOnError)
-		pkg := fs.String("package", "hunt_lite", "hunt_lite|hunt_standard|hunt_heavy|hunt_msan")
+		pkg := fs.String("package", "hunt_lite", "hunt_lite|hunt_standard|hunt_heavy|hunt_msan|hunt_harness|hunt_diff")
 		title := fs.String("title", "", "campaign title")
 		targetID := fs.String("target", "", "catalog target id")
 		sourceRel := fs.String("source", "", "inventory source relative path")
 		repoPath := fs.String("repo-path", "", "local repo for inventory")
 		gitURL := fs.String("git-url", "", "git repo for inventory")
 		ref := fs.String("ref", "main", "git ref")
+		commit := fs.String("commit", "", "hunt_harness: full 40-hex commit pin")
+		targetDesc := fs.String("target-desc", "", "hunt_harness: job label, not a synthesizer")
+		synthInclude := fs.String("synth-include", "", "hunt_harness/hunt_diff: header relative to the pin")
+		synthSymbol := fs.String("synth-symbol", "", "hunt_harness/hunt_diff: C function to call")
+		synthShape := fs.String("synth-shape", "", "bytes_size or bytes_size_cstr")
+		family := fs.String("family", "", "hunt_diff: target family label")
+		leftCommit := fs.String("left-commit", "", "hunt_diff: full 40-hex left pin")
+		rightCommit := fs.String("right-commit", "", "hunt_diff: full 40-hex right pin")
+		leftTarget := fs.String("left-target", "", "hunt_diff: left catalog target id")
+		rightTarget := fs.String("right-target", "", "hunt_diff: right catalog target id")
+		leftSource := fs.String("left-source", "", "hunt_diff: harness source on the left pin")
+		rightSource := fs.String("right-source", "", "hunt_diff: harness source on the right pin")
+		var inputHex huntHexFlag
+		fs.Var(&inputHex, "input-hex", "hunt_diff: frozen input as hex; repeat once per input")
 		budgetHMC := fs.Float64("budget-hmc", 0, "override budget HMC")
 		pool := fs.Bool("pool", true, "pool distributed shards")
 		templateAccept := fs.Bool("template-accept", false, "template Accept for inventory build")
@@ -185,7 +199,7 @@ func doHunt(base string, args []string) error {
 		if poolErr != nil {
 			return poolErr
 		}
-		campaignID, idemKey := huntCreateIdentity(*campaignIDFlag, *idemFlag, strings.TrimSpace(*title), strings.TrimSpace(*pkg), strings.TrimSpace(*targetID), strings.TrimSpace(*sourceRel), strings.TrimSpace(*repoPath), strings.TrimSpace(*gitURL), strings.TrimSpace(*ref))
+		campaignID, idemKey := huntCreateIdentity(*campaignIDFlag, *idemFlag, strings.TrimSpace(*title), strings.TrimSpace(*pkg), strings.TrimSpace(*targetID), strings.TrimSpace(*sourceRel), strings.TrimSpace(*repoPath), strings.TrimSpace(*gitURL), strings.TrimSpace(*ref), strings.TrimSpace(*commit), strings.TrimSpace(*leftCommit), strings.TrimSpace(*rightCommit), strings.TrimSpace(*synthInclude), strings.TrimSpace(*synthSymbol), strings.TrimSpace(*synthShape), strings.TrimSpace(*family), strings.Join(inputHex, ","))
 		payload := map[string]any{
 			"id":               campaignID,
 			"package":          strings.TrimSpace(*pkg),
@@ -197,27 +211,87 @@ func doHunt(base string, args []string) error {
 		if *budgetHMC > 0 {
 			payload["budget_hmc"] = *budgetHMC
 		}
-		if strings.TrimSpace(*targetID) != "" {
-			payload["target_id"] = strings.TrimSpace(*targetID)
-			payload["catalog"] = true
-		} else if strings.TrimSpace(*sourceRel) != "" {
-			payload["catalog"] = false
-			payload["inventory_target"] = map[string]string{
-				"path":   strings.TrimSpace(*sourceRel),
-				"title":  filepathBase(*sourceRel),
-				"source": "inventory",
+		switch strings.ToLower(strings.TrimSpace(*pkg)) {
+		case "hunt_harness", "harness_for_hire", "hunt_hire":
+			if strings.TrimSpace(*commit) == "" || strings.TrimSpace(*targetDesc) == "" {
+				return fmt.Errorf("hunt_harness requires --commit and --target-desc")
 			}
-			if strings.TrimSpace(*repoPath) != "" || strings.TrimSpace(*gitURL) != "" {
+			if strings.TrimSpace(*sourceRel) == "" && strings.TrimSpace(*synthSymbol) == "" {
+				return fmt.Errorf("hunt_harness requires --source or --synth-include/--synth-symbol/--synth-shape")
+			}
+			if strings.TrimSpace(*repoPath) == "" && strings.TrimSpace(*gitURL) == "" {
+				return fmt.Errorf("hunt_harness requires --repo-path or --git-url")
+			}
+			payload["commit"] = strings.TrimSpace(*commit)
+			payload["target_desc"] = strings.TrimSpace(*targetDesc)
+			payload["repo"] = map[string]string{
+				"path":    strings.TrimSpace(*repoPath),
+				"git_url": strings.TrimSpace(*gitURL),
+				"ref":     strings.TrimSpace(*commit),
+			}
+			if strings.TrimSpace(*sourceRel) != "" {
+				payload["source_rel"] = strings.TrimSpace(*sourceRel)
+			} else {
+				payload["synth_include"] = strings.TrimSpace(*synthInclude)
+				payload["synth_symbol"] = strings.TrimSpace(*synthSymbol)
+				payload["synth_shape"] = strings.TrimSpace(*synthShape)
+			}
+		case "hunt_diff", "differential", "diff":
+			payload["pool_distributed"] = false
+			payload["family"] = strings.TrimSpace(*family)
+			if strings.TrimSpace(*leftCommit) != "" || strings.TrimSpace(*rightCommit) != "" {
+				if err := huntDiffCommitCLI(*family, *leftCommit, *rightCommit, *repoPath, *gitURL, *sourceRel, *leftSource, *rightSource, *synthInclude, *synthSymbol, *synthShape, inputHex); err != nil {
+					return err
+				}
+				payload["left_commit"] = strings.TrimSpace(*leftCommit)
+				payload["right_commit"] = strings.TrimSpace(*rightCommit)
 				payload["repo"] = map[string]string{
 					"path":    strings.TrimSpace(*repoPath),
 					"git_url": strings.TrimSpace(*gitURL),
-					"ref":     strings.TrimSpace(*ref),
 				}
-			} else if strings.TrimSpace(*repoPath) == "" && strings.TrimSpace(*gitURL) == "" {
-				return fmt.Errorf("inventory hunt requires --repo-path or --git-url")
+				payload["inputs_hex"] = []string(inputHex)
+				if strings.TrimSpace(*leftSource) != "" || strings.TrimSpace(*rightSource) != "" {
+					payload["left_source_rel"] = strings.TrimSpace(*leftSource)
+					payload["right_source_rel"] = strings.TrimSpace(*rightSource)
+				} else if strings.TrimSpace(*sourceRel) != "" {
+					payload["source_rel"] = strings.TrimSpace(*sourceRel)
+				} else {
+					payload["synth_include"] = strings.TrimSpace(*synthInclude)
+					payload["synth_symbol"] = strings.TrimSpace(*synthSymbol)
+					payload["synth_shape"] = strings.TrimSpace(*synthShape)
+				}
+			} else if strings.TrimSpace(*leftTarget) != "" || strings.TrimSpace(*rightTarget) != "" {
+				payload["left_target_id"] = strings.TrimSpace(*leftTarget)
+				payload["right_target_id"] = strings.TrimSpace(*rightTarget)
+				if len(inputHex) > 0 {
+					payload["inputs_hex"] = []string(inputHex)
+				}
+			} else {
+				return fmt.Errorf("hunt_diff requires --left-target/--right-target or --left-commit/--right-commit")
 			}
-		} else {
-			return fmt.Errorf("hunt create requires --target (catalog) or --source (inventory)")
+		default:
+			if strings.TrimSpace(*targetID) != "" {
+				payload["target_id"] = strings.TrimSpace(*targetID)
+				payload["catalog"] = true
+			} else if strings.TrimSpace(*sourceRel) != "" {
+				payload["catalog"] = false
+				payload["inventory_target"] = map[string]string{
+					"path":   strings.TrimSpace(*sourceRel),
+					"title":  filepathBase(*sourceRel),
+					"source": "inventory",
+				}
+				if strings.TrimSpace(*repoPath) != "" || strings.TrimSpace(*gitURL) != "" {
+					payload["repo"] = map[string]string{
+						"path":    strings.TrimSpace(*repoPath),
+						"git_url": strings.TrimSpace(*gitURL),
+						"ref":     strings.TrimSpace(*ref),
+					}
+				} else if strings.TrimSpace(*repoPath) == "" && strings.TrimSpace(*gitURL) == "" {
+					return fmt.Errorf("inventory hunt requires --repo-path or --git-url")
+				}
+			} else {
+				return fmt.Errorf("hunt create requires --target (catalog) or --source (inventory)")
+			}
 		}
 		if strings.TrimSpace(*title) == "" {
 			payload["title"] = "Hunt CLI " + strings.TrimSpace(*pkg)
@@ -248,6 +322,9 @@ func huntCreatePoolDistributed(pkg string, pool bool) (bool, error) {
 		}
 		return false, nil
 	}
+	if strings.EqualFold(pkg, "hunt_diff") || strings.EqualFold(pkg, "differential") || strings.EqualFold(pkg, "diff") {
+		return false, nil
+	}
 	return pool, nil
 }
 
@@ -255,13 +332,13 @@ func huntCreatePoolDistributed(pkg string, pool bool) (bool, error) {
 // forwards Idempotency-Key to the hub; a client-stable id is the fallback.
 // When the operator omits --id, the id is derived from the create arguments so
 // re-running the same command reuses the key instead of opening a second paid hunt.
-func huntCreateIdentity(campaignID, idemKey, title, pkg, target, source, repo, gitURL, ref string) (string, string) {
+func huntCreateIdentity(campaignID, idemKey string, parts ...string) (string, string) {
 	id := strings.TrimSpace(campaignID)
 	if id == "" {
 		id = strings.TrimSpace(os.Getenv("HACKME_HUNT_CAMPAIGN_ID"))
 	}
 	if id == "" {
-		sum := sha256.Sum256([]byte(strings.Join([]string{title, pkg, target, source, repo, gitURL, ref}, "\x00")))
+		sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 		id = "hunt-cli-" + hex.EncodeToString(sum[:8])
 	}
 	key := strings.TrimSpace(idemKey)
@@ -278,6 +355,45 @@ func huntCreateIdentity(campaignID, idemKey, title, pkg, target, source, repo, g
 		key = key[:200]
 	}
 	return id, key
+}
+
+type huntHexFlag []string
+
+func (h *huntHexFlag) String() string { return strings.Join(*h, ",") }
+
+func (h *huntHexFlag) Set(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return fmt.Errorf("input-hex is empty")
+	}
+	*h = append(*h, v)
+	return nil
+}
+
+func huntDiffCommitCLI(family, leftCommit, rightCommit, repoPath, gitURL, sourceRel, leftSource, rightSource, synthInclude, synthSymbol, synthShape string, inputs []string) error {
+	if strings.TrimSpace(family) == "" {
+		return fmt.Errorf("hunt_diff commit pins require --family")
+	}
+	if strings.TrimSpace(leftCommit) == "" || strings.TrimSpace(rightCommit) == "" {
+		return fmt.Errorf("hunt_diff commit pins require --left-commit and --right-commit")
+	}
+	if strings.TrimSpace(repoPath) == "" && strings.TrimSpace(gitURL) == "" {
+		return fmt.Errorf("hunt_diff commit pins require --repo-path or --git-url")
+	}
+	hasSideSource := strings.TrimSpace(leftSource) != "" || strings.TrimSpace(rightSource) != ""
+	if hasSideSource && (strings.TrimSpace(leftSource) == "" || strings.TrimSpace(rightSource) == "") {
+		return fmt.Errorf("hunt_diff commit pins require both --left-source and --right-source")
+	}
+	if !hasSideSource && strings.TrimSpace(sourceRel) == "" && strings.TrimSpace(synthSymbol) == "" {
+		return fmt.Errorf("hunt_diff commit pins require --source, --left-source/--right-source, or synth fields")
+	}
+	if strings.TrimSpace(synthSymbol) != "" && (strings.TrimSpace(synthInclude) == "" || strings.TrimSpace(synthShape) == "") {
+		return fmt.Errorf("hunt_diff synth requires --synth-include, --synth-symbol, and --synth-shape")
+	}
+	if len(inputs) == 0 {
+		return fmt.Errorf("hunt_diff commit pins require --input-hex")
+	}
+	return nil
 }
 
 func mustJSON(v any) []byte {

@@ -34,6 +34,8 @@ type ciHuntBody struct {
 	BaselineID string `json:"baseline_id"`
 	Title      string `json:"title,omitempty"`
 	Label      string `json:"label"`
+	Commit     string `json:"commit,omitempty"`
+	GitURL     string `json:"git_url,omitempty"`
 }
 
 type ciHuntResp struct {
@@ -58,24 +60,48 @@ func normalizeBaselineID(raw string) (string, error) {
 	return id, nil
 }
 
-func huntBody(baselineID, title, label string) (ciHuntBody, error) {
+func huntBody(baselineID, title, label, commit, gitURL string) (ciHuntBody, error) {
 	id, err := normalizeBaselineID(baselineID)
 	if err != nil {
 		return ciHuntBody{}, err
 	}
-	return ciHuntBody{BaselineID: id, Title: strings.TrimSpace(title), Label: ciLabel(label)}, nil
+	body := ciHuntBody{BaselineID: id, Title: strings.TrimSpace(title), Label: ciLabel(label)}
+	commit = strings.ToLower(strings.TrimSpace(commit))
+	if commit != "" {
+		if len(commit) != 40 {
+			return ciHuntBody{}, usageErr("commit must be a 40 hex SHA")
+		}
+		for _, c := range commit {
+			if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+				return ciHuntBody{}, usageErr("commit must be a 40 hex SHA")
+			}
+		}
+		body.Commit = commit
+	}
+	gitURL = strings.TrimSpace(gitURL)
+	if gitURL != "" {
+		if !strings.HasPrefix(strings.ToLower(gitURL), "https://") || strings.ContainsAny(gitURL, " \t\r\n") {
+			return ciHuntBody{}, usageErr("git-url must be https")
+		}
+		body.GitURL = gitURL
+	}
+	return body, nil
 }
 
 // publishHuntRegress starts one frozen-corpus replay. One attempt only: a
 // timeout after the node accepted the request would otherwise start a second
 // replay and burn another CI cap slot. The call is unpaid (budget_hmc=0) but
 // it is still a node-side Hunt, so fork PRs never reach this function.
-func publishHuntRegress(ctx context.Context, c *gateClient, ciToken string, body ciHuntBody) (*ciHuntResp, error) {
-	tok := strings.TrimSpace(ciToken)
-	if tok == "" {
-		return nil, usageErr("CI token missing: set %s", ciTokenEnv)
+func publishHuntRegress(ctx context.Context, c *gateClient, ciToken, reportToken string, body ciHuntBody) (*ciHuntResp, error) {
+	reportToken = strings.TrimSpace(reportToken)
+	ciToken = strings.TrimSpace(ciToken)
+	if reportToken == "" && ciToken == "" {
+		return nil, usageErr("hunt-regress needs %s for a node baseline or %s for a public hub payer baseline", ciTokenEnv, reportTokenEnv)
 	}
-	if strings.ContainsAny(tok, "\r\n") {
+	if reportToken != "" && strings.ContainsAny(reportToken, "\r\n") {
+		return nil, usageErr("report token contains a line break")
+	}
+	if reportToken == "" && strings.ContainsAny(ciToken, "\r\n") {
 		return nil, usageErr("CI token contains a line break")
 	}
 	raw, err := json.Marshal(body)
@@ -89,7 +115,11 @@ func publishHuntRegress(ctx context.Context, c *gateClient, ciToken string, body
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Hackme-CI-Token", tok)
+	if reportToken != "" {
+		req.Header.Set("X-Hackme-Report-Token", reportToken)
+	} else {
+		req.Header.Set("X-Hackme-CI-Token", ciToken)
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("POST /api/ci/hunt: %v (not retried: the replay may or may not have started, check the node)", err)
@@ -136,7 +166,7 @@ func huntAPIClient(baseURL string) (*gateClient, error) {
 	return c, nil
 }
 
-func runHuntRegress(g GateOptions, baselineID, title, label, publishLabel, markdownOut, githubOutput string, stdout, stderr io.Writer) int {
+func runHuntRegress(g GateOptions, baselineID, title, label, publishLabel, commit, gitURL, markdownOut, githubOutput string, stdout, stderr io.Writer) int {
 	if err := checkPublishAllowed(PublishGuard{
 		Event:        githubEventName(),
 		RefType:      os.Getenv("GITHUB_REF_TYPE"),
@@ -149,14 +179,27 @@ func runHuntRegress(g GateOptions, baselineID, title, label, publishLabel, markd
 		fmt.Fprintln(stderr, "error:", strings.Replace(err.Error(), "publish", "hunt-regress", 1))
 		return 2
 	}
-	if strings.TrimSpace(os.Getenv(ciTokenEnv)) == "" {
-		fmt.Fprintf(stderr, "error: hunt-regress needs %s (scoped Orders CI token)\n", ciTokenEnv)
+	reportTok := strings.TrimSpace(os.Getenv(reportTokenEnv))
+	ciTok := strings.TrimSpace(os.Getenv(ciTokenEnv))
+	if reportTok == "" && ciTok == "" {
+		fmt.Fprintf(stderr, "error: hunt-regress needs %s on a customer node, or %s plus a commit pin on the public hub\n", ciTokenEnv, reportTokenEnv)
 		return 2
 	}
-	body, err := huntBody(baselineID, title, label)
+	if reportTok != "" && strings.TrimSpace(commit) == "" {
+		commit = strings.TrimSpace(os.Getenv("GITHUB_SHA"))
+	}
+	if reportTok != "" && strings.TrimSpace(commit) == "" {
+		fmt.Fprintln(stderr, "error: public hub hunt-regress needs a 40 hex commit pin")
+		return 2
+	}
+	body, err := huntBody(baselineID, title, label, commit, gitURL)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 2
+	}
+	if reportTok == "" {
+		body.Commit = ""
+		body.GitURL = ""
 	}
 	if err := validateGateTiming(g); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -170,7 +213,7 @@ func runHuntRegress(g GateOptions, baselineID, title, label, publishLabel, markd
 
 	pctx, pcancel := context.WithTimeout(context.Background(), huntReplayTimeout)
 	defer pcancel()
-	created, err := publishHuntRegress(pctx, api, os.Getenv(ciTokenEnv), body)
+	created, err := publishHuntRegress(pctx, api, ciTok, reportTok, body)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		if errors.Is(err, errUsage) {
