@@ -382,12 +382,14 @@ budget does not halt production; the committed omission is released after the
 block. A committed block is not rolled back if local recovery fails; recovery
 retries on the next block, import, dispatch tick or startup. Legacy inventory
 (`InventoryLegacyFuzzEscrow`) and the drain plan (`PlanLegacyFuzzEscrowDrain`)
-are read-only: they list still-open rows without an accepted v2 receipt.
-Running campaigns stay `hold_until_idle`. Only a completed or cancelled
+are read-only: they list still-locked rows (`open` or `bounty_paid`) without
+an accepted v2 receipt. Hunt leftover after a finding stays `bounty_paid`
+until close. Running campaigns stay `hold_until_idle`. Only a completed or cancelled
 campaign is named `close_unpaid_remainder`. They never close, refund, or
 reverse those rows. Admin GET of that plan stays available while v2 client
-HTTP is off. A completed or cancelled campaign whose escrow is still open
-retries the unpaid-remainder close on a later finalize/cancel.
+HTTP is off. Open-v2 inventory and `PlanOpenFuzzEscrowV2Drain` use the same
+locked-status rule. A completed or cancelled campaign whose escrow is still
+locked retries the unpaid-remainder close on a later finalize/cancel.
 
 Hub and witness run the gated binary with operator height `645000`.
 The live tip is already past that height. Admit no longer returns

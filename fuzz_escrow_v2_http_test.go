@@ -87,6 +87,26 @@ func TestFuzzEscrowV2DrainPlanAvailableWhileHTTPOff(t *testing.T) {
 	if inv["drain"] != "read_only" {
 		t.Fatalf("v2 open inventory %#v", inv)
 	}
+
+	planDenied := httptest.NewRecorder()
+	a.handleFuzzEscrowV2(planDenied, httptest.NewRequest(http.MethodGet, "/api/fuzz/escrow/v2/open-drain-plan", nil))
+	if planDenied.Code != http.StatusUnauthorized {
+		t.Fatalf("v2 open drain plan without admin status %d", planDenied.Code)
+	}
+	planReq := httptest.NewRequest(http.MethodGet, "/api/fuzz/escrow/v2/open-drain-plan", nil)
+	planReq.Header.Set("X-Hackme-Admin-Token", "admin-drain-plan")
+	planRec := httptest.NewRecorder()
+	a.handleFuzzEscrowV2(planRec, planReq)
+	if planRec.Code != http.StatusOK {
+		t.Fatalf("v2 open drain plan status %d body %s", planRec.Code, planRec.Body.String())
+	}
+	var plan map[string]any
+	if err := json.Unmarshal(planRec.Body.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan["drain"] != "read_only" {
+		t.Fatalf("v2 open drain plan %#v", plan)
+	}
 }
 
 func TestFuzzEscrowV2HTTPAdmitRefusedWhileInactive(t *testing.T) {

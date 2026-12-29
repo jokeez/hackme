@@ -172,3 +172,66 @@ func TestInventoryOpenFuzzEscrowV2IsReadOnlyAndSeparateFromLegacy(t *testing.T) 
 		t.Fatalf("inventory mutated open rows %d %v", open, err)
 	}
 }
+
+func TestInventoryIncludesBountyPaidRemainder(t *testing.T) {
+	const owner = "HMC-1111111111111111"
+	svc, db := openChainDB(t, "inventory-bounty-paid.db", owner)
+	ctx := context.Background()
+	setAccountUnits(t, db, owner, 80*UnitsPerHMC)
+	if _, err := db.Exec(`UPDATE wallet SET balance_units=?, balance_hmc=? WHERE id=1`, 80*UnitsPerHMC, 80.0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.OpenFuzzEscrow(ctx, "legacy-bounty-paid", 10.0, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.OpenFuzzEscrow(ctx, "v2-bounty-paid", 10.0, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO fuzz_escrow_open_receipts(operation_id, campaign_id, body_hash, outcome, block_index, block_time)
+		VALUES ('op-v2-bounty', 'v2-bounty-paid', 'hash-v2-bounty', 'accepted', 645001, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE fuzz_campaign_escrow SET status='bounty_paid' WHERE campaign_id IN ('legacy-bounty-paid','v2-bounty-paid')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO fuzz_campaigns(id,campaign_type,status,title,created_at) VALUES
+		('legacy-bounty-paid','hunt','completed','legacy',1),
+		('v2-bounty-paid','hunt','running','v2',1)`); err != nil {
+		t.Fatal(err)
+	}
+	before := accountUnits(t, db, owner)
+	legacy, err := svc.InventoryLegacyFuzzEscrow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := svc.InventoryOpenFuzzEscrowV2(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legacy) != 1 || legacy[0].CampaignID != "legacy-bounty-paid" || legacy[0].Status != "bounty_paid" {
+		t.Fatalf("legacy bounty_paid remainder missing: %#v", legacy)
+	}
+	if legacy[0].UnpaidRunsUnits == 0 && legacy[0].UnpaidBountyUnits == 0 {
+		t.Fatalf("bounty_paid remainder reported as empty: %#v", legacy[0])
+	}
+	if len(v2) != 1 || v2[0].CampaignID != "v2-bounty-paid" || v2[0].Status != "bounty_paid" {
+		t.Fatalf("v2 bounty_paid remainder missing: %#v", v2)
+	}
+	legacyPlan, err := svc.PlanLegacyFuzzEscrowDrain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legacyPlan) != 1 || legacyPlan[0].Action != "close_unpaid_remainder" {
+		t.Fatalf("legacy bounty_paid drain %#v", legacyPlan)
+	}
+	v2Plan, err := svc.PlanOpenFuzzEscrowV2Drain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v2Plan) != 1 || v2Plan[0].Action != "hold_until_idle" {
+		t.Fatalf("running v2 bounty_paid drain %#v", v2Plan)
+	}
+	if accountUnits(t, db, owner) != before {
+		t.Fatal("bounty_paid inventory changed balances")
+	}
+}
