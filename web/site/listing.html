@@ -4,18 +4,18 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Listing Readiness — HackMe Ecosystem</title>
-  <meta name="description" content="Exchange listing hub for HackMe ecosystem: HMC primary, soft-launch desk (matching + HMC/SUP custody) first, then PoW-friendly CEX. Honest readiness scores. Channel 0.1.1 · Economics v2 live since block 550,000." />
+  <meta name="description" content="Exchange listing hub for HackMe: HMC first, soft-launch desk now, external CEX later. Readiness snapshot from 21 Sep 2026, then live evidence. Channel 0.1.1." />
   <link rel="canonical" href="https://hackme.tech/listing.html" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://hackme.tech/listing.html" />
   <meta property="og:title" content="Listing Readiness — HackMe Ecosystem" />
-  <meta property="og:description" content="HMC first · soft-launch desk (matching + HMC/SUP custody) · then external CEX. Honest readiness scores." />
+  <meta property="og:description" content="HMC first · soft-launch desk · external CEX later. Honest readiness scores from 21 Sep 2026." />
   <meta property="og:image" content="https://hackme.tech/assets/og-share-1200x630.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Listing Readiness — HackMe Ecosystem" />
-  <meta name="twitter:description" content="HMC first · soft-launch desk · then external CEX." />
+  <meta name="twitter:description" content="HMC first · soft-launch desk · external CEX later." />
   <meta name="twitter:image" content="https://hackme.tech/assets/og-share-1200x630.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -24,8 +24,71 @@
   <link rel="icon" href="/favicon.ico" type="image/x-icon" />
   <link rel="icon" href="/assets/favicon.png" type="image/png" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <style>
+    .listing-page .hero-copy { max-width: 46rem; }
+    .listing-jump {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0 0;
+    }
+    .listing-jump a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2rem;
+      padding: 0.25rem 0.7rem;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: inherit;
+      text-decoration: none;
+      font-size: 0.86rem;
+    }
+    .listing-stage {
+      display: grid;
+      gap: 0.75rem;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin-top: 1.1rem;
+    }
+    .listing-stage article { padding: 0.9rem 1rem; }
+    .listing-stage span {
+      display: block;
+      color: var(--primary);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .listing-stage strong { display: block; margin-top: 0.25rem; }
+    .listing-score {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .listing-score .card {
+      min-height: 7.2rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.35rem;
+    }
+    .listing-score strong { font-size: 1.85rem; }
+    .listing-facts {
+      display: grid;
+      gap: 0.75rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .listing-facts article { padding: 1rem 1.05rem; }
+    .listing-facts h3 { margin: 0 0 0.4rem; font-size: 1rem; }
+    .listing-facts p { margin: 0; }
+    .listing-note { margin: 0.85rem 0 0; }
+    @media (max-width: 980px) {
+      .listing-score { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .listing-stage, .listing-facts { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .listing-score { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
-<body>
+<body class="listing-page">
   <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
   <header class="topbar">
     <a class="brand" href="./index.html"><img class="brand-logo" src="./assets/logo-hex.png" alt="" /><span>HackMe Network</span></a>
@@ -37,32 +100,29 @@
       <p class="kicker">Listing · Ecosystem · 0.1.1</p>
       <h1>Exchange readiness — all tickers</h1>
       <p class="hero-copy">
-        HackMe is a <strong>multi-asset network</strong>. Near-term priority:
-        <strong>soft-launch Exchange desk</strong> (<a href="https://exchange.hackme.tech/" target="_blank" rel="noreferrer">exchange.hackme.tech</a>)
-        so miners and audit customers can practice a buy-path for HMC without futures-first dumping —
-        then <strong>HMC</strong> on PoW-friendly external CEX when traction and MM are ready,
-        then <strong>SUP</strong>, then <strong>HMS</strong> when storage is live.
-        Tier-1 (Binance) stays a later stage — honest scores, not hype.
+        HackMe is a multi-asset network. The near-term path is the
+        <strong>soft-launch Exchange desk</strong>
+        (<a href="https://exchange.hackme.tech/" target="_blank" rel="noreferrer">exchange.hackme.tech</a>),
+        then <strong>HMC</strong> on a PoW-friendly external venue when traction and market-making are ready,
+        then <strong>SUP</strong>, then <strong>HMS</strong> after storage is live.
+        Tier-1 listing stays a later stage. The scores below are operator self-assessment, not a paid audit letter.
       </p>
+      <div class="listing-stage">
+        <article class="card glass"><span>Now</span><strong>Own spot desk</strong><p class="muted">HMC and SUP custody on the soft-launch exchange.</p></article>
+        <article class="card glass"><span>Next</span><strong>HMC, then SUP</strong><p class="muted">External CEX only after miners, audit demand, and MM capacity.</p></article>
+        <article class="card glass"><span>Later</span><strong>HMS</strong><p class="muted">Storage asset stays off exchange submission until that lane is live.</p></article>
+      </div>
+      <nav class="listing-jump" aria-label="On this page">
+        <a href="#snapshot">21 Sep scores</a>
+        <a href="#evidence">Live evidence</a>
+        <a href="#packages">Coin packages</a>
+        <a href="#packs">PDF packs</a>
+      </nav>
     </section>
 
-    <section class="panel glass">
-      <div class="panel-head"><h2>Live evidence (2026-12-25)</h2></div>
-      <ul class="list">
-        <li><strong>Release</strong> — channel <code>0.1.1</code> STABLE (soft-launch Exchange · SUP wallet · paid Dig/Hunt · HackMe OS ISO). Economics v2 live since block 550,000. Packages: Windows · Linux tar · deb · rpm · Arch · Docker · ISO. Setup has no Authenticode signature. <a href="./downloads.html">downloads</a> · <a href="https://github.com/jokeez/hackme/releases/tag/0.1.1" target="_blank" rel="noreferrer">GitHub 0.1.1</a></li>
-        <li><strong>Public pool</strong> — live coordinator + node · hybrid Ed25519 · tip ≥#664k (25 Dec 2026) · channel <code>0.1.1</code> · schema 30 · <strong>Blake3 PoH v3 LIVE</strong> (gate #485000 · share-PPS · paced day budget) · fleet ~few–tens GH/s Blake3 wall-rate · GHS↔Dig soft-priority (hybrid GPUs prefer Dig; Hunt engines Linux-only; Windows Dig/PoH). Escrow open-v2 from #645000; close/settle/reopen v2 from #655311. Escrow v2 is not complete.</li>
-        <li><strong>MiningBoard</strong> — HMC + HackMe Official Pool listed (verified 2026-11-04). Independent page: <a href="https://miningboard.com/pools/hackme.tech" target="_blank" rel="noreferrer">miningboard.com/pools/hackme.tech</a> · coin: <a href="https://miningboard.com/mining/hackme" target="_blank" rel="noreferrer">/mining/hackme</a> · our feed: <a href="https://hackme.tech/pool/coordinator/api/miningboard/hmc" target="_blank" rel="noreferrer">pool-v1 JSON</a></li>
-        <li><strong>Economics v2</strong> — <a href="https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md" target="_blank" rel="noreferrer">RFC</a> · activation height <strong>550,000</strong> (≈ 2026-11-15; shipped in rc19, current channel 0.1.1): 0.1 HMC/block, ~4-year halvings, 0.002 tail, 5% order burn + 5% platform fee, SUP 0.002/block (cap 21,000), <code>HMC-</code> + 64-hex addresses, <code>chain_id</code> <code>hackme-mainnet-1</code></li>
-        <li><strong>Own exchange</strong> — soft-launch desk at <a href="https://exchange.hackme.tech/" target="_blank" rel="noreferrer">exchange.hackme.tech</a> (no futures lane at start; customer buy-path for audit escrow)</li>
-        <li><strong>Marketplace</strong> — campaign board shows live fleet capacity + per-order fleet ETA · <a href="./fuzz-marketplace.html">fuzz marketplace</a></li>
-        <li><strong>Research</strong> — Hunt Watch 12/12 · nghttp2 CVE Watch 14/14 CLEAN · libheif CVE Watch <strong>14/14 CLEAN</strong> · <a href="./reports/hunt-watch-2026sep/">Hunt ledger</a></li>
-        <li><strong>Security / DR</strong> — lease ownership · settle ACK confirm · Hunt isolate STRICT · public metrics redact · PoH/fuzz DB split</li>
-      </ul>
-      <p class="muted" style="margin-top:0.75rem">Scores below are operator self-assessment for CEX desks — not a paid audit letter. Snapshot facts move with the live pool.</p>
-    </section>
-
-    <section class="panel glass">
+    <section class="panel glass" id="snapshot">
       <div class="panel-head"><h2>Readiness snapshot (21 Sep 2026)</h2></div>
+      <p class="section-lede">These five scores are the dated self-assessment from 21 Sep 2026. They are not restated as a new audit.</p>
       <div class="listing-score">
         <article class="card glass"><strong>9/10</strong>Technology &amp; transparency</article>
         <article class="card glass"><strong>8.5/10</strong>Operational discipline</article>
@@ -70,15 +130,46 @@
         <article class="card glass"><strong>2/10</strong>Liquidity readiness</article>
         <article class="card glass"><strong>3/10</strong>Legal / entity</article>
       </div>
-      <p class="muted" style="margin-top:1rem">Verdict: <strong>early stage — own spot desk + product first</strong>. External mid-tier CEX is deferred until miners, audit customers, and MM capacity are stronger. Not Binance-ready; research story remains a strength (two 14/14 CLEAN series).</p>
+      <p class="listing-note">Verdict: <strong>early stage — own spot desk + product first</strong>. External mid-tier CEX stays deferred until miners, audit customers, and MM capacity are stronger. Not Binance-ready. The research record remains a strength: two 14/14 CLEAN series.</p>
     </section>
 
-    <section class="panel glass">
+    <section class="panel glass" id="evidence">
+      <div class="panel-head"><h2>Live evidence (29 Dec 2026)</h2></div>
+      <div class="listing-facts">
+        <article class="card glass">
+          <h3>Release</h3>
+          <p>Channel <code>0.1.1</code>. Hub commit <code>27f48ca50117</code>, schema 30. Economics v2 has been live since block 550,000. Packages: Windows, Linux tar, deb, rpm, Arch, Docker, ISO. The Windows setup has no Authenticode signature. <a href="./downloads.html">Downloads</a> · <a href="https://github.com/jokeez/hackme/releases/tag/0.1.1" target="_blank" rel="noreferrer">GitHub 0.1.1</a></p>
+        </article>
+        <article class="card glass">
+          <h3>Public pool</h3>
+          <p>Coordinator and node are live. On 29 Dec 2026 the tip was <strong>#676094</strong>, with <strong>32</strong> workers and about <strong>12.8 GH/s</strong>. Hybrid Ed25519, Blake3 PoH v3, share-PPS, paced day budget. Hybrid GPUs prefer Dig. Hunt engines are Linux-only. Windows runs Dig and PoH.</p>
+        </article>
+        <article class="card glass">
+          <h3>Escrow</h3>
+          <p>Open-v2 is live from height 645000. Close, settle, and reopen v2 are live from height 655311. Escrow v2 is not complete. Long and short <code>HMC-</code> addresses remain distinct accounts.</p>
+        </article>
+        <article class="card glass">
+          <h3>Own exchange</h3>
+          <p>Soft-launch desk at <a href="https://exchange.hackme.tech/" target="_blank" rel="noreferrer">exchange.hackme.tech</a>. Spot only at the start. Customer buy-path for audit escrow. Public reserves: <a href="https://exchange.hackme.tech/info/reserves.html" target="_blank" rel="noreferrer">proof of reserves</a>.</p>
+        </article>
+        <article class="card glass">
+          <h3>Economics v2</h3>
+          <p><a href="https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md" target="_blank" rel="noreferrer">RFC</a>, activation height 550,000: 0.1 HMC/block, halvings about every 4 years, 0.002 tail, 5% order burn and 5% platform fee, SUP 0.002/block with cap 21,000, <code>chain_id</code> <code>hackme-mainnet-1</code>.</p>
+        </article>
+        <article class="card glass">
+          <h3>Listings and research</h3>
+          <p>MiningBoard lists HMC and the official pool (verified 2026-11-04): <a href="https://miningboard.com/pools/hackme.tech" target="_blank" rel="noreferrer">pool page</a>, <a href="https://miningboard.com/mining/hackme" target="_blank" rel="noreferrer">coin page</a>, <a href="https://hackme.tech/pool/coordinator/api/miningboard/hmc" target="_blank" rel="noreferrer">pool-v1 JSON</a>. Hunt Watch 12/12. nghttp2 CVE Watch 14/14 CLEAN. libheif CVE Watch 14/14 CLEAN. <a href="./reports/hunt-watch-2026sep/">Hunt ledger</a> · <a href="./fuzz-marketplace.html">fuzz marketplace</a>.</p>
+        </article>
+      </div>
+      <p class="muted listing-note">Live pool numbers move. The figures above are the 29 Dec 2026 check, not a standing quote.</p>
+    </section>
+
+    <section class="panel glass" id="packages">
       <div class="panel-head"><h2>Per-coin listing packages</h2></div>
       <div class="grid grid-3">
         <article class="card glass">
           <h3>HMC <span class="pill live">primary</span></h3>
-          <p>Native chain asset · Dig/Hunt escrow · own desk now · external CEX later. Economics v2 from block 550,000: 0.1 HMC/block, real order burns, no hard cap (0.002 tail).</p>
+          <p>Native chain asset. Dig/Hunt escrow, own desk now, external CEX later. Economics v2 from block 550,000: 0.1 HMC/block, real order burns, no hard cap, 0.002 tail.</p>
           <ul class="list">
             <li><a href="./coin-hmc.html">Investor page</a></li>
             <li><a href="./token-transparency.html">Live supply</a></li>
@@ -88,17 +179,17 @@
         </article>
         <article class="card glass">
           <h3>SUP <span class="pill">companion</span></h3>
-          <p>Utility / loyalty — CEX only after HMC traction. Earned on hybrid pool work; transferable; pays order fees from block 550,000 (Economics v2; cap 21,000). Never Dig/Hunt escrow.</p>
+          <p>Utility and loyalty. External CEX only after HMC traction. Earned on hybrid pool work, transferable, and used for order fees from block 550,000. Cap 21,000. SUP is not Dig/Hunt escrow.</p>
           <ul class="list">
             <li><a href="./coin-sup.html">Utility page</a></li>
             <li><a href="https://hackme.tech/api/sup/economics">Economics API</a></li>
             <li><a href="https://github.com/jokeez/hackme/blob/main/docs/SUP_TOKENOMICS.md" target="_blank" rel="noreferrer">Tokenomics doc</a></li>
-            <li><a href="https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md" target="_blank" rel="noreferrer">Economics v2 RFC (SUP emit + fees)</a></li>
+            <li><a href="https://github.com/jokeez/hackme/blob/main/docs/RFC_ECONOMICS_V2.md" target="_blank" rel="noreferrer">Economics v2 RFC</a></li>
           </ul>
         </article>
         <article class="card glass">
           <h3>HMS <span class="pill prelaunch">prelaunch</span></h3>
-          <p>Storage-lane asset · not for exchange submission yet · transfers bind <code>chain_id</code> with Economics v2.</p>
+          <p>Storage-lane asset. Not for exchange submission yet. Transfers bind <code>chain_id</code> with Economics v2.</p>
           <ul class="list">
             <li><a href="./coin-hms.html">Prelaunch brief</a></li>
             <li><a href="https://github.com/jokeez/hackme/blob/main/docs/HMS_PUBLIC_ROADMAP.md" target="_blank" rel="noreferrer">Roadmap</a></li>
@@ -109,58 +200,58 @@
 
     <section class="panel glass">
       <div class="panel-head"><h2>Differentiation</h2></div>
-      <p class="section-lede">Why HackMe is not &quot;another mining pool coin&quot;:</p>
+      <p class="section-lede">Why this is not only a mining-pool coin:</p>
       <ul class="list">
-        <li><strong>Blake3 PoH + Dig/Hunt</strong> — share-PPS mining; useful customer work on fuzz lanes</li>
-        <li><strong>B2B demand layer</strong> — Dig/Hunt escrow in HMC; soft-launch desk is the buy-path for audit escrow</li>
-        <li><strong>Honest GHS↔Dig coupling</strong> — hybrid GPUs prefer Dig; Hunt coverage engines Linux-only; Windows Dig/PoH</li>
-        <li><strong>Fair coordinator</strong> — hybrid Ed25519 · paced day budget · settle confirm · published operator gates</li>
-        <li><strong>Ecosystem</strong> — SUP loyalty/fees (Economics v2 live since #550,000); HMS storage (future)</li>
-        <li><strong>Public research ledgers</strong> — Hunt Watch 12/12 · OSS CVE Watch (nghttp2 · libheif) with published reports</li>
+        <li><strong>Blake3 PoH + Dig/Hunt</strong> — share-PPS mining, plus customer work on the fuzz lanes</li>
+        <li><strong>B2B demand</strong> — Dig/Hunt escrow is paid in HMC; the soft-launch desk is the buy path</li>
+        <li><strong>GHS and Dig stay separate</strong> — hybrid GPUs prefer Dig; Hunt coverage engines are Linux-only</li>
+        <li><strong>Coordinator rules are published</strong> — hybrid Ed25519, paced day budget, settle confirm</li>
+        <li><strong>SUP and HMS</strong> — SUP pays fees and loyalty; HMS is the later storage asset</li>
+        <li><strong>Public research ledgers</strong> — Hunt Watch 12/12 and the nghttp2 / libheif CVE Watch reports</li>
       </ul>
       <p style="margin-top:1rem"><a class="btn btn-secondary" href="https://github.com/jokeez/hackme/blob/main/docs/internal/LISTING_PITCH_OUTLINE.md" target="_blank" rel="noreferrer">Pitch deck outline (10–12 slides)</a></p>
     </section>
 
-    <section class="panel glass">
-      <div class="panel-head"><h2>PDF document packs (download)</h2></div>
-      <p class="section-lede">Branded PDF exports for exchange forms, partners, and legal review. Channel <strong>0.1.1 STABLE</strong> · Economics v2 since block 550,000. Regenerate: <code>bash scripts/release/build_listing_pdfs.sh</code></p>
+    <section class="panel glass" id="packs">
+      <div class="panel-head"><h2>PDF document packs</h2></div>
+      <p class="section-lede">Branded PDF exports for exchange forms, partners, and legal review. Channel <strong>0.1.1</strong>. Economics v2 since block 550,000.</p>
       <div class="grid grid-3">
         <article class="card glass">
           <h3>HMC Listing Pack</h3>
-          <p>Memo + tokenomics + allocation/vesting.</p>
+          <p>Memo, tokenomics, allocation and vesting.</p>
           <a class="btn btn-primary" href="/dist/docs/HMC_Listing_Pack.pdf?v=20261117-v2pdf" download>HMC_Listing_Pack.pdf</a>
         </article>
         <article class="card glass">
           <h3>SUP Companion</h3>
-          <p>Tokenomics + utility policy.</p>
+          <p>Tokenomics and utility policy.</p>
           <a class="btn btn-secondary" href="/dist/docs/SUP_Companion_Overview.pdf?v=20261117-v2pdf" download>SUP_Companion_Overview.pdf</a>
         </article>
         <article class="card glass">
           <h3>Network Pitch</h3>
-          <p>10–12 slide deck + ecosystem overview.</p>
+          <p>10–12 slide deck and ecosystem overview.</p>
           <a class="btn btn-secondary" href="/dist/docs/HackMe_Network_Pitch.pdf?v=20261117-v2pdf" download>HackMe_Network_Pitch.pdf</a>
         </article>
         <article class="card glass">
           <h3>Legal &amp; Rights</h3>
-          <p>AGPL summary, trademarks, honest status, risk disclosures.</p>
+          <p>AGPL summary, trademarks, status, and risk disclosures.</p>
           <a class="btn btn-secondary" href="/dist/docs/HackMe_Legal_and_Rights.pdf?v=20261117-v2pdf" download>HackMe_Legal_and_Rights.pdf</a>
         </article>
         <article class="card glass">
           <h3>AGPL-3.0 License</h3>
-          <p>Full GNU Affero GPL v3 verbatim text.</p>
+          <p>Full GNU Affero GPL v3 text.</p>
           <a class="btn btn-secondary" href="/dist/docs/AGPL-3.0_License.pdf?v=20261117-v2pdf" download>AGPL-3.0_License.pdf</a>
         </article>
         <article class="card glass">
           <h3>Checksums</h3>
-          <p>SHA256 for all five PDFs.</p>
+          <p>SHA256 for the five PDFs.</p>
           <a class="btn btn-secondary" href="/dist/docs/SHA256SUMS-docs.txt?v=20261117-v2pdf">SHA256SUMS-docs.txt</a>
         </article>
       </div>
-      <p class="muted" style="margin-top:1rem">Sources: <a href="https://github.com/jokeez/hackme/blob/main/docs/internal/DOCUMENTATION_EXPORT.md" target="_blank" rel="noreferrer">DOCUMENTATION_EXPORT.md</a> · <a href="./legal.html">Legal hub</a></p>
+      <p class="muted listing-note">Sources: <a href="https://github.com/jokeez/hackme/blob/main/docs/internal/DOCUMENTATION_EXPORT.md" target="_blank" rel="noreferrer">DOCUMENTATION_EXPORT.md</a> · <a href="./legal.html">Legal hub</a></p>
     </section>
   </main>
 
-  <footer class="footer"><p>HackMe Network · snapshot 2026-12-25 · channel 0.1.1 · Economics v2 live since block 550,000</p><div class="footer-nav"></div></footer>
+  <footer class="footer"><p>HackMe Network · snapshot 2026-12-29 · channel 0.1.1 · Economics v2 live since block 550,000</p><div class="footer-nav"></div></footer>
   <script src="./assets/site-shell.js?v=20261222stable"></script>
   <script src="./assets/app.js?v=20260914dev1"></script>
 </body>
