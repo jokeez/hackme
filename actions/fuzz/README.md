@@ -125,7 +125,7 @@ Default mode stays Dig dry-run, so a normal pull request still sends nothing.
 
 Required: `hackme-url`, `ci-token`, `baseline-id`. Optional `title`. The Action
 does not accept pool Hunt, corpus upload, or paid Hunt create. Point the URL at
-a customer/operator node; do not expect the public site to accept `/api/ci/hunt`.
+a customer/operator node. The public hub payer-token freeze/replay path is separate from this Action mode.
 
 ```yaml
 on: workflow_dispatch

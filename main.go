@@ -621,6 +621,7 @@ func main() {
 	mux.HandleFunc("/api/security-audit", a.handleSecurityAudit)
 	mux.HandleFunc("/api/ci/dig", a.handleCIDig)
 	mux.HandleFunc("/api/ci/hunt", a.handleCIHunt)
+	mux.HandleFunc("/api/ci/hunt/baseline", a.handleCIHuntBaseline)
 	mux.HandleFunc("/api/integrator/", a.handleIntegratorAPI)
 	mux.HandleFunc("/api/integrator", a.handleIntegratorAPI)
 	mux.HandleFunc("/api/fuzz/campaigns", a.handleFuzzCampaigns)

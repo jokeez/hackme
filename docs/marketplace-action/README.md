@@ -64,10 +64,12 @@ fork PR can never spend and can never start Hunt. Default remains Dig dry-run.
 ### `hunt-regress` — frozen-corpus Hunt smoke on your node
 
 Point `hackme-url` at a customer/operator node the same way Dig `publish-target: node`
-does. The public site does not accept `/api/ci/hunt`. Required: `hackme-url`, `ci-token`,
+does. Required: `hackme-url`, `ci-token`,
 `baseline-id`. Optional: `title`, `label` (the Action fills a repo label when omitted).
-The body is only `{ baseline_id, title?, label? }`. The Action does not upload a corpus,
-does not set `pool_distributed`, and does not create a paid Hunt.
+The Action body is only `{ baseline_id, title?, label? }`. The Action does not upload a corpus,
+does not set `pool_distributed`, and does not create a paid Hunt. The public hub also
+accepts payer-token `POST /api/ci/hunt/baseline` and pinned `POST /api/ci/hunt`; that
+path is separate from this Action mode.
 
 An admin freezes the baseline with `POST /api/hunt/regression/baseline`. The CI token
 cannot freeze. Missing token or baseline, HTTP 401/404/409, an incomplete replay, or a

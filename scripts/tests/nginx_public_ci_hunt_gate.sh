@@ -13,6 +13,7 @@ grep -q 'location = /api/hunt/packages' "$SITE" || fail "GET /api/hunt/packages 
 grep -q 'location = /api/hunt/targets' "$SITE" || fail "GET /api/hunt/targets must be allowlisted"
 grep -q 'location = /api/ci/dig' "$SITE" || fail "POST /api/ci/dig must be allowlisted"
 grep -q 'location = /api/ci/hunt' "$SITE" || fail "POST /api/ci/hunt must be allowlisted"
+grep -q 'location = /api/ci/hunt/baseline' "$SITE" || fail "POST /api/ci/hunt/baseline must be allowlisted"
 
 python3 - "$SITE" <<'PY' || fail "allowlist or catch-all check failed"
 import pathlib, re, sys
@@ -28,7 +29,8 @@ pkg = block("/api/hunt/packages")
 tgt = block("/api/hunt/targets")
 dig = block("/api/ci/dig")
 hunt = block("/api/ci/hunt")
-for body, meth in ((pkg, "GET HEAD"), (tgt, "GET HEAD"), (dig, "POST"), (hunt, "POST")):
+base = block("/api/ci/hunt/baseline")
+for body, meth in ((pkg, "GET HEAD"), (tgt, "GET HEAD"), (dig, "POST"), (hunt, "POST"), (base, "POST")):
     if f"limit_except {meth}" not in body:
         raise SystemExit(f"method guard missing for {meth}")
     if "proxy_pass http://127.0.0.1:18080;" not in body:
@@ -38,7 +40,7 @@ for body, meth in ((pkg, "GET HEAD"), (tgt, "GET HEAD"), (dig, "POST"), (hunt, "
 catch = text.rfind("location /api/ {")
 if catch < 0 or "return 403;" not in text[catch:catch+80]:
     raise SystemExit("catch-all /api/ 403 missing")
-for name in ("/api/hunt/packages", "/api/hunt/targets", "/api/ci/dig", "/api/ci/hunt"):
+for name in ("/api/hunt/packages", "/api/hunt/targets", "/api/ci/dig", "/api/ci/hunt", "/api/ci/hunt/baseline"):
     if text.find(f"location = {name}") > catch:
         raise SystemExit(f"{name} must be declared before the /api/ catch-all")
 

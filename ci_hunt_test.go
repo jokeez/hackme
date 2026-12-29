@@ -323,9 +323,9 @@ int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n) {
 func TestCIHuntRejectsGitAndCorpusFields(t *testing.T) {
 	a := newCIHuntTestApp(t)
 	for _, body := range []map[string]any{
-		{"baseline_id": "base-1", "git_url": "https://example.invalid/repo.git"},
 		{"baseline_id": "base-1", "corpus_dir": "/tmp/x"},
 		{"baseline_id": "base-1", "pool_distributed": true},
+		{"baseline_id": "base-1", "harness_path": "/tmp/x"},
 	} {
 		rec := ciHuntPost(t, a, testCIToken, body)
 		if rec.Code != http.StatusBadRequest {
