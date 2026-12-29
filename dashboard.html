@@ -5825,6 +5825,10 @@
 			walletSnapshot.onChainHMC = Number.isFinite(onChainH) && onChainH >= 0
 				? onChainH
 				: (String(w.wallet_source || '').includes('canonical') ? authH : 0);
+			const longH = Number(w.balance_long_hmc);
+			walletSnapshot.longOnChainHMC = Number.isFinite(longH) && longH >= 0 ? longH : 0;
+			const longAddr = String(w.long_address || '').trim();
+			walletSnapshot.longAddress = /^HMC-[0-9A-Fa-f]{64}$/.test(longAddr) ? longAddr : '';
 			// Hub prepaid is authoritative: never fall back to local mirror.
 			if (spendSrc === 'hub_prepaid' || spendSrc === 'hub_prepaid_unavailable') {
 				walletSnapshot.ordersSpendableHMC = Number.isFinite(ordersH) && ordersH >= 0 ? ordersH : 0;
@@ -6172,14 +6176,21 @@
 				default: return { text: 'Local ledger', cls: 'text-gray-400 border-white/15' };
 			}
 		}
+		function ordersCoveringOnChainHMC() {
+			const shortH = Number(walletSnapshot.onChainHMC || walletSnapshot.balanceHMC || 0);
+			const longH = Number(walletSnapshot.longOnChainHMC || 0);
+			// Long and short are distinct accounts. Use the larger covering
+			// balance for Fund Orders hints; never add the two together.
+			return longH > shortH ? longH : shortH;
+		}
 		function ordersInsufficientSpendableMessage(need) {
 			const spend = Number(walletSnapshot.ordersSpendableHMC || 0);
-			const onChain = Number(walletSnapshot.onChainHMC || walletSnapshot.balanceHMC || 0);
+			const onChain = ordersCoveringOnChainHMC();
 			const locked = Number(walletSnapshot.ordersEscrowLockedHMC || 0);
 			const needN = Number(need) || 0;
 			if (onChain + 0.0001 >= needN && spend + 0.0001 < needN) {
 				return 'Available to start ' + fmt(spend, 2) + ' HMC < need ~' + needN +
-					' (on-chain ' + fmt(onChain, 2) + ' is enough — retry Start to auto-fund, or Fund Orders).' +
+					' (a covering on-chain account has ' + fmt(onChain, 2) + ' — retry Start to auto-fund, or Fund Orders).' +
 					(locked > 0.0001 ? (' In escrow ' + fmt(locked, 2) + ' HMC is locked until refund.') : '');
 			}
 			if (locked > 0.0001 && onChain + spend + 0.0001 < needN) {
@@ -6187,7 +6198,7 @@
 					'. ' + fmt(locked, 2) + ' HMC is in escrow — wait for Dig/Hunt finalize/cancel refund, or top up #wallet.';
 			}
 			return 'Available to start ' + fmt(spend, 2) + ' HMC < need ~' + needN +
-				' (on-chain ' + fmt(onChain, 2) + ', in escrow ' + fmt(locked, 2) +
+				' (covering on-chain ' + fmt(onChain, 2) + ', in escrow ' + fmt(locked, 2) +
 				'). Top up #wallet, then Start (auto-funds spendable).';
 		}
 		function formatOrdersStartApiError(j, fallback) {
@@ -6206,10 +6217,15 @@
 			strip.classList.remove('hidden');
 			const orders = Number(walletSnapshot.ordersSpendableHMC || 0);
 			const onChain = Number(walletSnapshot.onChainHMC || 0);
+			const longOnChain = Number(walletSnapshot.longOnChainHMC || 0);
 			const locked = Number(walletSnapshot.ordersEscrowLockedHMC || 0);
 			// Never Math.max(spendable, on-chain) — that implies Start will succeed.
 			if ($('orders-spendable-hmc')) $('orders-spendable-hmc').textContent = fmt(orders, 4) + ' HMC';
-			if ($('orders-onchain-hmc-val')) $('orders-onchain-hmc-val').textContent = fmt(onChain, 4) + ' HMC';
+			if ($('orders-onchain-hmc-val')) {
+				$('orders-onchain-hmc-val').textContent = longOnChain > 0
+					? (fmt(onChain, 4) + ' / long ' + fmt(longOnChain, 4) + ' HMC')
+					: (fmt(onChain, 4) + ' HMC');
+			}
 			if ($('orders-escrow-locked-hmc')) $('orders-escrow-locked-hmc').textContent = fmt(locked, 4) + ' HMC';
 			if ($('orders-onchain-hmc')) {
 				$('orders-onchain-hmc').textContent =
@@ -6224,7 +6240,12 @@
 			const addrEl = $('orders-fund-address');
 			if (addrEl) {
 				const addr = walletKnownAddress();
-				addrEl.textContent = addr.startsWith('HMC-') ? addr : '—';
+				const longAddr = String((walletSnapshot && walletSnapshot.longAddress) || '').trim();
+				if (longOnChain + 0.0001 >= 15 && /^HMC-[0-9A-Fa-f]{64}$/.test(longAddr)) {
+					addrEl.textContent = longAddr;
+				} else {
+					addrEl.textContent = addr.startsWith('HMC-') ? addr : '—';
+				}
 			}
 			try { refreshHuntSpendableHint(); } catch (_) {}
 		}
@@ -8042,6 +8063,8 @@
 			balanceHMC: 0,
 			balanceUnits: 0,
 			onChainHMC: 0,
+			longOnChainHMC: 0,
+			longAddress: '',
 			ordersSpendableHMC: 0,
 			ordersEscrowLockedHMC: 0,
 			ordersSpendableNote: '',

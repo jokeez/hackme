@@ -164,6 +164,13 @@ func (a *app) handleOrdersPoolFundConfirm(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, http.StatusBadRequest, "fund_tx_mismatch", err.Error(), map[string]any{"tx_hash": txHash})
 		return
 	}
+	// Prepaid keys collapse long to short. The debit itself must still be the
+	// proven key's exact legacy or long address, not a prefix-sharing long form.
+	pub, _, _ := ordersPoolOwnerProofFromRequest(r)
+	if !chain.PubKeyOwnsAddress(pub, strings.TrimSpace(row.From)) {
+		writeAPIError(w, http.StatusBadRequest, "fund_tx_mismatch", "from is not the proven owner key's legacy or long address", map[string]any{"tx_hash": txHash})
+		return
+	}
 	status := strings.ToLower(strings.TrimSpace(row.Status))
 	if status != "included" && status != "applied" && status != "confirmed" {
 		writeAPIError(w, http.StatusConflict, "fund_not_included", "transfer not yet included", map[string]any{
