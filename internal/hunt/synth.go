@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -112,6 +113,9 @@ func WriteSynthHarness(pinPath, include, symbol, shape string) (string, error) {
 			return "", fmt.Errorf("hunt synth: %s already exists in the pinned tree", sourceRel)
 		}
 	}
+	if synthIncludeLiteral(include) != filepath.ToSlash(include) {
+		return "", fmt.Errorf("hunt synth: synth_include rejected")
+	}
 	body := synthHarnessSource(include, symbol, shape)
 	if err := fsMkdirAllParent(dest, 0o755); err != nil {
 		return "", err
@@ -136,7 +140,9 @@ func synthIncludeLiteral(include string) string {
 }
 
 func synthHarnessSource(include, symbol, shape string) string {
-	includeSlash := synthIncludeLiteral(include)
+	// strconv.Quote emits a complete C string literal, so a header path cannot
+	// close the #include quotes even if a later caller skipped validation.
+	quotedInclude := strconv.Quote(synthIncludeLiteral(include))
 	var call string
 	switch shape {
 	case synthShapeBytesSizeCStr:
@@ -152,7 +158,7 @@ func synthHarnessSource(include, symbol, shape string) string {
 		call = fmt.Sprintf(`	(void)%s(data, size);`, symbol)
 	}
 	return fmt.Sprintf(`/* Hunt synth harness — generated LLVMFuzzerTestOneInput */
-#include "%s"
+#include %s
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -161,7 +167,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 %s
 	return 0;
 }
-`, includeSlash, call)
+`, quotedInclude, call)
 }
 
 // PrepareHireSource resolves source_rel or writes a synth harness into the pin.

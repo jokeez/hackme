@@ -50,6 +50,9 @@ func TestWriteSynthHarnessCallsNamedSymbol(t *testing.T) {
 	if !strings.Contains(text, "LLVMFuzzerTestOneInput") || !strings.Contains(text, "parse_packet(data, size)") {
 		t.Fatalf("harness:\n%s", text)
 	}
+	if !strings.Contains(text, `#include "include/parser.h"`) {
+		t.Fatalf("quoted include missing:\n%s", text)
+	}
 	if strings.Contains(text, "target_desc") {
 		t.Fatal("synth harness must not treat prose as code")
 	}
