@@ -62,6 +62,56 @@ func TestCreditOrdersFundIdempotent(t *testing.T) {
 	}
 }
 
+func TestCreditOrdersFundAcceptsLongDebitOfSameKey(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "fund-long.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	signer, err := nodecrypto.LoadOrCreate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewWithSigner(db, signer)
+	ctx := context.Background()
+	if _, _, err := svc.InitGenesis(ctx, signer.Address()); err != nil {
+		t.Fatal(err)
+	}
+	long := signer.LongAddress()
+	short := signer.Address()
+	if long == "" || long == short {
+		t.Fatal("long address missing")
+	}
+	units := HMCToUnits(20)
+	got, err := svc.CreditOrdersFund(ctx, long, "abcd1234abcd5678ffff0000eeeeaa01", units)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.FromAddress != long {
+		t.Fatalf("from_address=%s want concrete long debit %s", got.FromAddress, long)
+	}
+	_, bal, err := svc.Wallet(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bal < 19.9 || bal > 20.1 {
+		t.Fatalf("local spendable=%v", bal)
+	}
+	flip := "0"
+	if long[len(long)-1] == '0' {
+		flip = "1"
+	}
+	near := long[:len(long)-1] + flip
+	if _, err := svc.CreditOrdersFund(ctx, near, "abcd1234abcd5678ffff0000eeeeaa02", units); err == nil {
+		t.Fatal("prefix-only long debit credited local spendable")
+	}
+	_, bal2, _ := svc.Wallet(ctx)
+	if bal2 > bal+0.0001 {
+		t.Fatalf("forged long inflated spendable %v -> %v", bal, bal2)
+	}
+}
+
 func TestCreditOrdersFundRejectsWrongFromAndAmountMismatch(t *testing.T) {
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "fund2.db"))

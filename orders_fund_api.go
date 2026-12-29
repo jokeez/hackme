@@ -93,34 +93,13 @@ func (a *app) fundOrdersSpendable(ctx context.Context, amountHMC float64) (*orde
 			Msg:        err.Error(),
 		}
 	}
-	from := strings.TrimSpace(a.signer.Address())
 	amountUnits := chain.HMCToUnits(amountHMC)
 	fee := chain.DefaultTransferMinFee
 	need := amountUnits + fee
 
-	addrCtx, addrCancel := context.WithTimeout(ctx, 10*time.Second)
-	balUnits, nonce, ok := a.fetchCanonicalAddressState(addrCtx, from)
-	addrCancel()
-	if !ok {
-		return nil, &ordersAutoFundError{
-			HTTPStatus: http.StatusBadGateway,
-			Code:       "canonical_balance_unavailable",
-			Msg:        "could not read on-chain balance",
-		}
-	}
-	if balUnits < need {
-		return nil, &ordersAutoFundError{
-			HTTPStatus: http.StatusPaymentRequired,
-			Code:       "insufficient_on_chain",
-			Msg: fmt.Sprintf("on-chain balance %.8f HMC < need %.8f HMC (amount+fee) — top up Wallet (#wallet) first",
-				chain.UnitsToHMC(balUnits), chain.UnitsToHMC(need)),
-			Extra: map[string]any{
-				"on_chain_hmc":   chain.UnitsToHMC(balUnits),
-				"amount_hmc":     amountHMC,
-				"fee_units":      fee,
-				"orders_address": from,
-			},
-		}
+	from, nonce, _, debitErr := a.selectOrdersFundDebit(ctx, need)
+	if debitErr != nil {
+		return nil, debitErr
 	}
 
 	tx := chain.TransferTx{
@@ -262,7 +241,6 @@ func (a *app) handleOrdersFundConfirm(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "signer_unavailable", "node signer unavailable", nil)
 		return
 	}
-	from := strings.TrimSpace(a.signer.Address())
 	base, err := a.ordersFundCanonicalBase()
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "canonical_required", err.Error(), nil)
@@ -279,6 +257,11 @@ func (a *app) handleOrdersFundConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	if amountUnits == 0 {
 		amountUnits = parseUint64Any(row["amount_units"])
+	}
+	from, owned := a.ordersFundOwnedDebit(canonicalTransferFrom(row))
+	if !owned {
+		writeAPIError(w, http.StatusBadRequest, "fund_tx_mismatch", "from is not this wallet's legacy or long address", map[string]any{"tx_hash": txHash})
+		return
 	}
 	if err := a.verifyCanonicalOrdersFundTx(row, from, amountUnits); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "fund_tx_mismatch", err.Error(), map[string]any{"tx_hash": txHash})
@@ -459,12 +442,9 @@ func (a *app) verifyCanonicalOrdersFundTx(row map[string]any, from string, amoun
 	if row == nil {
 		return fmt.Errorf("empty transfer")
 	}
-	gotFrom := strings.TrimSpace(fmt.Sprint(row["from"]))
-	if gotFrom == "" {
-		gotFrom = strings.TrimSpace(fmt.Sprint(row["from_address"]))
-	}
+	gotFrom := canonicalTransferFrom(row)
 	gotTo := strings.TrimSpace(fmt.Sprint(row["to"]))
-	if gotTo == "" {
+	if gotTo == "" || gotTo == "<nil>" {
 		gotTo = strings.TrimSpace(fmt.Sprint(row["to_address"]))
 	}
 	gotAmount := parseUint64Any(row["amount_units"])
@@ -483,7 +463,131 @@ func (a *app) verifyCanonicalOrdersFundTx(row map[string]any, from string, amoun
 	if !chain.MemoIsOrdersFund(memo) {
 		return fmt.Errorf("memo must start with %s (got %q)", chain.OrdersFundMemoPrefix, memo)
 	}
+	// Memo names the prepaid owner. Long and legacy forms of this key collapse to
+	// the same prepaid key; a memo for a different key must not credit this fund.
+	memoOwner := chain.OrdersFundOwnerFromMemo(memo)
+	if memoOwner == "" || memoOwner != chain.OrdersPrepaidNormalizeAddr(from) {
+		return fmt.Errorf("memo owner mismatch: %s want %s", memoOwner, chain.OrdersPrepaidNormalizeAddr(from))
+	}
 	return nil
+}
+
+func canonicalTransferFrom(row map[string]any) string {
+	if row == nil {
+		return ""
+	}
+	gotFrom := strings.TrimSpace(fmt.Sprint(row["from"]))
+	if gotFrom == "" || gotFrom == "<nil>" {
+		gotFrom = strings.TrimSpace(fmt.Sprint(row["from_address"]))
+	}
+	if gotFrom == "<nil>" {
+		return ""
+	}
+	return gotFrom
+}
+
+// ordersFundOwnedDebit accepts only this signer's legacy or long address.
+// It returns the concrete debit form and does not collapse long to short.
+func (a *app) ordersFundOwnedDebit(got string) (string, bool) {
+	if a == nil || a.signer == nil {
+		return "", false
+	}
+	got = strings.TrimSpace(got)
+	short := strings.TrimSpace(a.signer.Address())
+	long := strings.TrimSpace(a.signer.LongAddress())
+	if short != "" && strings.EqualFold(got, short) {
+		return short, true
+	}
+	if long != "" && strings.EqualFold(got, long) {
+		return long, true
+	}
+	return "", false
+}
+
+func (a *app) canonicalLongAddressesActive(ctx context.Context, base string) bool {
+	u := strings.TrimRight(base, "/") + "/api/status"
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
+	if err != nil {
+		return false
+	}
+	var parsed map[string]any
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(8 * time.Second).Do(req)
+	if err == nil && resp != nil {
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if resp.StatusCode == http.StatusOK {
+			_ = json.Unmarshal(body, &parsed)
+		}
+	}
+	if parsed == nil {
+		curlCtx, curlCancel := context.WithTimeout(ctx, 8*time.Second)
+		parsed, _ = fetchJSONViaCurl(curlCtx, u, nil)
+		curlCancel()
+	}
+	if parsed == nil {
+		return false
+	}
+	v2, _ := parsed["economics_v2"].(map[string]any)
+	active, _ := v2["active_at_tip"].(bool)
+	return active
+}
+
+// selectOrdersFundDebit picks the concrete account that pays Fund Orders.
+// Long is preferred when that account alone covers amount+fee. Balances are never added together.
+func (a *app) selectOrdersFundDebit(ctx context.Context, need uint64) (from string, nonce, balUnits uint64, err error) {
+	short := strings.TrimSpace(a.signer.Address())
+	long := strings.TrimSpace(a.signer.LongAddress())
+	base, baseErr := a.ordersFundCanonicalBase()
+	if baseErr != nil {
+		return "", 0, 0, &ordersAutoFundError{HTTPStatus: http.StatusBadRequest, Code: "canonical_required", Msg: baseErr.Error()}
+	}
+
+	addrCtx, addrCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer addrCancel()
+	shortBal, shortNonce, shortOK := a.fetchCanonicalAddressState(addrCtx, short)
+	longActive := long != "" && long != short && a.canonicalLongAddressesActive(addrCtx, base)
+	var longBal, longNonce uint64
+	var longOK bool
+	if longActive {
+		longBal, longNonce, longOK = a.fetchCanonicalAddressState(addrCtx, long)
+	}
+	if longActive && longOK && longBal >= need {
+		return long, longNonce, longBal, nil
+	}
+	if shortOK && shortBal >= need {
+		return short, shortNonce, shortBal, nil
+	}
+	if !shortOK && !(longActive && longOK) {
+		return "", 0, 0, &ordersAutoFundError{
+			HTTPStatus: http.StatusBadGateway,
+			Code:       "canonical_balance_unavailable",
+			Msg:        "could not read on-chain balance",
+		}
+	}
+	extra := map[string]any{
+		"amount_hmc":     chain.UnitsToHMC(need - chain.DefaultTransferMinFee),
+		"fee_units":      chain.DefaultTransferMinFee,
+		"orders_address": short,
+		"on_chain_hmc":   chain.UnitsToHMC(shortBal),
+	}
+	if longActive && longOK {
+		extra["on_chain_long_hmc"] = chain.UnitsToHMC(longBal)
+		extra["orders_long_address"] = long
+	}
+	msg := fmt.Sprintf("legacy on-chain balance %.8f HMC < need %.8f HMC (amount+fee)",
+		chain.UnitsToHMC(shortBal), chain.UnitsToHMC(need))
+	if longActive && longOK {
+		msg += fmt.Sprintf("; long account %.8f HMC is a separate balance and is also short", chain.UnitsToHMC(longBal))
+	}
+	msg += " — top up Wallet (#wallet) first"
+	return "", 0, 0, &ordersAutoFundError{
+		HTTPStatus: http.StatusPaymentRequired,
+		Code:       "insufficient_on_chain",
+		Msg:        msg,
+		Extra:      extra,
+	}
 }
 
 // canonicalTransferMemo reads memo from GET /api/tx/{hash} JSON (missing key must not become "<nil>").

@@ -93,6 +93,14 @@ Progress:
   cancel raced campaign completion (`escrow_close_pending`); retry closed it.
   Exchange login/deposit/trade/withdraw was not re-run in this pass. This is
   still not a claim that escrow/orders v2 is complete.
+- **Orders Fund debit (this slice):** Fund Orders can debit the long account
+  when that account alone covers amount+fee. Confirm binds the concrete debit
+  to this key's legacy or long form and refuses a prefix-sharing long from.
+  Prepaid collapse stays limited to the local prepaid key. Local Orders
+  spendable stays on the primary wallet row; the long and legacy chain
+  accounts stay distinct. Per-order pool payment still spends the legacy
+  account. Exchange login/deposit/trade/withdraw is still outside this
+  slice. This is not a claim that the long-address E2E gate is closed.
 
 ## Why this was a separate gate
 

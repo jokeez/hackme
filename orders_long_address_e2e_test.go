@@ -105,6 +105,32 @@ func TestOrdersPoolFundConfirmLongFromAndOwnerRef(t *testing.T) {
 	if recBad.Code != http.StatusUnauthorized {
 		t.Fatalf("prefix-only Owner-Ref: want 401, got %d %s", recBad.Code, recBad.Body.String())
 	}
+
+	// A debit that only shares the 16-hex prefix must not credit this owner,
+	// even when the proven Owner-Ref is the real long form.
+	nearHash := "ef00112233445566778899aabbccddee"
+	nearMemo, _ := json.Marshal(map[string]any{"memo": chain.OrdersFundMemo(near)})
+	if _, err := db.Exec(`INSERT INTO tx_history (tx_hash, tx_json, from_address, to_address, nonce, fee_units, amount_units, status, block_index, applied_at)
+		VALUES (?,?,?,?,1,0,?,?,5,?)`, nearHash, string(nearMemo), near, chain.DevFeeAddress, units, "included", time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	nearBody, _ := json.Marshal(map[string]any{"tx_hash": nearHash, "amount_units": units})
+	reqNear := httptest.NewRequest(http.MethodPost, "/api/orders/pool/fund/confirm", bytes.NewReader(nearBody))
+	reqNear.Header.Set("X-Hackme-Admin-Token", "pool-publish-long-token")
+	reqNear.Header.Set("X-Hackme-Orders-Owner-Ref", long)
+	attachAppOwnerProofV2(t, a, reqNear, long)
+	recNear := httptest.NewRecorder()
+	a.handleOrdersPoolAPI(recNear, reqNear)
+	if recNear.Code == http.StatusOK {
+		t.Fatalf("prefix-only long debit credited prepaid: %s", recNear.Body.String())
+	}
+	balAfter, err := svc.GetOrdersPrepaidHMC(ctx, long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balAfter > balLong+0.0001 {
+		t.Fatalf("prefix debit inflated prepaid %.4f -> %.4f", balLong, balAfter)
+	}
 }
 
 func TestOrdersPoolPrepaidRejectsPrefixOnlyLongOwnerRef(t *testing.T) {

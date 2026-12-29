@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"hackme/internal/chain"
@@ -122,6 +123,16 @@ func (a *app) ensureOrdersSpendableForBudget(ctx context.Context, needHMC float6
 		addrCtx, addrCancel := context.WithTimeout(ctx, 3*time.Second)
 		if units, _, ok := a.fetchCanonicalAddressState(addrCtx, a.signer.Address()); ok {
 			onChainHint = chain.UnitsToHMC(units)
+		}
+		// Long and short are distinct accounts. The hint uses the covering
+		// account, never the sum of the two balances.
+		if long := strings.TrimSpace(a.signer.LongAddress()); long != "" && long != strings.TrimSpace(a.signer.Address()) {
+			if units, _, ok := a.fetchCanonicalAddressState(addrCtx, long); ok {
+				longH := chain.UnitsToHMC(units)
+				if longH > onChainHint {
+					onChainHint = longH
+				}
+			}
 		}
 		addrCancel()
 	}

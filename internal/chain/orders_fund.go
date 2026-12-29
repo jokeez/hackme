@@ -123,7 +123,7 @@ func (s *Service) CreditOrdersFund(ctx context.Context, fromAddr, txHash string,
 		if s.signer != nil {
 			signerAddr = strings.TrimSpace(s.signer.Address())
 		}
-		if signerAddr == "" || !strings.EqualFold(signerAddr, fromAddr) {
+		if signerAddr == "" || !s.ordersFundDebitOwned(signerAddr, fromAddr) {
 			return nil, errors.New("orders fund: wallet row missing")
 		}
 		if _, err := tx.ExecContext(ctx,
@@ -135,7 +135,10 @@ func (s *Service) CreditOrdersFund(ctx context.Context, fromAddr, txHash string,
 		balUnits = 0
 	}
 	walletAddr = strings.TrimSpace(walletAddr)
-	if !strings.EqualFold(walletAddr, fromAddr) {
+	// Local Orders spendable stays on the primary wallet row. The concrete on-chain
+	// debit may be that row's legacy address or the same key's long address. Those
+	// chain accounts stay distinct; this credit does not move or merge them.
+	if !s.ordersFundDebitOwned(walletAddr, fromAddr) {
 		return nil, fmt.Errorf("orders fund: from %s is not primary wallet %s", fromAddr, walletAddr)
 	}
 
@@ -151,7 +154,7 @@ func (s *Service) CreditOrdersFund(ctx context.Context, fromAddr, txHash string,
 		AmountHMC:      amountHMC,
 		AmountUnits:    amountUnits,
 		SpendableAfter: UnitsToHMC(balUnits),
-		FromAddress:    walletAddr,
+		FromAddress:    fromAddr,
 	}
 	blob, err := json.Marshal(out)
 	if err != nil {
@@ -166,6 +169,28 @@ func (s *Service) CreditOrdersFund(ctx context.Context, fromAddr, txHash string,
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ordersFundDebitOwned reports whether fromAddr is the primary wallet or the
+// same signer key's long address. A prefix-sharing long form is a different account.
+func (s *Service) ordersFundDebitOwned(walletAddr, fromAddr string) bool {
+	walletAddr = strings.TrimSpace(walletAddr)
+	fromAddr = strings.TrimSpace(fromAddr)
+	if walletAddr == "" || fromAddr == "" {
+		return false
+	}
+	if strings.EqualFold(walletAddr, fromAddr) {
+		return true
+	}
+	if s == nil || s.signer == nil {
+		return false
+	}
+	short := strings.TrimSpace(s.signer.Address())
+	long := strings.TrimSpace(s.signer.LongAddress())
+	if short == "" || long == "" || !strings.EqualFold(walletAddr, short) {
+		return false
+	}
+	return strings.EqualFold(fromAddr, long)
 }
 
 // OrdersFundAlreadyApplied reports whether tx_hash was already credited.
