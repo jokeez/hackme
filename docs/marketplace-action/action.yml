@@ -87,7 +87,7 @@ inputs:
     required: false
     default: ""
   report-token:
-    description: "Gate mode: customer report token. Pass it from a secret; it is only handed to the engine via env."
+    description: "Gate mode and public-hub hunt-regress: customer report token. Pass it from a secret; it is only handed to the engine via env."
     required: false
     default: ""
   gate-timeout:

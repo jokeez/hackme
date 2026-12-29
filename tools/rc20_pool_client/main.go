@@ -124,10 +124,14 @@ func main() {
 		target := flag.String("target", "jsmn", "catalog target_id")
 		shards := flag.Int("shards", 0, "budget shards (0 = package default)")
 		engine := flag.String("engine", "libfuzzer", "hunt_engine")
-		pkg := flag.String("package", "hunt_lite", "hunt_lite|hunt_standard|hunt_heavy")
+		pkg := flag.String("package", "hunt_lite", "hunt_lite|hunt_standard|hunt_heavy|hunt_diff")
 		lease := flag.Int("engine-lease-sec", 0, "override engine lease (0 = server package default)")
 		campaignIDFlag := flag.String("campaign-id", "", "client-stable hunt campaign id")
 		idemFlag := flag.String("idempotency-key", "", "Idempotency-Key reused on retry")
+		leftTarget := flag.String("left-target", "", "hunt_diff left catalog target_id")
+		rightTarget := flag.String("right-target", "", "hunt_diff right catalog target_id")
+		family := flag.String("family", "", "hunt_diff family label")
+		inputHex := flag.String("input-hex", "", "hunt_diff frozen input hex; required for two-commit orders")
 		flag.Parse()
 		huntPkg := strings.ToLower(strings.TrimSpace(*pkg))
 		if huntPkg == "" {
@@ -135,23 +139,33 @@ func main() {
 		}
 		campaignID, idemKey := poolCreateIdentity("hunt", *campaignIDFlag, *idemFlag, *title)
 		payload := map[string]any{
-			"id":               campaignID,
-			"title":            *title,
-			"package":          huntPkg,
-			"catalog":          true,
-			"target_id":        strings.TrimSpace(*target),
-			"budget_hmc":       *budget,
-			"pool_distributed": true,
-			"status":           "running",
-			"hunt_engine":      strings.TrimSpace(*engine),
-			"owner_ref":        owner,
+			"id":         campaignID,
+			"title":      *title,
+			"package":    huntPkg,
+			"budget_hmc": *budget,
+			"status":     "running",
+			"owner_ref":  owner,
 		}
-		if *shards > 0 {
-			payload["budget_shards"] = *shards
-		}
-		// Do not force a shallow 60s lease — hub package defaults are deeper.
-		if *lease > 0 {
-			payload["engine_lease_sec"] = *lease
+		if huntPkg == "hunt_diff" {
+			payload["family"] = strings.TrimSpace(*family)
+			payload["left_target_id"] = strings.TrimSpace(*leftTarget)
+			payload["right_target_id"] = strings.TrimSpace(*rightTarget)
+			payload["pool_distributed"] = false
+			if hx := strings.TrimSpace(*inputHex); hx != "" {
+				payload["inputs_hex"] = []string{hx}
+			}
+		} else {
+			payload["catalog"] = true
+			payload["target_id"] = strings.TrimSpace(*target)
+			payload["pool_distributed"] = true
+			payload["hunt_engine"] = strings.TrimSpace(*engine)
+			if *shards > 0 {
+				payload["budget_shards"] = *shards
+			}
+			// Do not force a shallow 60s lease — hub package defaults are deeper.
+			if *lease > 0 {
+				payload["engine_lease_sec"] = *lease
+			}
 		}
 		body, _ := json.Marshal(payload)
 		call(hub+"/api/orders/pool/hunt", tok, owner, signer, body, idemKey)

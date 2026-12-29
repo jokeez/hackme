@@ -331,16 +331,13 @@ function applyStatusPayload(s) {
 function applyWorkStatsPayload(j) {
   if (!j || typeof j !== 'object') return;
   const pd = (j.pool_display && typeof j.pool_display === 'object') ? j.pool_display : null;
-  let poolGh = Number(j.pool_hashrate_gh_s || 0);
+  let poolGh = Number(j.pool_hashrate_gh_s_delivered || j.pool_hashrate_gh_s || 0);
   if (!(poolGh > 0) && pd) poolGh = Number(pd.hashrate_gh_s || 0);
   if (!(poolGh > 0)) {
     const hs = Number(j.hashrate_hs || 0);
     if (hs > 0) poolGh = hs / 1e9;
   }
-  if (!(poolGh > 0)) {
-    const rigs = Array.isArray(j.active_rigs) ? j.active_rigs : [];
-    rigs.forEach((r) => { poolGh += Number((r && r.hashrate_gh_s) || 0); });
-  }
+  // Do not fall back to summing named-fleet board cards: that display Σ is not delivered search work.
   const workersN = Number(
     (pd && pd.workers_count) ||
     j.workers_count ||

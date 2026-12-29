@@ -123,9 +123,12 @@ baseline. It uses the same event guards as publish: `workflow_dispatch`, a
 protected-branch push, or a labelled same-repo PR. Fork PRs never start Hunt.
 Default mode stays Dig dry-run, so a normal pull request still sends nothing.
 
-Required: `hackme-url`, `ci-token`, `baseline-id`. Optional `title`. The Action
-does not accept pool Hunt, corpus upload, or paid Hunt create. Point the URL at
-a customer/operator node. The public hub payer-token freeze/replay path is separate from this Action mode.
+Node path: `hackme-url`, `ci-token`, `baseline-id`. Public hub path: `hackme-url`
+`https://hackme.tech`, payer `report-token`, `baseline-id`, and a 40-hex `commit`
+(default `GITHUB_SHA`). Optional `git-url` is public `https` only. The Action
+does not accept pool Hunt, corpus upload, or paid Hunt create. Private trees stay
+on the customer node. Pin `v1.2.1` or newer for the hub payer path; `v1.2.0` is
+the node path only.
 
 ```yaml
 on: workflow_dispatch

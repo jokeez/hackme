@@ -468,9 +468,9 @@
     );
     const tip = String((global && global.chain && global.chain.tip_hash) || "");
     const kind = String((work && work.pool_hashrate_kind) || "");
-    // Same as dashboard: board/device Σ first, then public pool_hashrate_gh_s.
+    // Honest search throughput: delivered verified shares, then public pool_hashrate_gh_s.
     const ghPow = Number(
-      (work && work.pool_hashrate_gh_s_device) ||
+      (work && work.pool_hashrate_gh_s_delivered) ||
         (work && work.pool_hashrate_gh_s) ||
         NaN
     );
@@ -829,13 +829,13 @@
       return;
     }
 
-    // Same number as operator dashboard Pool hash*: board/device Σ (live worker cards).
+    // Honest pool hash: delivered verified shares. Board/device Σ is display only.
     let poolTH = NaN;
     let poolMock = false;
     const workBlob = work || (global && global.work) || null;
     const kind = String((workBlob && workBlob.pool_hashrate_kind) || "");
     const ghPow = Number(
-      (workBlob && workBlob.pool_hashrate_gh_s_device) ||
+      (workBlob && workBlob.pool_hashrate_gh_s_delivered) ||
         (workBlob && workBlob.pool_hashrate_gh_s) ||
         NaN
     );
@@ -843,8 +843,8 @@
       poolTH = ghPow / 1000;
     }
     if ((!Number.isFinite(poolTH) || poolTH <= 0) && global && global.network) {
-      const netDev = Number(global.network.pool_hashrate_gh_s_device);
-      if (Number.isFinite(netDev) && netDev > 0) poolTH = netDev / 1000;
+      const netDel = Number(global.network.pool_hashrate_gh_s_delivered);
+      if (Number.isFinite(netDel) && netDel > 0) poolTH = netDel / 1000;
       else poolTH = Number(global.network.global_hashrate_th_s);
       poolMock = global.network.global_mock === true;
     }
@@ -856,13 +856,17 @@
     let hashTitle = "Pool aggregate unavailable.";
     if (Number.isFinite(poolTH) && poolTH > 0) {
       hashText = fmtPoolHashrateTHS(poolTH, poolMock);
+      const deviceGH = Number(workBlob && workBlob.pool_hashrate_gh_s_device);
       hashTitle = poolMock
         ? "Simulated totals (HACKME_NETWORK_MOCK)."
-        : kind === "board_device_sum" || Number(workBlob && workBlob.pool_hashrate_gh_s_device) > 0
-          ? "Live board Σ (same as dashboard Pool hash* · worker cards)."
+        : kind === "delivered_verified_shares_10m" || Number(workBlob && workBlob.pool_hashrate_gh_s_delivered) > 0
+          ? "Verified share work (~10m). Board/device display Σ is separate and is not block-search throughput."
           : kind === "blake3_pow_ghs"
             ? "Coordinator blake3_pow_ghs (shares/wall · ~5–10m window)."
             : "Live coordinator aggregate (sub-1 TH/s shown as GH/s).";
+      if (!poolMock && Number.isFinite(deviceGH) && deviceGH > 0) {
+        hashTitle += " Board display Σ ≈ " + deviceGH.toFixed(2) + " GH/s.";
+      }
     }
 
     let tipHeight = NaN;

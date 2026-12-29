@@ -4018,20 +4018,34 @@ func enrichPoolStatsForPublic(out map[string]any, reg *lanpool.Registry, wm *wor
 	}
 	deviceGH := poolGH
 	out["pool_hashrate_gh_s_device"] = deviceGH
+	out["pool_hashrate_device_kind"] = "board_device_sum"
 	deliveredGH := 0.0
+	deliveredOK := false
 	if wm != nil {
 		if delivered, ok := wm.deliveredPoolGH(time.Now().Unix()); ok {
 			deliveredGH = delivered
+			deliveredOK = true
 			out["pool_hashrate_gh_s_delivered"] = delivered
 			out["pool_hashrate_delivered_kind"] = "delivered_verified_shares_10m"
 		}
 	}
-	// Public strip / MiningBoard / site match operator dashboard: board Σ (device cards).
+	// Public strip / MiningBoard / site: verified delivered share work when the
+	// window is ready. Named-fleet board cards can declare 0.1–0.8 GH/s each
+	// without finding blocks; that display sum stays on pool_hashrate_gh_s_device.
 	// Load retarget below still prefers verified delivered when available (solvency).
-	out["pool_hashrate_gh_s"] = deviceGH
-	out["hashrate"] = deviceGH * 1e9
-	out["hashrate_hs"] = deviceGH * 1e9
-	out["pool_hashrate_kind"] = "board_device_sum"
+	publicGH := deviceGH
+	publicKind := "board_device_sum"
+	publicNote := "board/device Σ from worker cards; not verified block-search work"
+	if deliveredOK {
+		publicGH = deliveredGH
+		publicKind = "delivered_verified_shares_10m"
+		publicNote = "verified share work over ~10m; board/device Σ is pool_hashrate_gh_s_device"
+	}
+	out["pool_hashrate_gh_s"] = publicGH
+	out["hashrate"] = publicGH * 1e9
+	out["hashrate_hs"] = publicGH * 1e9
+	out["pool_hashrate_kind"] = publicKind
+	out["pool_hashrate_note"] = publicNote
 	out["miners"] = online
 	out["workers_online"] = online
 	if len(rigs) > 0 {

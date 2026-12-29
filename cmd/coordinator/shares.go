@@ -237,8 +237,8 @@ func shareImpliedGHS(nShares int, shareMod uint64, wallSec float64) float64 {
 
 // pacedBoardGHS maps verified-share throughput onto the worker card.
 //
-// Public pool strip / listings use board device Σ (worker cards); delivered stays
-// on pool_hashrate_gh_s_delivered for solvency retarget.
+// Public pool strip / listings use delivered verified share work when ready.
+// Board device Σ stays on pool_hashrate_gh_s_device; delivered also sizes solvency retarget.
 // Worker rows may follow a declared mid-desktop pace when:
 //   - at least two shares validated this submit, and
 //   - client reported GH/s is inside the honest named-fleet band [0.1, 0.8].

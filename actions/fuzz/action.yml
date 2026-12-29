@@ -48,7 +48,15 @@ inputs:
     required: false
     default: ""
   baseline-id:
-    description: "hunt-regress: frozen Hunt baseline id on the node. Admin freeze stays off this token."
+    description: "hunt-regress: frozen Hunt baseline id. Node baselines use the CI token. Public hub baselines use the payer report token."
+    required: false
+    default: ""
+  commit:
+    description: "hunt-regress on the public hub: 40 hex commit under test. Empty uses GITHUB_SHA."
+    required: false
+    default: ""
+  git-url:
+    description: "hunt-regress on the public hub: https git URL of a public repository. Private trees stay on the customer node."
     required: false
     default: ""
   campaign-id:
@@ -80,7 +88,7 @@ inputs:
     required: false
     default: ""
   report-token:
-    description: "Gate mode: customer report token. Pass it from a secret; it is only handed to the engine via env."
+    description: "Gate mode and public-hub hunt-regress: customer report token. Pass it from a secret; it is only handed to the engine via env."
     required: false
     default: ""
   gate-timeout:
@@ -329,8 +337,11 @@ runs:
       shell: bash
       env:
         HACKME_CI_TOKEN: ${{ inputs.ci-token }}
+        HACKME_REPORT_TOKEN: ${{ inputs.report-token }}
         HFA_URL: ${{ inputs.hackme-url }}
         HFA_BASELINE: ${{ inputs.baseline-id }}
+        HFA_COMMIT: ${{ inputs.commit }}
+        HFA_GIT_URL: ${{ inputs.git-url }}
         HFA_TITLE: ${{ inputs.title }}
         HFA_PUBLISH_LABEL: ${{ inputs.publish-label }}
         HFA_EVENT: ${{ github.event_name }}
@@ -350,6 +361,10 @@ runs:
           *$'\n'*|*$'\r'*) ;;
           ?*) echo "::add-mask::$HACKME_CI_TOKEN" ;;
         esac
+        case "$HACKME_REPORT_TOKEN" in
+          *$'\n'*|*$'\r'*) ;;
+          ?*) echo "::add-mask::$HACKME_REPORT_TOKEN" ;;
+        esac
         bin="$RUNNER_TEMP/hackme-fuzz-action/hackme-fuzz-action"
         out="$(mktemp -d "$RUNNER_TEMP/hackme-fuzz-action/run.XXXXXX")"
         code=0
@@ -359,13 +374,15 @@ runs:
               -max-severity-score "$HFA_MAX_SCORE" -min-runs-done "$HFA_MIN_RUNS"
               -markdown-out "$out/comment.md" -github-output "$GITHUB_OUTPUT")
         [ -n "$HFA_TITLE" ] && args+=(-title "$HFA_TITLE")
+        [ -n "$HFA_COMMIT" ] && args+=(-commit "$HFA_COMMIT")
+        [ -n "$HFA_GIT_URL" ] && args+=(-git-url "$HFA_GIT_URL")
         "$bin" "${args[@]}" || code=$?
         if [ -f "$out/comment.md" ]; then
           cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
           echo "comment-path=$out/comment.md" >> "$GITHUB_OUTPUT"
         fi
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
-        unset HACKME_CI_TOKEN
+        unset HACKME_CI_TOKEN HACKME_REPORT_TOKEN
         exit 0
 
     - name: PR comment

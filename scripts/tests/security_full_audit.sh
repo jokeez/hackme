@@ -99,6 +99,7 @@ if [[ "$SKIP_LIVE" != "1" ]]; then
   HACKME_REQUIRE_ADMIN_TOKEN=1 \
   HACKME_CHAIN_LEADER_LOCAL_POH=0 \
   HACKME_FUZZ_AUTORUN=0 \
+  HACKME_HUNT_LOCAL_AUTORUN=0 \
     "$NODE_BIN" >>"$OUT/node.log" 2>&1 &
   npid=$!
   cleanup_node() { kill -TERM "$npid" 2>/dev/null || true; wait "$npid" 2>/dev/null || true; }

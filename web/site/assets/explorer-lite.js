@@ -1,6 +1,6 @@
 function summarizePool(j) {
   if (!j || typeof j !== 'object') return '—';
-  const gh = j.pool_hashrate_gh_s ?? j.hashrate_gh_s ?? j.hashrate;
+  const gh = j.pool_hashrate_gh_s_delivered ?? j.pool_hashrate_gh_s ?? j.hashrate_gh_s ?? j.hashrate;
   const miners = j.miners ?? j.workers_online ?? j.online;
   const tip = j.tip_height ?? j.height ?? j.canonical_tip_height;
   const parts = [];

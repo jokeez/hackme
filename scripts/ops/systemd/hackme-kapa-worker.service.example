@@ -1,0 +1,28 @@
+# Example user unit for the desktop CUDA finder (worker-kapa-pc).
+# Copy to ~/.config/systemd/user/hackme-kapa-worker.service and edit paths.
+# COORD_TOKEN lives in the EnvironmentFile (mode 0600). Do not pass -token:
+# argv is world-readable via /proc/<pid>/cmdline.
+#
+# After a source change that touches claim signing:
+#   bash scripts/ops/update_desktop_cuda_worker.sh
+#   RESTART=1 bash scripts/ops/update_desktop_cuda_worker.sh
+
+[Unit]
+Description=HackMe GPU hybrid worker (worker-kapa-pc)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/kapa/Desktop/HackMe
+EnvironmentFile=/home/kapa/Desktop/HackMe/logs/systemd/hackme-kapa-worker.env
+ExecStartPre=-/bin/rm -f /home/kapa/Desktop/HackMe/logs/workerlock-workerpoh-worker-kapa-pc.pid
+ExecStartPre=/home/kapa/Desktop/HackMe/scripts/ops/check_workerpoh_claim_sign.sh /home/kapa/Desktop/HackMe/bin/workerpoh-cuda
+ExecStart=/home/kapa/Desktop/HackMe/bin/workerpoh-cuda -coord ${COORD_URL} -worker worker-kapa-pc -batch 67108864 -gpu-chunk 67108864 -search-timeout-ms 4000 -gpu-backend cuda -gpu-device 0
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
