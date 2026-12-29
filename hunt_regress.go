@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,6 +42,18 @@ type ciHuntRequest struct {
 	BaselineID string `json:"baseline_id"`
 	Title      string `json:"title"`
 	Label      string `json:"label"`
+	Commit     string `json:"commit"`
+	GitURL     string `json:"git_url"`
+	Path       string `json:"path"`
+}
+
+type ciHuntBaselineRequest struct {
+	CampaignID string `json:"campaign_id"`
+	Commit     string `json:"commit"`
+	GitURL     string `json:"git_url"`
+	Path       string `json:"path"`
+	SourceRel  string `json:"source_rel"`
+	BaselineID string `json:"baseline_id"`
 }
 
 func huntRegressCampaign(cfg map[string]any) bool {
@@ -132,12 +145,210 @@ func (a *app) huntRegressBucketsFromCampaign(ctx context.Context, campaignID str
 	return out, nil
 }
 
-func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
+func huntHubRejectsCustomerPath() bool {
+	v := strings.TrimSpace(strings.ToLower(os.Getenv("HACKME_CHAIN_MINTING_HUB")))
+	return v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+func (a *app) ciHuntTokenOK(r *http.Request) (ok bool, configured bool, cfgErr error) {
 	tok, cfgErr := ciTokenConfig()
-	if cfgErr == nil && tok == "" {
-		http.NotFound(w, r)
+	if cfgErr != nil {
+		return false, true, cfgErr
+	}
+	if tok == "" {
+		return false, false, nil
+	}
+	got := strings.TrimSpace(r.Header.Get("X-Hackme-CI-Token"))
+	return secretsEqualConstantTime(got, tok), true, nil
+}
+
+func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
 		return
 	}
+	if !a.allowRate("ci_hunt_baseline:"+clientIP(r), 2) {
+		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limited", nil)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	defer r.Body.Close()
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, "body_too_large", "request body too large", nil)
+		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var in ciHuntBaselineRequest
+	if err := dec.Decode(&in); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid json or field not allowed for CI: "+err.Error(), nil)
+		return
+	}
+	if dec.More() {
+		writeAPIError(w, http.StatusBadRequest, "invalid_json", "trailing data after JSON object", nil)
+		return
+	}
+	campaignID := cleanFuzzID(in.CampaignID, "")
+	if campaignID == "" {
+		writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", "campaign_id required", nil)
+		return
+	}
+	if strings.TrimSpace(extractReportToken(r)) == "" {
+		writeAPIError(w, http.StatusUnauthorized, "report_token_required", "payer report token required", nil)
+		return
+	}
+	if !a.requireFuzzReportAccess(w, r, campaignID, "ci_hunt_baseline") {
+		return
+	}
+	c, err := a.getFuzzCampaign(r.Context(), campaignID)
+	if err != nil {
+		writeAPIError(w, http.StatusUnauthorized, "report_token_invalid", "invalid report token", nil)
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(c.CampaignType), "hunt") {
+		writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", "campaign is not a Hunt", nil)
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(c.Status), "completed") {
+		writeAPIError(w, http.StatusConflict, "hunt_incomplete", "freeze a baseline only after the Hunt completes", nil)
+		return
+	}
+	hub := huntHubRejectsCustomerPath()
+	commit := strings.TrimSpace(in.Commit)
+	if commit == "" {
+		commit = hunt.CommitFromHuntConfig(c.Config)
+	}
+	gitURL := strings.TrimSpace(in.GitURL)
+	if gitURL == "" {
+		gitURL = hunt.GitURLFromHuntConfig(c.Config)
+	}
+	path := strings.TrimSpace(in.Path)
+	if path == "" && !hub {
+		path = hunt.PathFromHuntConfig(c.Config)
+	}
+	sourceRel := strings.TrimSpace(in.SourceRel)
+	if sourceRel == "" {
+		sourceRel = hunt.SourceRelFromHuntConfig(c.Config)
+	}
+	private := hunt.IsPrivateRepoHunt(c.Config)
+	needPin := private || gitURL != "" || path != "" || sourceRel != ""
+	var pin *hunt.RepoPinResult
+	if needPin {
+		ref, verr := hunt.ValidateCustomerRepoRef(hunt.CustomerRepoRef{
+			Commit: commit, GitURL: gitURL, Path: path, HubOnly: hub,
+		})
+		if verr != nil {
+			writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", verr.Error(), nil)
+			return
+		}
+		commit, gitURL, path = ref.Commit, ref.GitURL, ref.Path
+		if sourceRel != "" {
+			if _, serr := hunt.ValidateHireSourceRel(sourceRel); serr != nil {
+				writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", serr.Error(), nil)
+				return
+			}
+		}
+		pin, err = hunt.PinCustomerReplay(r.Context(), a.repoRoot(), ref)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "pin_failed", "commit pin failed", nil)
+			return
+		}
+	}
+
+	units, truncated, err := a.loadCampaignCorpusUnits(r.Context(), campaignID)
+	if err != nil {
+		writeAPIError(w, http.StatusConflict, "corpus_unavailable", "hunt corpus is not available to freeze", nil)
+		return
+	}
+	if truncated {
+		writeAPIError(w, http.StatusConflict, "corpus_truncated", "hunt corpus exceeds the CI freeze cap", nil)
+		return
+	}
+	rawUnits := make([][]byte, 0, len(units))
+	for _, u := range units {
+		rawUnits = append(rawUnits, u.Bytes)
+	}
+	dataDir := a.huntRegressDataDir()
+	if dataDir == "" {
+		writeAPIError(w, http.StatusInternalServerError, "data_dir_missing", "node data dir is not configured", nil)
+		return
+	}
+	seedID := strings.TrimSpace(strings.ToLower(in.BaselineID))
+	if seedID == "" {
+		id, ierr := hunt.NewBaselineID()
+		if ierr != nil {
+			writeAPIError(w, http.StatusInternalServerError, "baseline_freeze_failed", "could not allocate baseline id", nil)
+			return
+		}
+		seedID = id
+	}
+	if !hunt.ValidBaselineID(seedID) {
+		writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", "baseline_id invalid", nil)
+		return
+	}
+	corpusDir, err := hunt.WriteRegressionSeedCorpus(dataDir, seedID, rawUnits)
+	if err != nil {
+		writeAPIError(w, http.StatusConflict, "corpus_unavailable", "hunt corpus cannot be frozen", nil)
+		return
+	}
+	known, err := a.huntRegressBucketsFromCampaign(r.Context(), campaignID)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "campaign_baseline_failed", err.Error(), nil)
+		return
+	}
+	targetID := strings.TrimSpace(toString(c.Config["upstream_target_id"]))
+	if targetID == "" {
+		targetID = strings.TrimSpace(c.TargetRef)
+	}
+	spec := hunt.RegressionBaseline{
+		ID:           seedID,
+		TargetID:     targetID,
+		CampaignID:   campaignID,
+		KnownBuckets: known,
+		CommitSHA:    commit,
+		SourceRel:    sourceRel,
+	}
+	if pin != nil && sourceRel != "" {
+		spec.HarnessSource = "inventory"
+		spec.PinPath = pin.Path
+	} else {
+		spec.HarnessSource = "catalog"
+	}
+	frozen, err := hunt.FreezeRegressionBaseline(dataDir, a.repoRoot(), spec, corpusDir)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "baseline_freeze_failed", "baseline freeze failed", nil)
+		return
+	}
+	var tokenHash string
+	if err := a.db.QueryRowContext(r.Context(), `SELECT report_token_hash FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&tokenHash); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "campaign_lookup_failed", "campaign lookup failed", nil)
+		return
+	}
+	owner := hunt.RegressionOwner{
+		CampaignID: campaignID,
+		TokenHash:  tokenHash,
+		GitURL:     gitURL,
+		SourceRel:  sourceRel,
+		Private:    private,
+	}
+	if !hub {
+		owner.Path = path
+	}
+	if err := hunt.SaveRegressionOwner(dataDir, frozen.ID, owner); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "baseline_freeze_failed", "could not bind baseline owner", nil)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"ok":       true,
+		"baseline": hunt.PublicRegressionBaseline(frozen, &owner),
+		"note":     "Baseline, corpus, harness, and report stay on the payer token. CLEAN is frozen-corpus smoke, not a proof the repository is safe.",
+	})
+}
+
+func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
+	ciOK, ciConfigured, cfgErr := a.ciHuntTokenOK(r)
+	reportTok := extractReportToken(r)
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
 		return
@@ -151,7 +362,11 @@ func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusServiceUnavailable, "ci_token_misconfigured", "CI token is misconfigured on this node", nil)
 		return
 	}
-	if !secretsEqualConstantTime(strings.TrimSpace(r.Header.Get("X-Hackme-CI-Token")), tok) {
+	if !ciConfigured && reportTok == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if !ciOK && reportTok == "" {
 		w.Header().Set("WWW-Authenticate", `X-Hackme-CI-Token realm="hackme-ci"`)
 		http.Error(w, "ci authentication required", http.StatusUnauthorized)
 		return
@@ -196,6 +411,65 @@ func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
 	spec, corpusDir, err := hunt.LoadRegressionBaseline(dataDir, baselineID)
 	if err != nil {
 		writeAPIError(w, http.StatusNotFound, "baseline_not_found", "regression baseline not found", nil)
+		return
+	}
+	owner, err := hunt.LoadRegressionOwner(dataDir, baselineID)
+	if err != nil {
+		writeAPIError(w, http.StatusNotFound, "baseline_not_found", "regression baseline not found", nil)
+		return
+	}
+	if owner != nil {
+		payerOK := reportTok != "" && secretsEqualConstantTime(hunt.TokenHashHex(reportTok), owner.TokenHash)
+		hub := huntHubRejectsCustomerPath()
+		if !payerOK && (hub || !ciOK) {
+			writeAPIError(w, http.StatusNotFound, "baseline_not_found", "regression baseline not found", nil)
+			return
+		}
+		if strings.TrimSpace(in.Commit) == "" && strings.TrimSpace(in.GitURL) == "" && strings.TrimSpace(in.Path) == "" && owner.Private {
+			writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", "commit pin required", nil)
+			return
+		}
+		if strings.TrimSpace(in.Commit) != "" || strings.TrimSpace(in.GitURL) != "" || strings.TrimSpace(in.Path) != "" || owner.Private {
+			gitURL := strings.TrimSpace(in.GitURL)
+			if gitURL == "" {
+				gitURL = owner.GitURL
+			}
+			path := strings.TrimSpace(in.Path)
+			if path == "" && !hub {
+				path = owner.Path
+			}
+			commit := strings.TrimSpace(in.Commit)
+			if commit == "" {
+				commit = spec.CommitSHA
+			}
+			ref, verr := hunt.ValidateCustomerRepoRef(hunt.CustomerRepoRef{
+				Commit: commit, GitURL: gitURL, Path: path, HubOnly: hub,
+			})
+			if verr != nil {
+				writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", verr.Error(), nil)
+				return
+			}
+			pin, perr := hunt.PinCustomerReplay(r.Context(), a.repoRoot(), ref)
+			if perr != nil {
+				writeAPIError(w, http.StatusBadRequest, "pin_failed", "commit pin failed", nil)
+				return
+			}
+			sourceRel := spec.SourceRel
+			if sourceRel == "" {
+				sourceRel = owner.SourceRel
+			}
+			spec, err = hunt.CustomerReplaySpec(spec, pin, ref.Commit, sourceRel)
+			if err != nil {
+				writeAPIError(w, http.StatusBadRequest, "harness_rebuild_failed", "harness rebuild failed", nil)
+				return
+			}
+		}
+	} else if !ciOK {
+		w.Header().Set("WWW-Authenticate", `X-Hackme-CI-Token realm="hackme-ci"`)
+		http.Error(w, "ci authentication required", http.StatusUnauthorized)
+		return
+	} else if strings.TrimSpace(in.Commit) != "" || strings.TrimSpace(in.GitURL) != "" || strings.TrimSpace(in.Path) != "" {
+		writeAPIError(w, http.StatusBadRequest, "ci_request_invalid", "admin baselines replay from the frozen pin; customer repo fields need a payer baseline", nil)
 		return
 	}
 
@@ -293,6 +567,10 @@ func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
 		"budget_hmc":            0,
 	}
 	mergeDeliverableURLs(resp, campaignID)
+	if owner != nil {
+		resp["baseline"] = hunt.PublicRegressionBaseline(spec, owner)
+		resp["pass"] = rep.NewCrashes == 0 && rep.Complete
+	}
 	writeJSON(w, resp)
 }
 
