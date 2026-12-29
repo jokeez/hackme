@@ -43,7 +43,7 @@ jobs:
           # wasm:   ./fuzz/guard.wasm # or a prebuilt module
 ```
 
-Pin a released major (`@v1`) or an exact tag (`@v1.2.0`). Each release ships a prebuilt,
+Pin a released major (`@v1`) or an exact tag (`@v1.2.1`). Each release ships a prebuilt,
 checksum-verified binary; the action downloads the one matching the runner.
 
 ---
@@ -55,7 +55,7 @@ checksum-verified binary; the action downloads the one matching the runner.
 | **`dry-run`** (default) | builds + gates the guard, posts the planned Dig as a PR comment. Does not fuzz. | nothing |
 | **`gate`** | waits for an already-published campaign and turns its gate into the job result. | node URL, campaign id, report token |
 | **`publish`** | creates one capped Dig order and waits for its gate. Two targets below. | see below |
-| **`hunt-regress`** | opt-in: POST `/api/ci/hunt` on your node and replay a frozen Hunt baseline. | node URL, CI token, baseline id |
+| **`hunt-regress`** | opt-in: POST `/api/ci/hunt` and replay a frozen Hunt baseline. Node path uses the CI token. Public hub path uses the payer report token and a 40-hex commit. | node URL + CI token, or hub URL + report token + commit |
 
 `publish` and `hunt-regress` refuse to run unless the event is a manual dispatch, a push
 to a protected branch, or a same-repo pull request carrying your opt-in label — so a
@@ -76,17 +76,30 @@ cannot freeze. Missing token or baseline, HTTP 401/404/409, an incomplete replay
 new crash-class fails the job even if `fail-on-reject` is false. CLEAN means those
 frozen inputs produced no new crash-class. It is not a proof that this repository is safe.
 
-`hunt-regress` needs the checksummed binary published with `v1.2.0` (also rebuilt
-onto the floating `v1` release assets). Pin the Action at `@v1.2.0` so the YAML
-includes this mode. Default mode stays Dig dry-run.
+`v1.2.0` ships the node CI-token path only. The public hub payer path needs
+`v1.2.1` or newer: that release includes the checksummed binary and the YAML
+inputs `commit`, `git-url`, and `report-token` for hub replay. Pin `@v1.2.1`
+for the hub path. Default mode stays Dig dry-run. Do not treat `@v1.2.0` as
+including the hub payer path.
 
 ```yaml
-- uses: jokeez/hackme-fuzz-action@v1.2.0
+- uses: jokeez/hackme-fuzz-action@v1.2.1
   with:
     mode: hunt-regress
     hackme-url: https://your-orders-node.example
     ci-token: ${{ secrets.HACKME_CI_TOKEN }}
     baseline-id: your-frozen-baseline
+```
+
+```yaml
+- uses: jokeez/hackme-fuzz-action@v1.2.1
+  with:
+    mode: hunt-regress
+    hackme-url: https://hackme.tech
+    report-token: ${{ secrets.HACKME_REPORT_TOKEN }}
+    baseline-id: your-frozen-baseline
+    commit: ${{ github.sha }}
+    # git-url: https://github.com/example/repo.git
 ```
 
 ### `publish-target: node` — your own Orders node

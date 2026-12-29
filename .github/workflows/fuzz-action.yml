@@ -90,7 +90,12 @@ jobs:
             echo "marketplace Action README still claims the hunt-regress binary is unpublished" >&2
             exit 1
           fi
-          grep -F 'jokeez/hackme-fuzz-action@v1.2.0' docs/marketplace-action/README.md
+          grep -F 'jokeez/hackme-fuzz-action@v1.2.1' docs/marketplace-action/README.md
+          grep -F 'v1.2.0` ships the node CI-token path only' docs/marketplace-action/README.md
+          grep -F 'commit:' docs/marketplace-action/action.yml
+          grep -F 'HFA_GIT_URL' docs/marketplace-action/action.yml
+          grep -F 'commit:' actions/fuzz/action.yml
+          grep -F 'HFA_GIT_URL' actions/fuzz/action.yml
 
   gate-publish-contract:
     # Loopback fake Orders node only: no real tokens, escrow or paid orders.
