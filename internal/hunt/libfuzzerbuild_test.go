@@ -796,6 +796,13 @@ func TestLibFuzzerSessionExecsRoundTrip(t *testing.T) {
 	if got := readLibFuzzerSessionExecs(t.TempDir()); got != 0 {
 		t.Fatalf("missing stats=%d", got)
 	}
+	stale := time.Now().Add(2 * time.Second)
+	if got := readLibFuzzerSessionExecsSince(dir, stale); got != 0 {
+		t.Fatalf("stale stats counted as fresh execs=%d", got)
+	}
+	if got := readLibFuzzerSessionExecsSince(dir, time.Now().Add(-time.Minute)); got != 2500 {
+		t.Fatalf("fresh stats=%d", got)
+	}
 }
 
 func TestPublishedHarnessIsLibFuzzer(t *testing.T) {
@@ -1378,6 +1385,14 @@ func TestLibFuzzerCacheMatchesCloneRev(t *testing.T) {
 	}
 	git("add", "jsmn.h")
 	git("commit", "-m", "old")
+	driverDir := filepath.Join(root, "tasks", "sources", "fuzz", "oss")
+	if err := os.MkdirAll(driverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	driver := filepath.Join(driverDir, "jsmn_stdin.c")
+	if err := os.WriteFile(driver, []byte("int jsmn_driver;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	bin := LibFuzzerImportBinPath(root, id)
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatal(err)
@@ -1392,6 +1407,10 @@ func TestLibFuzzerCacheMatchesCloneRev(t *testing.T) {
 	if err := os.WriteFile(libFuzzerBinRevPath(bin), []byte(head+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if libFuzzerCacheMatchesClone(root, id, bin) {
+		t.Fatal("clone rev without a driver stamp must rebuild")
+	}
+	stampLibFuzzerBinRev(root, id, bin)
 	if !libFuzzerCacheMatchesClone(root, id, bin) {
 		t.Fatal("matching rev should reuse the cache")
 	}
@@ -1402,6 +1421,16 @@ func TestLibFuzzerCacheMatchesCloneRev(t *testing.T) {
 	git("commit", "-m", "new")
 	if libFuzzerCacheMatchesClone(root, id, bin) {
 		t.Fatal("a binary built from the previous clone must be rebuilt")
+	}
+	stampLibFuzzerBinRev(root, id, bin)
+	if !libFuzzerCacheMatchesClone(root, id, bin) {
+		t.Fatal("restamped cache should match the new clone")
+	}
+	if err := os.WriteFile(driver, []byte("int jsmn_driver_fixed;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if libFuzzerCacheMatchesClone(root, id, bin) {
+		t.Fatal("a driver edit must rebuild even when the clone HEAD is unchanged")
 	}
 }
 
