@@ -1,6 +1,6 @@
 # Harness for hire
 
-Most repositories do not ship `LLVMFuzzerTestOneInput`. This paid SKU is the entry for that case.
+Most repositories do not ship `LLVMFuzzerTestOneInput`. This paid SKU builds and publishes a harness the customer already has, or one C/C++ file that already exports that entry. It does not invent the entry from a function name.
 
 Package **`hunt_harness`**, list price **20 HMC** (floor **15**). Same 50/50 Hunt escrow as Lite. Buy through Orders (`POST /api/orders/pool/hunt` or paid `POST /api/hunt/campaigns`).
 
@@ -16,7 +16,7 @@ Pool workers receive **only** the published harness under an **active lease**. T
 
 ## What is automatic
 
-- Pin a commit SHA (7–40 hex). A branch name is not a pin.
+- Pin a full 40-hex commit SHA. A branch name or abbreviated SHA is not a pin.
 - Compile one C/C++ file that already exports `LLVMFuzzerTestOneInput`, plus the existing sibling-helper rules used by inventory Hunt.
 - With `template_accept=true`, wrap that file in the Hunt stdin driver. Link still fails closed if the file does not actually export `LLVMFuzzerTestOneInput`.
 - Publish the harness (36 MiB max), start Hunt Lite, keep the report payer-only.
@@ -26,7 +26,7 @@ Pool workers receive **only** the published harness under an **active lease**. T
 - Writing `LLVMFuzzerTestOneInput` from a function name or prose `target_desc`. That field is a label for the job, not a synthesizer.
 - Arbitrary CMake / Meson / Make / Bazel project builds.
 - Arbitrary Rust crates. Customer Rust inventory auto-build stays fail-closed. Catalog Rust targets are separate.
-- Cloning a private git URL on the hub (credentials in the URL are rejected). Private trees stay on the customer node; upload or attach the compiled harness.
+- Cloning a private git URL on the hub. Hub clone is public `https` only: no SSH, no redirects, and private / link-local / metadata hosts are rejected. Private trees stay on the customer node; upload or attach the compiled harness.
 - Handing source to pool workers.
 - Claiming CLEAN is a CVE result, or that Hunt is better than OSS-Fuzz.
 
@@ -42,13 +42,21 @@ Fail closed on missing pin, path traversal, SSRF / private git hosts, build fail
 
 ## Example (hub build, public repo)
 
+Hub create also requires owner-proof v2 headers (`X-Hackme-Orders-Owner-PubKey`, `X-Hackme-Orders-Owner-Sig`, `X-Hackme-Orders-Owner-Ts`, `X-Hackme-Orders-Owner-Nonce`). Sign them as described in [ORDERS_PUBLISH.md](ORDERS_PUBLISH.md).
+
 ```bash
 curl -sS -X POST "$HUB/api/orders/pool/hunt" \
   -H "X-Hackme-Admin-Token: $ORDERS_PUBLISH_TOKEN" \
   -H "X-Hackme-Orders-Owner-Ref: $OWNER" \
+  -H "X-Hackme-Orders-Owner-PubKey: $OWNER_PUBKEY" \
+  -H "X-Hackme-Orders-Owner-Sig: $OWNER_SIG" \
+  -H "X-Hackme-Orders-Owner-Ts: $OWNER_TS" \
+  -H "X-Hackme-Orders-Owner-Nonce: $OWNER_NONCE" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: hire-once" \
   -d '{"package":"hunt_harness","commit":"0123456789abcdef0123456789abcdef01234567","target_desc":"packet parser","source_rel":"fuzz/target.c","template_accept":true,"budget_hmc":20,"repo":{"git_url":"https://github.com/example/repo.git"}}'
 ```
+
+`hackme-fuzzing hunt create` does not send `commit`, `target_desc`, or top-level `source_rel`. Buy `hunt_harness` through the Orders API above, or `POST /api/hunt/campaigns` on a funded node with those fields.
 
 Read the report with `X-Hackme-Report-Token`.

@@ -61,6 +61,9 @@ func LocalRunWithConfig(ctx context.Context, opts LocalRunOptions) (*fuzzupstrea
 	}
 	ApplySanitizerDefaults(cfg, pkgKey)
 	ApplyCoverageEngineDefaults(cfg, pkgKey)
+	if IsInventoryHunt(cfg) {
+		return localInventoryTick(ctx, opts.RepoRoot, cfg, opts.TimeLimitSec)
+	}
 	if HuntEngineFromConfig(cfg) != EngineByte {
 		return localCatalogCoverageTick(ctx, opts.RepoRoot, opts.TargetID, cfg, opts.TimeLimitSec)
 	}

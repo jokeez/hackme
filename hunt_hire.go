@@ -83,6 +83,10 @@ func (a *app) handleOrdersPoolHuntHarness(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
+	if err := hunt.BindHireHarnessOwner(a.repoRoot(), hash, owner); err != nil {
+		writeAPIError(w, http.StatusConflict, "harness_owner_mismatch", "harness_hash is bound to another owner", nil)
+		return
+	}
 	writeJSON(w, map[string]any{
 		"ok":                     true,
 		"harness_hash":           hash,

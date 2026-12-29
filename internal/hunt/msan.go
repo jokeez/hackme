@@ -84,7 +84,7 @@ func ResolveHuntCreatePackage(req CreateRequest) (string, error) {
 		return DiffPackageKey, nil
 	}
 	if IsHirePackage(pkg) || lane == "harness" || lane == "hire" {
-		if san == "msan" || lane == "msan" {
+		if san == "msan" || lane == "msan" || IsMSANPackage(pkg) {
 			return "", fmt.Errorf("hunt: hunt_harness stays ASAN Hunt Lite after the harness build; MSAN is a separate triage SKU")
 		}
 		return HirePackageKey, nil

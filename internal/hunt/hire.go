@@ -2,7 +2,11 @@ package hunt
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -20,7 +24,7 @@ const (
 	hireAssuranceNote = "Harness-for-hire pins one commit, produces one C/C++ LLVMFuzzer harness on the hub or the customer node, publishes the harness hash, and starts Hunt Lite. Pool workers receive only the published harness under an active lease. The tree, harness bytes, and corpus stay off public listings. This SKU does not invent LLVMFuzzerTestOneInput from a function name, does not compile arbitrary crates, and does not run CMake/Meson/Make project builds. CLEAN is a Hunt Lite budget statement, not a CVE claim and not better than OSS-Fuzz."
 )
 
-var reCommitSHA = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
+var reCommitSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
 // HirePinCommit clones or opens a pin and checks out one commit SHA.
 // Tests may replace this hook.
@@ -50,7 +54,7 @@ func IsHireHunt(cfg map[string]any) bool {
 	return IsHirePackage(cfgString(cfg, "hunt_package")) || truthyConfig(cfg["hunt_hire"])
 }
 
-// ValidateCommitSHA requires a 7–40 hex git object id. Branch names are not a pin.
+// ValidateCommitSHA requires a 40 hex git object id. Branch names are not a pin.
 func ValidateCommitSHA(commit string) (string, error) {
 	commit = strings.TrimSpace(commit)
 	if commit == "" {
@@ -60,7 +64,7 @@ func ValidateCommitSHA(commit string) (string, error) {
 		return "", fmt.Errorf("hunt hire: commit pin rejected")
 	}
 	if !reCommitSHA.MatchString(commit) {
-		return "", fmt.Errorf("hunt hire: commit must be a 7-40 hex SHA")
+		return "", fmt.Errorf("hunt hire: commit must be a 40 hex SHA")
 	}
 	return strings.ToLower(commit), nil
 }
@@ -159,7 +163,7 @@ func HireCampaignConfig(ctx context.Context, repoRoot string, req CreateRequest)
 		"hunt_source":            "inventory",
 		"upstream_target":        "inventory",
 		"pool_distributed":       req.PoolDistributed,
-		"auto_runner":            "0",
+		"auto_runner":            hireAutoRunner(req.PoolDistributed),
 		"bounty_requires_native": true,
 		"hunt_local_runner":      !req.PoolDistributed,
 		"hunt_pin_sha":           commit,
@@ -175,7 +179,10 @@ func HireCampaignConfig(ctx context.Context, repoRoot string, req CreateRequest)
 
 	wantHash := strings.ToLower(strings.TrimSpace(req.HarnessHash))
 	if wantHash != "" {
-		if err := attachHirePublishedHarness(ctx, req, cfg, commit, wantHash); err != nil {
+		if !req.PoolDistributed {
+			return nil, "", fmt.Errorf("hunt hire: local attach of a published hash is not supported; build on this node or use pool_distributed")
+		}
+		if err := attachHirePublishedHarness(ctx, repoRoot, req, cfg, commit, wantHash); err != nil {
 			return nil, "", err
 		}
 	} else {
@@ -213,7 +220,14 @@ func HireCampaignConfig(ctx context.Context, repoRoot string, req CreateRequest)
 	return cfg, title, nil
 }
 
-func attachHirePublishedHarness(ctx context.Context, req CreateRequest, cfg map[string]any, commit, wantHash string) error {
+func hireAutoRunner(pool bool) string {
+	if pool {
+		return "0"
+	}
+	return "1"
+}
+
+func attachHirePublishedHarness(ctx context.Context, repoRoot string, req CreateRequest, cfg map[string]any, commit, wantHash string) error {
 	if !ValidHarnessHash(wantHash) {
 		return fmt.Errorf("hunt hire: invalid harness_hash")
 	}
@@ -224,7 +238,10 @@ func attachHirePublishedHarness(ctx context.Context, req CreateRequest, cfg map[
 	if !ValidContentSHA256(wantContent) {
 		return fmt.Errorf("hunt hire: invalid harness_content_sha256")
 	}
-	ok, contentSHA := ProbeCoordinatorHarness(ctx, wantHash)
+	ok, contentSHA := ProbeCoordinatorHarnessAttested(ctx, wantHash, wantContent)
+	if !ok {
+		ok, contentSHA = ProbeCoordinatorHarness(ctx, wantHash)
+	}
 	if !ok {
 		return fmt.Errorf("hunt hire: harness_hash %s not fetchable from coordinator — publish first", wantHash)
 	}
@@ -234,6 +251,9 @@ func attachHirePublishedHarness(ctx context.Context, req CreateRequest, cfg map[
 	}
 	if wantContent != gotContent {
 		return fmt.Errorf("hunt hire: harness_content_sha256 mismatch")
+	}
+	if err := CheckHireHarnessOwner(repoRoot, wantHash, req.OwnerRef); err != nil {
+		return err
 	}
 	cfg["harness_hash"] = wantHash
 	cfg["harness_content_sha256"] = gotContent
@@ -271,8 +291,8 @@ func buildHireHarness(ctx context.Context, repoRoot string, req CreateRequest, c
 		return fmt.Errorf("hunt hire: pin required (git_url + commit, or local path + commit on the customer node)")
 	}
 	if pinReq.GitURL != "" {
-		if _, err := ValidateGitURL(pinReq.GitURL); err != nil {
-			return fmt.Errorf("hunt hire: %w", err)
+		if err := ValidateHireHubGitURL(pinReq.GitURL); err != nil {
+			return err
 		}
 	}
 	pin, err := HirePinCommit(ctx, repoRoot, pinReq, commit)
@@ -299,6 +319,19 @@ func buildHireHarness(ctx context.Context, repoRoot string, req CreateRequest, c
 	if err := ValidateHexHash(build.HarnessHash); err != nil {
 		return fmt.Errorf("hunt hire: harness hash rejected")
 	}
+	binPath := strings.TrimSpace(build.BinaryPath)
+	if binPath == "" {
+		return fmt.Errorf("hunt hire: build failed")
+	}
+	blob, rerr := os.ReadFile(binPath)
+	if rerr != nil || len(blob) == 0 {
+		return fmt.Errorf("hunt hire: build failed")
+	}
+	if int64(len(blob)) > CoordinatorHarnessUploadMaxBytes {
+		return fmt.Errorf("hunt hire: harness exceeds coordinator max")
+	}
+	sum := sha256.Sum256(blob)
+	cfg["harness_content_sha256"] = hex.EncodeToString(sum[:])
 	cfg["hunt_pin_path"] = pin.Path
 	if pin.GitURL != "" {
 		cfg["hunt_git_url"] = pin.GitURL
@@ -310,6 +343,11 @@ func buildHireHarness(ctx context.Context, repoRoot string, req CreateRequest, c
 	cfg["harness_fetch_path"] = HarnessFetchURL(build.HarnessHash)
 	cfg["upstream_target_id"] = inventoryTargetID(sourceRel)
 	cfg["hunt_hire_mode"] = "build"
+	if strings.TrimSpace(req.OwnerRef) != "" {
+		if err := BindHireHarnessOwner(repoRoot, build.HarnessHash, req.OwnerRef); err != nil {
+			return err
+		}
+	}
 	cfg["showmap_instrumented"] = false
 	cfg["hunt_edge_pay"] = "floor_only"
 	cfg["showmap_instrument_note"] = "hire harness — edge PayRun floor_only until afl-cc coverage harness is published (ASAN crashes still pay)"
@@ -340,6 +378,9 @@ func PinRepoCommit(ctx context.Context, repoRoot string, req RepoPinRequest, com
 	now := time.Now().Unix()
 	gitURL := strings.TrimSpace(req.GitURL)
 	if gitURL != "" {
+		if err := ValidateHireHubGitURL(gitURL); err != nil {
+			return nil, err
+		}
 		gitURL, err = ValidateGitURL(gitURL)
 		if err != nil {
 			return nil, err
@@ -375,5 +416,28 @@ func PinRepoCommit(ctx context.Context, repoRoot string, req RepoPinRequest, com
 	if !commitMatches(sha, commit) {
 		return nil, fmt.Errorf("hunt hire: local HEAD does not match commit pin")
 	}
-	return &RepoPinResult{Path: abs, Ref: commit, CommitSHA: strings.ToLower(sha), PinnedAt: now}, nil
+	dest, err := hireCloneDest(repoRoot, "local:"+abs, commit)
+	if err != nil {
+		return nil, err
+	}
+	if err := snapshotLocalCommit(ctx, abs, commit, dest); err != nil {
+		return nil, err
+	}
+	marker, merr := os.ReadFile(filepath.Join(dest, ".hackme-hire-pin"))
+	if merr != nil || !commitMatches(strings.TrimSpace(string(marker)), commit) {
+		return nil, fmt.Errorf("hunt hire: local snapshot HEAD does not match commit pin")
+	}
+	return &RepoPinResult{Path: dest, Ref: commit, CommitSHA: strings.ToLower(commit), PinnedAt: now}, nil
+}
+
+// ValidateHireHubGitURL allows only public https remotes for hub clone.
+func ValidateHireHubGitURL(gitURL string) error {
+	gitURL = strings.TrimSpace(gitURL)
+	if !strings.HasPrefix(strings.ToLower(gitURL), "https://") {
+		return fmt.Errorf("hunt hire: hub clone requires an https git_url")
+	}
+	if _, err := ValidateGitURL(gitURL); err != nil {
+		return fmt.Errorf("hunt hire: %w", err)
+	}
+	return nil
 }

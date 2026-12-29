@@ -97,7 +97,7 @@ func hireBuildBody() map[string]any {
 	return map[string]any{
 		"title":           "hire-packet",
 		"package":         "hunt_harness",
-		"commit":          "deadbeefcafebabe",
+		"commit":          "deadbeefcafebabe000000000000000000000000",
 		"target_desc":     "fuzz the packet parser in fuzz/target.c",
 		"source_rel":      "fuzz/target.c",
 		"template_accept": true,
@@ -124,7 +124,7 @@ func stubHireBuildOK(t *testing.T, blob []byte) {
 		if err := hunt.SafeWriteFileUnder(repoRoot, cache, blob, 0o755); err != nil {
 			return nil, err
 		}
-		return &hunt.HarnessBuildResult{HarnessHash: hash, BinaryPath: cache, SourceRel: req.SourceRel, PinSHA: "deadbeefcafebabe", BuildOK: true}, nil
+		return &hunt.HarnessBuildResult{HarnessHash: hash, BinaryPath: cache, SourceRel: req.SourceRel, PinSHA: "deadbeefcafebabe000000000000000000000000", BuildOK: true}, nil
 	}
 }
 
@@ -312,7 +312,7 @@ func TestPaidHuntHireUploadThenAttach(t *testing.T) {
 	body := map[string]any{
 		"title":                  "hire-attach",
 		"package":                "hunt_harness",
-		"commit":                 "cafebabedeadbeef",
+		"commit":                 "cafebabedeadbeef000000000000000000000000",
 		"target_desc":            "customer uploaded one C harness",
 		"harness_hash":           hash,
 		"harness_content_sha256": sha,
@@ -362,6 +362,60 @@ func TestHuntDiffConsumesHireHarnessHashes(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "github.com") {
 		t.Fatalf("diff create leaked git url: %s", rec.Body.String())
+	}
+}
+
+func TestPaidHuntHireOtherOwnerCannotAttach(t *testing.T) {
+	a, owner := hireHubApp(t)
+	blob := []byte("owner-bound-hire-harness")
+	req := httptest.NewRequest(http.MethodPost, "/api/orders/pool/hunt/harness", bytes.NewReader(blob))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-Hackme-Admin-Token", "retry-fix-publish-token")
+	req.Header.Set("X-Hackme-Orders-Owner-Ref", owner)
+	attachAppOwnerProofV2(t, a, req, owner)
+	up := httptest.NewRecorder()
+	a.handleOrdersPoolAPI(up, req)
+	if up.Code != http.StatusOK {
+		t.Fatalf("upload: %d %s", up.Code, up.Body.String())
+	}
+	var published map[string]any
+	if err := json.Unmarshal(up.Body.Bytes(), &published); err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := published["harness_hash"].(string)
+	sha, _ := published["harness_content_sha256"].(string)
+	prev := hunt.ProbeCoordinatorHarness
+	t.Cleanup(func() { hunt.ProbeCoordinatorHarness = prev })
+	hunt.ProbeCoordinatorHarness = func(ctx context.Context, h string) (bool, string) {
+		if h == hash {
+			return true, sha
+		}
+		return false, ""
+	}
+	other := "HMC-bbbbbbbbbbbbbbbb"
+	seedPrepaid(t, a, other, 80)
+	body := map[string]any{
+		"title":                  "hire-attach-other",
+		"package":                "hunt_harness",
+		"commit":                 "cafebabedeadbeef000000000000000000000000",
+		"target_desc":            "customer uploaded one C harness",
+		"harness_hash":           hash,
+		"harness_content_sha256": sha,
+		"budget_hmc":             20,
+	}
+	rec := postHubPool(t, a, other, "/api/orders/pool/hunt", body, "hunt-hire-other-owner")
+	if rec.Code == http.StatusOK {
+		t.Fatalf("other owner attached private harness: %s", rec.Body.String())
+	}
+}
+
+func TestPaidHuntHireRejectsSSHGitURL(t *testing.T) {
+	a, owner := hireHubApp(t)
+	body := hireBuildBody()
+	body["repo"] = map[string]any{"git_url": "git@github.com:example/repo.git"}
+	rec := postHubPool(t, a, owner, "/api/orders/pool/hunt", body, "hunt-hire-ssh")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("ssh git_url status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

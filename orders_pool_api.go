@@ -323,7 +323,7 @@ func (a *app) writePoolCreateIdempotencyReplay(w http.ResponseWriter, r *http.Re
 		"replayed": true,
 	}
 	if c, cerr := a.getFuzzCampaign(r.Context(), existing); cerr == nil {
-		resp["campaign"] = c
+		resp["campaign"] = scrubHuntResponseCampaign(c)
 		st := strings.ToLower(strings.TrimSpace(c.Status))
 		if st == escrowV2CampaignPending || st == "awaiting_launch" || a.escrowV2LaunchIncomplete(r.Context(), existing) {
 			resp["pending"] = true

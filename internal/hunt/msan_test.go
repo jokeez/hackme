@@ -104,6 +104,9 @@ func TestMSANCreateIsExplicit(t *testing.T) {
 	if _, err := ResolveHuntCreatePackage(CreateRequest{Package: "hunt_standard", Sanitizer: "msan"}); err == nil {
 		t.Fatal("ASAN Standard must not silently become MSAN")
 	}
+	if _, err := ResolveHuntCreatePackage(CreateRequest{Package: "hunt_msan", Lane: "hire"}); err == nil {
+		t.Fatal("hunt_msan must not become hunt_harness via lane hire")
+	}
 	cfg, title, err := CampaignConfig(context.Background(), RepoRoot(), CreateRequest{
 		Package: "hunt_msan", TargetID: "jsmn", Catalog: true,
 	})

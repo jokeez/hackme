@@ -413,6 +413,13 @@ func main() {
 	hunt.ProbeCoordinatorHarness = func(ctx context.Context, hash string) (bool, string) {
 		return poolsync.CoordinatorHarnessProbe(ctx, poolsync.ResolveCoordinatorURL(), poolsync.AdminToken(), hash)
 	}
+	hunt.ProbeCoordinatorHarnessAttested = func(ctx context.Context, hash, contentSHA256 string) (bool, string) {
+		ok, sha := poolsync.CoordinatorHarnessProbeAttested(ctx, poolsync.ResolveCoordinatorURL(), poolsync.AdminToken(), hash, contentSHA256)
+		if ok {
+			return ok, sha
+		}
+		return poolsync.CoordinatorHarnessProbeAttested(ctx, poolsync.ResolveCoordinatorURL(), poolsync.OrdersPublishToken(), hash, contentSHA256)
+	}
 	if os.Geteuid() == 0 {
 		log.Printf("security warning: running as root may create root-owned data files (e.g. node_ed25519.seed) and break non-root transfer/signing scripts")
 	}
