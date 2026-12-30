@@ -115,6 +115,12 @@ Progress:
   form; `address_long` names the distinct long account. Exchange
   login/deposit/trade/withdraw is still outside this slice. This is not a
   claim that the long-address E2E gate is closed.
+- **Pool-order hub pay-to (this slice):** a self-serve pool order pays the
+  advertised hub `address_long` when long addresses are active. Recovery still
+  finds a payment to either hub form. Local `owner_ref` stays the legacy wallet
+  key. Prepaid collapse stays limited to the local prepaid key. Exchange
+  login/deposit/trade/withdraw is still outside this slice. This is not a
+  claim that the long-address E2E gate is closed.
 
 ## Why this was a separate gate
 

@@ -184,3 +184,122 @@ func TestPoolOrderClaimAndRecoverUseStoredLongDebit(t *testing.T) {
 		t.Fatal("prefix-sharing long debit was recorded")
 	}
 }
+
+func TestHubPoolEscrowPayToPrefersLongWhenActive(t *testing.T) {
+	hub := hubPoolEscrowInfo{
+		Address:     "HMC-2222222222222222",
+		AddressLong: "HMC-2222222222222222" + strings.Repeat("ab", 24),
+	}
+	if got := hub.payToAddress(true); got != hub.AddressLong {
+		t.Fatalf("pay-to %s want long %s", got, hub.AddressLong)
+	}
+	if got := hub.payToAddress(false); got != hub.Address {
+		t.Fatalf("inactive pay-to %s want legacy %s", got, hub.Address)
+	}
+	hub.AddressLong = "HMC-not-a-long-address"
+	if got := hub.payToAddress(true); got != hub.Address {
+		t.Fatalf("invalid long pay-to %s want legacy", got)
+	}
+}
+
+func TestPoolOrderPaysAdvertisedHubLong(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	from := a.signer.Address()
+	camp := "campaign-pool-hub-long-pay"
+	orderJSON := []byte(`{"title":"paid-scan","dig_package":"scan"}`)
+	audit := securityAuditRequest{Title: "paid-scan", DigPackage: "scan", BudgetRuns: 64, BudgetSeconds: 3600, BudgetHMC: 8}
+	if err := a.savePoolOrderMirror(context.Background(), camp, audit, "", 3, orderJSON); err != nil {
+		t.Fatal(err)
+	}
+	hubShort := "HMC-2222222222222222"
+	hubLong := hubShort + strings.Repeat("cd", 24)
+	var sawTo string
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/status" || strings.HasPrefix(r.URL.Path, "/api/status"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"economics_v2": map[string]any{"active_at_tip": true},
+				"orders_pool_escrow": map[string]any{
+					"enabled": true, "address": hubShort, "address_long": hubLong,
+					"memo_prefix": ordersPoolEscrowMemoPrefix, "path": "/api/orders/pool-escrow",
+				},
+			})
+		case r.URL.Path == "/api/address/"+from:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"address": from, "balance_units": chain.HMCToUnits(20), "next_nonce": 3,
+			})
+		case strings.HasPrefix(r.URL.Path, "/api/tx/by-nonce"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"txs": []any{}})
+		case r.URL.Path == "/api/tx/send" && r.Method == http.MethodPost:
+			var tx chain.TransferTx
+			if err := json.NewDecoder(r.Body).Decode(&tx); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			sawTo = tx.To
+			_ = json.NewEncoder(w).Encode(map[string]any{"tx_hash": strings.Repeat("cd", 32), "status": "submitted"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer peer.Close()
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", peer.URL)
+
+	hash, err := a.payOrRecoverPoolOrder(context.Background(), peer.URL, camp, from, orderJSON, audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hash != strings.Repeat("cd", 32) {
+		t.Fatalf("hash=%s", hash)
+	}
+	if sawTo != hubLong {
+		t.Fatalf("paid to %s want hub long %s (legacy %s)", sawTo, hubLong, hubShort)
+	}
+}
+
+func TestPoolOrderRecoversPaymentToLegacyHubWhenLongAdvertised(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	from := a.signer.Address()
+	camp := "campaign-pool-hub-legacy-recover"
+	orderJSON := []byte(`{"title":"paid-scan","dig_package":"scan"}`)
+	audit := securityAuditRequest{Title: "paid-scan", DigPackage: "scan", BudgetRuns: 64, BudgetSeconds: 3600, BudgetHMC: 8}
+	if err := a.savePoolOrderMirror(context.Background(), camp, audit, "", 5, orderJSON); err != nil {
+		t.Fatal(err)
+	}
+	hubShort := "HMC-2222222222222222"
+	hubLong := hubShort + strings.Repeat("ef", 24)
+	wantHash := strings.Repeat("11", 32)
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/status" || strings.HasPrefix(r.URL.Path, "/api/status"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"economics_v2": map[string]any{"active_at_tip": true},
+				"orders_pool_escrow": map[string]any{
+					"enabled": true, "address": hubShort, "address_long": hubLong,
+					"memo_prefix": ordersPoolEscrowMemoPrefix, "path": "/api/orders/pool-escrow",
+				},
+			})
+		case strings.HasPrefix(r.URL.Path, "/api/tx/by-nonce"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"txs": []map[string]any{{
+					"tx_hash": wantHash, "status": "included",
+					"from": from, "to": hubShort, "memo": ordersPoolEscrowMemoPrefix + camp,
+				}},
+			})
+		case r.URL.Path == "/api/tx/send":
+			http.Error(w, "must not pay again", 500)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer peer.Close()
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", peer.URL)
+
+	hash, err := a.payOrRecoverPoolOrder(context.Background(), peer.URL, camp, from, orderJSON, audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hash != wantHash {
+		t.Fatalf("recovered hash=%s want %s", hash, wantHash)
+	}
+}

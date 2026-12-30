@@ -22,10 +22,34 @@ import (
 )
 
 type hubPoolEscrowInfo struct {
-	Enabled    bool   `json:"enabled"`
-	Address    string `json:"address"`
-	MemoPrefix string `json:"memo_prefix"`
-	Path       string `json:"path"`
+	Enabled     bool   `json:"enabled"`
+	Address     string `json:"address"`
+	AddressLong string `json:"address_long"`
+	MemoPrefix  string `json:"memo_prefix"`
+	Path        string `json:"path"`
+}
+
+// payToAddress prefers the advertised hub long account for new payments when
+// long addresses are active. The legacy address stays valid for recovery.
+func (h hubPoolEscrowInfo) payToAddress(longActive bool) string {
+	long := strings.TrimSpace(h.AddressLong)
+	if longActive && chain.IsLongAddress(long) {
+		return long
+	}
+	return strings.TrimSpace(h.Address)
+}
+
+func (h hubPoolEscrowInfo) lookupPayToAddresses(longActive bool) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, 2)
+	for _, addr := range []string{h.payToAddress(longActive), strings.TrimSpace(h.Address), strings.TrimSpace(h.AddressLong)} {
+		if addr == "" || seen[addr] || !chain.IsValidAddress(addr) {
+			continue
+		}
+		seen[addr] = true
+		out = append(out, addr)
+	}
+	return out
 }
 
 // fetchHubPoolEscrowInfo reads the hub's advertised pool-order route from canonical /api/status.
@@ -52,7 +76,13 @@ func (a *app) fetchHubPoolEscrowInfo(ctx context.Context, base string) (hubPoolE
 		st.OrdersPoolEscrow.MemoPrefix != ordersPoolEscrowMemoPrefix || !strings.HasPrefix(st.OrdersPoolEscrow.Path, "/api/") {
 		return out, fmt.Errorf("the network does not accept paid pool orders yet")
 	}
-	return *st.OrdersPoolEscrow, nil
+	info := *st.OrdersPoolEscrow
+	info.Address = strings.TrimSpace(info.Address)
+	info.AddressLong = strings.TrimSpace(info.AddressLong)
+	if info.AddressLong != "" && !chain.IsLongAddress(info.AddressLong) {
+		info.AddressLong = ""
+	}
+	return info, nil
 }
 
 func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
@@ -292,10 +322,12 @@ func (a *app) payOrRecoverPoolOrder(ctx context.Context, base, campaignID, from 
 		return "", err
 	}
 	memo := hub.MemoPrefix + campaignID
+	longActive := a.canonicalLongAddressesActive(ctx, base)
+	payTo := hub.payToAddress(longActive)
 	nonceRaw := strings.TrimSpace(toString(cfg["funding_nonce"]))
 	nonce := asUint64(cfg["funding_nonce"])
 	if nonceRaw != "" {
-		if hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, nonce, memo, hub.Address); lookErr != nil {
+		if hash, found, lookErr := a.lookupPoolOrderFundingToHub(ctx, base, from, nonce, memo, hub, longActive); lookErr != nil {
 			return "", lookErr
 		} else if found {
 			if err := a.savePoolOrderMirror(ctx, campaignID, audit, hash, nonce, orderJSON); err != nil {
@@ -313,7 +345,7 @@ func (a *app) payOrRecoverPoolOrder(ctx context.Context, base, campaignID, from 
 	}
 	if nonceRaw == "" {
 		nonce = nextNonce
-		if hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, nonce, memo, hub.Address); lookErr != nil {
+		if hash, found, lookErr := a.lookupPoolOrderFundingToHub(ctx, base, from, nonce, memo, hub, longActive); lookErr != nil {
 			return "", lookErr
 		} else if found {
 			if err := a.savePoolOrderMirror(ctx, campaignID, audit, hash, nonce, orderJSON); err != nil {
@@ -338,7 +370,7 @@ func (a *app) payOrRecoverPoolOrder(ctx context.Context, base, campaignID, from 
 		TxType:        "transfer_v1",
 		SigAlg:        chain.TransferSigAlgEd25519,
 		From:          from,
-		To:            hub.Address,
+		To:            payTo,
 		AmountUnits:   price,
 		FeeUnits:      fee,
 		Nonce:         nonce,
@@ -355,7 +387,7 @@ func (a *app) payOrRecoverPoolOrder(ctx context.Context, base, campaignID, from 
 	raw, _ := json.Marshal(tx)
 	txHash, submitStatus, err := a.relayOrdersFundTransfer(ctx, base, raw)
 	if err != nil || txHash == "" {
-		if hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, nonce, memo, hub.Address); lookErr == nil && found {
+		if hash, found, lookErr := a.lookupPoolOrderFundingToHub(ctx, base, from, nonce, memo, hub, longActive); lookErr == nil && found {
 			_ = a.savePoolOrderMirror(ctx, campaignID, audit, hash, nonce, orderJSON)
 			return hash, nil
 		}
@@ -428,6 +460,27 @@ func (a *app) lookupPoolOrderFunding(ctx context.Context, base, from string, non
 				return hash, true, nil
 			}
 		}
+	}
+	return "", false, nil
+}
+
+// lookupPoolOrderFundingToHub recovers a campaign payment sent to either hub form.
+// A payment to the long account must not be missed just because the advertised
+// legacy address is still present.
+func (a *app) lookupPoolOrderFundingToHub(ctx context.Context, base, from string, nonce uint64, memo string, hub hubPoolEscrowInfo, longActive bool) (string, bool, error) {
+	var lastErr error
+	for _, to := range hub.lookupPayToAddresses(longActive) {
+		hash, found, err := a.lookupPoolOrderFunding(ctx, base, from, nonce, memo, to)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if found {
+			return hash, true, nil
+		}
+	}
+	if lastErr != nil {
+		return "", false, lastErr
 	}
 	return "", false, nil
 }
@@ -726,7 +779,7 @@ func (a *app) resumePoolOrderClaim(campaignID string, cfg map[string]any) {
 	}
 	if txHash == "" {
 		from := a.poolOrderConcreteFrom(ctx, campaignID)
-		hash, found, lookErr := a.lookupPoolOrderFunding(ctx, base, from, asUint64(cfg["funding_nonce"]), hub.MemoPrefix+campaignID, hub.Address)
+		hash, found, lookErr := a.lookupPoolOrderFundingToHub(ctx, base, from, asUint64(cfg["funding_nonce"]), hub.MemoPrefix+campaignID, hub, a.canonicalLongAddressesActive(ctx, base))
 		if lookErr != nil || !found {
 			return
 		}
