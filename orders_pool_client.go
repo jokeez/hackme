@@ -357,9 +357,17 @@ func (a *app) mirrorHubPoolCampaignLocal(ctx context.Context, hubJSON []byte) er
 
 // hubPoolCIProxyTimeout covers hub Hunt CI freeze/replay on a product Orders
 // node: public pin clone (180s) plus hub replay window (wall up to 5m + 30s),
-// matching the Fuzz Action 6m client with a small margin so a still-running
-// hub call is not aborted as hub_ci_unavailable.
+// with a small margin so a still-running hub call is not aborted as
+// hub_ci_unavailable. The process WriteTimeout stays 120s; CI handlers extend
+// the per-request write deadline to this window.
 const hubPoolCIProxyTimeout = 9 * time.Minute
+
+func extendCIHuntWriteDeadline(w http.ResponseWriter) {
+	if w == nil {
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(hubPoolCIProxyTimeout))
+}
 
 func hubPoolReportTokenDirPublic(dir string) bool {
 	clean := filepath.Clean(dir)
@@ -511,8 +519,8 @@ func (a *app) applyHubPoolMirrorStatus(ctx context.Context, campaignID, next str
 		 SET status=?,
 		     started_at=CASE WHEN ? > 0 AND started_at=0 THEN ? ELSE started_at END,
 		     completed_at=CASE WHEN ? IN ('completed','cancelled') AND completed_at=0 THEN ? ELSE completed_at END
-		 WHERE id=?`,
-		next, started, started, next, completed, campaignID)
+		 WHERE id=? AND lower(status)=?`,
+		next, started, started, next, completed, campaignID, cur)
 	return err
 }
 
@@ -879,6 +887,7 @@ func (a *app) proxyHubPoolCIPOST(w http.ResponseWriter, r *http.Request, base, h
 			map[string]any{"hub_url": base})
 		return true
 	}
+	extendCIHuntWriteDeadline(w)
 	timeout := hubPoolCIProxyTimeout
 	reqCtx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
@@ -903,7 +912,52 @@ func (a *app) proxyHubPoolCIPOST(w http.ResponseWriter, r *http.Request, base, h
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Hackme-Report-Source", "hub_proxy")
+	if resp.StatusCode == http.StatusOK {
+		_ = a.mirrorHubPoolCIReplayLocal(r.Context(), raw)
+	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(raw)
 	return true
+}
+
+// mirrorHubPoolCIReplayLocal stores the hub replay campaign so a later
+// payer-token GET /gate or /pulse on this Orders node can proxy to the hub.
+// The replay id is new; the original Hunt mirror does not cover it.
+func (a *app) mirrorHubPoolCIReplayLocal(ctx context.Context, hubJSON []byte) error {
+	if a == nil || a.db == nil {
+		return nil
+	}
+	var resp struct {
+		CampaignID          string `json:"campaign_id"`
+		CustomerReportToken string `json:"customer_report_token"`
+		Complete            bool   `json:"complete"`
+	}
+	if err := json.Unmarshal(hubJSON, &resp); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(resp.CampaignID)
+	tok := strings.TrimSpace(resp.CustomerReportToken)
+	if id == "" || tok == "" {
+		return nil
+	}
+	status := "running"
+	if resp.Complete {
+		status = "completed"
+	}
+	body, err := json.Marshal(map[string]any{
+		"ok":                    true,
+		"campaign_id":           id,
+		"hub_pool":              true,
+		"pool_distributed":      true,
+		"customer_report_token": tok,
+		"campaign": map[string]any{
+			"id":            id,
+			"status":        status,
+			"campaign_type": "hunt",
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return a.mirrorHubPoolCampaignLocal(ctx, body)
 }

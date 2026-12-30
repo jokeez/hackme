@@ -17,10 +17,10 @@ import (
 const (
 	modeHuntRegress = "hunt-regress"
 
-	// Hunt CI replay is synchronous on the node. The node wall is at most
-	// five minutes plus a short harness rebuild; keep the HTTP client above
-	// that so a slow replay is not mistaken for a node outage.
-	huntReplayTimeout = 6 * time.Minute
+	// Hunt CI replay is synchronous on the node. Public pin clone can take
+	// 180s and the replay wall is up to 5m + 30s. Keep the HTTP client at
+	// the same 9m window as the hub CI proxy.
+	huntReplayTimeout = 9 * time.Minute
 )
 
 var baselineIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)

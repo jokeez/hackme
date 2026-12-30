@@ -145,7 +145,11 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 		rep, herr := HuntWithOptions(ctx, opts.RepoRoot, t, bin, seeds, opts.BudgetIterations, opts.MaxInputBytes, perTarget, runOpts)
 		if herr != nil {
 			rollup.BuildErrors = append(rollup.BuildErrors, fmt.Sprintf("%s hunt: %v", t.ID, herr))
-			continue
+			// Keep a confirmed crash even when a later exec/isolate failure
+			// aborted the rest of the budget. Dropping it would hide HOLD.
+			if rep == nil || (len(rep.Crashes) == 0 && rep.Verdict != "CVE_CANDIDATE") {
+				continue
+			}
 		}
 		rep.ClonePath = clone
 		rep.BinaryPath = bin
@@ -163,6 +167,8 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 		if rep.Verdict == "CVE_CANDIDATE" {
 			rollup.Verdict = "CVE_CANDIDATE"
 			rollup.CVECandidates = append(rollup.CVECandidates, t.ID)
+		} else if herr != nil {
+			// Incomplete target stays out of CleanTargets.
 		} else if rep.Verdict == "INFORMATIONAL" {
 			rollup.InformationalTargets = append(rollup.InformationalTargets, t.ID)
 		} else {

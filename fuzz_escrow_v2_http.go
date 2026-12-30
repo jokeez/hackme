@@ -326,8 +326,12 @@ func (a *app) inventoryPendingSettlesWithoutHubEscrow(ctx context.Context) ([]pe
 		if cid == "" {
 			continue
 		}
-		if _, local := a.localFuzzEscrowStatus(ctx, cid); local {
+		_, err := a.chain.GetFuzzEscrow(ctx, cid)
+		if err == nil {
 			continue
+		}
+		if !errors.Is(err, chain.ErrFuzzEscrowNotFound) {
+			return nil, err
 		}
 		hold := byCamp[cid]
 		if hold == nil {

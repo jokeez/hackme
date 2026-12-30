@@ -47,7 +47,7 @@ func hubPoolMirrorCustomer(t *testing.T, hub string) *app {
 func TestHubPoolCIProxyTimeoutCoversCloneAndReplay(t *testing.T) {
 	clone := 180 * time.Second
 	replay := 5*time.Minute + 30*time.Second
-	action := 6 * time.Minute
+	action := 9 * time.Minute
 	need := clone + replay
 	if hubPoolCIProxyTimeout < need {
 		t.Fatalf("proxy timeout %s < clone+replay %s", hubPoolCIProxyTimeout, need)
@@ -57,6 +57,9 @@ func TestHubPoolCIProxyTimeoutCoversCloneAndReplay(t *testing.T) {
 	}
 	if hubPoolCIProxyTimeout < need+15*time.Second {
 		t.Fatalf("proxy timeout %s needs a small margin over %s", hubPoolCIProxyTimeout, need)
+	}
+	if hubPoolCIProxyTimeout <= 120*time.Second {
+		t.Fatalf("proxy timeout %s must exceed the 120s process WriteTimeout", hubPoolCIProxyTimeout)
 	}
 }
 
@@ -289,6 +292,108 @@ func TestPoolProgressMirrorPromotesPendingHubCampaignToRunning(t *testing.T) {
 	}
 	if status != "running" {
 		t.Fatalf("status=%s want running after coordinator launch", status)
+	}
+}
+
+func TestPoolProgressPendingStaysPendingWhenCoordinatorPlanned(t *testing.T) {
+	coord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/fuzz/pool/campaigns/progress" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "id": "mirror-coord-planned", "status": "planned",
+			"runs_done": 0, "budget_runs": 64,
+		})
+	}))
+	defer coord.Close()
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", coord.URL)
+	t.Setenv("HACKME_COORDINATOR_ADMIN_TOKEN", "coord-admin")
+
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "pending-planned.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	const camp = "mirror-coord-planned"
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO fuzz_campaigns
+		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		 VALUES (?, 'hunt', 'pending_escrow', 'hub hunt', '', '', '', 'jsmn', 64, 3600, '{"pool_distributed":true,"hub_pool":true}', '{}', '', 0, 1, 0, 0)`,
+		camp); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{db: db}
+	if err := a.syncPoolCampaignProgressFromCoordinator(ctx, camp); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM fuzz_campaigns WHERE id=?`, camp).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending_escrow" {
+		t.Fatalf("status=%s want pending_escrow while coordinator is still planned", status)
+	}
+}
+
+func TestCIHuntReplayMirrorsCampaignForGateProxy(t *testing.T) {
+	const origTok = "orig-hub-report-token"
+	const replayTok = "replay-hub-report-token"
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/ci/hunt" && r.Method == http.MethodPost:
+			if r.Header.Get("X-Hackme-Report-Token") != origTok {
+				http.Error(w, "token", http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"complete":true,"pass":true,"campaign_id":"hunt-regress-replay1","customer_report_token":"` + replayTok + `"}`))
+		case r.URL.Path == "/api/fuzz/campaigns/hunt-regress-replay1/gate" && r.Method == http.MethodGet:
+			if r.Header.Get("X-Hackme-Report-Token") != replayTok {
+				http.Error(w, "token", http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"pass":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer hub.Close()
+	a := hubPoolMirrorCustomer(t, hub.URL)
+	if err := a.mirrorHubPoolCampaignLocal(context.Background(), []byte(`{
+		"campaign_id":"mirror-ci-replay","hub_pool":true,"pool_distributed":true,
+		"customer_report_token":"`+origTok+`",
+		"campaign":{"id":"mirror-ci-replay","status":"completed","campaign_type":"hunt"}
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"baseline_id": "cust-hub",
+		"commit":      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"git_url":     "https://github.com/example/repo.git",
+	})
+	r := httptest.NewRequest(http.MethodPost, "/api/ci/hunt", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Hackme-Report-Token", origTok)
+	w := httptest.NewRecorder()
+	if !a.maybeProxyMissingHubPoolCIReplay(w, r, "/api/ci/hunt", body) {
+		t.Fatal("expected hub Hunt CI proxy")
+	}
+	if w.Code != http.StatusOK {
+		t.Fatalf("replay HTTP %d: %s", w.Code, w.Body.String())
+	}
+
+	gate := httptest.NewRequest(http.MethodGet, "/api/fuzz/campaigns/hunt-regress-replay1/gate", nil)
+	gate.Header.Set("X-Hackme-Report-Token", replayTok)
+	gw := httptest.NewRecorder()
+	a.handleFuzzCampaigns(gw, gate)
+	if gw.Code != http.StatusOK {
+		t.Fatalf("gate HTTP %d: %s", gw.Code, gw.Body.String())
+	}
+	if gw.Header().Get("X-Hackme-Report-Source") != "hub_proxy" {
+		t.Fatalf("gate was not proxied: %s", gw.Body.String())
 	}
 }
 

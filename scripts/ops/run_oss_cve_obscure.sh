@@ -148,7 +148,12 @@ rollup = {
     "wave": "obscure27",
     "strategy": "parallel_full_budget_dict_corpus",
     "targets": rows,
-    "verdict": "CVE_CANDIDATE" if any(r["verdict"] == "CVE_CANDIDATE" for r in rows) else "CLEAN",
+    "verdict": (
+        "CVE_CANDIDATE" if any(r["verdict"] == "CVE_CANDIDATE" for r in rows)
+        else "ERROR" if any(r["verdict"] in ("ERROR", "", None) or r["rc"] not in (0, 1) for r in rows)
+        else "INFORMATIONAL" if any(r["verdict"] == "INFORMATIONAL" for r in rows)
+        else "CLEAN"
+    ),
 }
 (out / "OBSCURE_ROLLUP.json").write_text(json.dumps(rollup, indent=2) + "\n")
 print("wrote", out / "OBSCURE_ROLLUP.json")

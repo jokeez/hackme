@@ -168,6 +168,7 @@ func (a *app) ciHuntTokenOK(r *http.Request) (ok bool, configured bool, cfgErr e
 }
 
 func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
+	extendCIHuntWriteDeadline(w)
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
 		return
@@ -363,6 +364,7 @@ func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
+	extendCIHuntWriteDeadline(w)
 	ciOK, ciConfigured, cfgErr := a.ciHuntTokenOK(r)
 	reportTok := extractReportToken(r)
 	if r.Method != http.MethodPost {

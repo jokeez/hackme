@@ -498,11 +498,10 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 	pendingLocal := curLocal == "pending_escrow" || curLocal == "awaiting_launch"
 	if pendingLocal {
 		switch remoteStatus {
-		case "running", "planned", "paused":
+		case "running", "paused":
 			nextStatus = remoteStatus
-			if nextStatus == "planned" {
-				nextStatus = "running"
-			}
+		case "planned":
+			// Coordinator planned is pre-launch staging. Keep the escrow hold.
 		case "completed", "cancelled":
 			nextStatus = remoteStatus
 		}
