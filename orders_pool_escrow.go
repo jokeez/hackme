@@ -1122,7 +1122,7 @@ func (a *app) ordersPoolEscrowStatus() any {
 		"memo_prefix":  ordersPoolEscrowMemoPrefix,
 		"path":         "/api/orders/pool-escrow",
 		"packages":     []string{"scan", "audit", "deep"},
-		"note":         "Pay the order price to address with memo memo_prefix+campaign_id, then POST the signed claim to path. address_long is the same hub key's distinct long account.",
+		"note":         "Pay the order price to address_long when present, otherwise address, with memo memo_prefix+campaign_id, then POST the signed claim to path. address_long is the same hub key's distinct long account.",
 		"address_long": strings.TrimSpace(a.signer.LongAddress()),
 	}
 }
