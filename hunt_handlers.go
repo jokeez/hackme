@@ -210,12 +210,12 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 	// git URL on the hub. Workers never receive the tree. Customer paths stay rejected.
 	if req.Repo != nil && strings.TrimSpace(req.Repo.Path) != "" {
 		writeAPIError(w, http.StatusBadRequest, "hub_local_repo_unsupported",
-			"hub pool Hunt cannot PinRepo a customer path — use catalog:true + target_id, attach harness_hash, or a public git_url + commit pin", nil)
+			"hub pool Hunt rejects a customer path and inventory.path for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id, or hunt_harness / two-commit hunt_diff with a public git_url + commit pin", nil)
 		return
 	}
 	if req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" && !hubPin {
 		writeAPIError(w, http.StatusBadRequest, "hub_local_repo_unsupported",
-			"hub pool Hunt cannot PinRepo path/git_url — use catalog:true + target_id, published harness hashes, or hunt_diff/hunt_harness with git_url + commit", nil)
+			"hub pool Hunt rejects a customer git_url for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id, or hunt_harness / two-commit hunt_diff with a public git_url + commit pin", nil)
 		return
 	}
 	if hubPin && req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" {
@@ -236,7 +236,7 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 	}
 	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
 		writeAPIError(w, http.StatusBadRequest, "hub_inventory_path_unsupported",
-			"hub pool Hunt cannot accept a customer inventory.path — publish the harness and attach harness_hash", nil)
+			"hub pool Hunt rejects a customer path and inventory.path for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id", nil)
 		return
 	}
 	if strings.TrimSpace(req.LeftHarness) != "" || strings.TrimSpace(req.RightHarness) != "" || strings.TrimSpace(req.CorpusDir) != "" {

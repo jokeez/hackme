@@ -168,6 +168,7 @@ func (a *app) ciHuntTokenOK(r *http.Request) (ok bool, configured bool, cfgErr e
 }
 
 func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
+	extendCIHuntWriteDeadline(w)
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
 		return
@@ -205,6 +206,12 @@ func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
 	}
 	if !a.requireFuzzReportAccess(w, r, campaignID, "ci_hunt_baseline") {
 		return
+	}
+	if a.maybeProxyHubPoolFuzzPOST(w, r, campaignID, "/api/ci/hunt/baseline", raw) {
+		return
+	}
+	if a.isCustomerHubPoolMirror(r.Context(), campaignID) {
+		a.refreshHubPoolMirrorStatus(r.Context(), campaignID, extractReportToken(r))
 	}
 	c, err := a.getFuzzCampaign(r.Context(), campaignID)
 	if err != nil {
@@ -294,7 +301,11 @@ func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
 	}
 	corpusDir, err := hunt.WriteRegressionSeedCorpus(dataDir, seedID, rawUnits)
 	if err != nil {
-		writeAPIError(w, http.StatusConflict, "corpus_unavailable", "hunt corpus cannot be frozen", nil)
+		msg := "hunt corpus cannot be frozen"
+		if strings.Contains(err.Error(), "exceeds") {
+			msg = err.Error()
+		}
+		writeAPIError(w, http.StatusConflict, "corpus_unavailable", msg, nil)
 		return
 	}
 	known, err := a.huntRegressBucketsFromCampaign(r.Context(), campaignID)
@@ -353,6 +364,7 @@ func (a *app) handleCIHuntBaseline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
+	extendCIHuntWriteDeadline(w)
 	ciOK, ciConfigured, cfgErr := a.ciHuntTokenOK(r)
 	reportTok := extractReportToken(r)
 	if r.Method != http.MethodPost {
@@ -416,6 +428,9 @@ func (a *app) handleCIHunt(w http.ResponseWriter, r *http.Request) {
 	dataDir := a.huntRegressDataDir()
 	spec, corpusDir, err := hunt.LoadRegressionBaseline(dataDir, baselineID)
 	if err != nil {
+		if a.maybeProxyMissingHubPoolCIReplay(w, r, "/api/ci/hunt", raw) {
+			return
+		}
 		writeAPIError(w, http.StatusNotFound, "baseline_not_found", "regression baseline not found", nil)
 		return
 	}

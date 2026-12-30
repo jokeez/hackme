@@ -1078,9 +1078,29 @@ func (a *app) handleFuzzCampaignGet(w http.ResponseWriter, r *http.Request, camp
 		writeAPIError(w, http.StatusInternalServerError, "campaign_load_failed", "campaign load failed", nil)
 		return
 	}
+	if a.isCustomerHubPoolMirror(r.Context(), campaignID) {
+		a.refreshHubPoolMirrorStatus(r.Context(), campaignID, extractReportToken(r))
+		if c2, err2 := a.getFuzzCampaign(r.Context(), campaignID); err2 == nil {
+			c = c2
+		}
+	}
 	resp := map[string]any{"ok": true, "campaign": c}
 	a.attachPoolRegisterFields(resp, c)
 	st := strings.ToLower(strings.TrimSpace(c.Status))
+	hubMirror := a.isCustomerHubPoolMirror(r.Context(), campaignID)
+	if hubMirror {
+		// Escrow lives on the hub. Never invent a local spendable balance.
+		resp["escrow"] = nil
+		resp["spendable"] = false
+		if st == escrowV2CampaignPending || st == "awaiting_launch" {
+			resp["pending"] = true
+			writeJSON(w, resp)
+			return
+		}
+		resp["pending"] = false
+		writeJSON(w, resp)
+		return
+	}
 	if st == escrowV2CampaignPending || st == "awaiting_launch" || st == "planned" || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
 		if a.chain != nil {
 			if _, op, state, perr := a.chain.EscrowPendingByCampaignV2(r.Context(), campaignID); perr == nil && (state != "dispatched" || a.escrowV2LaunchIncomplete(r.Context(), campaignID)) {
@@ -1147,6 +1167,9 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		writeAPIError(w, http.StatusBadRequest, "invalid_status", "status must be planned|running|paused|completed|cancelled", nil)
 		return
 	}
+	if a.isCustomerHubPoolMirror(r.Context(), campaignID) {
+		a.refreshHubPoolMirrorStatus(r.Context(), campaignID, extractReportToken(r))
+	}
 	if c, err := a.getFuzzCampaign(r.Context(), campaignID); err == nil {
 		cur := strings.ToLower(strings.TrimSpace(c.Status))
 		if cur == escrowV2CampaignPending || a.escrowV2LaunchIncomplete(r.Context(), campaignID) {
@@ -1154,7 +1177,23 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 				writeAPIError(w, http.StatusConflict, "pending_locked", "pending escrow cannot change status before launch", nil)
 				return
 			}
-			if cur == escrowV2CampaignPending {
+			needsHub := (hubPoolCampaign(c.Config) || poolEscrowMirrorCampaign(c.Config) ||
+				(poolDistributedCampaign(c.Config) && a.hubPoolAuthorityURL() != "")) &&
+				!(a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false))
+			if needsHub {
+				hubResp, hubErr := a.cancelHubPoolCampaign(r.Context(), campaignID)
+				if hubErr != nil {
+					writeAPIError(w, http.StatusBadGateway, "hub_pool_close_failed", hubErr.Error(), map[string]any{
+						"campaign_id": campaignID, "status": status, "hub": hubResp,
+					})
+					return
+				}
+				if a.db != nil {
+					_, _ = a.db.ExecContext(r.Context(), `UPDATE fuzz_campaigns SET status='cancelled', completed_at=? WHERE id=?`, time.Now().Unix(), campaignID)
+				}
+				writeJSON(w, map[string]any{"ok": true, "campaign_id": campaignID, "status": "cancelled", "pending": false, "spendable": false, "escrow": nil})
+				return
+			} else if cur == escrowV2CampaignPending {
 				cancelled, cerr := a.cancelEscrowV2PendingIfPresent(r.Context(), campaignID)
 				if cerr != nil {
 					writeAPIError(w, http.StatusConflict, "pending_locked", cerr.Error(), nil)
@@ -1168,9 +1207,11 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 				writeAPIError(w, http.StatusConflict, "escrow_close_pending", err.Error(), nil)
 				return
 			}
-			a.refundTenantPoHCharge(r.Context(), campaignID)
-			writeJSON(w, map[string]any{"ok": true, "campaign_id": campaignID, "status": "cancelled", "pending": false, "spendable": false, "escrow": nil})
-			return
+			if !needsHub {
+				a.refundTenantPoHCharge(r.Context(), campaignID)
+				writeJSON(w, map[string]any{"ok": true, "campaign_id": campaignID, "status": "cancelled", "pending": false, "spendable": false, "escrow": nil})
+				return
+			}
 		}
 	}
 	// Hub-authoritative campaigns: never flip local status unless hub cancel/finalize succeeds.

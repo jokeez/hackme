@@ -2201,7 +2201,7 @@
 							<article class="eco-lane" data-lane="hunt">
 								<p class="eco-lane-kicker">Hunt</p>
 								<p class="eco-lane-title">Coverage ASAN · 50/50</p>
-								<p class="eco-lane-copy" id="eco-lane-hunt-copy">libFuzzer · AFL++ Deep · published <code class="text-warn/90">harness_hash</code>.</p>
+								<p class="eco-lane-copy" id="eco-lane-hunt-copy">libFuzzer · AFL++ Deep · catalog Hunt pool Start. hunt_harness needs payer-supplied harness bytes on a public pin. Compiled attach is not a Start path.</p>
 							</article>
 						</div>
 						<div class="eco-hero-actions">
@@ -3399,18 +3399,18 @@
 					<div id="orders-hunt-campaign" class="hidden order-product-card hunt-card mt-1" data-orders-section="hunt">
 						<p class="card-kicker text-warn" id="orders-hunt-kicker">Hunt · native</p>
 						<h3 class="font-display text-base font-bold text-white tracking-wide mb-1">ASAN shards</h3>
-						<p class="text-[12px] text-gray-400 mb-1 leading-relaxed max-w-3xl" id="orders-hunt-lede">OSS/repo → ASAN shards · escrow <strong class="text-warn/90">50/50</strong> · CLEAN ≠ CVE.</p>
+						<p class="text-[12px] text-gray-400 mb-1 leading-relaxed max-w-3xl" id="orders-hunt-lede">Catalog Hunt or a public https pin → ASAN shards on the Linux pool · escrow <strong class="text-warn/90">50/50</strong> · CLEAN ≠ CVE. Hub rejects a customer filesystem path. Unused escrow returns to Orders prepaid. Pool workers do not run hunt_diff.</p>
 						<div class="sku-picker" id="hunt-sku-picker" role="listbox" aria-label="Hunt package">
 							<button type="button" class="sku-card active" data-hunt-sku="hunt_lite" role="option" aria-selected="true">
 								<span class="sku-badge">smoke</span>
 								<span class="sku-name">Hunt Lite</span>
-								<span class="sku-meta">Fast pool sweep · attested CLEAN</span>
+								<span class="sku-meta">Fast pool sweep · CLEAN ≠ CVE</span>
 								<span class="sku-price">20 HMC · 50/50</span>
 							</button>
 							<button type="button" class="sku-card" data-hunt-sku="hunt_standard" role="option" aria-selected="false">
 								<span class="sku-badge">smoke</span>
 								<span class="sku-name">Hunt Standard</span>
-								<span class="sku-meta">Deeper pool budget · 1–3d window</span>
+								<span class="sku-meta">Deeper pool budget · 6–16h window</span>
 								<span class="sku-price">60 HMC · 50/50</span>
 							</button>
 							<button type="button" class="sku-card" data-hunt-sku="hunt_heavy" role="option" aria-selected="false">
@@ -3418,6 +3418,18 @@
 								<span class="sku-name">Hunt Heavy</span>
 								<span class="sku-meta">Pool-scale depth · longer wall clock</span>
 								<span class="sku-price">150 HMC · 50/50</span>
+							</button>
+							<button type="button" class="sku-card" data-hunt-sku="hunt_harness" role="option" aria-selected="false">
+								<span class="sku-badge">pin</span>
+								<span class="sku-name">Harness for hire</span>
+								<span class="sku-meta">Public https commit · one harness · Hunt Lite</span>
+								<span class="sku-price">20 HMC · 50/50</span>
+							</button>
+							<button type="button" class="sku-card" data-hunt-sku="hunt_diff" role="option" aria-selected="false">
+								<span class="sku-badge">diff</span>
+								<span class="sku-name">Hunt Differential</span>
+								<span class="sku-meta">Was / became · coordinator recheck · not equivalence</span>
+								<span class="sku-price">20 HMC · 50/50</span>
 							</button>
 						</div>
 						<div class="order-form-grid cols-4">
@@ -3432,6 +3444,8 @@
 									<option value="hunt_lite" selected>Hunt Lite · 20 HMC</option>
 									<option value="hunt_standard">Hunt Standard · 60 HMC</option>
 									<option value="hunt_heavy">Hunt Heavy · 150 HMC</option>
+									<option value="hunt_harness">Harness for hire · 20 HMC</option>
+									<option value="hunt_diff">Hunt Differential · 20 HMC</option>
 								</select>
 							</div>
 							<div class="order-field"><label for="hunt-title">Title</label><input id="hunt-title" placeholder="OSS hunt wave" /></div>
@@ -3445,6 +3459,7 @@
 							</label>
 						</div>
 						<div id="hunt-inventory-fields" class="hidden mt-2 space-y-2">
+							<p id="hunt-inventory-hub-hint" class="text-[10px] text-gray-500 font-mono">Pool Start on a product Orders node fail-closes a customer inventory path. Uncheck Pool distributed for a local lab inventory Hunt. Hub Lite/Standard/Heavy reject inventory.path; compiled-binary attach is not an Orders Start path.</p>
 							<div class="grid grid-cols-1 md:grid-cols-3 gap-2">
 								<label class="text-[10px] text-gray-500">Repo path (local)<br><input id="hunt-repo-path" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="/path/to/repo" /></label>
 								<label class="text-[10px] text-gray-500">Git URL (optional)<br><input id="hunt-git-url" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="https://github.com/…" /></label>
@@ -3466,13 +3481,52 @@
 								<ul id="hunt-pack-suggestions-list" class="text-[10px] font-mono text-gray-400 space-y-1"></ul>
 							</div>
 						</div>
+						<div id="hunt-hire-fields" class="hidden mt-2 space-y-2">
+							<p class="text-[10px] text-gray-500">Public https pin only on a product Orders node. Private trees stay on a local lab node. Synth names a header, a C symbol, and a call shape. It does not discover a function from prose.</p>
+							<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+								<label class="text-[10px] text-gray-500">Git URL<br><input id="hunt-hire-git-url" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="https://github.com/…" /></label>
+								<label class="text-[10px] text-gray-500">40-hex commit<br><input id="hunt-hire-commit" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" /></label>
+								<label class="text-[10px] text-gray-500">Job label<br><input id="hunt-hire-target-desc" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="packet parser" /></label>
+								<label class="text-[10px] text-gray-500">Harness source_rel<br><input id="hunt-hire-source-rel" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="fuzz/target.c" /></label>
+								<label class="text-[10px] text-gray-500">Or synth include<br><input id="hunt-hire-synth-include" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="include/parser.h" /></label>
+								<label class="text-[10px] text-gray-500">Synth symbol<br><input id="hunt-hire-synth-symbol" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="parse_packet" /></label>
+								<label class="text-[10px] text-gray-500">Synth shape<br>
+									<select id="hunt-hire-synth-shape" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn">
+										<option value="bytes_size">bytes_size</option>
+										<option value="bytes_size_cstr">bytes_size_cstr</option>
+									</select>
+								</label>
+							</div>
+						</div>
+						<div id="hunt-diff-fields" class="hidden mt-2 space-y-2">
+							<p class="text-[10px] text-gray-500">Two distinct catalog ids, or two 40-hex commits plus a family label, a public https pin, a harness source_rel or synth spec, and frozen <code>inputs_hex</code>. Catalog seeds are not a substitute for a two-commit order. Pool workers do not run this package.</p>
+							<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+								<label class="text-[10px] text-gray-500">Family<br><input id="hunt-diff-family" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="packet" /></label>
+								<label class="text-[10px] text-gray-500">Left catalog target<br><input id="hunt-diff-left-target" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="jsmn" /></label>
+								<label class="text-[10px] text-gray-500">Right catalog target<br><input id="hunt-diff-right-target" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="jsmn" /></label>
+								<label class="text-[10px] text-gray-500">Git URL (two-commit)<br><input id="hunt-diff-git-url" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="https://github.com/…" /></label>
+								<label class="text-[10px] text-gray-500">Left commit<br><input id="hunt-diff-left-commit" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" /></label>
+								<label class="text-[10px] text-gray-500">Right commit<br><input id="hunt-diff-right-commit" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" /></label>
+								<label class="text-[10px] text-gray-500">Harness source_rel<br><input id="hunt-diff-source-rel" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="fuzz/target.c" /></label>
+								<label class="text-[10px] text-gray-500">Or synth include<br><input id="hunt-diff-synth-include" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="include/parser.h" /></label>
+								<label class="text-[10px] text-gray-500">Synth symbol<br><input id="hunt-diff-synth-symbol" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="parse_packet" /></label>
+								<label class="text-[10px] text-gray-500">Synth shape<br>
+									<select id="hunt-diff-synth-shape" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn">
+										<option value="bytes_size">bytes_size</option>
+										<option value="bytes_size_cstr">bytes_size_cstr</option>
+									</select>
+								</label>
+								<label class="text-[10px] text-gray-500">Frozen inputs hex, one per line<br><textarea id="hunt-diff-inputs" class="mt-1 w-full h-16 text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="7b7d"></textarea></label>
+							</div>
+						</div>
 						<label class="mt-3 text-[11px] text-gray-400 flex items-center gap-2"><input type="checkbox" id="hunt-pool-distributed" checked class="rounded" /> Pool distributed (miners run ASAN shards)</label>
+						<p id="hunt-path-hint" class="text-[10px] text-gray-500 font-mono">Pool Hunt on a product Orders node starts a catalog target. Hub rejects a customer repo.path and inventory.path for Lite/Standard/Heavy. Own-repo inventory stays on a local lab node. Compiled-binary attach is not an Orders Start path. Hunt is Linux-only. Live walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384 until a new deploy.</p>
 						<div id="hunt-scope-contract" class="order-scope-box space-y-1">
 							<p class="text-[9px] uppercase tracking-[0.2em] text-gray-500 mb-1">Before you pay · Hunt scope</p>
-							<p id="hunt-scope-seeks" class="text-gray-300"><strong class="text-warn/90">We search:</strong> pinned harness (catalog or your repo) · frozen shard inputs · ASAN crash-class on miners.</p>
+							<p id="hunt-scope-seeks" class="text-gray-300"><strong class="text-warn/90">We search:</strong> pinned OSS catalog harness · frozen shard inputs · ASAN crash-class on Linux pool miners. A product Orders Start path does not take a customer filesystem path.</p>
 							<p id="hunt-scope-skips" class="text-gray-500"><strong class="text-warn/80">We do not promise:</strong> new CVE, whole-repo crawl, logic bugs without oracle, «fully secure» proof.</p>
 							<p id="hunt-scope-escrow" class="text-gray-600 font-mono text-[9px]">50/50 escrow · ~half to miners per verified shard · bounty only on coordinator-replayed ASAN crash + repro.</p>
-							<p id="hunt-scope-clean" class="text-gray-600 font-mono text-[9px]">CLEAN = budget exhausted · not a security guarantee.</p>
+							<p id="hunt-scope-clean" class="text-gray-600 font-mono text-[9px]">CLEAN = budget exhausted · not a CVE proof · not a security guarantee. The payer cannot download harness.bin without the documented lease or admin rule.</p>
 						</div>
 						<p id="hunt-spendable-hint" class="text-[11px] text-gray-400 mb-2 font-mono">Orders spendable: — · Issue developer token in the header, then Start.</p>
 						<div class="order-cta-row">
@@ -3631,7 +3685,9 @@
 									<button type="button" id="btn-fuzz-customer-report-html" class="text-[10px] px-3 py-1 rounded border border-neon/30 text-neon hover:bg-neon/10 uppercase tracking-wider">Open HTML report</button>
 									<button type="button" id="btn-fuzz-customer-report-json" class="text-[10px] px-3 py-1 rounded border border-white/20 text-gray-300 hover:bg-white/5 uppercase tracking-wider">JSON</button>
 									<button type="button" id="btn-fuzz-customer-proof" class="text-[10px] px-3 py-1 rounded border border-matrix/30 text-matrix hover:bg-matrix/10 uppercase tracking-wider">Proof bundle</button>
+									<button type="button" id="btn-fuzz-customer-cancel" class="text-[10px] px-3 py-1 rounded border border-warn/40 text-warn hover:bg-warn/10 uppercase tracking-wider">Cancel campaign</button>
 								</div>
+								<p id="fuzz-customer-cancel-msg" class="text-[10px] text-gray-500 font-mono min-h-[1rem]"></p>
 								<p id="fuzz-customer-report-msg" class="text-[10px] text-warn/90 font-mono min-h-[1rem]"></p>
 							</div>
 							<div class="card card-glow rounded-lg p-4 border-neon/20">
@@ -4783,7 +4839,7 @@
 			}
 			const huntLane = $('eco-lane-hunt-copy');
 			if (huntLane) {
-				huntLane.innerHTML = 'Coverage engines run on <strong class="text-warn/90">Linux pool</strong> miners · publish from Orders.';
+				huntLane.innerHTML = 'Coverage engines run on <strong class="text-warn/90">Linux pool</strong> miners · catalog Hunt pool Start. hunt_harness needs payer-supplied harness bytes. Compiled attach is not a Start path.';
 			}
 			const fuzzTitle = $('mining-fuzz-banner-title');
 			const fuzzCopy = $('mining-fuzz-banner-copy');
@@ -15578,7 +15634,7 @@
 			if (!cid) return;
 			try {
 				const [pr, ar] = await Promise.all([
-					fetch('/api/fuzz/campaigns/' + encodeURIComponent(cid) + '/pulse', { cache: 'no-store', headers: Object.assign({}, adminHeaders()) }),
+					fetch('/api/fuzz/campaigns/' + encodeURIComponent(cid) + '/pulse', { cache: 'no-store', headers: Object.assign({}, fuzzAccessHeaders(cid)) }),
 					fetch('/api/fuzz/campaigns/' + encodeURIComponent(cid) + '/access/summary?window_sec=86400', { cache: 'no-store', headers: Object.assign({}, adminHeaders()) }),
 				]);
 				if (pr.ok) {
@@ -16176,7 +16232,7 @@
 			if (!cid) return;
 			const escrowEl = $('fuzz-customer-escrow');
 			try {
-				const r = await fetch('/api/fuzz/campaigns?limit=200', { cache: 'no-store' });
+				const r = await fetch('/api/fuzz/campaigns?limit=200', { cache: 'no-store', headers: Object.assign({}, adminHeaders()) });
 				if (r.ok) {
 					const j = await r.json();
 					const rows = Array.isArray(j.campaigns) ? j.campaigns : [];
@@ -16184,7 +16240,20 @@
 					if (c && escrowEl) {
 						const cfg = c.config && typeof c.config === 'object' ? c.config : {};
 						const bud = cfg.budget_hmc != null ? cfg.budget_hmc : '—';
-						escrowEl.textContent = 'status=' + String(c.status || '—') + ' · budget_hmc=' + String(bud) + ' · runs ' + fmtUInt(fuzzSummaryRunsDone(c)) + '/' + fmtUInt(c.budget_runs);
+						let liveStatus = String(c.status || '—');
+						let liveRuns = fuzzSummaryRunsDone(c);
+						try {
+							const pr = await fetch('/api/fuzz/campaigns/' + encodeURIComponent(cid) + '/pulse', {
+								cache: 'no-store',
+								headers: Object.assign({}, fuzzAccessHeaders(cid)),
+							});
+							if (pr.ok) {
+								const pulse = await pr.json();
+								if (pulse && pulse.status) liveStatus = String(pulse.status);
+								if (pulse && pulse.progress && pulse.progress.runs_done != null) liveRuns = Number(pulse.progress.runs_done);
+							}
+						} catch (_) {}
+						escrowEl.textContent = 'status=' + liveStatus + ' · budget_hmc=' + String(bud) + ' · runs ' + fmtUInt(liveRuns) + '/' + fmtUInt(c.budget_runs);
 					}
 				}
 			} catch (_) {}
@@ -16217,7 +16286,7 @@
 			}
 			let pub = [];
 			try {
-				const r = await fetch('/api/fuzz/campaigns?limit=200', { cache: 'no-store' });
+				const r = await fetch('/api/fuzz/campaigns?limit=200', { cache: 'no-store', headers: Object.assign({}, adminHeaders()) });
 				if (r.ok) {
 					const j = await r.json();
 					pub = Array.isArray(j.campaigns) ? j.campaigns : [];
@@ -16225,17 +16294,32 @@
 			} catch (_) {}
 			const byId = {};
 			pub.forEach((c) => { byId[String(c.id || '')] = c; });
+			const pulseById = {};
+			await Promise.all(mine.map(async (m) => {
+				const id = String(m.id || '');
+				if (!id || !m.report_token) return;
+				try {
+					const pr = await fetch('/api/fuzz/campaigns/' + encodeURIComponent(id) + '/pulse', {
+						cache: 'no-store',
+						headers: { 'X-Hackme-Report-Token': String(m.report_token) },
+					});
+					if (!pr.ok) return;
+					pulseById[id] = await pr.json();
+				} catch (_) {}
+			}));
 			tb.innerHTML = '';
 			mine.forEach((m) => {
 				const id = String(m.id || '');
 				const c = byId[id] || {};
+				const pulse = pulseById[id] || {};
 				const title = String(m.title || c.title || id);
-				const status = escrowCreateStatusLabel(c.status || '—');
-				const done = fuzzSummaryRunsDone(c);
+				const liveStatus = String(pulse.status || c.status || '—');
+				const status = escrowCreateStatusLabel(liveStatus);
+				const done = Number((pulse.progress && pulse.progress.runs_done) || fuzzSummaryRunsDone(c));
 				const bud = Number(c.budget_runs);
 				const runsCell = (Number.isFinite(bud) && bud > 0) ? (fmtUInt(done) + ' / ' + fmtUInt(bud)) : fmtUInt(done);
 				const cfg = c.config && typeof c.config === 'object' ? c.config : {};
-				const pendingRow = escrowCreatePending({ campaign: c, pending: String(c.status || '').toLowerCase() === 'pending_escrow' || String(c.status || '').toLowerCase() === 'awaiting_launch' });
+				const pendingRow = escrowCreatePending({ campaign: { status: liveStatus }, pending: liveStatus.toLowerCase() === 'pending_escrow' || liveStatus.toLowerCase() === 'awaiting_launch' });
 				const escrow = pendingRow ? 'not spendable' : (cfg.budget_hmc != null ? String(cfg.budget_hmc) + ' HMC' : '—');
 				const nativeSt = fuzzNativeStatus(c);
 				const tr = document.createElement('tr');
@@ -16331,7 +16415,7 @@
 				$('btn-hunt-goto-fuzz').addEventListener('click', () => switchTab('fuzz'));
 			}
 			if ($('hunt-package')) {
-				$('hunt-package').addEventListener('change', updateHuntScopeContract);
+				$('hunt-package').addEventListener('change', () => { syncHuntModeUI(); updateHuntScopeContract(); });
 			}
 			if ($('hunt-mode')) {
 				$('hunt-mode').addEventListener('change', syncHuntModeUI);
@@ -16385,12 +16469,29 @@
 			}
 		}
 
+		function huntPackageKey() {
+			return String(($('hunt-package') && $('hunt-package').value) || 'hunt_lite');
+		}
+		function huntPackageNeedHMC(pkg) {
+			if (pkg === 'hunt_heavy') return 150;
+			if (pkg === 'hunt_standard') return 60;
+			return 20;
+		}
 		function syncHuntModeUI() {
+			const pkg = huntPackageKey();
 			const mode = String(($('hunt-mode') && $('hunt-mode').value) || 'catalog');
+			const hire = pkg === 'hunt_harness';
+			const diff = pkg === 'hunt_diff';
 			const cat = $('hunt-catalog-fields');
 			const inv = $('hunt-inventory-fields');
-			if (cat) cat.classList.toggle('hidden', mode !== 'catalog');
-			if (inv) inv.classList.toggle('hidden', mode !== 'inventory');
+			const hireBox = $('hunt-hire-fields');
+			const diffBox = $('hunt-diff-fields');
+			const modeField = $('hunt-mode');
+			if (modeField) modeField.disabled = hire || diff;
+			if (cat) cat.classList.toggle('hidden', hire || diff || mode !== 'catalog');
+			if (inv) inv.classList.toggle('hidden', hire || diff || mode !== 'inventory');
+			if (hireBox) hireBox.classList.toggle('hidden', !hire);
+			if (diffBox) diffBox.classList.toggle('hidden', !diff);
 			updateHuntScopeContract();
 		}
 
@@ -16401,14 +16502,23 @@
 			const seeks = $('hunt-scope-seeks');
 			if (!escrow) return;
 			const copy = {
-				hunt_lite: '50/50 escrow · 20 HMC · 8 shards · min ~0.002 HMC/shard to miners.',
-				hunt_standard: '50/50 escrow · 60 HMC · 24 shards · template Accept for custom C sources.',
+				hunt_lite: '50/50 escrow · 20 HMC · 1,200 pool shards · 300s engine wall.',
+				hunt_standard: '50/50 escrow · 60 HMC · 4,000 pool shards · 360s engine wall.',
+				hunt_heavy: '50/50 escrow · 150 HMC · 12,000 pool shards · 600s engine wall.',
+				hunt_harness: '50/50 escrow · 20 HMC · public https commit pin · one C/C++ harness · then Hunt Lite.',
+				hunt_diff: '50/50 escrow · 20 HMC · coordinator recheck of frozen inputs · pool workers off · not equivalence.',
 			};
 			escrow.textContent = (copy[pkg] || copy.hunt_lite) + ' Bounty only on coordinator-replayed ASAN crash.';
 			if (seeks) {
-				seeks.innerHTML = mode === 'inventory'
-					? '<strong class="text-warn/90">We search:</strong> your pinned repo harness · frozen shard inputs · ASAN on miners (shared harness cache required for pool).'
-					: '<strong class="text-warn/90">We search:</strong> pinned OSS catalog harness · frozen shard inputs · ASAN crash-class on miners.';
+				if (pkg === 'hunt_harness') {
+					seeks.innerHTML = '<strong class="text-warn/90">We search:</strong> the pinned public tree harness · Hunt Lite pool shards · ASAN crash-class.';
+				} else if (pkg === 'hunt_diff') {
+					seeks.innerHTML = '<strong class="text-warn/90">We search:</strong> crash-class, sanitizer, or output differences on the frozen inputs. This is not an equivalence proof.';
+				} else {
+					seeks.innerHTML = mode === 'inventory'
+						? '<strong class="text-warn/90">We search:</strong> a local lab inventory harness. Pool Start on a product Orders node rejects a customer filesystem path.'
+						: '<strong class="text-warn/90">We search:</strong> pinned OSS catalog harness · frozen shard inputs · ASAN crash-class on miners.';
+				}
 			}
 		}
 
@@ -16570,7 +16680,7 @@
 			const onChain = Number(walletSnapshot.onChainHMC || walletSnapshot.balanceHMC || 0);
 			const locked = Number(walletSnapshot.ordersEscrowLockedHMC || 0);
 			const pkg = String(($('hunt-package') && $('hunt-package').value) || 'hunt_lite');
-			const need = pkg === 'hunt_heavy' ? 150 : (pkg === 'hunt_standard' ? 60 : 20);
+			const need = huntPackageNeedHMC(pkg);
 			const tok = !!(developerTokenCurrent() || adminTokenCurrent());
 			const canPay = spend + 0.0001 >= need || onChain + 0.0001 >= need;
 			let ready = ' · ready to Start';
@@ -16628,7 +16738,7 @@
 			}
 			const mode = String(($('hunt-mode') && $('hunt-mode').value) || 'catalog');
 			const pkg = String(($('hunt-package') && $('hunt-package').value) || 'hunt_lite');
-			const need = pkg === 'hunt_heavy' ? 150 : (pkg === 'hunt_standard' ? 60 : 20);
+			const need = huntPackageNeedHMC(pkg);
 			const spend = Number(walletSnapshot.ordersSpendableHMC || 0);
 			const onChain = Number(walletSnapshot.onChainHMC || walletSnapshot.balanceHMC || 0);
 			if (spend + 0.0001 < need && onChain + 0.0001 < need) {
@@ -16647,7 +16757,82 @@
 			if (budgetRaw !== '' && Number(budgetRaw) > 0) {
 				body.budget_hmc = Number(budgetRaw);
 			}
-			if (mode === 'catalog') {
+			if (pkg === 'hunt_harness') {
+				const gitURL = String(($('hunt-hire-git-url') && $('hunt-hire-git-url').value) || '').trim();
+				const commit = String(($('hunt-hire-commit') && $('hunt-hire-commit').value) || '').trim();
+				const targetDesc = String(($('hunt-hire-target-desc') && $('hunt-hire-target-desc').value) || '').trim();
+				const sourceRel = String(($('hunt-hire-source-rel') && $('hunt-hire-source-rel').value) || '').trim();
+				const synthInclude = String(($('hunt-hire-synth-include') && $('hunt-hire-synth-include').value) || '').trim();
+				const synthSymbol = String(($('hunt-hire-synth-symbol') && $('hunt-hire-synth-symbol').value) || '').trim();
+				const synthShape = String(($('hunt-hire-synth-shape') && $('hunt-hire-synth-shape').value) || 'bytes_size').trim();
+				if (!/^https:\/\//i.test(gitURL) || !/^[0-9a-fA-F]{40}$/.test(commit) || !targetDesc) {
+					if (msg) msg.textContent = 'Harness for hire needs a public https git URL, a 40-hex commit, and a job label.';
+					return;
+				}
+				if (!sourceRel && (!synthInclude || !synthSymbol || !synthShape)) {
+					if (msg) msg.textContent = 'Name a harness source_rel, or synth include + symbol + shape.';
+					return;
+				}
+				body.commit = commit;
+				body.target_desc = targetDesc;
+				body.repo = { git_url: gitURL, ref: commit };
+				body.pool_distributed = true;
+				if (sourceRel) body.source_rel = sourceRel;
+				else {
+					body.synth_include = synthInclude;
+					body.synth_symbol = synthSymbol;
+					body.synth_shape = synthShape;
+				}
+			} else if (pkg === 'hunt_diff') {
+				const family = String(($('hunt-diff-family') && $('hunt-diff-family').value) || '').trim();
+				const leftTarget = String(($('hunt-diff-left-target') && $('hunt-diff-left-target').value) || '').trim();
+				const rightTarget = String(($('hunt-diff-right-target') && $('hunt-diff-right-target').value) || '').trim();
+				const gitURL = String(($('hunt-diff-git-url') && $('hunt-diff-git-url').value) || '').trim();
+				const leftCommit = String(($('hunt-diff-left-commit') && $('hunt-diff-left-commit').value) || '').trim();
+				const rightCommit = String(($('hunt-diff-right-commit') && $('hunt-diff-right-commit').value) || '').trim();
+				const sourceRel = String(($('hunt-diff-source-rel') && $('hunt-diff-source-rel').value) || '').trim();
+				const synthInclude = String(($('hunt-diff-synth-include') && $('hunt-diff-synth-include').value) || '').trim();
+				const synthSymbol = String(($('hunt-diff-synth-symbol') && $('hunt-diff-synth-symbol').value) || '').trim();
+				const synthShape = String(($('hunt-diff-synth-shape') && $('hunt-diff-synth-shape').value) || 'bytes_size').trim();
+				const inputs = String(($('hunt-diff-inputs') && $('hunt-diff-inputs').value) || '').split(/\s+/).map((s) => s.trim()).filter(Boolean);
+				body.family = family;
+				body.pool_distributed = true;
+				if (leftCommit || rightCommit) {
+					if (!family) {
+						if (msg) msg.textContent = 'Two-commit differential needs a family label.';
+						return;
+					}
+					if (!/^https:\/\//i.test(gitURL) || !/^[0-9a-fA-F]{40}$/.test(leftCommit) || !/^[0-9a-fA-F]{40}$/.test(rightCommit) || leftCommit.toLowerCase() === rightCommit.toLowerCase() || !inputs.length) {
+						if (msg) msg.textContent = 'Two-commit differential needs a public https git URL, two distinct 40-hex commits, and inputs_hex.';
+						return;
+					}
+					if (!sourceRel && (!synthInclude || !synthSymbol || !synthShape)) {
+						if (msg) msg.textContent = 'Two-commit differential needs a harness source_rel, or synth include + symbol + shape.';
+						return;
+					}
+					body.left_commit = leftCommit;
+					body.right_commit = rightCommit;
+					body.repo = { git_url: gitURL };
+					body.inputs_hex = inputs;
+					if (sourceRel) body.source_rel = sourceRel;
+					else {
+						body.synth_include = synthInclude;
+						body.synth_symbol = synthSymbol;
+						body.synth_shape = synthShape;
+					}
+				} else if (leftTarget && rightTarget) {
+					if (leftTarget === rightTarget) {
+						if (msg) msg.textContent = 'Catalog differential needs two distinct target ids.';
+						return;
+					}
+					body.left_target_id = leftTarget;
+					body.right_target_id = rightTarget;
+					if (inputs.length) body.inputs_hex = inputs;
+				} else {
+					if (msg) msg.textContent = 'Differential needs two catalog targets, or two commit pins plus inputs_hex.';
+					return;
+				}
+			} else if (mode === 'catalog') {
 				const targetID = String(($('hunt-target-id') && $('hunt-target-id').value) || '').trim();
 				if (!targetID) {
 					if (msg) msg.textContent = 'Pick a catalog target (Mode = Catalog OSS target).';
@@ -16668,13 +16853,23 @@
 					if (msg) msg.textContent = 'Repo path or git URL required.';
 					return;
 				}
+				if (poolDist) {
+					try {
+						const st = await fetch('/api/status', { cache: 'no-store' });
+						const sj = await st.json().catch(() => ({}));
+						if (sj && sj.orders_hub_forward) {
+							if (msg) msg.textContent = 'Pool Hunt on this Orders node runs catalog targets. Uncheck Pool distributed for a local lab inventory Hunt, or use Harness for hire with a public https commit pin.';
+							return;
+						}
+					} catch (_) {}
+				}
 				body.catalog = false;
 				body.template_accept = !!($('hunt-template-accept') && $('hunt-template-accept').checked);
 				body.inventory_target = { path: sourceRel, title: sourceRel.split('/').pop() || sourceRel, source: 'inventory' };
 				body.repo = { path: repoPath, git_url: gitURL, ref: gitRef };
 			}
 			const harnessBin = String(($('hunt-harness-binary-path') && $('hunt-harness-binary-path').value) || '').trim();
-			const useOneShot = mode === 'inventory' && !!harnessBin;
+			const useOneShot = pkg !== 'hunt_harness' && pkg !== 'hunt_diff' && mode === 'inventory' && !!harnessBin && !poolDist;
 			if (useOneShot) {
 				body.binary_path = harnessBin;
 				body.pool_distributed = true;
@@ -16922,6 +17117,35 @@
 					} catch (e) {
 						if (hint) hint.textContent = String(e && e.message ? e.message : e);
 						logLine('[fuzz] report json: ' + (e && e.message ? e.message : e));
+					}
+				});
+			}
+			if ($('btn-fuzz-customer-cancel')) {
+				$('btn-fuzz-customer-cancel').addEventListener('click', async () => {
+					const cid = selectedFuzzCustomerCampaignId;
+					const hint = $('fuzz-customer-cancel-msg');
+					if (!cid) {
+						if (hint) hint.textContent = 'Select a campaign row first.';
+						return;
+					}
+					if (!window.confirm('Cancel this campaign? Unused escrow returns to the Orders balance after the hub confirms.')) return;
+					if (hint) hint.textContent = 'Cancelling…';
+					try {
+						await ensureDesktopAdminToken(true);
+						const r = await fetch('/api/fuzz/campaigns/' + encodeURIComponent(cid) + '/status', {
+							method: 'POST',
+							headers: Object.assign({ 'Content-Type': 'application/json' }, adminHeaders()),
+							body: JSON.stringify({ status: 'cancelled' }),
+						});
+						const j = await r.json().catch(() => ({}));
+						if (!r.ok) {
+							if (hint) hint.textContent = 'Cancel failed: ' + String((j && (j.message || j.error || j.code)) || ('HTTP ' + r.status));
+							return;
+						}
+						if (hint) hint.textContent = 'Cancelled · unused escrow returns to Orders after hub confirm.';
+						await refreshFuzzCustomerCampaigns();
+					} catch (e) {
+						if (hint) hint.textContent = 'Cancel error: ' + String(e && e.message ? e.message : e);
 					}
 				});
 			}

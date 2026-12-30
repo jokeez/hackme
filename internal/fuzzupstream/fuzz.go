@@ -175,8 +175,9 @@ func classifyHarnessRun(runCtx context.Context, runErr error, blob string) (cras
 	if info.Class != "" {
 		return true, info, tail, nil
 	}
-	if exitSignaled(ee) {
+	if exitSignaled(ee) || exitLooksLikeSignal(ee) {
 		// Deadly signal without a sanitizer banner: needs triage, not a bounty and not CLEAN.
+		// bwrap reports a child's SIGSEGV/SIGABRT as exit 128+signal, not WaitStatus.Signaled.
 		return true, SanitizerInfo{Class: "signal", Subtype: "needs_triage", Raw: "signal", Security: false}, tail, nil
 	}
 	// Ordinary non-zero exit (parse error, exit 1) stays clean.
@@ -246,6 +247,14 @@ func exitSignaled(ee *exec.ExitError) bool {
 	}
 	ws, ok := ee.Sys().(syscall.WaitStatus)
 	return ok && ws.Signaled()
+}
+
+func exitLooksLikeSignal(ee *exec.ExitError) bool {
+	if ee == nil {
+		return false
+	}
+	code := ee.ExitCode()
+	return code > 128 && code <= 128+64
 }
 
 func detectSanitizer(blob string) string {

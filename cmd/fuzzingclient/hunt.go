@@ -216,8 +216,10 @@ func doHunt(base string, args []string) error {
 			if strings.TrimSpace(*commit) == "" || strings.TrimSpace(*targetDesc) == "" {
 				return fmt.Errorf("hunt_harness requires --commit and --target-desc")
 			}
-			if strings.TrimSpace(*sourceRel) == "" && strings.TrimSpace(*synthSymbol) == "" {
-				return fmt.Errorf("hunt_harness requires --source or --synth-include/--synth-symbol/--synth-shape")
+			if strings.TrimSpace(*sourceRel) == "" {
+				if strings.TrimSpace(*synthInclude) == "" || strings.TrimSpace(*synthSymbol) == "" || strings.TrimSpace(*synthShape) == "" {
+					return fmt.Errorf("hunt_harness requires --source or --synth-include/--synth-symbol/--synth-shape")
+				}
 			}
 			if strings.TrimSpace(*repoPath) == "" && strings.TrimSpace(*gitURL) == "" {
 				return fmt.Errorf("hunt_harness requires --repo-path or --git-url")
@@ -237,7 +239,6 @@ func doHunt(base string, args []string) error {
 				payload["synth_shape"] = strings.TrimSpace(*synthShape)
 			}
 		case "hunt_diff", "differential", "diff":
-			payload["pool_distributed"] = false
 			payload["family"] = strings.TrimSpace(*family)
 			if strings.TrimSpace(*leftCommit) != "" || strings.TrimSpace(*rightCommit) != "" {
 				if err := huntDiffCommitCLI(*family, *leftCommit, *rightCommit, *repoPath, *gitURL, *sourceRel, *leftSource, *rightSource, *synthInclude, *synthSymbol, *synthShape, inputHex); err != nil {
@@ -296,6 +297,9 @@ func doHunt(base string, args []string) error {
 		if strings.TrimSpace(*title) == "" {
 			payload["title"] = "Hunt CLI " + strings.TrimSpace(*pkg)
 		}
+		if err := huntCLIRejectHubForward(base, payload, *repoPath, *gitURL, poolDistributed); err != nil {
+			return err
+		}
 		b, code, err := apiDoAdminHdr(base, adm, http.MethodPost, "/api/hunt/campaigns", mustJSON(payload), map[string]string{
 			"Idempotency-Key": idemKey,
 		})
@@ -322,9 +326,8 @@ func huntCreatePoolDistributed(pkg string, pool bool) (bool, error) {
 		}
 		return false, nil
 	}
-	if strings.EqualFold(pkg, "hunt_diff") || strings.EqualFold(pkg, "differential") || strings.EqualFold(pkg, "diff") {
-		return false, nil
-	}
+	// hunt_diff still runs on the hub coordinator, not pool workers. Keep the
+	// caller's --pool flag so a product Orders node forwards the paid create.
 	return pool, nil
 }
 
@@ -367,6 +370,45 @@ func (h *huntHexFlag) Set(v string) error {
 		return fmt.Errorf("input-hex is empty")
 	}
 	*h = append(*h, v)
+	return nil
+}
+
+func huntOrdersHubForward(base string) bool {
+	b, code, err := apiDo(base, "", http.MethodGet, "/api/status", nil)
+	if err != nil || code != http.StatusOK {
+		return false
+	}
+	var st map[string]any
+	if json.Unmarshal(b, &st) != nil {
+		return false
+	}
+	v, _ := st["orders_hub_forward"].(bool)
+	return v
+}
+
+func huntCLIRejectHubForward(base string, payload map[string]any, repoPath, gitURL string, pool bool) error {
+	if !huntOrdersHubForward(base) {
+		return nil
+	}
+	pkg := strings.ToLower(strings.TrimSpace(fmt.Sprint(payload["package"])))
+	hire := pkg == "hunt_harness" || pkg == "harness_for_hire" || pkg == "hunt_hire"
+	diff := pkg == "hunt_diff" || pkg == "differential" || pkg == "diff"
+	if hire || diff {
+		if strings.TrimSpace(repoPath) != "" {
+			return fmt.Errorf("product Orders Hunt cannot pin a customer filesystem path; use a public https --git-url and a 40-hex commit")
+		}
+		leftCommit, _ := payload["left_commit"].(string)
+		if hire || strings.TrimSpace(leftCommit) != "" {
+			gitURL = strings.TrimSpace(gitURL)
+			if gitURL == "" || !strings.HasPrefix(strings.ToLower(gitURL), "https://") {
+				return fmt.Errorf("product Orders hunt_harness / two-commit hunt_diff require a public https --git-url")
+			}
+		}
+		return nil
+	}
+	if pool && (strings.TrimSpace(repoPath) != "" || strings.TrimSpace(gitURL) != "" || payload["catalog"] == false) {
+		return fmt.Errorf("inventory Hunt is a local-lab path; a product Orders node that forwards to the hub rejects a customer filesystem path. Use catalog Hunt, or hunt_harness with a public https commit pin")
+	}
 	return nil
 }
 

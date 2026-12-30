@@ -119,8 +119,10 @@ func usage() {
   hackme-fuzzing hunt pin|inventory|template|build|create|pack-suggest|packages|targets
 
   Happy path: register --save → wizard --pack secrets [--public-proof] → status → gate/report/proof
-  Hunt path: hunt pin --repo-path ./myrepo → hunt inventory --path … → hunt build --source … [--template-accept]
-             → hunt create --source … --repo-path … [--pool]
+  Hunt path: hunt create --package hunt_lite --target jsmn
+             Local lab inventory: hunt pin --repo-path ./myrepo → hunt inventory --path … → hunt build --source …
+             → hunt create --source … --repo-path … --pool=false
+             A product Orders node that forwards to the hub rejects a customer filesystem path.
   Packs: secrets · script_bounds · filter_utf8 · parser_expat · bounds_smoke · overflow_smoke · state_smoke
   Proof of Fuzz: opt-in public facts + badge (crash-gate CLEAN/FAIL; not a full audit)
   Primary deliverable: CI gate pass/fail (not finding spam)

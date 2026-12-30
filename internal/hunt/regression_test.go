@@ -238,8 +238,8 @@ func TestFreezeRegressionBaselineRejectsOverflowAndUnreadable(t *testing.T) {
 	if err := os.Mkdir(corpus, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 65; i++ {
-		name := filepath.Join(corpus, fmt.Sprintf("s%02d", i))
+	for i := 0; i < DeliverableMaxCorpus+1; i++ {
+		name := filepath.Join(corpus, fmt.Sprintf("s%03d", i))
 		if err := os.WriteFile(name, []byte(fmt.Sprintf("seed-%d", i)), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -247,7 +247,7 @@ func TestFreezeRegressionBaselineRejectsOverflowAndUnreadable(t *testing.T) {
 	if _, err := FreezeRegressionBaseline(data, repo, RegressionBaseline{
 		ID: "overflow-1", TargetID: "demo", HarnessSource: "catalog",
 	}, corpus); err == nil {
-		t.Fatal("65 unique corpus files must fail closed instead of freezing a 64-file subset")
+		t.Fatalf("%d unique corpus files must fail closed instead of freezing a %d-file subset", DeliverableMaxCorpus+1, DeliverableMaxCorpus)
 	}
 
 	small := filepath.Join(data, "small-corpus")

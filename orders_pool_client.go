@@ -8,9 +8,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"hackme/internal/chain"
 	"hackme/internal/hunt"
@@ -98,12 +100,67 @@ func (a *app) tryCustomerPoolDigViaHub(w http.ResponseWriter, r *http.Request, r
 	return true
 }
 
+func (a *app) customerForwardsHuntToHub() bool {
+	if a == nil || ordersHubURL() == "" {
+		return false
+	}
+	return !(a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false))
+}
+
+// customerHubHuntCreateRejected mirrors hub pool create rules so a product
+// Orders node fail-closes before forwarding a customer filesystem path.
+func customerHubHuntCreateRejected(req hunt.CreateRequest) (code, message string, rejected bool) {
+	hire, diff, hubPin := false, false, false
+	if pkg, err := hunt.ResolveHuntCreatePackage(req); err == nil {
+		hire = hunt.IsHirePackage(pkg)
+		diff = hunt.IsDiffPackage(pkg)
+		hubPin = hire || (diff && hunt.DiffCommitBuildRequested(req))
+	}
+	if req.Repo != nil && strings.TrimSpace(req.Repo.Path) != "" {
+		return "hub_local_repo_unsupported",
+			"hub pool Hunt rejects a customer path and inventory.path for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id, or hunt_harness / two-commit hunt_diff with a public git_url + commit pin",
+			true
+	}
+	if req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" && !hubPin {
+		return "hub_local_repo_unsupported",
+			"hub pool Hunt rejects a customer git_url for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id, or hunt_harness / two-commit hunt_diff with a public git_url + commit pin",
+			true
+	}
+	if hubPin && req.Repo != nil && strings.TrimSpace(req.Repo.GitURL) != "" {
+		if err := hunt.ValidateHireHubGitURL(req.Repo.GitURL); err != nil {
+			return "hub_git_url_rejected", "git_url rejected", true
+		}
+	}
+	if req.Inventory != nil && strings.TrimSpace(req.Inventory.Path) != "" {
+		return "hub_inventory_path_unsupported",
+			"hub pool Hunt rejects a customer path and inventory.path for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id",
+			true
+	}
+	if strings.TrimSpace(req.LeftHarness) != "" || strings.TrimSpace(req.RightHarness) != "" || strings.TrimSpace(req.CorpusDir) != "" {
+		return "hub_diff_path_unsupported",
+			"hub differential cannot accept local harness paths or corpus_dir — use catalog target ids or published harness hashes",
+			true
+	}
+	return "", "", false
+}
+
 func (a *app) tryCustomerPoolHuntViaHub(w http.ResponseWriter, r *http.Request, req hunt.CreateRequest) bool {
-	if !req.PoolDistributed || ordersHubURL() == "" {
+	hireOrDiff := false
+	if pkg, err := hunt.ResolveHuntCreatePackage(req); err == nil {
+		hireOrDiff = hunt.IsHirePackage(pkg) || hunt.IsDiffPackage(pkg)
+	}
+	// hunt_diff executes on the hub coordinator, not pool workers. A product
+	// Orders node still has to forward the paid create, even if the caller
+	// left pool_distributed false.
+	if (!req.PoolDistributed && !hireOrDiff) || ordersHubURL() == "" {
 		return false
 	}
 	if a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false) {
 		return false
+	}
+	if code, message, rejected := customerHubHuntCreateRejected(req); rejected {
+		writeAPIError(w, http.StatusBadRequest, code, message, nil)
+		return true
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -217,6 +274,7 @@ func (a *app) mirrorHubPoolCampaignLocal(ctx context.Context, hubJSON []byte) er
 		Campaign            map[string]any `json:"campaign"`
 		HubPool             bool           `json:"hub_pool"`
 		PoolDistributed     bool           `json:"pool_distributed"`
+		Pending             bool           `json:"pending"`
 	}
 	if err := json.Unmarshal(hubJSON, &resp); err != nil {
 		return err
@@ -243,6 +301,8 @@ func (a *app) mirrorHubPoolCampaignLocal(ctx context.Context, hubJSON []byte) er
 	}
 	budgetRuns := 64
 	budgetSeconds := 3600
+	targetRef := ""
+	status := "running"
 	if resp.Campaign != nil {
 		if n := intFromAny(resp.Campaign["budget_runs"]); n > 0 {
 			budgetRuns = n
@@ -250,6 +310,13 @@ func (a *app) mirrorHubPoolCampaignLocal(ctx context.Context, hubJSON []byte) er
 		if n := intFromAny(resp.Campaign["budget_seconds"]); n > 0 {
 			budgetSeconds = n
 		}
+		targetRef = strings.TrimSpace(toString(resp.Campaign["target_ref"]))
+		if st := strings.TrimSpace(strings.ToLower(toString(resp.Campaign["status"]))); st != "" {
+			status = st
+		}
+	}
+	if resp.Pending || status == escrowV2CampaignPending || status == "awaiting_launch" {
+		status = escrowV2CampaignPending
 	}
 	cfg := map[string]any{
 		"pool_distributed": true,
@@ -266,11 +333,13 @@ func (a *app) mirrorHubPoolCampaignLocal(ctx context.Context, hubJSON []byte) er
 		INSERT INTO fuzz_campaigns
 		 (id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds,
 		  config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
-		 VALUES (?, ?, 'running', ?, '', ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		 VALUES (?, ?, ?, ?, '', ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		 ON CONFLICT(id) DO UPDATE SET
-		   status='running', config_json=excluded.config_json, summary_json=excluded.summary_json,
+		   status=CASE WHEN fuzz_campaigns.status IN ('completed','cancelled','failed') THEN fuzz_campaigns.status ELSE excluded.status END,
+		   target_ref=CASE WHEN excluded.target_ref!='' THEN excluded.target_ref ELSE fuzz_campaigns.target_ref END,
+		   config_json=excluded.config_json, summary_json=excluded.summary_json,
 		   report_token_hash=CASE WHEN excluded.report_token_hash!='' THEN excluded.report_token_hash ELSE fuzz_campaigns.report_token_hash END`,
-		id, ctype, title, owner, budgetRuns, budgetSeconds,
+		id, ctype, status, title, owner, targetRef, budgetRuns, budgetSeconds,
 		marshalMapJSON(cfg),
 		marshalMapJSON(map[string]any{"hub_pool": true, "pool_register_status": "ok", "execution": "hub_pool"}),
 		reportHash, now, now, now)
@@ -280,7 +349,238 @@ func (a *app) mirrorHubPoolCampaignLocal(ctx context.Context, hubJSON []byte) er
 	if sec := strings.TrimSpace(resp.OrdersOwnerSecret); sec != "" {
 		a.persistOrdersOwnerSecret(ctx, id, sec)
 	}
+	if tok := strings.TrimSpace(resp.CustomerReportToken); tok != "" {
+		a.persistHubPoolReportToken(id, tok)
+	}
 	return nil
+}
+
+// hubPoolCIProxyTimeout covers hub Hunt CI freeze/replay on a product Orders
+// node: public pin clone (180s) plus hub replay window (wall up to 5m + 30s),
+// with a small margin so a still-running hub call is not aborted as
+// hub_ci_unavailable. The process WriteTimeout stays 120s; CI handlers extend
+// the per-request write deadline to this window.
+const hubPoolCIProxyTimeout = 9 * time.Minute
+
+func extendCIHuntWriteDeadline(w http.ResponseWriter) {
+	if w == nil {
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(hubPoolCIProxyTimeout))
+}
+
+func hubPoolReportTokenDirPublic(dir string) bool {
+	clean := filepath.Clean(dir)
+	slash := filepath.ToSlash(clean)
+	return strings.Contains(slash, "/web/site") || strings.HasSuffix(slash, "/web") || strings.Contains(slash, "/web/")
+}
+
+func (a *app) hubPoolReportTokenDir() string {
+	var dir string
+	if a != nil && strings.TrimSpace(a.dataDir) != "" {
+		dir = filepath.Join(a.dataDir, "hub_pool_report_tokens")
+	} else if d := strings.TrimSpace(os.Getenv("HACKME_DATA_DIR")); d != "" {
+		dir = filepath.Join(d, "hub_pool_report_tokens")
+	}
+	if dir == "" || hubPoolReportTokenDirPublic(dir) {
+		return ""
+	}
+	return dir
+}
+
+func sanitizeHubPoolCampaignID(campaignID string) (string, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" || len(campaignID) > 128 {
+		return "", fmt.Errorf("campaign_id invalid")
+	}
+	for _, r := range campaignID {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return "", fmt.Errorf("campaign_id invalid")
+	}
+	if strings.Contains(campaignID, "..") {
+		return "", fmt.Errorf("campaign_id invalid")
+	}
+	return campaignID, nil
+}
+
+func (a *app) persistHubPoolReportToken(campaignID, tok string) {
+	tok = strings.TrimSpace(tok)
+	id, err := sanitizeHubPoolCampaignID(campaignID)
+	if err != nil || tok == "" {
+		return
+	}
+	dir := a.hubPoolReportTokenDir()
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	path := filepath.Join(dir, id)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(tok+"\n"), 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	_ = os.Chmod(path, 0o600)
+}
+
+func (a *app) loadHubPoolReportToken(campaignID string) string {
+	id, err := sanitizeHubPoolCampaignID(campaignID)
+	if err != nil {
+		return ""
+	}
+	dir := a.hubPoolReportTokenDir()
+	if dir == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(dir, id))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+}
+
+func hubPoolMirrorLiveStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "planned", "running", "paused", "completed", "cancelled":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *app) isCustomerHubPoolMirror(ctx context.Context, campaignID string) bool {
+	if a == nil || a.db == nil {
+		return false
+	}
+	if a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false) {
+		return false
+	}
+	if a.hubPoolAuthorityURL() == "" {
+		return false
+	}
+	var cfgRaw string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgRaw); err != nil {
+		return false
+	}
+	cfg := parseMapJSON(cfgRaw)
+	return hubPoolCampaign(cfg) || poolEscrowMirrorCampaign(cfg) ||
+		(poolDistributedCampaign(cfg) && a.hubPoolAuthorityURL() != "")
+}
+
+func (a *app) applyHubPoolMirrorStatus(ctx context.Context, campaignID, next string) error {
+	if a == nil || a.db == nil {
+		return nil
+	}
+	next = strings.ToLower(strings.TrimSpace(next))
+	if next == "" {
+		return nil
+	}
+	if next == "awaiting_launch" {
+		next = escrowV2CampaignPending
+	}
+	switch next {
+	case escrowV2CampaignPending, "planned", "running", "paused", "completed", "cancelled":
+	default:
+		return nil
+	}
+	var cur string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cur); err != nil {
+		return err
+	}
+	cur = strings.ToLower(strings.TrimSpace(cur))
+	if cur == "completed" || cur == "cancelled" || cur == "failed" {
+		return nil
+	}
+	if next == cur {
+		return nil
+	}
+	// Do not walk a launched mirror back to pending escrow.
+	if (next == escrowV2CampaignPending) && hubPoolMirrorLiveStatus(cur) {
+		return nil
+	}
+	now := time.Now().Unix()
+	started := int64(0)
+	if next == "running" || next == "paused" || next == "completed" {
+		started = now
+	}
+	completed := int64(0)
+	if next == "completed" || next == "cancelled" {
+		completed = now
+	}
+	_, err := a.db.ExecContext(ctx,
+		`UPDATE fuzz_campaigns
+		 SET status=?,
+		     started_at=CASE WHEN ? > 0 AND started_at=0 THEN ? ELSE started_at END,
+		     completed_at=CASE WHEN ? IN ('completed','cancelled') AND completed_at=0 THEN ? ELSE completed_at END
+		 WHERE id=? AND lower(status)=?`,
+		next, started, started, next, completed, campaignID, cur)
+	return err
+}
+
+func (a *app) fetchHubPoolCampaignPulseStatus(ctx context.Context, campaignID, reportTok string) (string, error) {
+	base := a.hubPoolAuthorityURL()
+	reportTok = strings.TrimSpace(reportTok)
+	if base == "" || reportTok == "" || campaignID == "" {
+		return "", nil
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/fuzz/campaigns/"+campaignID+"/pulse", nil)
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("X-Hackme-Report-Token", reportTok)
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(8 * time.Second).Do(httpReq)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("hub pulse HTTP %d", resp.StatusCode)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", err
+	}
+	st := strings.ToLower(strings.TrimSpace(toString(parsed["status"])))
+	if st == "" {
+		if camp, ok := parsed["campaign"].(map[string]any); ok {
+			st = strings.ToLower(strings.TrimSpace(toString(camp["status"])))
+		}
+	}
+	return st, nil
+}
+
+// refreshHubPoolMirrorStatus copies hub/coordinator launch state onto a
+// customer hub-pool mirror. Local escrow is never created. Unreachable hub
+// leaves the stored row unchanged so unlaunched pending stays pending.
+func (a *app) refreshHubPoolMirrorStatus(ctx context.Context, campaignID, reportTok string) {
+	if !a.isCustomerHubPoolMirror(ctx, campaignID) {
+		return
+	}
+	tok := strings.TrimSpace(reportTok)
+	if tok == "" {
+		tok = a.loadHubPoolReportToken(campaignID)
+	}
+	if st, err := a.fetchHubPoolCampaignPulseStatus(ctx, campaignID, tok); err == nil && st != "" {
+		_ = a.applyHubPoolMirrorStatus(ctx, campaignID, st)
+	}
+	var cur string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(status,'') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cur); err != nil {
+		return
+	}
+	cur = strings.ToLower(strings.TrimSpace(cur))
+	if cur == escrowV2CampaignPending || cur == "awaiting_launch" || cur == "planned" || cur == "running" || cur == "paused" {
+		_ = a.syncPoolCampaignProgressFromCoordinator(ctx, campaignID)
+	}
 }
 
 func (a *app) postHubPoolCampaignAction(ctx context.Context, action, campaignID string) (map[string]any, error) {
@@ -501,4 +801,163 @@ func (a *app) maybeProxyHubPoolFuzzGET(w http.ResponseWriter, r *http.Request, c
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(raw)
 	return true
+}
+
+// maybeProxyHubPoolFuzzPOST forwards a payer-token Hunt CI freeze or replay to
+// the hub. The customer mirror has no coordinator corpus or frozen baseline.
+func (a *app) maybeProxyHubPoolFuzzPOST(w http.ResponseWriter, r *http.Request, campaignID, hubPath string, body []byte) bool {
+	base, ok := a.hubPoolCustomerGETProxied(r.Context(), campaignID)
+	if !ok {
+		return false
+	}
+	return a.proxyHubPoolCIPOST(w, r, base, hubPath, body)
+}
+
+// presentedReportTokenMatchesHubPoolCampaign is true when the presented payer
+// token hashes to a local hub-pool (or paid pool-mirror) campaign. A local-only
+// campaign token must not leave this Orders node.
+func (a *app) presentedReportTokenMatchesHubPoolCampaign(ctx context.Context, tok string) bool {
+	if a == nil || a.db == nil {
+		return false
+	}
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		return false
+	}
+	want := reportTokenHash(tok)
+	rows, err := a.db.QueryContext(ctx,
+		`SELECT COALESCE(report_token_hash,''), COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE report_token_hash=?`,
+		want)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	matched := false
+	for rows.Next() {
+		var hash, cfgRaw string
+		if err := rows.Scan(&hash, &cfgRaw); err != nil {
+			return false
+		}
+		if !secretsEqualConstantTime(strings.ToLower(strings.TrimSpace(hash)), want) {
+			continue
+		}
+		cfg := parseMapJSON(cfgRaw)
+		if hubPoolCampaign(cfg) || poolEscrowMirrorCampaign(cfg) ||
+			(poolDistributedCampaign(cfg) && a.hubPoolAuthorityURL() != "") {
+			matched = true
+		}
+	}
+	return matched
+}
+
+// maybeProxyMissingHubPoolCIReplay forwards a payer-token replay when this
+// Orders node has no local baseline. Hub-pool freeze stores the corpus on the hub.
+// The presented token must belong to a local hub-pool campaign; otherwise refuse
+// without contacting the hub.
+func (a *app) maybeProxyMissingHubPoolCIReplay(w http.ResponseWriter, r *http.Request, hubPath string, body []byte) bool {
+	if a == nil {
+		return false
+	}
+	if a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false) {
+		return false
+	}
+	base := a.hubPoolAuthorityURL()
+	if base == "" {
+		return false
+	}
+	tok := strings.TrimSpace(r.Header.Get("X-Hackme-Report-Token"))
+	if tok == "" {
+		return false
+	}
+	ctx := context.Background()
+	if r != nil {
+		ctx = r.Context()
+	}
+	if !a.presentedReportTokenMatchesHubPoolCampaign(ctx, tok) {
+		return false
+	}
+	return a.proxyHubPoolCIPOST(w, r, base, hubPath, body)
+}
+
+func (a *app) proxyHubPoolCIPOST(w http.ResponseWriter, r *http.Request, base, hubPath string, body []byte) bool {
+	reportTok := strings.TrimSpace(r.Header.Get("X-Hackme-Report-Token"))
+	if reportTok == "" {
+		writeAPIError(w, http.StatusUnauthorized, "report_token_required",
+			"hub pool Hunt CI requires X-Hackme-Report-Token (local admin is not forwarded)",
+			map[string]any{"hub_url": base})
+		return true
+	}
+	extendCIHuntWriteDeadline(w)
+	timeout := hubPoolCIProxyTimeout
+	reqCtx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+hubPath, bytes.NewReader(body))
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, "hub_ci_unavailable", err.Error(), map[string]any{"hub_url": base})
+		return true
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("X-Hackme-Report-Token", reportTok)
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(timeout).Do(httpReq)
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, "hub_ci_unavailable",
+			"hub Hunt CI unreachable: "+err.Error(), map[string]any{"hub_url": base})
+		return true
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	ct := resp.Header.Get("Content-Type")
+	if ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Hackme-Report-Source", "hub_proxy")
+	if resp.StatusCode == http.StatusOK {
+		_ = a.mirrorHubPoolCIReplayLocal(r.Context(), raw)
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(raw)
+	return true
+}
+
+// mirrorHubPoolCIReplayLocal stores the hub replay campaign so a later
+// payer-token GET /gate or /pulse on this Orders node can proxy to the hub.
+// The replay id is new; the original Hunt mirror does not cover it.
+func (a *app) mirrorHubPoolCIReplayLocal(ctx context.Context, hubJSON []byte) error {
+	if a == nil || a.db == nil {
+		return nil
+	}
+	var resp struct {
+		CampaignID          string `json:"campaign_id"`
+		CustomerReportToken string `json:"customer_report_token"`
+		Complete            bool   `json:"complete"`
+	}
+	if err := json.Unmarshal(hubJSON, &resp); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(resp.CampaignID)
+	tok := strings.TrimSpace(resp.CustomerReportToken)
+	if id == "" || tok == "" {
+		return nil
+	}
+	status := "running"
+	if resp.Complete {
+		status = "completed"
+	}
+	body, err := json.Marshal(map[string]any{
+		"ok":                    true,
+		"campaign_id":           id,
+		"hub_pool":              true,
+		"pool_distributed":      true,
+		"customer_report_token": tok,
+		"campaign": map[string]any{
+			"id":            id,
+			"status":        status,
+			"campaign_type": "hunt",
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return a.mirrorHubPoolCampaignLocal(ctx, body)
 }

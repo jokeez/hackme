@@ -74,7 +74,7 @@ func (a *app) mirrorPoolProgressOnce() {
 	defer cancel()
 	rows, err := a.db.QueryContext(ctx,
 		`SELECT id FROM fuzz_campaigns
-		 WHERE status IN ('planned','running')
+		 WHERE status IN ('planned','running','pending_escrow','awaiting_launch')
 		   AND json_extract(config_json, '$.pool_distributed') IN (1, 'true', '1')
 		 ORDER BY created_at DESC LIMIT 32`)
 	if err != nil {
@@ -119,8 +119,8 @@ func (a *app) reconcilePoolSyncCampaigns() {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	rows, err := a.db.QueryContext(ctx,
-		`SELECT id, COALESCE(owner_ref,''), budget_runs, budget_seconds, config_json FROM fuzz_campaigns
-		 WHERE status IN ('planned','running')
+		`SELECT id, COALESCE(owner_ref,''), budget_runs, budget_seconds, config_json, COALESCE(status,'') FROM fuzz_campaigns
+		 WHERE status IN ('planned','running','pending_escrow','awaiting_launch')
 		   AND json_extract(config_json, '$.pool_distributed') IN (1, 'true', '1')
 		 ORDER BY created_at DESC LIMIT 64`)
 	if err != nil {
@@ -128,13 +128,18 @@ func (a *app) reconcilePoolSyncCampaigns() {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, ownerRef, cfgJSON string
+		var id, ownerRef, cfgJSON, status string
 		var budgetRuns, budgetSec int
-		if err := rows.Scan(&id, &ownerRef, &budgetRuns, &budgetSec, &cfgJSON); err != nil {
+		if err := rows.Scan(&id, &ownerRef, &budgetRuns, &budgetSec, &cfgJSON, &status); err != nil {
 			continue
 		}
 		id = strings.TrimSpace(id)
 		if id == "" {
+			continue
+		}
+		status = strings.ToLower(strings.TrimSpace(status))
+		if status == "pending_escrow" || status == "awaiting_launch" {
+			// Unlaunched escrow must not be re-registered as running work.
 			continue
 		}
 		progCtx, progCancel := context.WithTimeout(ctx, 6*time.Second)

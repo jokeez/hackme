@@ -1,6 +1,9 @@
 package hunt
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestPublicPackagesHidesMSAN(t *testing.T) {
 	for _, p := range PublicPackages() {
@@ -17,6 +20,9 @@ func TestPublicPackagesHidesMSAN(t *testing.T) {
 			foundDiff = true
 			if p.BudgetHMC != DiffBudgetHMC {
 				t.Fatalf("hunt_diff price=%v", p.BudgetHMC)
+			}
+			if !strings.Contains(p.Summary, "inputs_hex") || !strings.Contains(p.Summary, "two-commit") {
+				t.Fatalf("hunt_diff summary must name the two-commit inputs_hex requirement: %q", p.Summary)
 			}
 		}
 	}

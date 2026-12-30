@@ -123,6 +123,7 @@ func (a *app) buildStatusLite(ctx context.Context) map[string]any {
 		"desktop_mode":                   envBool("HACKME_DESKTOP_MODE", false),
 		"desktop_profile":                desktopProfile(),
 		"orders_pool_escrow":             a.ordersPoolEscrowStatus(),
+		"orders_hub_forward":             ordersHubURL() != "" && !envBool("HACKME_CHAIN_MINTING_HUB", false),
 		"status_lite":                    true,
 		"admin_auth_enabled":             adminAuthEnabled(),
 		"sandbox_policy":                 sandbox.Policy(),
@@ -239,6 +240,7 @@ func (a *app) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"desktop_mode":           envBool("HACKME_DESKTOP_MODE", false),
 		"desktop_profile":        desktopProfile(),
 		"orders_pool_escrow":     a.ordersPoolEscrowStatus(),
+		"orders_hub_forward":     ordersHubURL() != "" && !envBool("HACKME_CHAIN_MINTING_HUB", false),
 		"economics":              economics,
 		"sandbox_policy":         sandbox.Policy(),
 		"p2p_policy": map[string]any{

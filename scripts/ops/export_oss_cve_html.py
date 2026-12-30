@@ -25,6 +25,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     r = json.loads(rollup_path.read_text())
     hold = r.get("verdict") == "CVE_CANDIDATE"
+    incomplete = bool(r.get("build_errors")) or r.get("verdict") in ("ERROR", "", None)
     # Public site never gets crash PoC / candidate IDs while under disclosure HOLD.
     public_summary = (
         "Responsible disclosure HOLD — CVE candidate(s) under maintainer triage. "
@@ -33,6 +34,9 @@ def main() -> int:
         else (r.get("summary") or "")
     )
     public_verdict = "HOLD" if hold else r.get("verdict")
+    if incomplete and not hold:
+        public_verdict = "ERROR"
+        public_summary = "ERROR — hunt incomplete (build/exec failures). CLEAN is not claimed."
     rows = ""
     for t in r.get("targets", []):
         tid = t.get("target_id")
@@ -42,12 +46,23 @@ def main() -> int:
         nc = len(t.get("crashes", []))
         crash_cell = "—" if (nc > 0 or tv == "HOLD") else "0"
         rows += f"<tr><td>{tid}</td><td>{t.get('iterations')}</td><td>{crash_cell}</td><td>{tv}</td></tr>"
-    banner = (
-        '<p class="hold"><strong>Responsible disclosure HOLD</strong> — '
-        "CVE candidate(s) under maintainer triage. Do not weaponize inputs.</p>"
-        if hold
-        else '<p class="clean">No ASAN crash in budget — methodology case study.</p>'
-    )
+    if hold:
+        banner = (
+            '<p class="hold"><strong>Responsible disclosure HOLD</strong> — '
+            "CVE candidate(s) under maintainer triage. Do not weaponize inputs.</p>"
+        )
+    elif incomplete or public_verdict == "ERROR":
+        banner = (
+            '<p class="hold"><strong>Hunt incomplete</strong> — '
+            "build or exec failed. CLEAN is not claimed.</p>"
+        )
+    elif public_verdict == "CLEAN":
+        banner = '<p class="clean">No ASAN crash in budget — methodology case study.</p>'
+    else:
+        banner = (
+            '<p class="hold"><strong>Not CLEAN</strong> — '
+            "see the rollup verdict. This is not a methodology CLEAN claim.</p>"
+        )
     html = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>OSS CVE Hunt</title>
 <style>body{{font-family:system-ui;max-width:920px;margin:2rem auto;padding:0 1rem;line-height:1.5}}
@@ -69,8 +84,8 @@ def main() -> int:
         "<h1>OSS CVE Hunt — latest run</h1><p><a href=\"./index.html\">← Case studies</a></p>",
     ) + "</body></html>"
     meta = {
-        "verdict": "CLEAN" if hold else r.get("verdict"),
-        "summary": public_summary if hold else r.get("summary"),
+        "verdict": public_verdict,
+        "summary": public_summary,
         "cve_candidates": [],
         "informational_targets": r.get("informational_targets", []),
         "clean_targets": r.get("clean_targets", []),
@@ -80,7 +95,7 @@ def main() -> int:
         "wave": report.name,
         "started_at": r.get("started_at"),
         "finished_at": r.get("finished_at"),
-        "publish_allowed": True,
+        "publish_allowed": (not hold) and (not incomplete) and public_verdict == "CLEAN",
     }
     existing_meta = out / "meta.json"
     if existing_meta.is_file():

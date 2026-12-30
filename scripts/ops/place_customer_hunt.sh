@@ -38,6 +38,10 @@ REPO="$(cd "$REPO" && pwd)"
 
 NODE="${NODE:-${BASE:-http://127.0.0.1:8080}}"
 NODE="${NODE%/}"
+if [[ -n "${HACKME_ORDERS_HUB_URL:-}" || -n "${HACKME_POOL_HUB_URL:-}" ]]; then
+  echo "place_customer_hunt.sh is a local-lab inventory path. A product Orders node that forwards to the hub rejects a customer filesystem path. Use catalog Hunt or hunt_harness with a public https commit pin." >&2
+  exit 2
+fi
 COORD="${COORD:-}"
 ADMIN_TOKEN="${ADMIN_TOKEN:-${HACKME_ADMIN_TOKEN:-}}"
 PACKAGE="${PACKAGE:-hunt_lite}"

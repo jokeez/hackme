@@ -117,8 +117,10 @@ this is a snapshot of it. A hold ends when a **fix lands**, not when a report is
 
 | Verdict | Meaning |
 |---------|---------|
-| `CLEAN` | No ASAN crash in budget — publish methodology post |
+| `CLEAN` | No ASAN crash in budget, and every selected target finished. Publish as a methodology case study only then. CLEAN is not a CVE proof and not a claim that the repository is safe. |
+| `INFORMATIONAL` | UBSan-only findings, not CVE-class. |
 | `CVE_CANDIDATE` | Crash on real upstream — **HOLD**, responsible disclosure |
+| `ERROR` | A selected target failed build or exec. CLEAN is not claimed, even if another target finished with no ASAN crash. |
 
 ## Disclosure workflow
 

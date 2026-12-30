@@ -2,7 +2,7 @@
 
 Distributed **coverage-guided Hunt** — not an OSS-Fuzz replacement, and **not** “better than OSS-Fuzz.” Dig stays WASM + own mutator; AFL++/libFuzzer never enter Dig. Default Hunt is ASAN. MSAN is a separate triage lane and is **not** a coverage-prove path; `afl-showmap` remains the coverage deliverable.
 
-**Inventory / Heavywire:** catalog + customer inventory fleet leases use **libFuzzer** + published ASAN stdin harness by default. **Deep/Standard package = longer lease profile**, not automatic AFL++. AFL++ only when `hunt_engine=aflpp` is stamped **or** hub/miner sets `HACKME_HUNT_ENGINE_DEEP_AFL=1` (default **OFF** — published harnesses are LF/ASAN; bare `afl-fuzz` on them soft-skips).
+**Inventory / Heavywire:** catalog fleet leases, and local-lab inventory leases, use **libFuzzer** + published ASAN stdin harness by default. A product Orders Start path is catalog Hunt, or a public https pin for `hunt_harness` / two-commit `hunt_diff`. Hub pool create still rejects a customer `repo.path` and `inventory.path` for Lite/Standard/Heavy. **Deep/Standard package = longer lease profile**, not automatic AFL++. AFL++ only when `hunt_engine=aflpp` is stamped **or** hub/miner sets `HACKME_HUNT_ENGINE_DEEP_AFL=1` (default **OFF** — published harnesses are LF/ASAN; bare `afl-fuzz` on them soft-skips).
 
 ## Engines
 
@@ -17,7 +17,7 @@ Distributed **coverage-guided Hunt** — not an OSS-Fuzz replacement, and **not*
 **Claim** (Hunt):
 
 - `hunt_engine` / `engine`: `libfuzzer` \| `aflpp` \| `byte`
-- `engine_lease_sec`: wall seconds for coverage engines (pool packages: lite **180** · standard **240** · heavy **300**, cap 300). A campaign that already stored `engine_lease_sec` keeps that value.
+- `engine_lease_sec`: wall seconds for coverage engines. Live hub `8415a880` stays lite **300** · standard **360** · heavy **600** until a new deploy (cap 600). A campaign that already stored `engine_lease_sec` keeps that value.
 - `engine_profile`: `fleet` \| `deep`
 - `exec_per_unit`: `1` for coverage engines (one engine window)
 - Worker advertises `hunt_engines` (CSV)
@@ -61,7 +61,7 @@ Ships clang + AFL++ (`afl-fuzz`, `afl-clang-fast`, `afl-showmap`) + bubblewrap f
 
 **Auto on miner download/update (Linux):** `install_hackme.sh`, `update_hackme_miner.sh`, `start_hackme_miner.sh`, firstboot, and `desktop_mode_up.sh` call `install_hunt_engines.sh` best-effort on **0.1.1**. Opt out: `HACKME_SKIP_HUNT_ENGINES=1`. Windows Hunt engines remain soft-skip (Linux-only AFL++/LF path).
 
-**Windows Orders / custom inventory:** local ASAN harness build needs Linux `bwrap`+clang — not available on the Windows bundle. Supported path: publish the Linux ASAN artifact to the pool (`POST /api/fuzz/pool/hunt/harness` with Orders publish token), then `POST /api/hunt/campaigns` with the same `harness_hash` + `pool_distributed:true` (skips local build; workers fetch the published blob).
+**Windows Orders / custom inventory:** local ASAN harness build needs Linux `bwrap`+clang — not available on the Windows bundle. Hunt engines stay Linux-only. A product Orders Start path is catalog Hunt, or `hunt_harness` / two-commit `hunt_diff` with a public https pin. Hub pool create still rejects a customer `repo.path` and `inventory.path` for Lite/Standard/Heavy. Compiled-binary attach (`POST /api/fuzz/pool/hunt/harness` then `harness_hash`) is not an Orders Start path.
 
 **Disk:** `prune_hunt_miner_caches.sh` caps harness/AFL workdirs and persistent corpora (default 4096 files, ~3d age). Also runs from daily-rotate + engine install. Dig WASM / wallets are never touched.
 

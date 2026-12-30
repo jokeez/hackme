@@ -1,6 +1,6 @@
 # Hunt Rust — Phase B
 
-Status: **shipped on fork** (`feat/hunt-engine-depth`).
+Status: **shipped on fork** (`feat/hunt-engine-depth`). Customer Rust inventory auto-build remains a local-lab path. Hub pool create still rejects a customer filesystem path. Compiled-binary attach is not an Orders Start path. This is not a claim that Hunt is complete.
 
 ## What Phase B adds (over Phase A)
 

@@ -28,7 +28,7 @@ Unused bounty (no winner) is **refunded** on `FinalizeFuzzEscrow` / cancel: to t
 
 - `POST /api/fuzz/campaigns` with `"budget_hmc": 10.0` opens escrow (requires `budget_runs` ≥ 8, **budget_hmc ≥ 0.5 HMC**, per-run slice ≥ 0.0001 HMC).
 - `POST /api/fuzz/pool/settle` (admin): `{ "kind": "run|finding|crash_bonus|finalize", "campaign_id", "miner_address", "severity", "event_id" }`.
-- `GET /api/fuzz/campaigns/{id}/escrow` — escrow state + live fields (auth: report token or admin; not public).
+- `GET /api/fuzz/campaigns/{id}/escrow` — escrow state + live fields (auth: report token or admin; not public). Live public nginx on hub `8415a880` currently returns 403 for this GET. The local tree allowlist can add the authenticated report-token path; it is not deployed.
 - `GET /api/fuzz/campaigns/{id}/proof-bundle` — report + findings + escrow (report token).
 
 ## Coordinator settle `event_id`

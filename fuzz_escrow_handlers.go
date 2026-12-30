@@ -280,6 +280,9 @@ func (a *app) handleFuzzEscrowGet(w http.ResponseWriter, r *http.Request, campai
 	if !a.requireFuzzReportAccess(w, r, campaignID, "escrow") {
 		return
 	}
+	if a.maybeProxyHubPoolFuzzGET(w, r, campaignID, "/api/fuzz/campaigns/"+campaignID+"/escrow") {
+		return
+	}
 	row, err := a.chain.GetFuzzEscrow(r.Context(), campaignID)
 	if err != nil {
 		if errors.Is(err, chain.ErrFuzzEscrowNotFound) {

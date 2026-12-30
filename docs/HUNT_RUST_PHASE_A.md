@@ -1,6 +1,6 @@
 # Hunt Rust — Phase A
 
-Status: **shipped on `feature/hunt-mvp`** (inventory detect + catalog ASAN Rust targets).
+Status: **shipped on `feature/hunt-mvp`** (inventory detect + catalog ASAN Rust targets). Hunt engines stay Linux-only. A product Orders Start path is catalog Hunt; hub pool create still rejects a customer `repo.path` and `inventory.path` for Lite/Standard/Heavy. CLEAN is not a CVE proof. This is not a claim that Hunt is complete.
 
 ## What works
 

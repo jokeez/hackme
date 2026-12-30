@@ -245,6 +245,17 @@ func TestRunInputSignalWithoutBannerNeedsTriage(t *testing.T) {
 	}
 }
 
+func TestRunInputBwrapStyleSignalExitNeedsTriage(t *testing.T) {
+	bin := writeBinScript(t, "#!/bin/sh\nexit 139\n")
+	crash, info, _, err := RunInputDetailed(context.Background(), bin, nil, DefaultRunInputOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !crash || info.Security || info.Class != "signal" || info.Subtype != "needs_triage" {
+		t.Fatalf("bwrap-style 128+signal exit must not be CLEAN: crash=%v info=%+v", crash, info)
+	}
+}
+
 func TestRunInputASANBannerIsSecurityCrash(t *testing.T) {
 	bin := writeBinScript(t, "#!/bin/sh\necho '==1==ERROR: AddressSanitizer: heap-buffer-overflow'\nexit 1\n")
 	crash, info, _, err := RunInputDetailed(context.Background(), bin, nil, DefaultRunInputOpts())

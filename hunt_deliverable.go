@@ -113,9 +113,9 @@ func (a *app) handleFuzzCampaignDeliverable(w http.ResponseWriter, r *http.Reque
 	}
 	issues, stacksMissing := a.buildDeliverableIssues(r.Context(), c, findings, units, private, sealed)
 	portable := hunt.DeliverablePortable(cov.Proven, minimized, sealed, stacksMissing && !private)
-	note := "Portable Hunt deliverable: coordinator-rechecked coverage, minimized corpus, repro, stack, and crash-class dedup."
+	note := "Portable Hunt deliverable: coordinator-rechecked coverage, minimized corpus, repro, stack, and crash-class dedup. The portable command still needs the campaign harness.bin; harness bytes stay lease- or admin-gated."
 	if !portable {
-		note = "This is not a portable bundle. Showmap proof did not complete, the corpus was not minimized, the campaign is sealed, or a public crash stack was not recaptured."
+		note = "This is not a portable bundle. Showmap proof did not complete, the corpus was not minimized, the campaign is sealed, or a public crash stack was not recaptured. The repro command still needs the campaign harness.bin; harness bytes are not a payer download."
 	}
 	corpusItems := make([]map[string]any, 0, len(kept))
 	if !sealed {

@@ -26,10 +26,10 @@ import (
 
 const (
 	RegressPackageKey     = "hunt_regress"
-	regressMaxFiles       = 64
+	regressMaxFiles       = DeliverableMaxCorpus
 	regressMaxFileBytes   = 64 << 10
 	regressMaxTotalBytes  = 4 << 20
-	regressDefaultWallSec = 90
+	regressDefaultWallSec = 180
 )
 
 var reBaselineID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)

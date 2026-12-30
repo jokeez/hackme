@@ -6,9 +6,9 @@ Package **`hunt_harness`**, list price **20 HMC** (floor **15**). Same 50/50 Hun
 
 The customer pins **one commit**, names a target description, and either:
 
-1. asks the **hub** to clone a **public** `https` git URL at that commit and build **one** C/C++ harness from `source_rel`, or from `synth_include` + `synth_symbol` + `synth_shape`, or
-2. builds on the **customer's own node** and uploads / attaches the published harness hash, or
-3. uploads one compiled C/C++ harness with `POST /api/orders/pool/hunt/harness` (36 MiB max) and attaches the returned hash.
+1. asks the **hub** to clone a **public** `https` git URL at that commit and build **one** C/C++ harness from `source_rel`, or from `synth_include` + `synth_symbol` + `synth_shape`. That public pin is the product Orders Start path.
+2. On a local lab node, builds on the customer's own tree. Closed-source compiled-binary attach is not an Orders Start path: the Orders UI cannot attach a published harness hash, and hub pool create still rejects a customer `inventory.path` and `repo.path`.
+3. `POST /api/orders/pool/hunt/harness` can upload one compiled harness (36 MiB max) for an operator/API attach. That is not a customer Start button.
 
 The hub then publishes the harness hash and starts **Hunt Lite**. The payer report stays on `X-Hackme-Report-Token`. `public_proof` stays off.
 
@@ -27,7 +27,7 @@ Pool workers receive **only** the published harness under an **active lease**. T
 - A synth call whose header, symbol, or shape does not compile and link. Supported shapes are `bytes_size` (`symbol(data, size)`) and `bytes_size_cstr` (NUL-terminated copy, then `symbol(text, size)`). The symbol must have C linkage.
 - Arbitrary CMake / Meson / Make / Bazel project builds.
 - Arbitrary Rust crates. Customer Rust inventory auto-build stays fail-closed. Catalog Rust targets are separate.
-- Cloning a private git URL on the hub. Hub clone is public `https` only: no SSH, no redirects, and private / link-local / metadata hosts are rejected. Private trees stay on the customer node; upload or attach the compiled harness.
+- Cloning a private git URL on the hub. Hub clone is public `https` only: no SSH, no redirects, and private / link-local / metadata hosts are rejected. Private trees stay on the customer node. Uploading or attaching a compiled harness is not an Orders Start path.
 - Handing source to pool workers.
 - Claiming CLEAN is a CVE result, or that Hunt is better than OSS-Fuzz.
 
