@@ -94,6 +94,47 @@ func FetchSettleOutboxForCampaign(ctx context.Context, campaignID string, limit 
 	return fetchSettleOutboxQuery(ctx, limit, campaignID)
 }
 
+// FetchSettleOutboxAdmin lists the coordinator pending settle window with the
+// coordinator admin token. Publish-scoped pull cannot see campaigns that have
+// no local escrow, so this read is what lets the hub hold those rows for
+// review. It does not ACK and does not pay.
+func FetchSettleOutboxAdmin(ctx context.Context, limit int) ([]SettleOutboxItem, error) {
+	token := CoordinatorAdminToken()
+	if token == "" {
+		return nil, fmt.Errorf("settle outbox: coordinator admin token required")
+	}
+	coordURL := ResolveCoordinatorURL()
+	if coordURL == "" {
+		return nil, fmt.Errorf("settle outbox: coordinator URL not configured")
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 256
+	}
+	q := url.Values{}
+	q.Set("limit", strconv.Itoa(limit))
+	reqURL := coordURL + "/api/fuzz/pool/settle/outbox?" + q.Encode()
+	var lastErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			delay := time.Duration(attempt*attempt) * 200 * time.Millisecond
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+		items, err := fetchSettleOutboxOnce(ctx, reqURL, token, "")
+		if err == nil {
+			return items, nil
+		}
+		lastErr = err
+		if !settleOutboxTransient(err) {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
 // CountPendingSettleOutboxAdmin counts with the coordinator admin token.
 // The publish token 403s on legacy rows that have no owner secret, which used
 // to refuse close even after the outbox was already empty.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"hackme/internal/chain"
@@ -362,6 +363,48 @@ LIMIT 50`)
 	}
 }
 
+var pendingNoEscrowHoldLog sync.Map
+
+// notePendingSettlesWithoutHubEscrow lists coordinator pending settles that
+// have no hub escrow. Publish-scoped pull never sees those rows, so they
+// would otherwise stick without a hub log. The hub cannot pay them: this
+// path logs hold_for_review and leaves the outbox pending. It does not ACK,
+// pay, or invent a close.
+func (a *app) notePendingSettlesWithoutHubEscrow(ctx context.Context) {
+	if a == nil || a.chain == nil {
+		return
+	}
+	if poolsync.CoordinatorAdminToken() == "" {
+		return
+	}
+	items, err := poolsync.FetchSettleOutboxAdmin(ctx, 500)
+	if err != nil {
+		log.Printf("fuzz settle pull: pending no-escrow scan: %v", err)
+		return
+	}
+	seen := map[string]int{}
+	for _, it := range items {
+		cid := strings.TrimSpace(it.CampaignID)
+		if cid == "" {
+			continue
+		}
+		if _, local := a.localFuzzEscrowStatus(ctx, cid); local {
+			continue
+		}
+		seen[cid]++
+	}
+	now := time.Now()
+	for cid, n := range seen {
+		if prev, ok := pendingNoEscrowHoldLog.Load(cid); ok {
+			if last, ok := prev.(time.Time); ok && now.Sub(last) < 15*time.Minute {
+				continue
+			}
+		}
+		pendingNoEscrowHoldLog.Store(cid, now)
+		log.Printf("fuzz settle pull: hold_for_review %s has %d pending settle row(s) and no hub escrow; hub cannot pay", logsafe.ID(cid), n)
+	}
+}
+
 func (a *app) localOpenFuzzEscrowCampaignIDs(ctx context.Context) ([]string, error) {
 	if a.db == nil {
 		return nil, nil
@@ -576,6 +619,7 @@ func (a *app) startFuzzSettlePullTicker() {
 			// wait for a later customer finalize/cancel. Retry the unpaid-
 			// remainder close after the settle pull; running work stays open.
 			a.retryStrandedPoolEscrows(ctx)
+			a.notePendingSettlesWithoutHubEscrow(ctx)
 			cancel()
 			next := interval
 			if poolsync.SettleOutboxErrAuth(err) {
