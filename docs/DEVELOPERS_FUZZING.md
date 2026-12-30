@@ -45,12 +45,13 @@ hackme-fuzzing wizard --wasm ./guard.wasm --package deep --public-proof
 ```bash
 export HACKME_ADMIN_TOKEN=…
 hackme-fuzzing hunt packages
-hackme-fuzzing hunt inventory --path ./my-repo
-# then template / build / create — see HUNT_ECONOMICS.md
-hackme-fuzzing hunt create --package hunt_lite   # or hunt_standard | hunt_heavy
+hackme-fuzzing hunt create --package hunt_lite --target jsmn
+# Inventory Hunt is a local-lab path: hunt inventory --path ./my-repo
+# then template / build / create with --pool=false — see HUNT_ECONOMICS.md
+# A product Orders node that forwards to the hub rejects a customer filesystem path.
 ```
 
-Hunt uses **50/50** escrow (Dig smoke 20/80 · Dig Deep 40/60). Packages: Lite ~20 HMC · Standard ~60 · Heavy ~150. Fleet engine: **libFuzzer** (default) · **AFL++** Deep when AFL present · byte fallback **OFF**.
+Hunt uses **50/50** escrow (Dig smoke 20/80 · Dig Deep 40/60). Hunt engines are Linux-only. Packages: Lite ~20 HMC · Standard ~60 · Heavy ~150. Live hub walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384 until a new deploy. Fleet engine: **libFuzzer** (default) · **AFL++** Deep when AFL present · byte fallback **OFF**. Pool workers do not run `hunt_diff`. Hub rejects a customer `repo.path` and `inventory.path` for Lite/Standard/Heavy. Compiled-binary attach is not an Orders Start path. Unused escrow refunds to Orders prepaid. CLEAN is not a CVE proof. MSAN is triage-only and pool MSAN is off.
 
 ```bash
 # Hunt engines on the worker/node (no AFL git clone)
@@ -121,6 +122,9 @@ Classic manifest path remains for integrators; **wizard + packs** is the support
 - `POST /api/tasks` on hackme.tech — only with developer token (integrator testing); **customers use localhost**.
 - `POST /api/tasks/from_code` — **403** on hackme.tech.
 - `/api/fuzz/*` admin — **403** on hub; report paths gated by report token.
+- Unauthenticated `POST /api/ci/dig`, `/api/ci/hunt`, and `/api/ci/hunt/baseline` on the live hub return **401**. GET on those CI paths is nginx **403**.
+- Public `GET /api/fuzz/campaigns/{id}/escrow` is currently nginx **403** on live hub `8415a880`. The node still requires the report token or admin. The local tree nginx allowlist can add that authenticated GET; it is not deployed.
+- Action `v1.2.1` is the hub payer path. `v1.2.0` is the node CI-token path only.
 
 ---
 

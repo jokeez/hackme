@@ -56,8 +56,8 @@ r = json.loads((out / "ROLLUP.json").read_text())
 html = f"""<!DOCTYPE html><html><head><meta charset=utf-8><title>OSS CVE Hunt</title>
 <style>body{{font-family:system-ui;max-width:900px;margin:2rem auto;padding:0 1rem}}
 table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccc;padding:6px}}
-.cve{{color:#c00;font-weight:bold}}.clean{{color:#080}}</style></head><body>
-<h1>OSS CVE Hunt</h1><p><strong>Verdict:</strong> <span class="{'cve' if r.get('verdict')=='CVE_CANDIDATE' else 'clean'}">{r.get('verdict')}</span></p>
+.cve{{color:#c00;font-weight:bold}}.clean{{color:#080}}.err{{color:#a60;font-weight:bold}}</style></head><body>
+<h1>OSS CVE Hunt</h1><p><strong>Verdict:</strong> <span class="{'cve' if r.get('verdict')=='CVE_CANDIDATE' else ('clean' if r.get('verdict')=='CLEAN' and not r.get('build_errors') else 'err')}">{r.get('verdict')}</span></p>
 <p>{r.get('summary','')}</p>
 <h2>Targets</h2><table><tr><th>ID</th><th>Iterations</th><th>Crashes</th><th>Verdict</th></tr>"""
 for t in r.get("targets", []):

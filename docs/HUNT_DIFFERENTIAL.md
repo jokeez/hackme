@@ -7,7 +7,7 @@ Two products share this replay:
 
 The node/coordinator rechecks every frozen input on both sides. A worker self-report is ignored. Worker `edges_touched` is untrusted here as everywhere else in Hunt.
 
-This is **not** a proof that two versions or two implementations are equivalent. No divergence on those inputs means those inputs did not show a coordinator-observed difference. It is **not** a CVE claim, not OSS-Fuzz, and not faster-than-libFuzzer marketing.
+This is **not** a proof that two versions or two implementations are equivalent. No divergence on those inputs means those inputs did not show a coordinator-observed difference. CLEAN / `no_divergence_on_inputs` is not a CVE proof, not OSS-Fuzz, and not faster-than-libFuzzer marketing. Pool workers do not run `hunt_diff`. A two-commit order requires `inputs_hex`.
 
 ## Paid Hub Order
 

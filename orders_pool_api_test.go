@@ -122,6 +122,14 @@ func TestHubPoolHuntRejectsCustomerLocalRepoPath(t *testing.T) {
 			if resp["code"] != "hub_local_repo_unsupported" {
 				t.Fatalf("code=%v body=%s", resp["code"], rec.Body.String())
 			}
+			if tc.name == "git_url" {
+				if strings.Contains(rec.Body.String(), "published harness hashes") || strings.Contains(rec.Body.String(), "attach harness_hash") {
+					t.Fatalf("git_url reject still presents published harness attach as a Lite/Standard/Heavy Start path: %s", rec.Body.String())
+				}
+				if !strings.Contains(rec.Body.String(), "not a Start path") {
+					t.Fatalf("git_url reject must say compiled harness attach is not a Start path: %s", rec.Body.String())
+				}
+			}
 		})
 	}
 }
@@ -153,6 +161,12 @@ func TestHubHuntCreateRejectsCustomerInventoryPath(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "customer_secret") {
 		t.Fatalf("error body leaked inventory path: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "attach harness_hash") {
+		t.Fatalf("inventory reject still presents harness_hash as a Start path: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "not a Start path") {
+		t.Fatalf("inventory reject must say compiled harness attach is not a Start path: %s", rec.Body.String())
 	}
 }
 

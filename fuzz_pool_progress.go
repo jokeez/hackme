@@ -493,7 +493,20 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 		summary["findings_total"] = rc.FindingsTotal
 		changed = true
 	}
-	nextStatus := strings.TrimSpace(strings.ToLower(status))
+	curLocal := strings.TrimSpace(strings.ToLower(status))
+	nextStatus := curLocal
+	pendingLocal := curLocal == "pending_escrow" || curLocal == "awaiting_launch"
+	if pendingLocal {
+		switch remoteStatus {
+		case "running", "planned", "paused":
+			nextStatus = remoteStatus
+			if nextStatus == "planned" {
+				nextStatus = "running"
+			}
+		case "completed", "cancelled":
+			nextStatus = remoteStatus
+		}
+	}
 	if budgetRuns > 0 && rc.RunsDone >= budgetRuns && rc.WorkLeased == 0 {
 		nextStatus = "completed"
 	} else if remoteStatus == "completed" || remoteStatus == "cancelled" {
@@ -502,8 +515,8 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 	if nextStatus == "completed" && rc.WorkLeased > 0 && remoteStatus != "cancelled" {
 		// Coordinator still has a leased shard or an accepted replay. Do not
 		// complete the hub row, or close will race the submission.
-		nextStatus = strings.TrimSpace(strings.ToLower(status))
-		if nextStatus == "" {
+		nextStatus = curLocal
+		if nextStatus == "" || nextStatus == "pending_escrow" || nextStatus == "awaiting_launch" {
 			nextStatus = "running"
 		}
 	}

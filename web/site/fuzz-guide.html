@@ -36,9 +36,10 @@
       <p class="hero-copy">
         Start on a local node at <code>http://127.0.0.1:8080</code>. Paid Dig and Hunt create need the local <strong>admin</strong> token; a developer token opens orders only.
         <strong>Dig</strong> = WASM packs via <code>wizard</code> (Scan · Audit · Deep) — no AFL/libFuzzer in Dig.
-        <strong>Hunt</strong> = coverage-guided ASAN via <code>hackme-fuzzing hunt …</code> (libFuzzer fleet · AFL++ Deep · 50/50 escrow).
-        Pay from the local spendable wallet, keep the campaign id and report token, and read the report on that node.
-        Distributed Hunt — <em>not</em> better than OSS-Fuzz. The pool path funds hub prepaid; a local node is the operator UI.
+        <strong>Hunt</strong> = coverage-guided ASAN via <code>hackme-fuzzing hunt …</code> (libFuzzer fleet · AFL++ Deep · 50/50 escrow). Hunt is Linux-only.
+        Fund Orders first, keep the campaign id and report token, and read the report on that node.
+        Distributed Hunt — <em>not</em> better than OSS-Fuzz. The pool path funds hub prepaid; unused escrow refunds to Orders prepaid. A local node is the operator UI.
+        CLEAN is not a CVE proof. Live package walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384 until a new deploy.
         A baseline comparison is real only when the report says <code>available=true</code>; <code>stub=true</code> means no comparison was made.
       </p>
       <div class="cta-row">
@@ -55,13 +56,15 @@
       <div class="formula-box">
         bash install_hunt_engines.sh --desktop   # in the install folder (tarball: ./linux, deb: /opt/hackme) — clang + sandbox + AFL++
         hackme-fuzzing hunt packages
-        hackme-fuzzing hunt inventory --path ./my-repo
-        hackme-fuzzing hunt create --package hunt_lite|hunt_standard|hunt_heavy …
+        hackme-fuzzing hunt create --package hunt_lite --target jsmn
+        # Inventory Hunt is a local-lab path. A product Orders node that forwards
+        # to the hub rejects a customer filesystem path. Use catalog Hunt, or
+        # hunt_harness / two-commit hunt_diff with a public https pin.
       </div>
       <ul class="list">
-        <li><strong>hunt_lite</strong> — ~20 HMC · libFuzzer fleet wall · 50/50 escrow</li>
-        <li><strong>hunt_standard</strong> — ~60 HMC · libFuzzer fleet wall</li>
-        <li><strong>hunt_heavy</strong> — ~150 HMC · AFL++ when present · severity-tier bounty</li>
+        <li><strong>hunt_lite</strong> — ~20 HMC · live pool 300s · 96 iters until a new deploy · 50/50 escrow</li>
+        <li><strong>hunt_standard</strong> — ~60 HMC · live pool 360s · 288 iters until a new deploy</li>
+        <li><strong>hunt_heavy</strong> — ~150 HMC · live pool 600s · 384 iters until a new deploy · AFL++ when present · severity-tier bounty</li>
         <li><strong>hunt_diff</strong> — ~20 HMC · was/became coordinator recheck of ≤32 frozen inputs · two catalog ids, two harness hashes, or two 40-hex commits plus a harness source or synth spec and <code>inputs_hex</code> · CLI <code>hunt create --package hunt_diff --left-commit … --right-commit … --input-hex …</code> · not equivalence · pool workers off</li>
         <li><strong>hunt_harness</strong> — ~20 HMC · 40-hex commit, <code>target_desc</code>, and either <code>source_rel</code> or <code>synth_include</code> + <code>synth_symbol</code> + <code>synth_shape</code> · CLI <code>hunt create --package hunt_harness</code> sends those fields · synth writes <code>LLVMFuzzerTestOneInput</code> that calls the named C symbol · not arbitrary crate compile</li>
         <li><strong>Pay</strong> — full PayRun for coordinator-proven <code>afl-showmap</code> edges and/or ASAN crash; structural ≠ pay; CLEAN without delta = <strong>floor</strong> (worker <code>edges_touched</code> untrusted)</li>
@@ -106,7 +109,7 @@
         <li>Disclaimer on every page: <em>pass ≠ proven secure</em> · not a CVE warranty.</li>
       </ul>
       <p class="muted">Private full report remains <span class="code-inline">/api/fuzz/campaigns/{id}/report.html</span> + <span class="code-inline">X-Hackme-Report-Token</span>.</p>
-      <p class="muted">Hunt payer bundle: <span class="code-inline">GET /api/fuzz/campaigns/{id}/deliverable</span> with the same report token. It includes corpus, coordinator-rechecked coverage, repro, stack, and crash-class dedup. <span class="code-inline">portable=true</span> only after showmap proof completes. Private-repo stacks stay withheld. Anonymous access is 401.</p>
+      <p class="muted">Hunt payer bundle: <span class="code-inline">GET /api/fuzz/campaigns/{id}/deliverable</span> with the same report token. It includes corpus, coordinator-rechecked coverage, repro, stack, and crash-class dedup. <span class="code-inline">portable=true</span> only after showmap proof completes. The portable command still needs the campaign <span class="code-inline">harness.bin</span>; the payer cannot download harness bytes without the documented lease or admin rule. Private-repo stacks stay withheld. Anonymous access is 401. MSAN is triage-only and pool MSAN is off. Hub rejects a customer filesystem path for Lite/Standard/Heavy. Compiled-binary attach is not an Orders Start path.</p>
     </section>
 
     <section class="panel glass">
@@ -157,7 +160,7 @@
         <li><strong><span class="code-inline">publish</span></strong> — creates one capped Dig order and waits for its gate. Two targets: <span class="code-inline">node</span> (the default) orders on <em>your own Orders node</em> with a scoped CI token; <span class="code-inline">pool</span> orders on the <em>public pool</em> with <strong>no node to run</strong> — see below. Either way it refuses to run unless the event is a manual dispatch, a push to a protected branch, or a same-repo pull request carrying your opt-in label.</li>
       </ul>
       <p><strong>Publishing to the pool without a node.</strong> <span class="code-inline">publish-target: pool</span> pays out of the prepaid Orders balance of an HMC wallet you control. The pool will not take an order without a signature proving you hold that wallet — which is the key a CI runner must never have — so CI signs with a <strong>publish delegate</strong> instead: a second key you register once (signing that registration with the wallet), capped in HMC per day, that may do nothing but create a pool Dig order. A leaked delegate spends at most its daily cap, cannot fund or withdraw or run Hunt, and is revoked with one wallet-signed request. The balance is checked before the order is sent, and a Re-run does not pay twice (idempotency on the run id). Setup is three steps — fund Orders, register the delegate, put its key in CI secrets — in <a href="https://github.com/jokeez/hackme/tree/main/actions/fuzz">the README</a>.</p>
-      <p class="muted">Pin a full 40-character commit SHA, not a branch: the action is composite and builds its binary from the source at the ref you pin, so the ref decides what runs inside your CI. Default mode stays Dig dry-run. Coverage-maximising Hunt is never started on a pull request. Opt-in <span class="code-inline">hunt-regress</span> can replay a customer-node baseline with the CI token, or a public-hub baseline with the payer report token and a 40-hex commit. The public site accepts <span class="code-inline">POST /api/ci/hunt/baseline</span> and <span class="code-inline">POST /api/ci/hunt</span> with the payer report token: freeze the first Hunt corpus, then replay a 40-hex commit. Hub pins are public <span class="code-inline">https</span> only. Private trees stay on the customer node. Reports, corpus, and harness stay payer-token only. CLEAN is corpus smoke, not a claim that the repository is safe. Pin <span class="code-inline">jokeez/hackme-fuzz-action@v1.2.1</span> for the hub payer path. <span class="code-inline">@v1.2.0</span> is the node CI-token path only.</p>
+      <p class="muted">Pin a full 40-character commit SHA, not a branch: the action is composite and builds its binary from the source at the ref you pin, so the ref decides what runs inside your CI. Default mode stays Dig dry-run. Coverage-maximising Hunt is never started on a pull request. Opt-in <span class="code-inline">hunt-regress</span> can replay a customer-node baseline with the CI token, or a public-hub baseline with the payer report token and a 40-hex commit. The public site accepts <span class="code-inline">POST /api/ci/hunt/baseline</span> and <span class="code-inline">POST /api/ci/hunt</span> with the payer report token: freeze the first Hunt corpus, then replay a 40-hex commit. Unauthenticated CI POST is 401; GET on those paths is nginx 403. Hub pins are public <span class="code-inline">https</span> only. Private trees stay on the customer node. Reports and corpus stay payer-token only. The payer cannot download harness bytes without the documented lease or admin rule. CLEAN is corpus smoke, not a CVE proof. Pin <span class="code-inline">jokeez/hackme-fuzz-action@v1.2.1</span> for the hub payer path. <span class="code-inline">@v1.2.0</span> is the node CI-token path only.</p>
     </section>
 
     <section class="panel glass">

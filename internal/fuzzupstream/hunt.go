@@ -170,23 +170,47 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 		}
 	}
 	rollup.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-	if len(rollup.Targets) == 0 {
-		rollup.Verdict = "ERROR"
-		rollup.Summary = "ERROR — no target completed successfully (build/exec failures)."
+	if err := finishHuntRollup(rollup); err != nil {
 		rb, _ := json.MarshalIndent(rollup, "", "  ")
 		_ = os.WriteFile(filepath.Join(opts.OutDir, "ROLLUP.json"), append(rb, '\n'), 0o644)
-		return rollup, fmt.Errorf("fuzzupstream: no hunt targets completed: %v", rollup.BuildErrors)
-	}
-	if rollup.Verdict == "CVE_CANDIDATE" {
-		rollup.Summary = "HOLD — native CVE candidate(s). Responsible disclosure required before publish."
-	} else if len(rollup.InformationalTargets) > 0 {
-		rollup.Summary = "INFORMATIONAL — UBSan-only findings (not CVE-class). See per-target reports."
-	} else {
-		rollup.Summary = "CLEAN — no ASAN crash in budget. Publish as methodology case study."
+		return rollup, err
 	}
 	rb, _ := json.MarshalIndent(rollup, "", "  ")
 	_ = os.WriteFile(filepath.Join(opts.OutDir, "ROLLUP.json"), append(rb, '\n'), 0o644)
 	return rollup, nil
+}
+
+// finishHuntRollup sets the wave verdict from completed targets. A target that
+// failed build or exec is not CLEAN, even when another target finished with no
+// ASAN crash. CVE_CANDIDATE still wins so disclosure HOLD is not dropped.
+func finishHuntRollup(rollup *RollupReport) error {
+	if rollup == nil {
+		return fmt.Errorf("fuzzupstream: missing hunt rollup")
+	}
+	if len(rollup.Targets) == 0 {
+		rollup.Verdict = "ERROR"
+		rollup.Summary = "ERROR — no target completed successfully (build/exec failures)."
+		return fmt.Errorf("fuzzupstream: no hunt targets completed: %v", rollup.BuildErrors)
+	}
+	if rollup.Verdict == "CVE_CANDIDATE" {
+		rollup.Summary = "HOLD — native CVE candidate(s). Responsible disclosure required before publish."
+	} else if len(rollup.InformationalTargets) > 0 {
+		rollup.Verdict = "INFORMATIONAL"
+		rollup.Summary = "INFORMATIONAL — UBSan-only findings (not CVE-class). See per-target reports."
+	} else {
+		rollup.Verdict = "CLEAN"
+		rollup.Summary = "CLEAN — no ASAN crash in budget. Publish as methodology case study."
+	}
+	if len(rollup.BuildErrors) == 0 {
+		return nil
+	}
+	if rollup.Verdict == "CVE_CANDIDATE" {
+		rollup.Summary = "HOLD — native CVE candidate(s). Responsible disclosure required before publish. Some targets failed build/exec; this wave is not CLEAN."
+		return nil
+	}
+	rollup.Verdict = "ERROR"
+	rollup.Summary = "ERROR — hunt incomplete (build/exec failures). CLEAN is not claimed."
+	return nil
 }
 
 // RollupReport aggregates multi-target hunt.

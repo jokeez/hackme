@@ -1,13 +1,13 @@
 # Long-address end-to-end — activation gate
 
-Status: **live treasury orders path passed; shipped `0.1.1` wallet login
-passed.** A 2026-12-18 identity-fix rollout and smoke are recorded below.
-Live treasury long-address E2E ran on 2026-12-22 and was re-proved on the
-orders/pool path on 2026-12-27 against hub `0.1.1`. The published `0.1.1`
-wallet fetched the live long challenge over HTTP/1.1 and signed it. Escrow/orders
-v2 kind activation stays a separate stage. Open-v2 height `645000` is live.
-Close/settle/reopen v2 is live from height `655311`. This gate is not a claim
-that escrow v2 is complete.
+Status: **long-address E2E is not complete.** A 2026-12-18 identity-fix rollout
+and smoke are recorded below. The live 2026-12-22 treasury orders+exchange path
+was re-proven only in part. The 2026-12-27 pass re-proved the live orders/pool
+path. The 2026-12-30 exchange re-prove did not move funds and is not a closed
+gate. The published `0.1.1` wallet fetched the live long challenge over
+HTTP/1.1 and signed it. Escrow/orders v2 kind activation stays a separate stage.
+Open-v2 height `645000` is live. Close/settle/reopen v2 is live from height
+`655311`. This gate is not a claim that escrow v2 is complete.
 
 Progress:
 
@@ -101,6 +101,7 @@ Progress:
   accounts stay distinct. Exchange login/deposit/trade/withdraw is still
   outside this slice. This is not a claim that the long-address E2E gate
   is closed.
+- **Exchange long-address re-prove (2026-12-30, separate from escrow):** lab `TestLongLogin_FundedDepositPlaceCancelWithdraw` still credits a long deposit onto the same legacy-16 balance, places and cancels, and withdraws to an external long destination. Live `/desk-api` throwaway short and long login landed on the same legacy-16 session with the same zero HMC balance and the same short/long deposit forms. A forged long with the same 16-hex prefix was refused `401 bad_signature`. Unauthenticated orders and withdrawals stayed 401. A zero-balance long-login place failed closed on the live price band. The live desk showed the short deposit form and the credited long form on the same session. This pass did not move customer or treasury funds, and it did not re-run a live funded deposit, trade, or 2FA withdraw. The 2026-12-22 treasury exchange money path remains the last live funded circle. This is not a claim that the long-address E2E gate is closed, and it is not mixed with escrow v2.
 - **Pool-order debit (this slice):** a self-serve pool order can debit the
   long account when that account alone covers price+fee. The claim names
   that same concrete debit, and the hub refunds that account. Local
@@ -156,11 +157,15 @@ Progress:
 5. Fixes in focused PRs, then a coordinated rollout.
 
 The 2026-12-18 rollout and post-deploy smoke are recorded here. The 2026-12-22
-live treasury run closed the orders and exchange money path. The shipped
-`0.1.1` wallet closed the remaining HTTP/1.1 login check. The 2026-12-27 run
-re-proved the live orders/pool long-address path on hub `0.1.1`. Keep the checks
-above as the regression bar if address handling changes again. This is not a
-claim that escrow v2 is complete.
+live treasury run re-proved the orders and exchange money path only in part:
+the orders/pool campaign and the funded exchange circle ran that day, and later
+slices still change long debit and refund handling. The shipped `0.1.1` wallet
+passed the remaining HTTP/1.1 login check. The 2026-12-27 run re-proved the live
+orders/pool long-address path on hub `0.1.1` and did not re-run exchange
+login/deposit/trade/withdraw. The 2026-12-30 exchange re-prove did not move
+funds and is not a closed gate. Keep the required stage list above as the
+regression bar if address handling changes again. Long-address E2E is not
+complete. This is not a claim that escrow v2 is complete.
 
 ## Product preference
 

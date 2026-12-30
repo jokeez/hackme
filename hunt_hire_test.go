@@ -433,4 +433,10 @@ func TestHuntLiteStillRejectsHubGitURL(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("lite git_url status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	if strings.Contains(rec.Body.String(), "published harness hashes") || strings.Contains(rec.Body.String(), "attach harness_hash") {
+		t.Fatalf("lite git_url reject still presents published harness attach as a Start path: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "not a Start path") {
+		t.Fatalf("lite git_url reject must say compiled harness attach is not a Start path: %s", rec.Body.String())
+	}
 }

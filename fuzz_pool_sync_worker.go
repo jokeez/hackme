@@ -74,7 +74,7 @@ func (a *app) mirrorPoolProgressOnce() {
 	defer cancel()
 	rows, err := a.db.QueryContext(ctx,
 		`SELECT id FROM fuzz_campaigns
-		 WHERE status IN ('planned','running')
+		 WHERE status IN ('planned','running','pending_escrow','awaiting_launch')
 		   AND json_extract(config_json, '$.pool_distributed') IN (1, 'true', '1')
 		 ORDER BY created_at DESC LIMIT 32`)
 	if err != nil {
@@ -120,7 +120,7 @@ func (a *app) reconcilePoolSyncCampaigns() {
 	defer cancel()
 	rows, err := a.db.QueryContext(ctx,
 		`SELECT id, COALESCE(owner_ref,''), budget_runs, budget_seconds, config_json FROM fuzz_campaigns
-		 WHERE status IN ('planned','running')
+		 WHERE status IN ('planned','running','pending_escrow','awaiting_launch')
 		   AND json_extract(config_json, '$.pool_distributed') IN (1, 'true', '1')
 		 ORDER BY created_at DESC LIMIT 64`)
 	if err != nil {

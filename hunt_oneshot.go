@@ -56,6 +56,11 @@ func (a *app) handleHuntCampaignOneShot(w http.ResponseWriter, r *http.Request) 
 			"binary_path required for one-shot publish+create", nil)
 		return
 	}
+	if a.customerForwardsHuntToHub() {
+		writeAPIError(w, http.StatusBadRequest, "hub_inventory_path_unsupported",
+			"product Orders one-shot is not a Start path — the hub rejects a customer inventory path and compiled-binary attach is not an Orders Start button", nil)
+		return
+	}
 	req.PoolDistributed = true
 	hash := strings.TrimSpace(strings.ToLower(req.HarnessHash))
 	if hash == "" {

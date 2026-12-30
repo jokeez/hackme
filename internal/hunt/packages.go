@@ -7,7 +7,7 @@ import (
 	"hackme/internal/fuzzescrow"
 )
 
-// Packages returns Hunt Lite / Standard presets (HUNT_ECONOMICS.md).
+// Packages returns Hunt Lite / Standard / Heavy presets (HUNT_ECONOMICS.md).
 func Packages() []PackageInfo {
 	return packages(true)
 }
@@ -108,7 +108,7 @@ func packages(includeAdminSKU bool) []PackageInfo {
 			LocalTimeLimitSec:  90,
 			MinPerShard:        0,
 			WallHours:          "coordinator replay of ≤32 frozen inputs (seconds to a few minutes)",
-			Summary:            "Paid was/became differential · same frozen corpus on two catalog builds, two harnesses, or two commit pins · coordinator rechecks crash-class, sanitizer, or stable output · no_divergence_on_inputs is not equivalence · not a CVE claim · pool workers do not execute this SKU",
+			Summary:            "Paid was/became differential · same frozen corpus on two catalog builds, two harnesses, or two commit pins · two-commit orders require inputs_hex · coordinator rechecks crash-class, sanitizer, or stable output · no_divergence_on_inputs is not equivalence · not a CVE claim · pool workers do not execute this SKU",
 			EscrowSplit:        fuzzescrow.EscrowSplit5050,
 		},
 	}

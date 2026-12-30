@@ -1,16 +1,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"hackme/api/escrowv2"
 	"hackme/internal/chain"
 	"hackme/internal/fuzzescrow"
+	"hackme/internal/poolsync"
 )
 
 func escrowOpenV2HTTPEnabled() bool {
@@ -19,7 +22,7 @@ func escrowOpenV2HTTPEnabled() bool {
 
 func (a *app) handleFuzzEscrowV2(w http.ResponseWriter, r *http.Request) {
 	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/fuzz/escrow/v2"), "/")
-	drainRead := r.Method == http.MethodGet && (path == "legacy-inventory" || path == "legacy-drain-plan" || path == "open-inventory" || path == "open-drain-plan")
+	drainRead := r.Method == http.MethodGet && (path == "legacy-inventory" || path == "legacy-drain-plan" || path == "open-inventory" || path == "open-drain-plan" || path == "pending-no-escrow")
 	if !drainRead && !escrowOpenV2HTTPEnabled() {
 		http.NotFound(w, r)
 		return
@@ -38,6 +41,8 @@ func (a *app) handleFuzzEscrowV2(w http.ResponseWriter, r *http.Request) {
 		a.handleFuzzEscrowV2OpenInventory(w, r)
 	case path == "open-drain-plan" && r.Method == http.MethodGet:
 		a.handleFuzzEscrowV2OpenDrainPlan(w, r)
+	case path == "pending-no-escrow" && r.Method == http.MethodGet:
+		a.handleFuzzEscrowV2PendingNoEscrow(w, r)
 	case path == "pending" && r.Method == http.MethodPost:
 		a.handleFuzzEscrowV2Admit(w, r)
 	case strings.HasPrefix(path, "pending/"):
@@ -274,6 +279,75 @@ func (a *app) handleFuzzEscrowV2OpenDrainPlan(w http.ResponseWriter, r *http.Req
 		"count":   len(rows),
 		"escrows": rows,
 	})
+}
+
+func (a *app) handleFuzzEscrowV2PendingNoEscrow(w http.ResponseWriter, r *http.Request) {
+	if !requireAdminAuthStrict(w, r) {
+		return
+	}
+	if poolsync.CoordinatorAdminToken() == "" {
+		writeAPIError(w, http.StatusServiceUnavailable, "coordinator_admin_required",
+			"pending no-escrow inventory needs the coordinator admin token", nil)
+		return
+	}
+	holds, err := a.inventoryPendingSettlesWithoutHubEscrow(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, "pending_no_escrow_scan_failed",
+			"coordinator pending settle scan failed", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":        true,
+		"drain":     "read_only",
+		"hold":      "hold_for_review",
+		"note":      "pending coordinator settles whose campaign has no hub escrow. This inventory never ACKs, pays, closes, or invents a payout. Escrow v2 is not complete.",
+		"count":     len(holds),
+		"campaigns": holds,
+	})
+}
+
+type pendingNoEscrowHold struct {
+	CampaignID string                      `json:"campaign_id"`
+	Pending    int                         `json:"pending"`
+	Kinds      map[string]int              `json:"kinds"`
+	Hold       string                      `json:"hold"`
+	Items      []poolsync.SettleOutboxItem `json:"items"`
+}
+
+func (a *app) inventoryPendingSettlesWithoutHubEscrow(ctx context.Context) ([]pendingNoEscrowHold, error) {
+	items, err := poolsync.FetchSettleOutboxAdmin(ctx, 500)
+	if err != nil {
+		return nil, err
+	}
+	byCamp := map[string]*pendingNoEscrowHold{}
+	for _, it := range items {
+		cid := strings.TrimSpace(it.CampaignID)
+		if cid == "" {
+			continue
+		}
+		if _, local := a.localFuzzEscrowStatus(ctx, cid); local {
+			continue
+		}
+		hold := byCamp[cid]
+		if hold == nil {
+			hold = &pendingNoEscrowHold{
+				CampaignID: cid,
+				Kinds:      map[string]int{},
+				Hold:       "hold_for_review",
+			}
+			byCamp[cid] = hold
+		}
+		hold.Pending++
+		hold.Kinds[strings.TrimSpace(it.Kind)]++
+		hold.Items = append(hold.Items, it)
+	}
+	out := make([]pendingNoEscrowHold, 0, len(byCamp))
+	for _, hold := range byCamp {
+		out = append(out, *hold)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CampaignID < out[j].CampaignID })
+	return out, nil
 }
 
 func (a *app) handleFuzzEscrowV2LegacyDrainPlan(w http.ResponseWriter, r *http.Request) {

@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hackme/internal/chain"
+	"hackme/internal/hunt"
 	"hackme/internal/nodecrypto"
 	"hackme/internal/store"
 )
@@ -168,5 +170,313 @@ func TestReviewRC20HubPoolReportRejectsLocalAdminAlone(t *testing.T) {
 	a.handleFuzzCampaigns(w, r)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("want 401 without report token, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestMirrorHubPoolCampaignKeepsPendingEscrowAndTarget(t *testing.T) {
+	a := reviewRC20Customer(t, "http://127.0.0.1:9")
+	if err := a.mirrorHubPoolCampaignLocal(context.Background(), []byte(`{
+		"ok":true,"pending":true,"campaign_id":"review-pending",
+		"campaign":{"id":"review-pending","status":"pending_escrow","campaign_type":"hunt","target_ref":"jsmn","title":"pending hunt"}
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.getFuzzCampaign(context.Background(), "review-pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Status != "pending_escrow" {
+		t.Fatalf("status %q, want pending_escrow", c.Status)
+	}
+	if c.TargetRef != "jsmn" {
+		t.Fatalf("target_ref %q, want jsmn", c.TargetRef)
+	}
+}
+
+func TestCustomerHuntDiffWithoutPoolStillForwardsToHub(t *testing.T) {
+	var sawPath string
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"pending":true,"campaign_id":"review-diff","hub_pool":true,"customer_report_token":"diff-token"}`))
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", nil)
+	w := httptest.NewRecorder()
+	if !a.tryCustomerPoolHuntViaHub(w, req, hunt.CreateRequest{
+		Package: "hunt_diff", PoolDistributed: false, LeftTargetID: "jsmn", RightTargetID: "jsmn", Family: "json",
+	}) {
+		t.Fatal("paid hunt_diff on a product Orders node must forward to the hub even when pool_distributed is false")
+	}
+	if sawPath != "/api/orders/pool/hunt" {
+		t.Fatalf("hub path %q", sawPath)
+	}
+	if w.Code != http.StatusOK {
+		t.Fatalf("HTTP %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCIHuntBaselineHubPoolProxiesToHub(t *testing.T) {
+	const tok = "local-test-report-token"
+	const localAdmin = "must-not-reach-hub-admin-secret"
+	var sawAdmin, sawTok bool
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/ci/hunt/baseline" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("X-Hackme-Admin-Token") != "" {
+			sawAdmin = true
+		}
+		if r.Header.Get("X-Hackme-Report-Token") == tok {
+			sawTok = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"baseline_id":"cust-hub","campaign_id":"review-ci"}`))
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	if err := a.mirrorHubPoolCampaignLocal(context.Background(), []byte(`{
+		"campaign_id":"review-ci","hub_pool":true,"pool_distributed":true,
+		"customer_report_token":"`+tok+`",
+		"campaign":{"id":"review-ci","status":"completed","campaign_type":"hunt","target_ref":"jsmn"}
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"campaign_id": "review-ci"})
+	r := httptest.NewRequest(http.MethodPost, "/api/ci/hunt/baseline", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Hackme-Report-Token", tok)
+	r.Header.Set("X-Hackme-Admin-Token", localAdmin)
+	w := httptest.NewRecorder()
+	a.handleCIHuntBaseline(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("HTTP %d: %s", w.Code, w.Body.String())
+	}
+	if sawAdmin {
+		t.Fatal("local admin token reached the hub")
+	}
+	if !sawTok {
+		t.Fatal("payer report token was not forwarded")
+	}
+	if !strings.Contains(w.Body.String(), "cust-hub") {
+		t.Fatalf("hub freeze body: %s", w.Body.String())
+	}
+}
+
+func TestCIHuntReplayHubPoolProxiesToHub(t *testing.T) {
+	const tok = "local-test-report-token"
+	const localAdmin = "must-not-reach-hub-admin-secret"
+	var sawAdmin, sawTok bool
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/ci/hunt" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("X-Hackme-Admin-Token") != "" {
+			sawAdmin = true
+		}
+		if r.Header.Get("X-Hackme-Report-Token") == tok {
+			sawTok = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"pass":true,"baseline_id":"cust-hub"}`))
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	if err := a.mirrorHubPoolCampaignLocal(context.Background(), []byte(`{
+		"campaign_id":"review-ci-replay","hub_pool":true,"pool_distributed":true,
+		"customer_report_token":"`+tok+`",
+		"campaign":{"id":"review-ci-replay","status":"completed","campaign_type":"hunt","target_ref":"jsmn"}
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"baseline_id": "cust-hub",
+		"commit":      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"git_url":     "https://github.com/example/repo.git",
+	})
+	r := httptest.NewRequest(http.MethodPost, "/api/ci/hunt", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Hackme-Report-Token", tok)
+	r.Header.Set("X-Hackme-Admin-Token", localAdmin)
+	w := httptest.NewRecorder()
+	a.handleCIHunt(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("HTTP %d: %s", w.Code, w.Body.String())
+	}
+	if sawAdmin {
+		t.Fatal("local admin token reached the hub")
+	}
+	if !sawTok {
+		t.Fatal("payer report token was not forwarded")
+	}
+	if w.Header().Get("X-Hackme-Report-Source") != "hub_proxy" {
+		t.Fatalf("X-Hackme-Report-Source=%q", w.Header().Get("X-Hackme-Report-Source"))
+	}
+}
+
+func TestCIHuntReplayHubPoolRejectsLocalAdminAlone(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("hub must not be contacted without report token; got %s", r.URL.Path)
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	body, _ := json.Marshal(map[string]any{"baseline_id": "cust-hub"})
+	r := httptest.NewRequest(http.MethodPost, "/api/ci/hunt", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Hackme-Admin-Token", "review-local-admin-token-for-tests")
+	w := httptest.NewRecorder()
+	a.handleCIHunt(w, r)
+	if w.Code != http.StatusUnauthorized && w.Code != http.StatusNotFound {
+		t.Fatalf("want 401/404 without report token, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCustomerPoolHuntRejectsInventoryPathBeforeHub(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("hub must not receive a customer inventory path; got %s", r.URL.Path)
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", nil)
+	w := httptest.NewRecorder()
+	if !a.tryCustomerPoolHuntViaHub(w, req, hunt.CreateRequest{
+		Package: "hunt_lite", PoolDistributed: true,
+		Inventory: &hunt.TargetSummary{Path: "fuzz/customer_secret.c", Source: "inventory"},
+		Repo:      &hunt.RepoPinRequest{Path: "/tmp/customer-only-repo"},
+	}) {
+		t.Fatal("product Orders Hunt must handle a forwarded inventory create")
+	}
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "customer_secret") || strings.Contains(w.Body.String(), "customer-only-repo") {
+		t.Fatalf("error body leaked customer path: %s", w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "attach harness_hash") {
+		t.Fatalf("Orders hub-forward still presents harness_hash as a Start path: %s", w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "not a Start path") {
+		t.Fatalf("Orders hub-forward inventory reject must say compiled attach is not a Start path: %s", w.Body.String())
+	}
+}
+
+func TestCustomerPoolHuntRejectsGitURLBeforeHub(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("hub must not receive a Lite/Standard/Heavy git_url create; got %s", r.URL.Path)
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", nil)
+	w := httptest.NewRecorder()
+	if !a.tryCustomerPoolHuntViaHub(w, req, hunt.CreateRequest{
+		Package: "hunt_lite", PoolDistributed: true,
+		Repo: &hunt.RepoPinRequest{GitURL: "https://github.com/example/repo.git"},
+	}) {
+		t.Fatal("product Orders Hunt must handle a forwarded Lite git_url create")
+	}
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "published harness hashes") || strings.Contains(w.Body.String(), "attach harness_hash") {
+		t.Fatalf("Orders hub-forward git_url reject still presents published harness attach as a Start path: %s", w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "not a Start path") {
+		t.Fatalf("Orders hub-forward git_url reject must say compiled attach is not a Start path: %s", w.Body.String())
+	}
+}
+
+func TestCustomerOneShotRejectedOnHubForwardNode(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("hub must not receive a product one-shot attach; got %s", r.URL.Path)
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	body, _ := json.Marshal(map[string]any{
+		"package": "hunt_lite", "binary_path": "/tmp/harness.bin", "pool_distributed": true,
+	})
+	r := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns/one-shot", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Hackme-Admin-Token", "review-local-admin-token-for-tests")
+	w := httptest.NewRecorder()
+	a.handleHuntCampaignOneShot(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "not a Start path") {
+		t.Fatalf("one-shot reject body: %s", w.Body.String())
+	}
+}
+
+func TestPendingHubPoolCancelGoesToHub(t *testing.T) {
+	var sawCancel bool
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/orders/pool/cancel" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("X-Hackme-Admin-Token") == "review-local-admin-token-for-tests" {
+			t.Fatal("local admin token reached the hub")
+		}
+		sawCancel = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"campaign_id":"review-pending-cancel","status":"cancelled"}`))
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	if err := a.mirrorHubPoolCampaignLocal(context.Background(), []byte(`{
+		"ok":true,"pending":true,"campaign_id":"review-pending-cancel","hub_pool":true,
+		"campaign":{"id":"review-pending-cancel","status":"pending_escrow","campaign_type":"hunt","target_ref":"jsmn"}
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/fuzz/campaigns/review-pending-cancel/status", bytes.NewBufferString(`{"status":"cancelled"}`))
+	r.Header.Set("X-Hackme-Admin-Token", "review-local-admin-token-for-tests")
+	w := httptest.NewRecorder()
+	a.handleFuzzCampaignStatus(w, r, "review-pending-cancel")
+	if w.Code != http.StatusOK {
+		t.Fatalf("HTTP %d: %s", w.Code, w.Body.String())
+	}
+	if !sawCancel {
+		t.Fatal("pending hub campaign cancel was not forwarded")
+	}
+	c, err := a.getFuzzCampaign(context.Background(), "review-pending-cancel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Status != "cancelled" {
+		t.Fatalf("status %q, want cancelled", c.Status)
+	}
+}
+
+func TestPendingHubPoolCancelStaysPendingIfHubFails(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"temporary maintenance"}`))
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	if err := a.mirrorHubPoolCampaignLocal(context.Background(), []byte(`{
+		"ok":true,"pending":true,"campaign_id":"review-pending-fail","hub_pool":true,
+		"campaign":{"id":"review-pending-fail","status":"pending_escrow","campaign_type":"hunt"}
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/fuzz/campaigns/review-pending-fail/status", bytes.NewBufferString(`{"status":"cancelled"}`))
+	r.Header.Set("X-Hackme-Admin-Token", "review-local-admin-token-for-tests")
+	w := httptest.NewRecorder()
+	a.handleFuzzCampaignStatus(w, r, "review-pending-fail")
+	if w.Code < 400 {
+		t.Fatalf("want hub cancel failure, got HTTP %d: %s", w.Code, w.Body.String())
+	}
+	c, err := a.getFuzzCampaign(context.Background(), "review-pending-fail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Status == "cancelled" {
+		t.Fatal("unconfirmed hub pending cancel is stored locally as cancelled")
 	}
 }

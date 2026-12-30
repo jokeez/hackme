@@ -12,7 +12,7 @@ import (
 	"hackme/internal/fuzzupstream"
 )
 
-const paidDiffNote = "Paid Hunt differential (was / became) replays the same frozen inputs on two catalog builds, two harnesses of one target family, or two commit pins that Hunt builds itself. The hub/coordinator rechecks every input before any customer-facing result. Pool workers do not execute this SKU. Worker self-report is ignored. no_divergence_on_inputs is a smoke of those inputs, not equivalence and not a CVE claim. Timeouts, exec failures, cap overflow, missing harness, build failure, and family mismatch fail closed."
+const paidDiffNote = "Paid Hunt differential (was / became) replays the same frozen inputs on two catalog builds, two harnesses of one target family, or two commit pins that Hunt builds itself. A two-commit order must name inputs_hex; catalog seeds are not the customer's frozen corpus. The hub/coordinator rechecks every input before any customer-facing result. Pool workers do not execute this SKU. Worker self-report is ignored. no_divergence_on_inputs is a smoke of those inputs, not equivalence and not a CVE claim. Timeouts, exec failures, cap overflow, missing harness, build failure, and family mismatch fail closed."
 
 // PaidDiffCampaignConfig builds a paid hunt_diff campaign. Execution stays on
 // the hub/coordinator recheck path. This release does not schedule pool workers

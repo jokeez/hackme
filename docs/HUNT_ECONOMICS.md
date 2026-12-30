@@ -1,6 +1,6 @@
 # Hunt economics — 50/50 split (spec)
 
-**Status:** live on the **0.1.1** stable channel, first shipped in 0.1.0-rc20 (paid pool Dig/Hunt · Dig/Scan still 20/80) · coverage-guided Hunt engines live · Economics v2 order fees since #550,000  
+**Status:** Hunt 50/50 economics are live on the **0.1.1** channel, first shipped in 0.1.0-rc20 (paid pool Dig/Hunt · Dig/Scan still 20/80) · coverage-guided Hunt engines live · Economics v2 order fees since #550,000. This is not a claim that Hunt/Dig, escrow v2, long-address E2E, or a rebuild-ready/stable gate is complete.
 **Updated:** 2026-10-30  
 **Related:** [FUZZ_ESCROW_20_80.md](FUZZ_ESCROW_20_80.md) · [HUNT_COVERAGE_ENGINES.md](HUNT_COVERAGE_ENGINES.md) · [ORDER_ECONOMICS.md](ORDER_ECONOMICS.md) · [FUZZ_PRODUCT_GUIDE.md](FUZZ_PRODUCT_GUIDE.md) · prior rc17 notes: [HACKME_RC17.md](archive/rc/HACKME_RC17.md)
 
@@ -28,7 +28,7 @@
 | **Bounty** | **50%** | First **crash-class** finding with **native repro + challenge pass** |
 | **Crash bonus** | **≤1% of bounty pool**, cap **0.05 HMC** | First **unique crash-class** input (`PayFuzzCrashBonus`) — does **not** close main bounty |
 
-Unused bounty (no qualifying finding) **refunds** to payer on finalize — same as Dig.  
+Unused bounty (no qualifying finding) **refunds** to Orders prepaid on finalize for hub pool Dig/Hunt. Local escrows still refund the primary wallet.  
 Crash bonus already paid is not refunded. Empty CLEAN is **not** “full PayRun for free.”
 
 Platform fee: orders opened **before block 550,000** pay **5%** from the **bounty payout only** (not from runs pool). **Economics v2** orders pay the 10% order fee (5% burn + 5% platform) once at open; the bounty is paid out **without** a further fee.
@@ -62,16 +62,16 @@ crash_bonus = min(0.01 × bounty_pool_hmc, 0.05 HMC)
 
 | Tier | Budget HMC | Shards (target) | Iter/shard (pool) | Overnight local | Wall | Min / shard | Notes |
 |------|------------|-----------------|-------------------|-----------------|------|-------------|-------|
-| **Hunt Lite** | **20** | **1200** | **64** | **20k iter · 1h** | 6–24h | **≥ 0.002** | MVP — catalog + inventory |
-| **Hunt Standard** | **60** | **4000** | **224** | **200k iter · 8h** | 1–3d | **≥ 0.003** | + template harness after Accept |
-| **Hunt Heavy** | **150+** | **12000** | **256** | **500k iter · 12h** | 3d+ | dynamic | Pool-scale depth |
+| **Hunt Lite** | **20** | **1200** | **96** | **20k iter · 1h** | 6–24h | **≥ 0.002** | Catalog pool Hunt. Inventory stays on a local lab node. |
+| **Hunt Standard** | **60** | **4000** | **288** | **200k iter · 8h** | 6–16h on the pool (measured Nov 2026) | **≥ 0.003** | + template harness after Accept |
+| **Hunt Heavy** | **150+** | **12000** | **384** | **500k iter · 12h** | ~1 day on the pool | dynamic | Pool-scale depth |
 | **Hunt MSAN** | **40** | **256** | **1** | **coordinator corpus replay · 1h** | minutes–1h | **≥ 0.002** | Explicit triage SKU · catalog C/C++ · coordinator MSAN rebuild/replay · hits need triage · not coverage proof · pool scheduling off |
 | **Hunt Differential** | **20** | **8** | **1** | **coordinator replay of ≤32 frozen inputs** | seconds–minutes | — | Paid was/became SKU · coordinator rechecks both sides · pool workers off · `no_divergence_on_inputs` ≠ equivalence |
-| **Harness for hire** | **20** | **1200** | **64** | **20k iter · 1h** | build then Hunt Lite 6–24h | **≥ 0.002** | Pin commit · one C/C++ harness on hub or customer node · Hunt Lite · not arbitrary crate compile |
+| **Harness for hire** | **20** | **1200** | **96** | **20k iter · 1h** | build then Hunt Lite 6–24h | **≥ 0.002** | Pin commit · one C/C++ harness on hub or customer node · Hunt Lite · not arbitrary crate compile |
 
-Pool `iterations_per_shard` matches `internal/hunt/depth.go` (v2.9: lite 64 / standard 224 / heavy 256). Coverage fleet wall: `engine_lease_sec` **180s lite · 240s standard · 300s heavy** (not the old 60/90 shallow caps). Campaigns that already stored `engine_lease_sec` keep it.
+Live hub `8415a880` pool numbers stay Lite **300s/96**, Standard **360s/288**, Heavy **600s/384** until a new deploy. Campaigns that already stored `engine_lease_sec` keep it. Hunt engines are Linux-only. Pool workers do not run `hunt_diff`.
 
-**Minimum campaign budget (Hunt):** **15 HMC** (Lite floor in UI), **50 HMC** (Standard), **30 HMC** (MSAN), **15 HMC** (Differential floor; list price **20 HMC**), **15 HMC** (Harness-for-hire floor; list price **20 HMC**). MSAN list price is **40 HMC** and stays **50/50**. Differential stays **50/50** Hunt escrow and does not pay miners for worker-reported divergence. The 50% bounty slice does **not** auto-unlock on MSAN hits — those findings are triage-only. Unused bounty refunds on finalize.
+**Minimum campaign budget (Hunt):** **15 HMC** (Lite floor in UI), **50 HMC** (Standard), **30 HMC** (MSAN), **15 HMC** (Differential floor; list price **20 HMC**), **15 HMC** (Harness-for-hire floor; list price **20 HMC**). MSAN list price is **40 HMC** and stays **50/50**. Differential stays **50/50** Hunt escrow and does not pay miners for worker-reported divergence. The 50% bounty slice does **not** auto-unlock on MSAN hits — those findings are triage-only. MSAN pool scheduling is off. Unused escrow refunds to Orders prepaid on hub pool finalize. CLEAN is not a CVE proof.
 
 Compare Dig: Scan **1** · Audit **5** · Deep **40** HMC ([b2b_packages.go](../internal/fuzzingcli/b2b_packages.go)); smoke Dig **20/80**, Deep Dig **40/60**.
 
@@ -123,10 +123,10 @@ Coordinator attach uses the dedicated **order gate** WASM (not Hunt ASAN / Dig d
 Hunt Lite · 20 HMC · 50/50 split
 · Coverage-guided (libFuzzer fleet; AFL++ on Deep when present)
 · ~10 HMC → miners for verified engine work (full PayRun on proven edges/crash; floor on CLEAN w/o delta)
-· ~10 HMC → bounty if ASAN crash + repro confirmed; else refunded on finalize
+· ~10 HMC → bounty if ASAN crash + repro confirmed; else unused escrow refunds to Orders prepaid
 · Up to 0.05 HMC crash bonus for first unique crash-class submit
-· CLEAN = budget exhausted, not "fully secure" · not better than OSS-Fuzz
-· No CVE guarantee
+· CLEAN = budget exhausted, not "fully secure" · not a CVE proof · not better than OSS-Fuzz
+· Hunt engines are Linux-only
 ```
 
 ---

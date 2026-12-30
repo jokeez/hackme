@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HackMe for Developers — Order a security scan</title>
-  <meta name="description" content="Find crashes before attackers do. Coverage-guided Dig/Hunt fleet in one command — report + CI gate. Unused bounty refunded." />
+  <meta name="description" content="Find crashes before attackers do. Coverage-guided Dig/Hunt fleet in one command — report + CI gate. Unused escrow refunds to Orders prepaid." />
   <link rel="canonical" href="https://hackme.tech/developers.html" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,8 +33,8 @@
       <p class="kicker">Developers · HackMe ecosystem</p>
       <h1>Find crashes before attackers do.</h1>
       <p class="hero-copy">
-        Point a coverage-guided fleet at your target with one command.
-        You get a report and a CI gate. Unused bounty is refunded.
+        Point a coverage-guided fleet at a catalog target, or at a public https pin for harness-for-hire.
+        You get a report and a CI gate. Unused escrow refunds to Orders prepaid. Hunt is Linux-only. CLEAN is not a CVE proof.
         Packages are priced in HMC; orders run on <strong>your local node</strong>
         (<code>127.0.0.1:8080</code>) — hackme.tech is docs and status only.
       </p>
@@ -114,9 +114,9 @@
             </tr>
             <tr>
               <td><strong>Hunt Lite</strong></td>
-              <td>Pool ASAN · 180s leases · 64 iters/shard</td>
+              <td>Pool ASAN · live 300s leases · 96 iters/shard until a new deploy</td>
               <td>~20</td>
-              <td>First coverage pass on a repo</td>
+              <td>First coverage pass on a catalog target</td>
             </tr>
             <tr>
               <td><strong>Harness for hire</strong></td>
@@ -126,13 +126,13 @@
             </tr>
             <tr>
               <td><strong>Hunt Standard</strong></td>
-              <td>Pool ASAN · 240s · 224 iters · guided corpus</td>
+              <td>Pool ASAN · live 360s · 288 iters until a new deploy · guided corpus</td>
               <td>~60</td>
               <td>Serious repo hunt with persistence</td>
             </tr>
             <tr>
               <td><strong>Hunt Heavy</strong></td>
-              <td>Pool ASAN · 300s · 256 iters · max depth</td>
+              <td>Pool ASAN · live 600s · 384 iters until a new deploy · max depth</td>
               <td>~150</td>
               <td>High-severity bounty hunting</td>
             </tr>
@@ -144,8 +144,9 @@
         <p class="subtle" style="margin-top:0.75rem">
           Dig smoke escrow <strong>20/80</strong> · Dig Deep <strong>40/60</strong> · Hunt escrow <strong>50/50</strong>
           of <strong>post-fee</strong> miner escrow (full PayRun on proven edges/crash; CLEAN floor otherwise).
-          Unused escrow refunds to Orders balance.
-          Since block <strong>645,000</strong>, a new paid Dig/Hunt create returns pending until the v2 open is included and launched. The campaign is not spendable while it is pending.
+          Unused escrow refunds to Orders prepaid.
+          Since block <strong>645,000</strong>, a new paid Dig/Hunt create returns pending until the v2 open is included and launched. The campaign is not spendable while it is pending. That activation is not a claim that escrow v2 is complete.
+          Hub pool Hunt rejects a customer filesystem path. Compiled-binary attach is not an Orders Start path. Pool workers do not run hunt_diff. MSAN is triage-only and pool MSAN is off.
           Not a claim to beat OSS-Fuzz. Spec:
           <a href="./fuzz-guide.html">fuzz guide</a> ·
           <a href="https://github.com/jokeez/hackme/blob/main/docs/HUNT_COVERAGE_ENGINES.md" target="_blank" rel="noreferrer">HUNT_COVERAGE_ENGINES.md</a>.
@@ -158,8 +159,10 @@ hackme-fuzzing wizard --pack filter_utf8 --package audit --title "Filter preflig
 # Hunt
 bash install_hunt_engines.sh --desktop   # from the install folder (./linux or /opt/hackme)
 hackme-fuzzing hunt packages
-hackme-fuzzing hunt inventory --path ./repo
-hackme-fuzzing hunt create --package hunt_lite …</code></pre>
+hackme-fuzzing hunt create --package hunt_lite --target jsmn
+# Inventory Hunt is a local-lab path. A product Orders node that forwards
+# to the hub rejects a customer filesystem path. Use catalog Hunt, or
+# hunt_harness / two-commit hunt_diff with a public https pin.</code></pre>
     </section>
 
     <section class="grid grid-2">
@@ -206,7 +209,7 @@ hackme-fuzzing hunt create --package hunt_lite …</code></pre>
       <div class="panel-head"><h2>Windows integrator path</h2></div>
       <ol class="check-list">
         <li>Install node from <a href="./downloads.html">Downloads</a> — start dashboard at <code>127.0.0.1:8080</code>.</li>
-        <li>Top up <strong>Wallet → on-chain HMC</strong> on <code>#wallet</code> (starter spendable = 0). Dig/Hunt <strong>Start</strong> Funds Orders (hub prepaid) then registers on the public pool when Pool distributed is on.</li>
+        <li>Top up <strong>Wallet → on-chain HMC</strong> on <code>#wallet</code> (starter spendable = 0). Dig/Hunt <strong>Start</strong> Funds Orders (hub prepaid) then registers on the public pool when Pool distributed is on. Hunt engines stay Linux-only; Windows runs Dig on the pool.</li>
         <li>Download <strong>both</strong> <code>hackme-fuzzing</code> and <code>hackme-fuzzing-build</code> into the same folder.</li>
         <li>Use the developer token from install for orders. Paid Dig/Hunt create needs the local <strong>admin</strong> token. The CLI does not load <code>.env.orders.windows</code> by itself: set <code>HACKME_ADMIN_TOKEN</code> in that shell, or set <code>HACKME_ORDERS_ENV_FILE</code> to the Orders env file.</li>
         <li><strong>Recommended:</strong> <code>hackme-fuzzing wizard --pack secrets --package audit</code> — or <code>--wasm guard.wasm</code>.</li>

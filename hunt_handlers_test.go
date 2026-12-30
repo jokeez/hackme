@@ -44,6 +44,21 @@ func TestHuntPackagesPublic(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "hunt_msan") {
 		t.Fatalf("unauthenticated packages note leaked hunt_msan: %s", rec.Body.String())
 	}
+	foundDiff := false
+	for _, raw := range pkgs {
+		p, _ := raw.(map[string]any)
+		if p["key"] != "hunt_diff" {
+			continue
+		}
+		foundDiff = true
+		sum, _ := p["summary"].(string)
+		if !strings.Contains(sum, "inputs_hex") || !strings.Contains(sum, "two-commit") {
+			t.Fatalf("GET /api/hunt/packages hunt_diff summary omitted two-commit inputs_hex: %q", sum)
+		}
+	}
+	if !foundDiff {
+		t.Fatal("GET /api/hunt/packages omitted hunt_diff")
+	}
 }
 
 func TestHuntPackagesAdminListsMSAN(t *testing.T) {
