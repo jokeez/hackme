@@ -108,6 +108,13 @@ Progress:
   to the local prepaid key. Exchange login/deposit/trade/withdraw is still
   outside this slice. This is not a claim that the long-address E2E gate
   is closed.
+- **Hub pool-order refund debit (this slice):** a customer-funded pool refund
+  can debit the hub long account when that account alone covers amount+fee.
+  Memo and paid-unit scans look at both hub accounts. Long and legacy hub
+  balances are never added. The advertised pay-to address stays the legacy
+  form; `address_long` names the distinct long account. Exchange
+  login/deposit/trade/withdraw is still outside this slice. This is not a
+  claim that the long-address E2E gate is closed.
 
 ## Why this was a separate gate
 

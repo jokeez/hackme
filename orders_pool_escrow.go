@@ -506,10 +506,17 @@ func (a *app) poolRefundPaidUnits(ctx context.Context, campaignID string) (uint6
 		return stored, nil
 	}
 	prefix := ordersPoolRefundMemoPrefix + campaignID + ":"
-	from := strings.TrimSpace(a.signer.Address())
-	rows, err := a.db.QueryContext(ctx,
-		`SELECT amount_units, tx_json, status FROM tx_history WHERE from_address=? AND tx_json LIKE ?`,
-		from, "%"+prefix+"%")
+	froms := a.hubWalletAddresses()
+	if len(froms) == 0 {
+		return stored, nil
+	}
+	q := `SELECT amount_units, tx_json, status FROM tx_history WHERE from_address=? AND tx_json LIKE ?`
+	args := []any{froms[0], "%" + prefix + "%"}
+	if len(froms) > 1 {
+		q = `SELECT amount_units, tx_json, status FROM tx_history WHERE from_address IN (?,?) AND tx_json LIKE ?`
+		args = []any{froms[0], froms[1], "%" + prefix + "%"}
+	}
+	rows, err := a.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -584,7 +591,7 @@ func (a *app) poolRefundTxCounted(ctx context.Context, campaignID, txHash string
 	default:
 		return false
 	}
-	if strings.TrimSpace(st.From) != strings.TrimSpace(a.signer.Address()) {
+	if !a.hubOwnsWalletAddress(st.From) {
 		return false
 	}
 	prefix := ordersPoolRefundMemoPrefix + campaignID + ":"
@@ -966,13 +973,29 @@ func (a *app) findHubRefundByMemo(ctx context.Context, memo string) (string, boo
 	if memo == "" || a.signer == nil {
 		return "", false
 	}
-	from := strings.TrimSpace(a.signer.Address())
+	froms := a.hubWalletAddresses()
+	if len(froms) == 0 {
+		return "", false
+	}
 	pat := "%" + strings.TrimPrefix(memo, ordersPoolRefundMemoPrefix) + "%"
-	for _, q := range []string{
+	queries := []string{
 		`SELECT tx_hash, tx_json, status FROM tx_history WHERE from_address=? AND tx_json LIKE ?`,
 		`SELECT tx_hash, tx_json, status FROM tx_pool WHERE from_address=? AND tx_json LIKE ?`,
-	} {
-		rows, err := a.db.QueryContext(ctx, q, from, pat)
+	}
+	if len(froms) > 1 {
+		queries = []string{
+			`SELECT tx_hash, tx_json, status FROM tx_history WHERE from_address IN (?,?) AND tx_json LIKE ?`,
+			`SELECT tx_hash, tx_json, status FROM tx_pool WHERE from_address IN (?,?) AND tx_json LIKE ?`,
+		}
+	}
+	for _, q := range queries {
+		var rows *sql.Rows
+		var err error
+		if len(froms) > 1 {
+			rows, err = a.db.QueryContext(ctx, q, froms[0], froms[1], pat)
+		} else {
+			rows, err = a.db.QueryContext(ctx, q, froms[0], pat)
+		}
 		if err != nil {
 			continue
 		}
@@ -997,10 +1020,68 @@ func (a *app) findHubRefundByMemo(ctx context.Context, memo string) (string, boo
 	return "", false
 }
 
-// sendHubTransfer signs and submits a transfer from the hub wallet on its own chain.
+// hubWalletAddresses returns this hub signer's legacy and long accounts.
+// They stay distinct; callers must not add the two balances.
+func (a *app) hubWalletAddresses() []string {
+	if a == nil || a.signer == nil {
+		return nil
+	}
+	short := strings.TrimSpace(a.signer.Address())
+	long := strings.TrimSpace(a.signer.LongAddress())
+	out := make([]string, 0, 2)
+	if short != "" {
+		out = append(out, short)
+	}
+	if long != "" && long != short {
+		out = append(out, long)
+	}
+	return out
+}
+
+func (a *app) hubOwnsWalletAddress(addr string) bool {
+	addr = strings.TrimSpace(addr)
+	for _, got := range a.hubWalletAddresses() {
+		if strings.EqualFold(got, addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectHubRefundDebit picks the hub account that pays a pool-order refund.
+// Long is preferred when that account alone covers amount+fee. Balances are never added.
+func (a *app) selectHubRefundDebit(ctx context.Context, need uint64) (from string, nonce uint64, err error) {
+	short := strings.TrimSpace(a.signer.Address())
+	long := strings.TrimSpace(a.signer.LongAddress())
+	longActive := false
+	if tip, _, tipErr := a.chain.Tip(ctx); tipErr == nil {
+		longActive = chain.LongAddressesActiveForIndex(tip + 1)
+	}
+	if longActive && long != "" && long != short {
+		st, lerr := a.chain.TransferAddressState(ctx, long)
+		if lerr != nil {
+			return "", 0, lerr
+		}
+		if st.BalanceUnits >= need {
+			return long, st.NextNonce, nil
+		}
+	}
+	st, err := a.chain.TransferAddressState(ctx, short)
+	if err != nil {
+		return "", 0, err
+	}
+	if st.BalanceUnits >= need {
+		return short, st.NextNonce, nil
+	}
+	return "", 0, fmt.Errorf("hub refund debit: neither legacy nor long account covers %d units", need)
+}
+
+// sendHubTransfer signs and submits a transfer from a covering hub account.
+// Long and legacy balances stay distinct. A payment that landed on the hub long
+// account can be refunded from that same account.
 func (a *app) sendHubTransfer(ctx context.Context, to string, units uint64, memo string) (string, error) {
-	from := strings.TrimSpace(a.signer.Address())
-	st, err := a.chain.TransferAddressState(ctx, from)
+	need := units + chain.DefaultTransferMinFee
+	from, nonce, err := a.selectHubRefundDebit(ctx, need)
 	if err != nil {
 		return "", err
 	}
@@ -1011,7 +1092,7 @@ func (a *app) sendHubTransfer(ctx context.Context, to string, units uint64, memo
 		To:            to,
 		AmountUnits:   units,
 		FeeUnits:      chain.DefaultTransferMinFee,
-		Nonce:         st.NextNonce,
+		Nonce:         nonce,
 		TimestampUnix: time.Now().Unix(),
 		Memo:          memo,
 		PubKeyEd25519: strings.TrimSpace(a.signer.PublicKeyHex()),
@@ -1036,12 +1117,13 @@ func (a *app) ordersPoolEscrowStatus() any {
 		return nil
 	}
 	return map[string]any{
-		"enabled":     true,
-		"address":     strings.TrimSpace(a.signer.Address()),
-		"memo_prefix": ordersPoolEscrowMemoPrefix,
-		"path":        "/api/orders/pool-escrow",
-		"packages":    []string{"scan", "audit", "deep"},
-		"note":        "Pay the order price to address with memo memo_prefix+campaign_id, then POST the signed claim to path.",
+		"enabled":      true,
+		"address":      strings.TrimSpace(a.signer.Address()),
+		"memo_prefix":  ordersPoolEscrowMemoPrefix,
+		"path":         "/api/orders/pool-escrow",
+		"packages":     []string{"scan", "audit", "deep"},
+		"note":         "Pay the order price to address with memo memo_prefix+campaign_id, then POST the signed claim to path. address_long is the same hub key's distinct long account.",
+		"address_long": strings.TrimSpace(a.signer.LongAddress()),
 	}
 }
 
