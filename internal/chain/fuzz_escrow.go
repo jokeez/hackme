@@ -164,7 +164,9 @@ func (s *Service) openFuzzEscrowWithFee(ctx context.Context, campaignID, payerAd
 		return nil, err
 	}
 	debitUnits := split.TotalUnits + fee.HMCUnits()
-	// Tenant prepaid draws HMC from DevFee custody. A wallet open draws the primary wallet.
+	// Tenant prepaid draws HMC from DevFee custody. A self-funded open draws
+	// the covering long account when that account alone can pay, otherwise
+	// the primary wallet. Long and short stay distinct accounts.
 	debitAddr := ""
 	debitWallet := payerAddr == ""
 	if payerAddr != "" {
@@ -173,13 +175,11 @@ func (s *Service) openFuzzEscrowWithFee(ctx context.Context, campaignID, payerAd
 		}
 		debitAddr = DevFeeAddress
 	} else {
-		if err := tx.QueryRowContext(ctx, `SELECT address FROM wallet WHERE id=1`).Scan(&debitAddr); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, ErrFuzzWalletMissing
-			}
+		var err error
+		debitAddr, err = s.selectSelfFundedEscrowDebit(ctx, debitUnits)
+		if err != nil {
 			return nil, err
 		}
-		debitAddr = strings.TrimSpace(debitAddr)
 	}
 	body := FuzzEscrowOpenBody{
 		CampaignID:       campaignID,
@@ -284,14 +284,28 @@ func (s *Service) debitFuzzEscrowRefund(ctx context.Context, tx *sql.Tx, campaig
 		}
 		return s.debitAccountsOnly(ctx, tx, DevFeeAddress, units)
 	}
-	res, err := tx.ExecContext(ctx,
-		`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1 AND balance_units >= ?`,
-		units, units, float64(UnitsPerHMC), units)
-	if err != nil {
-		return err
+	var walletAddr string
+	var bal uint64
+	werr := tx.QueryRowContext(ctx, `SELECT address, balance_units FROM wallet WHERE id=1`).Scan(&walletAddr, &bal)
+	if werr != nil && !errors.Is(werr, sql.ErrNoRows) {
+		return werr
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrFuzzInsufficientBalance
+	// The primary wallet is only the hub mirror of the short account. A long
+	// debit must not move that row, or reopen would spend the short balance
+	// after the close refunded the distinct long account.
+	if werr == nil && strings.TrimSpace(walletAddr) == addr {
+		if bal < units {
+			return ErrFuzzInsufficientBalance
+		}
+		res, err := tx.ExecContext(ctx,
+			`UPDATE wallet SET balance_units = balance_units - ?, balance_hmc = (balance_units - ?) / ? WHERE id=1 AND balance_units >= ?`,
+			units, units, float64(UnitsPerHMC), units)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return ErrFuzzInsufficientBalance
+		}
 	}
 	return s.debitAccountsOnly(ctx, tx, addr, units)
 }
@@ -503,8 +517,8 @@ func (s *Service) CancelFuzzEscrow(ctx context.Context, campaignID string) (*Fuz
 
 // ReopenFuzzEscrowForSettleDrain re-locks the unpaid run pool after a premature
 // finalize left coordinator outbox rows unpaid (closed escrow + pending runs).
-// Debits the same party the finalize refunded (tenant prepaid, or the primary
-// wallet) for (runs_pool - runs_paid) and sets status=open so pull can PayFuzzRun
+// Debits the same party the finalize refunded (tenant prepaid, or the stored
+// self-funded debit account) for (runs_pool - runs_paid) and sets status=open so pull can PayFuzzRun
 // + ACK. Bounty stays closed/refunded (not re-locked).
 func (s *Service) ReopenFuzzEscrowForSettleDrain(ctx context.Context, campaignID string) (*FuzzEscrowRow, error) {
 	s.mu.Lock()

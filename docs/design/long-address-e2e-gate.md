@@ -121,6 +121,13 @@ Progress:
   key. Prepaid collapse stays limited to the local prepaid key. Exchange
   login/deposit/trade/withdraw is still outside this slice. This is not a
   claim that the long-address E2E gate is closed.
+- **Self-funded escrow debit (this slice):** a self-funded Dig/Hunt open
+  can debit the long account when that account alone covers the priced
+  budget. Close refunds that stored debit. Reopen re-locks the same stored
+  account and does not spend the distinct short wallet row. Tenant prepaid
+  still collapses long→short only for the local prepaid key. Exchange
+  login/deposit/trade/withdraw is still outside this slice. This is not a
+  claim that the long-address E2E gate is closed.
 
 ## Why this was a separate gate
 

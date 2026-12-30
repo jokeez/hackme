@@ -343,6 +343,13 @@ func TestOrdersPoolCoordinatorLongAddressV2LocalE2E(t *testing.T) {
 	}
 
 	cancel := post("/api/orders/pool/cancel", long, map[string]any{"campaign_id": campaignID})
+	// Close-v2 queues the refund. The first cancel can return escrow_close_pending
+	// until a block applies that close. Retry with the same long Owner-Ref.
+	if cancel.Code == http.StatusConflict && strings.Contains(cancel.Body.String(), "escrow_close_pending") {
+		appendLocalPoH(t, a)
+		importLatest()
+		cancel = post("/api/orders/pool/cancel", long, map[string]any{"campaign_id": campaignID})
+	}
 	if cancel.Code != http.StatusOK {
 		t.Fatalf("cancel: %d %s", cancel.Code, cancel.Body.String())
 	}

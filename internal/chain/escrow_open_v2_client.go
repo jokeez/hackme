@@ -38,7 +38,8 @@ func (s *Service) WalletAddress(ctx context.Context) (string, error) {
 
 // BuildEscrowOpenV2FromPrice prices a Dig/Hunt customer budget into a canonical
 // v2 open. Tenant opens debit DevFee custody and name the prepaid payer.
-// Self-funded opens debit the primary wallet and leave payer empty.
+// Self-funded opens debit the covering long account when that account alone
+// can pay, otherwise the primary wallet, and leave payer empty.
 func (s *Service) BuildEscrowOpenV2FromPrice(ctx context.Context, campaignID, payerAddr string, budgetHMC float64, budgetRuns int, escrowSplit, feeAsset string) (escrowv2.Body, string, error) {
 	var body escrowv2.Body
 	asset, err := NormalizeFeeAsset(feeAsset)
@@ -94,7 +95,7 @@ func (s *Service) BuildEscrowOpenV2FromPrice(ctx context.Context, campaignID, pa
 		}
 		debitAddr = DevFeeAddress
 	} else {
-		debitAddr, err = s.WalletAddress(ctx)
+		debitAddr, err = s.selectSelfFundedEscrowDebit(ctx, split.TotalUnits+fee.HMCUnits())
 		if err != nil {
 			return body, "", err
 		}
