@@ -194,8 +194,14 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 		if strings.Contains(string(raw), "8415a880") {
 			t.Fatalf("%s still cites stale hub 8415a880", path)
 		}
-		if !strings.Contains(string(raw), "7b3505b1") {
-			t.Fatalf("%s must cite live hub 7b3505b1 for the escrow facts", path)
+		if strings.Contains(string(raw), "live hub `7b3505b1`") || strings.Contains(string(raw), "Live on hub `7b3505b1`") || strings.Contains(string(raw), "nginx on hub `7b3505b1`") {
+			t.Fatalf("%s still cites stale live hub 7b3505b1", path)
+		}
+		if strings.Contains(string(raw), "live hub `6a0b19d9`") || strings.Contains(string(raw), "Live on hub `6a0b19d9`") || strings.Contains(string(raw), "nginx on hub `6a0b19d9`") {
+			t.Fatalf("%s still cites stale live hub 6a0b19d9", path)
+		}
+		if !strings.Contains(string(raw), "9ce45571") {
+			t.Fatalf("%s must cite live hub 9ce45571 for the escrow facts", path)
 		}
 	}
 }
