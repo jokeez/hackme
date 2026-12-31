@@ -63,3 +63,25 @@ func TestHuntCLIRejectsInventoryOnHubForwardNode(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHuntCLIRejectsInventoryOnMintingHub(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"orders_hub_forward": false,
+			"chain_minting_hub":  true,
+			"desktop_mode":       false,
+		})
+	}))
+	defer srv.Close()
+	err := huntCLIRejectHubForward(srv.URL, map[string]any{"package": "hunt_lite", "catalog": false}, "/tmp/customer-repo", "", true)
+	if err == nil || !strings.Contains(err.Error(), "local-lab") {
+		t.Fatalf("inventory pool Hunt on the minting hub must fail closed: %v", err)
+	}
+	if err := huntCLIRejectHubForward(srv.URL, map[string]any{"package": "hunt_lite", "catalog": false}, "/tmp/customer-repo", "", false); err != nil {
+		t.Fatalf("local lab inventory with --pool=false must stay allowed on the minting hub: %v", err)
+	}
+}

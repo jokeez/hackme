@@ -373,7 +373,7 @@ func (h *huntHexFlag) Set(v string) error {
 	return nil
 }
 
-func huntOrdersHubForward(base string) bool {
+func huntHubPoolStartRejected(base string) bool {
 	b, code, err := apiDo(base, "", http.MethodGet, "/api/status", nil)
 	if err != nil || code != http.StatusOK {
 		return false
@@ -382,12 +382,16 @@ func huntOrdersHubForward(base string) bool {
 	if json.Unmarshal(b, &st) != nil {
 		return false
 	}
-	v, _ := st["orders_hub_forward"].(bool)
-	return v
+	if v, _ := st["orders_hub_forward"].(bool); v {
+		return true
+	}
+	minting, _ := st["chain_minting_hub"].(bool)
+	desktop, _ := st["desktop_mode"].(bool)
+	return minting && !desktop
 }
 
 func huntCLIRejectHubForward(base string, payload map[string]any, repoPath, gitURL string, pool bool) error {
-	if !huntOrdersHubForward(base) {
+	if !huntHubPoolStartRejected(base) {
 		return nil
 	}
 	pkg := strings.ToLower(strings.TrimSpace(fmt.Sprint(payload["package"])))
@@ -407,7 +411,7 @@ func huntCLIRejectHubForward(base string, payload map[string]any, repoPath, gitU
 		return nil
 	}
 	if pool && (strings.TrimSpace(repoPath) != "" || strings.TrimSpace(gitURL) != "" || payload["catalog"] == false) {
-		return fmt.Errorf("inventory Hunt is a local-lab path; a product Orders node that forwards to the hub rejects a customer filesystem path. Use catalog Hunt, or hunt_harness with a public https commit pin")
+		return fmt.Errorf("inventory Hunt is a local-lab path; the hub rejects a customer filesystem path. Use catalog Hunt, or hunt_harness with a public https commit pin")
 	}
 	return nil
 }

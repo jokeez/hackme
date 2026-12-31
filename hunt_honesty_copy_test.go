@@ -1,0 +1,160 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
+	index, err := os.ReadFile("web/site/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(index)
+	if strings.Contains(page, "against your own repository") {
+		t.Fatal("homepage still promises Hunt budget against the customer's own repository")
+	}
+	if !strings.Contains(page, "catalog Hunt pool budget") {
+		t.Fatal("homepage must name catalog Hunt as the pool budget")
+	}
+
+	exiv, err := os.ReadFile("web/site/reports/portfolio/exiv2.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exivHTML := string(exiv)
+	if strings.Contains(exivHTML, "same path customers use") {
+		t.Fatal("Exiv2 case still says inventory attach is the customer path")
+	}
+	if strings.Contains(exivHTML, "custom inventory works end-to-end") {
+		t.Fatal("Exiv2 case still claims custom inventory works end-to-end as a customer Start path")
+	}
+
+	trap, err := os.ReadFile("web/site/reports/portfolio/traplib.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trapHTML := string(trap)
+	if strings.Contains(trapHTML, "Proves the public pool Hunt path: publish harness") {
+		t.Fatal("traplib case still presents inventory harness publish as the current public pool Start path")
+	}
+	if strings.Contains(trapHTML, "Custom inventory harness (prebuild") {
+		t.Fatal("traplib case still presents inventory attach as the current customer Start path")
+	}
+	if !strings.Contains(trapHTML, "not the current customer Start path") {
+		t.Fatal("traplib case must say historical inventory attach is not the current customer Start path")
+	}
+
+	for _, path := range []string{"web/site/fuzz-guide.html", "web/site/developers.html"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(raw)
+		if strings.Contains(page, "A product Orders node that forwards\n        # to the hub rejects a customer filesystem path.") ||
+			strings.Contains(page, "A product Orders node that forwards\n# to the hub rejects a customer filesystem path.") {
+			t.Fatalf("%s still describes only the Orders hub-forward reject", path)
+		}
+		if !strings.Contains(page, "minting hub") {
+			t.Fatalf("%s must say the minting hub rejects customer inventory Hunt Start paths", path)
+		}
+		if !strings.Contains(page, "repo.path") || !strings.Contains(page, "git_url") {
+			t.Fatalf("%s must name repo.path and git_url in the hub reject", path)
+		}
+		if !strings.Contains(page, "Compiled one-shot attach is not a Start path") &&
+			!strings.Contains(page, "compiled one-shot") {
+			t.Fatalf("%s must say compiled one-shot attach is not a Start path", path)
+		}
+		if !strings.Contains(page, "Catalog Hunt remains the pool Start path") {
+			t.Fatalf("%s must keep catalog Hunt as the pool Start path", path)
+		}
+	}
+
+	devDocs, err := os.ReadFile("docs/DEVELOPERS_FUZZING.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := string(devDocs)
+	if strings.Contains(dev, "A product Orders node that forwards to the hub rejects a customer filesystem path.") {
+		t.Fatal("docs/DEVELOPERS_FUZZING.md still describes only the Orders hub-forward reject")
+	}
+	if !strings.Contains(dev, "minting hub itself") {
+		t.Fatal("docs/DEVELOPERS_FUZZING.md must say the minting hub itself rejects customer inventory Hunt Start paths")
+	}
+	if !strings.Contains(dev, "repo.path") || !strings.Contains(dev, "git_url") {
+		t.Fatal("docs/DEVELOPERS_FUZZING.md must name repo.path and git_url in the hub reject")
+	}
+	if !strings.Contains(dev, "Compiled one-shot attach is not a Start path") {
+		t.Fatal("docs/DEVELOPERS_FUZZING.md must say compiled one-shot attach is not a Start path")
+	}
+	if !strings.Contains(dev, "Catalog Hunt remains the pool Start path") {
+		t.Fatal("docs/DEVELOPERS_FUZZING.md must keep catalog Hunt as the pool Start path")
+	}
+
+	guideDocs, err := os.ReadFile("docs/FUZZ_PRODUCT_GUIDE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := string(guideDocs)
+	if strings.Contains(guide, "A product Orders node that forwards to the\n# hub rejects a customer inventory path") {
+		t.Fatal("docs/FUZZ_PRODUCT_GUIDE.md still describes only the Orders hub-forward reject")
+	}
+	if !strings.Contains(guide, "minting hub itself") {
+		t.Fatal("docs/FUZZ_PRODUCT_GUIDE.md must say the minting hub itself rejects customer inventory Hunt Start paths")
+	}
+	if !strings.Contains(guide, "repo.path") || !strings.Contains(guide, "git_url") {
+		t.Fatal("docs/FUZZ_PRODUCT_GUIDE.md must name repo.path and git_url in the hub reject")
+	}
+	if !strings.Contains(guide, "Compiled one-shot attach is not a Start path") {
+		t.Fatal("docs/FUZZ_PRODUCT_GUIDE.md must say compiled one-shot attach is not a Start path")
+	}
+	if !strings.Contains(guide, "Catalog Hunt remains the pool Start path") &&
+		!strings.Contains(guide, "Catalog\n# Hunt remains the pool Start path") {
+		t.Fatal("docs/FUZZ_PRODUCT_GUIDE.md must keep catalog Hunt as the pool Start path")
+	}
+
+	reportTpl, err := os.ReadFile("fuzz_report_html.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(reportTpl), "catalog or inventory harness") {
+		t.Fatal("Hunt report template still presents inventory as the customer harness")
+	}
+
+	dash, err := os.ReadFile("dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(dash), "payer-supplied harness bytes") {
+		t.Fatal("dashboard still says hunt_harness needs payer-supplied harness bytes")
+	}
+	if !strings.Contains(string(dash), "sj.chain_minting_hub && !sj.desktop_mode") {
+		t.Fatal("dashboard pool inventory Start must fail-close on the minting hub")
+	}
+
+	place, err := os.ReadFile("scripts/ops/place_customer_hunt.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placeSh := string(place)
+	if !strings.Contains(placeSh, "minting hub itself") {
+		t.Fatal("place_customer_hunt.sh must say the minting hub itself rejects customer inventory Hunt")
+	}
+	if !strings.Contains(placeSh, "repo.path") || !strings.Contains(placeSh, "git_url") {
+		t.Fatal("place_customer_hunt.sh must name repo.path and git_url in the hub reject")
+	}
+
+	for _, path := range []string{"docs/API.md", "docs/DEVELOPERS_FUZZING.md", "docs/FUZZ_ESCROW_20_80.md", "docs/design/escrow-close-v2-contract.md"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "78e8f34b") {
+			t.Fatalf("%s still cites stale hub 78e8f34b", path)
+		}
+		if !strings.Contains(string(raw), "6a0b19d9") {
+			t.Fatalf("%s must cite live hub 6a0b19d9 for the escrow facts", path)
+		}
+	}
+}

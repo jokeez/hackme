@@ -602,8 +602,8 @@ Use <code>repro</code> (input → command) locally, then validate crash-class is
 Public L1 research (qa-assets corpus) lives at <a href="https://hackme.tech/reports/l1-crypto-stack-v3.html">l1-crypto-stack-v3</a> and is separate from this token-gated campaign.</p></div>`
 	if strings.EqualFold(strings.TrimSpace(campaignType), "hunt") {
 		scopeBlock = `<div class="card scope"><p class="lbl">Scope &amp; honesty · Hunt</p>
-<p>This report covers <strong>native Hunt shards</strong> on your catalog or inventory harness
-(<code>LLVMFuzzerTestOneInput</code>), verified by coordinator replay on pool workers.
+<p>This report covers <strong>native Hunt shards</strong> on a catalog target, a public-pin hunt_harness / hunt_diff harness, or a local-lab inventory harness
+(<code>LLVMFuzzerTestOneInput</code>), verified by coordinator replay on pool workers. Product Orders pool Start is catalog Hunt, hunt_harness, or hunt_diff.
 The run card below records the sanitizer profile, isolate, execs, pin, and harness hash when those facts were stored.
 <strong>Top issues are crash-first</strong> (<code>native_crash</code> / sanitizer memory safety). The <strong>Sanitizer hygiene</strong> appendix lists UBSan/LSan subtypes
 (<code>shift-overflow</code>, <code>null-deref</code>, <code>direct-leak</code>, …) — informational, not bounty-eligible.

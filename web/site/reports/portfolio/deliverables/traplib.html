@@ -46,7 +46,7 @@ a{color:#00d1ff}
 <h1>HackMe Security Report</h1>
 <p class="sub">fuzz_report_v2 · crash-first · 2026-11-09 12:00:00 UTC · <a href="https://hackme.tech" target="_blank" rel="noopener">hackme.tech</a></p>
 <div class="card scope"><p class="lbl">Scope &amp; honesty · Hunt</p>
-<p>This report covers <strong>native Hunt shards</strong> on your catalog or inventory harness
+<p>This report covers <strong>native Hunt shards</strong> on a catalog target, a public-pin hunt_harness / hunt_diff harness, or a local-lab inventory harness
 (<code>LLVMFuzzerTestOneInput</code>) with profile <strong>ASAN+UBSan+LSan</strong>, verified by coordinator replay on pool workers — not WASM guards.
 <strong>Top issues are crash-first</strong> (<code>native_crash</code> / ASAN memory safety). The <strong>Sanitizer hygiene</strong> appendix lists UBSan/LSan subtypes
 (<code>shift-overflow</code>, <code>null-deref</code>, <code>direct-leak</code>, …) — informational, not bounty-eligible.

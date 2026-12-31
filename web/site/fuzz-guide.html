@@ -58,8 +58,10 @@
         hackme-fuzzing hunt packages
         hackme-fuzzing hunt create --package hunt_lite --target jsmn
         # Inventory Hunt is a local-lab path. A product Orders node that forwards
-        # to the hub rejects a customer filesystem path. Use catalog Hunt, or
-        # hunt_harness / two-commit hunt_diff with a public https pin.
+        # to the hub, and the minting hub itself, reject a customer inventory
+        # path, repo.path, and git_url for Lite/Standard/Heavy. Compiled one-shot
+        # attach is not a Start path. Catalog Hunt remains the pool Start path,
+        # or hunt_harness / two-commit hunt_diff with a public https pin.
       </div>
       <ul class="list">
         <li><strong>hunt_lite</strong> — ~20 HMC · live pool 300s · 96 iters · 50/50 escrow</li>
@@ -109,7 +111,7 @@
         <li>Disclaimer on every page: <em>pass ≠ proven secure</em> · not a CVE warranty.</li>
       </ul>
       <p class="muted">Private full report remains <span class="code-inline">/api/fuzz/campaigns/{id}/report.html</span> + <span class="code-inline">X-Hackme-Report-Token</span>.</p>
-      <p class="muted">Hunt payer bundle: <span class="code-inline">GET /api/fuzz/campaigns/{id}/deliverable</span> with the same report token. It includes corpus, coordinator-rechecked coverage, repro, stack, and crash-class dedup. <span class="code-inline">portable=true</span> only after showmap proof completes. The portable command still needs the campaign <span class="code-inline">harness.bin</span>; the payer cannot download harness bytes without the documented lease or admin rule. Private-repo stacks stay withheld. Anonymous access is 401. MSAN is triage-only and pool MSAN is off. Hub rejects a customer filesystem path for Lite/Standard/Heavy. Compiled-binary attach is not an Orders Start path.</p>
+      <p class="muted">Hunt payer bundle: <span class="code-inline">GET /api/fuzz/campaigns/{id}/deliverable</span> with the same report token. It includes corpus, coordinator-rechecked coverage, repro, stack, and crash-class dedup. <span class="code-inline">portable=true</span> only after showmap proof completes. The portable command still needs the campaign <span class="code-inline">harness.bin</span>; the payer cannot download harness bytes without the documented lease or admin rule. Private-repo stacks stay withheld. Anonymous access is 401. MSAN is triage-only and pool MSAN is off. The minting hub, and a product Orders node that forwards to it, reject a customer inventory path, repo.path, and git_url for Lite/Standard/Heavy. Compiled one-shot attach is not a Start path. Catalog Hunt remains the pool Start path.</p>
     </section>
 
     <section class="panel glass">

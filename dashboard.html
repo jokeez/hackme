@@ -2201,7 +2201,7 @@
 							<article class="eco-lane" data-lane="hunt">
 								<p class="eco-lane-kicker">Hunt</p>
 								<p class="eco-lane-title">Coverage ASAN · 50/50</p>
-								<p class="eco-lane-copy" id="eco-lane-hunt-copy">libFuzzer · AFL++ Deep · catalog Hunt pool Start. hunt_harness needs payer-supplied harness bytes on a public pin. Compiled attach is not a Start path.</p>
+								<p class="eco-lane-copy" id="eco-lane-hunt-copy">libFuzzer · AFL++ Deep · catalog Hunt pool Start. hunt_harness needs a public https pin plus source_rel or synth include, symbol, and shape. Compiled attach is not a Start path.</p>
 							</article>
 						</div>
 						<div class="eco-hero-actions">
@@ -4839,7 +4839,7 @@
 			}
 			const huntLane = $('eco-lane-hunt-copy');
 			if (huntLane) {
-				huntLane.innerHTML = 'Coverage engines run on <strong class="text-warn/90">Linux pool</strong> miners · catalog Hunt pool Start. hunt_harness needs payer-supplied harness bytes. Compiled attach is not a Start path.';
+				huntLane.innerHTML = 'Coverage engines run on <strong class="text-warn/90">Linux pool</strong> miners · catalog Hunt pool Start. hunt_harness needs a public https pin plus source_rel or synth include, symbol, and shape. Compiled attach is not a Start path.';
 			}
 			const fuzzTitle = $('mining-fuzz-banner-title');
 			const fuzzCopy = $('mining-fuzz-banner-copy');
@@ -16901,7 +16901,7 @@
 					try {
 						const st = await fetch('/api/status', { cache: 'no-store' });
 						const sj = await st.json().catch(() => ({}));
-						if (sj && sj.orders_hub_forward) {
+						if (sj && (sj.orders_hub_forward || (sj.chain_minting_hub && !sj.desktop_mode))) {
 							if (msg) msg.textContent = 'Pool Hunt on this Orders node runs catalog targets. Uncheck Pool distributed for a local lab inventory Hunt, or use Harness for hire with a public https commit pin.';
 							return;
 						}
@@ -16915,6 +16915,14 @@
 			const harnessBin = String(($('hunt-harness-binary-path') && $('hunt-harness-binary-path').value) || '').trim();
 			const useOneShot = pkg !== 'hunt_harness' && pkg !== 'hunt_diff' && mode === 'inventory' && !!harnessBin && !poolDist;
 			if (useOneShot) {
+				try {
+					const st = await fetch('/api/status', { cache: 'no-store' });
+					const sj = await st.json().catch(() => ({}));
+					if (sj && (sj.orders_hub_forward || (sj.chain_minting_hub && !sj.desktop_mode))) {
+						if (msg) msg.textContent = 'Compiled harness attach is not an Orders Start path. Use catalog Hunt, or hunt_harness with a public https commit pin.';
+						return;
+					}
+				} catch (_) {}
 				body.binary_path = harnessBin;
 				body.pool_distributed = true;
 			}

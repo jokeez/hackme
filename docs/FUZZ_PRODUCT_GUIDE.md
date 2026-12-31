@@ -44,10 +44,10 @@ Install engines (no miner AFL git clone): `bash scripts/ops/install_hunt_engines
 | `POST /api/hunt/template/preview` | Admin: check if template Accept is required |
 | `POST /api/hunt/harness/build` | Admin: ASAN build inventory harness → `.cache/hunt-harness/{hash}.bin` |
 | `POST /api/hunt/harness/publish` | Admin: publish harness blob to node + coordinator pool (preflight size ≤36MiB; codes `harness_too_large` / `publish_rate_limited` / `harness_sync_failed`) |
-| `POST /api/hunt/campaigns/one-shot` | Admin local-lab publish+create (`binary_path` → sync → escrow). A product Orders node that forwards to the hub rejects this path; compiled-binary attach is not an Orders Start button. |
+| `POST /api/hunt/campaigns/one-shot` | Admin local-lab publish+create (`binary_path` → sync → escrow). A product Orders node that forwards to the hub, and the minting hub itself, reject this path; compiled-binary attach is not an Orders Start button. |
 | `POST /api/hunt/campaigns` + `harness_hash` | Attach a local-lab inventory Hunt to an already-published pool harness. Hub pool create still rejects a customer `inventory.path`, so this is not a product Orders Start path. |
 | `GET /api/fuzz/pool/hunt/harness/{hash}` | Workers: fetch published ASAN harness only with an active lease for that campaign and hash. Admin may read without a lease. Not a public download. Private-repo Hunt reports and corpus stay payer-token only. |
-| `POST /api/hunt/campaigns` | Create Hunt campaign + 50/50 escrow (catalog or inventory) |
+| `POST /api/hunt/campaigns` | Create Hunt campaign + 50/50 escrow (catalog or local-lab inventory). On the minting hub, pool Hunt still rejects a customer `inventory.path` and `repo.path`. |
 | `POST /api/hunt/campaigns/{id}/run-local` | Admin: node-local ASAN smoke |
 | `POST /api/hunt/regression/baseline` | Admin: freeze corpus + known crash-class buckets for CI replay |
 | `POST /api/ci/hunt/baseline` | Payer report token: freeze a completed Hunt corpus. Public hub pin is `https` git URL + 40-hex commit. Private trees stay on the customer node. Response omits corpus, harness, pin path, and git URL. |
@@ -63,8 +63,11 @@ CLI: `hackme-fuzzing hunt pin|inventory|template|build|create|pack-suggest|packa
 **Ideal customer-repo path (one script):** inventory → ASAN build → Hunt Standard pool → token report:
 
 ```bash
-# Local lab node with a coordinator. A product Orders node that forwards to the
-# hub rejects a customer inventory path; use catalog Hunt or hunt_harness there.
+# Local lab node with a coordinator. Inventory Hunt stays a local-lab path on a
+# non-hub node. The minting hub itself, and a product Orders node that forwards
+# to it, reject a customer inventory path, repo.path, and git_url for
+# Lite/Standard/Heavy. Compiled one-shot attach is not a Start path. Catalog
+# Hunt remains the pool Start path, or hunt_harness with a public https pin.
 ADMIN_TOKEN=… NODE=http://127.0.0.1:8080 \
   bash scripts/ops/place_customer_hunt.sh /path/to/repo fuzzing/target.c 16
 # E2E gate (local coordinator+node): bash scripts/tests/hunt_customer_repo_e2e.sh
