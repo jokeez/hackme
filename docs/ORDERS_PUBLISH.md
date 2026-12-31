@@ -84,7 +84,7 @@ Requires Dig `dig_package` (`scan`/`starter`/`audit`/`pro`/`deep`/`enterprise`) 
   cleanup-stale/gates/repair-zombies; PoH attach (`attach_poh_order` stripped).
   Harness upload + HEAD verify are allowed; publish GET body needs content sha
   (operator harness upload is not a customer Orders Start path).
-  Local-lab custom inventory may use **`POST /api/hunt/campaigns/one-shot`** with `binary_path`. A product Orders node that forwards to the hub rejects that path. Hub pool create still rejects a customer `repo.path` and `inventory.path` for Lite/Standard/Heavy. Compiled-binary attach is not an Orders Start path. Publish+create fails early with
+  Local-lab custom inventory may use **`POST /api/hunt/campaigns/one-shot`** with `binary_path` on a non-hub node. A product Orders node that forwards to the hub, and the minting hub itself, reject that path. Hub pool create still rejects a customer `repo.path` and `inventory.path` for Lite/Standard/Heavy. Compiled-binary attach is not an Orders Start path. Publish+create fails early with
   `harness_too_large` / `publish_rate_limited` / `harness_sync_failed` instead of opaque HTML 413/502 mid-flight.
   Coordinator harness POST max body = **36 MiB** (`36<<20`).
 - Publish cannot hijack existing non-`orders_publish` campaign IDs (HTTP 409).

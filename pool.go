@@ -1496,19 +1496,121 @@ func fetchCoordinatorStats(ctx context.Context, base string) (lanpool.NetworkSta
 			out.PeerConnections = int(asUint64(netPart["peer_connections"]))
 			out.TopMiners = anySliceToStringSlice(anySlice(netPart["top_miners"]))
 			out.Note = asString(netPart["note"])
-			return out, nil
+			if out.TotalMiners > 1 {
+				return out, nil
+			}
+		}
+		if fb, fbErr := coordinatorStatsFromWorkFallback(ctx, base); fbErr == nil {
+			return fb, nil
 		}
 		return out, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
-		return out, fmt.Errorf("coordinator stats status=%d body=%s", res.StatusCode, strings.TrimSpace(string(b)))
+		statusErr := fmt.Errorf("coordinator stats status=%d body=%s", res.StatusCode, strings.TrimSpace(string(b)))
+		// Fleet nginx :18083 publishes /api/work/stats and omits /api/network/stats.
+		// Hub HACKME_POOL_COORDINATOR_URL points at that front, so a 403 here must
+		// not collapse public miner counts to the local command-node fallback of 1.
+		if fb, fbErr := coordinatorStatsFromWorkFallback(ctx, base); fbErr == nil {
+			return fb, nil
+		}
+		return out, statusErr
 	}
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		return out, err
 	}
 	return out, nil
+}
+
+// coordinatorStatsFromWorkFallback rebuilds network stats from public work stats
+// when coordinator /api/network/stats is blocked (pool-direct nginx 403).
+func coordinatorStatsFromWorkFallback(ctx context.Context, base string) (lanpool.NetworkStatsResponse, error) {
+	ws, err := fetchCoordinatorWorkStats(ctx, base, false)
+	if err != nil {
+		return lanpool.NetworkStatsResponse{}, err
+	}
+	out, ok := networkStatsFromCoordinatorWork(ws)
+	if !ok {
+		return lanpool.NetworkStatsResponse{}, fmt.Errorf("coordinator work stats missing online miner count")
+	}
+	return out, nil
+}
+
+func workOnlineMinerCount(ws map[string]any) int {
+	if ws == nil {
+		return 0
+	}
+	n := int(asUint64(ws["workers_online"]))
+	if n == 0 {
+		n = int(asUint64(ws["miners"]))
+	}
+	return n
+}
+
+func uniqueActiveRigWorkers(v any) int {
+	seen := map[string]struct{}{}
+	for _, row := range anySlice(v) {
+		m := mapFromAny(row)
+		wid := strings.TrimSpace(asString(m["worker_id"]))
+		if wid == "" {
+			continue
+		}
+		seen[wid] = struct{}{}
+	}
+	return len(seen)
+}
+
+// deliveredWorkHashrateGH is the public pool headline: verified delivered shares.
+// Board/device Σ stays off this path even when pool_hashrate_gh_s is a stale board number.
+func deliveredWorkHashrateGH(ws map[string]any) float64 {
+	if ws == nil {
+		return 0
+	}
+	if delivered := parseAnyFloat(ws["pool_hashrate_gh_s_delivered"]); delivered > 0 {
+		return delivered
+	}
+	kind, _ := ws["pool_hashrate_kind"].(string)
+	if kind == "delivered_verified_shares_10m" {
+		if gh := parseAnyFloat(ws["pool_hashrate_gh_s"]); gh > 0 {
+			return gh
+		}
+	}
+	return 0
+}
+
+func networkStatsFromCoordinatorWork(ws map[string]any) (lanpool.NetworkStatsResponse, bool) {
+	n := workOnlineMinerCount(ws)
+	if n <= 0 {
+		n = uniqueActiveRigWorkers(ws["active_rigs"])
+	}
+	if n <= 0 {
+		return lanpool.NetworkStatsResponse{}, false
+	}
+	delivered := deliveredWorkHashrateGH(ws)
+	out := lanpool.NetworkStatsResponse{
+		TotalMiners:       n,
+		PeerConnections:   n,
+		GlobalHashrateTHS: delivered / 1000.0,
+		Note:              "Coordinator /api/network/stats unavailable; miner count from /api/work/stats online workers.",
+		ActiveRigs:        networkRigRowsFromAny(ws["active_rigs"]),
+	}
+	return out, true
+}
+
+func networkRigRowsFromAny(v any) []lanpool.NetworkRigRow {
+	if v == nil {
+		return nil
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var rows []lanpool.NetworkRigRow
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil
+	}
+	return rows
 }
 
 func fetchCoordinatorWorkersByWallet(ctx context.Context, base, address string) (map[string]any, error) {
@@ -1962,6 +2064,7 @@ func (a *app) handleGlobalMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	applyPoolHashrateToNetwork(networkPart, workPart)
 	mergeWorkActiveRigsIntoNetwork(networkPart, workPart)
+	applyWorkOnlineMinersToNetwork(networkPart, workPart)
 	if !(adminAuthEnabled() && adminRequestAuthed(r)) {
 		redactPublicGlobalNetworkPart(networkPart)
 	}
@@ -2380,6 +2483,24 @@ func applyPoolHashrateToNetwork(networkPart, workPart map[string]any) {
 	}
 	if deliveredGH > 0 {
 		networkPart["pool_hashrate_gh_s_delivered"] = deliveredGH
+	}
+}
+
+// applyWorkOnlineMinersToNetwork lifts public total_miners to coordinator
+// workers_online when local_fallback counted only the command node.
+func applyWorkOnlineMinersToNetwork(networkPart, workPart map[string]any) {
+	if networkPart == nil {
+		return
+	}
+	n := workOnlineMinerCount(workPart)
+	if n <= 0 {
+		return
+	}
+	if int(asUint64(networkPart["total_miners"])) < n {
+		networkPart["total_miners"] = n
+	}
+	if int(asUint64(networkPart["peer_connections"])) == 0 {
+		networkPart["peer_connections"] = n
 	}
 }
 

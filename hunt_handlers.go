@@ -187,6 +187,14 @@ func (a *app) handleHuntCampaignCreate(w http.ResponseWriter, r *http.Request) {
 	if a.tryCustomerPoolHuntViaHub(w, r, req) {
 		return
 	}
+	// The minting hub does not forward to itself. Admin /api/hunt/campaigns
+	// must still reject a customer filesystem or inventory path for pool Hunt.
+	if envBool("HACKME_CHAIN_MINTING_HUB", false) && req.PoolDistributed {
+		if code, message, rejected := customerHubHuntCreateRejected(req); rejected {
+			writeAPIError(w, http.StatusBadRequest, code, message, nil)
+			return
+		}
+	}
 	a.serveHuntCampaignCreate(w, r, req, "")
 }
 

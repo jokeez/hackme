@@ -414,11 +414,14 @@ func TestDashboardHuntEconomicsLaneDoesNotOverclaimStart(t *testing.T) {
 	if strings.Contains(html, "published <code class=\"text-warn/90\">harness_hash</code>") {
 		t.Fatal("dashboard economics Hunt lane still presents published harness_hash")
 	}
-	if !strings.Contains(html, `id="eco-lane-hunt-copy">libFuzzer · AFL++ Deep · catalog Hunt pool Start. hunt_harness needs payer-supplied harness bytes on a public pin. Compiled attach is not a Start path.`) {
+	if !strings.Contains(html, `id="eco-lane-hunt-copy">libFuzzer · AFL++ Deep · catalog Hunt pool Start. hunt_harness needs a public https pin plus source_rel or synth include, symbol, and shape. Compiled attach is not a Start path.`) {
 		t.Fatal("dashboard economics Hunt lane must keep catalog Hunt as the pool Start path")
 	}
-	if !strings.Contains(html, "hunt_harness needs payer-supplied harness bytes") {
-		t.Fatal("dashboard Hunt copy must say hunt_harness needs payer-supplied harness bytes")
+	if !strings.Contains(html, "hunt_harness needs a public https pin plus source_rel or synth include, symbol, and shape") {
+		t.Fatal("dashboard Hunt copy must say hunt_harness needs a public pin plus source_rel or synth")
+	}
+	if strings.Contains(html, "payer-supplied harness bytes") {
+		t.Fatal("dashboard Hunt copy still claims hunt_harness needs payer-supplied harness bytes")
 	}
 	if !strings.Contains(html, "Compiled attach is not a Start path") {
 		t.Fatal("dashboard Hunt copy must say compiled attach is not a Start path")

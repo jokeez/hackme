@@ -38,9 +38,23 @@ REPO="$(cd "$REPO" && pwd)"
 
 NODE="${NODE:-${BASE:-http://127.0.0.1:8080}}"
 NODE="${NODE%/}"
-if [[ -n "${HACKME_ORDERS_HUB_URL:-}" || -n "${HACKME_POOL_HUB_URL:-}" ]]; then
-  echo "place_customer_hunt.sh is a local-lab inventory path. A product Orders node that forwards to the hub rejects a customer filesystem path. Use catalog Hunt or hunt_harness with a public https commit pin." >&2
+place_customer_hunt_reject() {
+  echo "place_customer_hunt.sh is a local-lab inventory path on a non-hub node. The minting hub itself, and a product Orders node that forwards to it, reject a customer inventory path, repo.path, and git_url for Lite/Standard/Heavy. Compiled one-shot attach is not a Start path. Catalog Hunt remains the pool Start path, or hunt_harness with a public https commit pin." >&2
   exit 2
+}
+if [[ -n "${HACKME_ORDERS_HUB_URL:-}" || -n "${HACKME_POOL_HUB_URL:-}" ]]; then
+  place_customer_hunt_reject
+fi
+if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  st="$(curl -fsS --max-time 5 "${NODE}/api/status" 2>/dev/null || true)"
+  if [[ -n "$st" ]]; then
+    minting="$(printf '%s' "$st" | jq -r '.chain_minting_hub // false')"
+    desktop="$(printf '%s' "$st" | jq -r '.desktop_mode // false')"
+    forward="$(printf '%s' "$st" | jq -r '.orders_hub_forward // false')"
+    if [[ "$forward" == "true" || ( "$minting" == "true" && "$desktop" != "true" ) ]]; then
+      place_customer_hunt_reject
+    fi
+  fi
 fi
 COORD="${COORD:-}"
 ADMIN_TOKEN="${ADMIN_TOKEN:-${HACKME_ADMIN_TOKEN:-}}"

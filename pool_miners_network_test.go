@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestNetworkStatsFromCoordinatorWorkUsesOnlineMiners(t *testing.T) {
+	ws := map[string]any{
+		"workers_online":               32,
+		"miners":                       32,
+		"workers_count":                40, // stale map size must not inflate online count
+		"pool_hashrate_gh_s_delivered": 4.8,
+		"active_rigs": []any{
+			map[string]any{"worker_id": "a", "hashrate_gh_s": 0.003},
+			map[string]any{"worker_id": "b", "hashrate_gh_s": 0.004},
+		},
+	}
+	got, ok := networkStatsFromCoordinatorWork(ws)
+	if !ok {
+		t.Fatal("expected work stats to yield network miner count")
+	}
+	if got.TotalMiners != 32 {
+		t.Fatalf("TotalMiners=%d want 32 online workers, not local fallback 1 or stale workers_count 40", got.TotalMiners)
+	}
+	if got.PeerConnections != 32 {
+		t.Fatalf("PeerConnections=%d want 32", got.PeerConnections)
+	}
+	if got.GlobalHashrateTHS < 0.004 || got.GlobalHashrateTHS > 0.005 {
+		t.Fatalf("GlobalHashrateTHS=%v want delivered 4.8 GH/s as TH/s", got.GlobalHashrateTHS)
+	}
+}
+
+func TestNetworkStatsFromCoordinatorWorkDoesNotPublishDeviceHashrate(t *testing.T) {
+	ws := map[string]any{
+		"workers_online":            32,
+		"miners":                    32,
+		"workers_count":             40,
+		"pool_hashrate_gh_s":        7.4,
+		"pool_hashrate_gh_s_device": 7.4,
+		"pool_hashrate_kind":        "delivered_unavailable",
+		"active_rigs": []any{
+			map[string]any{"worker_id": "gpu-a", "hashrate_gh_s": 6.5},
+			map[string]any{"worker_id": "gpu-a", "hashrate_gh_s": 0.3},
+			map[string]any{"worker_id": "gpu-b", "hashrate_gh_s": 0.3},
+		},
+	}
+	got, ok := networkStatsFromCoordinatorWork(ws)
+	if !ok {
+		t.Fatal("expected work stats to yield network miner count")
+	}
+	if got.TotalMiners != 32 {
+		t.Fatalf("TotalMiners=%d want 32 online workers, not device/rig rows", got.TotalMiners)
+	}
+	if got.GlobalHashrateTHS != 0 {
+		t.Fatalf("GlobalHashrateTHS=%v want 0 while delivered window is unavailable, not board/device 7.4", got.GlobalHashrateTHS)
+	}
+}
+
+func TestNetworkStatsFromCoordinatorWorkCountsUniqueRigsNotDevices(t *testing.T) {
+	ws := map[string]any{
+		"active_rigs": []any{
+			map[string]any{"worker_id": "gpu-a"},
+			map[string]any{"worker_id": "gpu-a"},
+			map[string]any{"worker_id": "gpu-b"},
+		},
+	}
+	got, ok := networkStatsFromCoordinatorWork(ws)
+	if !ok {
+		t.Fatal("expected unique worker ids to yield a miner count")
+	}
+	if got.TotalMiners != 2 {
+		t.Fatalf("TotalMiners=%d want 2 unique workers, not 3 device rows", got.TotalMiners)
+	}
+}
+
+func TestApplyWorkOnlineMinersToNetworkLiftsLocalFallback(t *testing.T) {
+	network := map[string]any{
+		"global_source":    "local_fallback",
+		"total_miners":     1,
+		"peer_connections": 0,
+		"active_rigs":      []any{},
+	}
+	work := map[string]any{
+		"ok":             true,
+		"workers_online": 32,
+		"miners":         32,
+		"workers_count":  40,
+	}
+	applyWorkOnlineMinersToNetwork(network, work)
+	if int(asUint64(network["total_miners"])) != 32 {
+		t.Fatalf("total_miners=%v want 32 from work.workers_online", network["total_miners"])
+	}
+	if int(asUint64(network["peer_connections"])) != 32 {
+		t.Fatalf("peer_connections=%v want 32", network["peer_connections"])
+	}
+}
+
+func TestApplyWorkOnlineMinersIgnoresStaleWorkersCount(t *testing.T) {
+	network := map[string]any{"total_miners": 1}
+	work := map[string]any{"workers_count": 40}
+	applyWorkOnlineMinersToNetwork(network, work)
+	if int(asUint64(network["total_miners"])) != 1 {
+		t.Fatalf("total_miners=%v must stay 1 when only stale workers_count is present", network["total_miners"])
+	}
+}
+
+func TestFetchCoordinatorStatsFallsBackToWorkOnlineOnNetworkStats403(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/network/stats", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "403 Forbidden", http.StatusForbidden)
+	})
+	mux.HandleFunc("/api/work/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":                           true,
+			"workers_online":               32,
+			"miners":                       32,
+			"workers_count":                40,
+			"pool_hashrate_gh_s_delivered": 4.8,
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	got, err := fetchCoordinatorStats(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("fetchCoordinatorStats: %v", err)
+	}
+	if got.TotalMiners != 32 {
+		t.Fatalf("TotalMiners=%d want 32 after /api/network/stats 403", got.TotalMiners)
+	}
+	if got.GlobalHashrateTHS < 0.004 || got.GlobalHashrateTHS > 0.005 {
+		t.Fatalf("GlobalHashrateTHS=%v want delivered 4.8 GH/s as TH/s after 403 fallback", got.GlobalHashrateTHS)
+	}
+}
+
+func TestFetchCoordinatorStats403FallbackDoesNotPublishDeviceHashrate(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/network/stats", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "403 Forbidden", http.StatusForbidden)
+	})
+	mux.HandleFunc("/api/work/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":                        true,
+			"workers_online":            32,
+			"miners":                    32,
+			"workers_count":             40,
+			"pool_hashrate_gh_s":        7.4,
+			"pool_hashrate_gh_s_device": 7.4,
+			"pool_hashrate_kind":        "delivered_unavailable",
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	got, err := fetchCoordinatorStats(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("fetchCoordinatorStats: %v", err)
+	}
+	if got.TotalMiners != 32 {
+		t.Fatalf("TotalMiners=%d want 32 after /api/network/stats 403", got.TotalMiners)
+	}
+	if got.GlobalHashrateTHS != 0 {
+		t.Fatalf("GlobalHashrateTHS=%v want 0 while delivered is unavailable, not device 7.4", got.GlobalHashrateTHS)
+	}
+}
