@@ -1178,7 +1178,7 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 				return
 			}
 			needsHub := (hubPoolCampaign(c.Config) || poolEscrowMirrorCampaign(c.Config) ||
-				(poolDistributedCampaign(c.Config) && a.hubPoolAuthorityURL() != "")) &&
+				poolDistributedHubForward(c.Config)) &&
 				!(a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false))
 			if needsHub {
 				hubResp, hubErr := a.cancelHubPoolCampaign(r.Context(), campaignID)
@@ -1221,8 +1221,9 @@ func (a *app) handleFuzzCampaignStatus(w http.ResponseWriter, r *http.Request, c
 		if err := a.db.QueryRowContext(r.Context(), `SELECT COALESCE(config_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).Scan(&cfgRaw); err == nil {
 			cfg := parseMapJSON(cfgRaw)
 			// Paid per-order mirrors discover hub via canonical URL (may omit ORDERS_HUB_URL).
+			// Local pool_distributed work does not: canonical fallback is for hub-held escrow only.
 			needsHub := (hubPoolCampaign(cfg) || poolEscrowMirrorCampaign(cfg) ||
-				(poolDistributedCampaign(cfg) && a.hubPoolAuthorityURL() != "")) &&
+				poolDistributedHubForward(cfg)) &&
 				!(a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false))
 			if needsHub {
 				var hubErr error
@@ -1447,7 +1448,7 @@ func (a *app) tryCloseFuzzEscrowForStatus(ctx context.Context, campaignID, statu
 				return // hub holds and closes this escrow (paid per-order pool claim)
 			}
 			needsHub := (hubPoolCampaign(cfg) ||
-				(poolDistributedCampaign(cfg) && a.hubPoolAuthorityURL() != "")) &&
+				poolDistributedHubForward(cfg)) &&
 				!(a.ordersPoolHubCapable() && envBool("HACKME_CHAIN_MINTING_HUB", false))
 			if needsHub {
 				// Mirror coordinator progress before leaving — hub cancel/finalize must not

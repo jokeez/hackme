@@ -11,6 +11,105 @@ import (
 	"hackme/internal/workerlock"
 )
 
+func maybeHoldOrphanLockForBootTest() bool {
+	if os.Getenv("WORKER_ORPHAN_BOOT_SKIP_HOLDER") != "1" && os.Getenv("WORKER_ORPHAN_BOOT_HUB_HOLDER") != "1" {
+		return false
+	}
+	dir := os.Getenv("WORKER_ORPHAN_DIR")
+	wid := os.Getenv("WORKER_ORPHAN_ID")
+	g, err := workerlock.Acquire("workerpoh", wid, dir)
+	if err != nil {
+		os.Exit(1)
+	}
+	defer g.Release()
+	_, _ = os.Stdout.Write([]byte("READY\n"))
+	time.Sleep(45 * time.Second)
+	return true
+}
+
+func startOrphanLockHolder(t *testing.T, testName, dir, workerID, envFlag string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+testName+"$", "-test.v")
+	cmd.Env = append(os.Environ(), envFlag+"=1", "WORKER_ORPHAN_DIR="+dir, "WORKER_ORPHAN_ID="+workerID)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	readyCh := make(chan bool, 1)
+	go func() {
+		buf := make([]byte, 256)
+		var acc string
+		for {
+			n, err := stdout.Read(buf)
+			if n > 0 {
+				acc += string(buf[:n])
+				if strings.Contains(acc, "READY") {
+					readyCh <- true
+					return
+				}
+			}
+			if err != nil {
+				readyCh <- false
+				return
+			}
+		}
+	}()
+	select {
+	case ok := <-readyCh:
+		if !ok {
+			t.Fatal("holder child exited before READY")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("holder child did not become READY")
+	}
+	if !workerlock.Held("workerpoh", workerID, dir) {
+		t.Fatal("expected live miner lock held")
+	}
+}
+
+func TestBootOrphanReapHonorsSkipFlag(t *testing.T) {
+	if maybeHoldOrphanLockForBootTest() {
+		return
+	}
+
+	dir := t.TempDir()
+	wid := "worker-kapa-pc"
+	startOrphanLockHolder(t, "TestBootOrphanReapHonorsSkipFlag", dir, wid, "WORKER_ORPHAN_BOOT_SKIP_HOLDER")
+	t.Setenv("HACKME_WORKER_LOCK_DIR", dir)
+	t.Setenv("WORKER_ID", wid)
+	t.Setenv("HACKME_SKIP_ORPHAN_REAP", "1")
+	t.Setenv("HACKME_DESKTOP_MODE", "1")
+	reapOrphanPoolWorkersAtBoot(dir)
+	if !workerlock.Held("workerpoh", wid, dir) {
+		t.Fatal("desktop HACKME_SKIP_ORPHAN_REAP=1 must leave the external systemd miner lock alone")
+	}
+}
+
+func TestBootOrphanReapSkipIgnoredOutsideDesktopMode(t *testing.T) {
+	if maybeHoldOrphanLockForBootTest() {
+		return
+	}
+
+	dir := t.TempDir()
+	wid := "worker-kapa-pc"
+	startOrphanLockHolder(t, "TestBootOrphanReapSkipIgnoredOutsideDesktopMode", dir, wid, "WORKER_ORPHAN_BOOT_HUB_HOLDER")
+	t.Setenv("HACKME_WORKER_LOCK_DIR", dir)
+	t.Setenv("WORKER_ID", wid)
+	t.Setenv("HACKME_SKIP_ORPHAN_REAP", "1")
+	t.Setenv("HACKME_DESKTOP_MODE", "")
+	reapOrphanPoolWorkersAtBoot(dir)
+	if workerlock.Held("workerpoh", wid, dir) {
+		t.Fatal("hub/non-desktop boot must still reap orphans even if HACKME_SKIP_ORPHAN_REAP=1")
+	}
+}
+
 func TestRotateWorkerParticipantLog(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "worker_participant.log")

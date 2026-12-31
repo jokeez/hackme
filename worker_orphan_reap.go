@@ -112,8 +112,26 @@ func reapOrphanPoolWorkers(logDir, workerID, repoRoot string) {
 	}
 }
 
+// skipBootOrphanReap is only for a local desktop rebuild that must leave the
+// external systemd miner alive. Hub / non-desktop nodes keep crash-orphan safety
+// even if HACKME_SKIP_ORPHAN_REAP is copied into the environment.
+func skipBootOrphanReap() bool {
+	if !envBool("HACKME_SKIP_ORPHAN_REAP", false) {
+		return false
+	}
+	if !envBool("HACKME_DESKTOP_MODE", false) {
+		log.Printf("pool worker: ignoring HACKME_SKIP_ORPHAN_REAP=1 outside HACKME_DESKTOP_MODE; boot orphan reap stays on")
+		return false
+	}
+	return true
+}
+
 // reapOrphanPoolWorkersAtBoot clears any workerlock holders left from a previous node process.
 func reapOrphanPoolWorkersAtBoot(repoRoot string) {
+	if skipBootOrphanReap() {
+		log.Printf("pool worker: boot orphan reap skipped (HACKME_SKIP_ORPHAN_REAP=1 HACKME_DESKTOP_MODE=1)")
+		return
+	}
 	logDir := filepath.Join(".", "logs")
 	reapOrphanPoolWorkers(logDir, strings.TrimSpace(os.Getenv("WORKER_ID")), repoRoot)
 }

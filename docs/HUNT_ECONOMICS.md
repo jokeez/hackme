@@ -69,7 +69,7 @@ crash_bonus = min(0.01 × bounty_pool_hmc, 0.05 HMC)
 | **Hunt Differential** | **20** | **8** | **1** | **coordinator replay of ≤32 frozen inputs** | seconds–minutes | — | Paid was/became SKU · coordinator rechecks both sides · pool workers off · `no_divergence_on_inputs` ≠ equivalence |
 | **Harness for hire** | **20** | **1200** | **96** | **20k iter · 1h** | build then Hunt Lite 6–24h | **≥ 0.002** | Pin commit · one C/C++ harness on hub or customer node · Hunt Lite · not arbitrary crate compile |
 
-Live hub `8415a880` pool numbers stay Lite **300s/96**, Standard **360s/288**, Heavy **600s/384** until a new deploy. Campaigns that already stored `engine_lease_sec` keep it. Hunt engines are Linux-only. Pool workers do not run `hunt_diff`.
+Live hub pool numbers stay Lite **300s/96**, Standard **360s/288**, Heavy **600s/384**. Campaigns that already stored `engine_lease_sec` keep it. Hunt engines are Linux-only. Pool workers do not run `hunt_diff`.
 
 **Minimum campaign budget (Hunt):** **15 HMC** (Lite floor in UI), **50 HMC** (Standard), **30 HMC** (MSAN), **15 HMC** (Differential floor; list price **20 HMC**), **15 HMC** (Harness-for-hire floor; list price **20 HMC**). MSAN list price is **40 HMC** and stays **50/50**. Differential stays **50/50** Hunt escrow and does not pay miners for worker-reported divergence. The 50% bounty slice does **not** auto-unlock on MSAN hits — those findings are triage-only. MSAN pool scheduling is off. Unused escrow refunds to Orders prepaid on hub pool finalize. CLEAN is not a CVE proof.
 

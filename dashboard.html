@@ -2401,7 +2401,7 @@
 						<div class="overflow-x-auto rounded border border-white/8">
 							<table class="overview-miners-table w-full text-left text-[11px] font-mono">
 								<thead class="bg-black/60 uppercase tracking-wider text-[10px]">
-									<tr><th>#</th><th>Worker</th><th>Wallet</th><th>Status</th><th>Pool hashrate</th><th>Hash %</th><th>Payout %</th><th>Attempts</th><th>Payout</th></tr>
+									<tr><th>#</th><th>Worker</th><th>Wallet</th><th>Status</th><th>Board GH/s</th><th>Hash %</th><th>Payout %</th><th>Attempts</th><th>Payout</th></tr>
 								</thead>
 								<tbody id="overview-top-miners" class="text-gray-300 divide-y divide-white/5"></tbody>
 							</table>
@@ -2652,14 +2652,14 @@
 							<h3 class="text-[10px] uppercase tracking-[0.2em] text-gray-500 mb-2">Top workers (sample)</h3>
 							<div class="overflow-x-auto rounded border border-white/8 mb-4 mx-0.5">
 								<table class="analytics-table w-full text-left text-[11px] font-mono">
-									<thead class="bg-black/60 uppercase tracking-wider text-[9px]"><tr><th>#</th><th>Worker</th><th>GH/s</th></tr></thead>
+									<thead class="bg-black/60 uppercase tracking-wider text-[9px]"><tr><th>#</th><th>Worker</th><th>Board GH/s</th></tr></thead>
 									<tbody id="hive-top-miners" class="text-gray-300 divide-y divide-white/5"></tbody>
 								</table>
 							</div>
 							<h3 class="text-[10px] uppercase tracking-[0.2em] text-gray-500 mb-2">Fleet · active workers</h3>
 							<div class="overflow-x-auto rounded border border-white/8 mx-0.5">
 								<table class="analytics-table w-full text-left text-[11px] font-mono">
-									<thead class="bg-black/60 uppercase tracking-wider text-[9px]"><tr><th></th><th>Worker</th><th>GH/s</th><th>Privacy</th><th>SIM</th></tr></thead>
+									<thead class="bg-black/60 uppercase tracking-wider text-[9px]"><tr><th></th><th>Worker</th><th>Board GH/s</th><th>Privacy</th><th>SIM</th></tr></thead>
 									<tbody id="hive-fleet-rows" class="text-gray-300 divide-y divide-white/5"></tbody>
 								</table>
 							</div>
@@ -2668,7 +2668,7 @@
 								<p id="hive-local-gpu-total" class="text-[10px] text-gray-500 font-mono mb-2">—</p>
 								<div class="overflow-x-auto rounded border border-neon/15">
 									<table class="w-full text-left text-[11px] font-mono">
-										<thead class="bg-black/60 text-gray-500 uppercase tracking-wider text-[9px]"><tr><th class="px-2 py-2">#</th><th class="px-2 py-2">Driver</th><th class="px-2 py-2">Label</th><th class="px-2 py-2">GH/s</th><th class="px-2 py-2">°C</th></tr></thead>
+										<thead class="bg-black/60 text-gray-500 uppercase tracking-wider text-[9px]"><tr><th class="px-2 py-2">#</th><th class="px-2 py-2">Driver</th><th class="px-2 py-2">Label</th><th class="px-2 py-2">Board GH/s</th><th class="px-2 py-2">°C</th></tr></thead>
 										<tbody id="hive-local-gpu-rows" class="text-gray-300 divide-y divide-white/5"></tbody>
 									</table>
 								</div>
@@ -2680,7 +2680,7 @@
 							<p class="text-[10px] text-gray-500 mb-4">LAN workers via <code class="text-neon/80">POST /api/push_work</code>. <code class="text-warn/90">HACKME_NETWORK_MOCK=1</code> — legacy mock globals.</p>
 							<div class="overflow-x-auto rounded border border-white/8 p-1 mx-0.5">
 								<table class="analytics-table w-full text-left text-[11px] font-mono">
-									<thead class="bg-black/60 uppercase tracking-wider text-[9px]"><tr><th></th><th>Name</th><th>Worker ID</th><th>GH/s</th><th>GPU °C</th><th>Privacy</th><th>Src</th></tr></thead>
+									<thead class="bg-black/60 uppercase tracking-wider text-[9px]"><tr><th></th><th>Name</th><th>Worker ID</th><th>Board GH/s</th><th>GPU °C</th><th>Privacy</th><th>Src</th></tr></thead>
 									<tbody id="metrics-rigs-rows" class="text-gray-300 divide-y divide-white/5"></tbody>
 								</table>
 							</div>
@@ -3074,7 +3074,7 @@
 											<th class="px-2 py-2">State</th>
 											<th class="px-2 py-2">Worker</th>
 											<th class="px-2 py-2">Ranges</th>
-											<th class="px-2 py-2">GH/s</th>
+											<th class="px-2 py-2">Board GH/s</th>
 											<th class="px-2 py-2">Attempts</th>
 											<th class="px-2 py-2" title="Lifetime coordinator accrual (not unpaid). Settled on-chain separately.">Accrued HMC</th>
 											<th class="px-2 py-2">Stale</th>
@@ -3520,7 +3520,7 @@
 							</div>
 						</div>
 						<label class="mt-3 text-[11px] text-gray-400 flex items-center gap-2"><input type="checkbox" id="hunt-pool-distributed" checked class="rounded" /> Pool distributed (miners run ASAN shards)</label>
-						<p id="hunt-path-hint" class="text-[10px] text-gray-500 font-mono">Pool Hunt on a product Orders node starts a catalog target. Hub rejects a customer repo.path and inventory.path for Lite/Standard/Heavy. Own-repo inventory stays on a local lab node. Compiled-binary attach is not an Orders Start path. Hunt is Linux-only. Live walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384 until a new deploy.</p>
+						<p id="hunt-path-hint" class="text-[10px] text-gray-500 font-mono">Pool Hunt on a product Orders node starts a catalog target. Hub rejects a customer repo.path and inventory.path for Lite/Standard/Heavy. Own-repo inventory stays on a local lab node. Compiled-binary attach is not an Orders Start path. Hunt is Linux-only. Live walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384.</p>
 						<div id="hunt-scope-contract" class="order-scope-box space-y-1">
 							<p class="text-[9px] uppercase tracking-[0.2em] text-gray-500 mb-1">Before you pay · Hunt scope</p>
 							<p id="hunt-scope-seeks" class="text-gray-300"><strong class="text-warn/90">We search:</strong> pinned OSS catalog harness · frozen shard inputs · ASAN crash-class on Linux pool miners. A product Orders Start path does not take a customer filesystem path.</p>
@@ -8083,17 +8083,11 @@
 			const tr = Array.from(fleet.querySelectorAll('tr[data-worker-id]')).find((row) => row.dataset.workerId === r.id);
 			const td = tr && tr.querySelector('.hive-fleet-gh');
 			if (!td) return;
-			const pushGH = Number((r.live && r.live.hashrate_gh_s) || 0);
-			if (pushGH > 0) {
-				td.textContent = fmtRigHashrateGHS(pushGH);
-				td.title = 'Hashrate from coordinator push_work';
-				return;
-			}
-			if (attemptsPerMin > 0) {
-				const hrGHS = (attemptsPerMin / 60.0) / 1e9;
-				td.textContent = fmtRigHashrateGHS(hrGHS) + '*';
-				td.title = 'Estimated from coordinator accepted_attempts delta (work/stats)';
-			}
+			const info = workerCardHashrateInfo(r, attemptsPerMin, Number((latestWorkStats && latestWorkStats.now_unix) || 0));
+			td.textContent = fmtWorkerCardGHS(info);
+			td.title = info.paced
+				? 'Declared/paced board GH/s (FORCE_HASHRATE_GHS); not measured share rate'
+				: 'Measured share/attempt rate when available; board card, not pool delivered hash';
 		}
 		/** If coordinator aggregate is 0 / rounds to 0.00 GH/s, show same-order estimate from local attempts/s (worker mode). */
 		function applyWorkerPoolHashDisplayFallback(workerModeActive, workerDerived) {
@@ -10470,19 +10464,20 @@
 				top.innerHTML = '<tr><td colspan="3" class="text-gray-600 text-center">—</td></tr>';
 				return;
 			}
+			const sampleUnix = Number((latestWorkStats && latestWorkStats.now_unix) || Math.floor(Date.now() / 1000));
 			list.sort((a, b) => {
-				const ghA = Number(a.hashrate_gh_s ?? (a.live && a.live.hashrate_gh_s) ?? 0);
-				const ghB = Number(b.hashrate_gh_s ?? (b.live && b.live.hashrate_gh_s) ?? 0);
+				const ghA = workerCardHashrateInfo(a, 0, sampleUnix).gh;
+				const ghB = workerCardHashrateInfo(b, 0, sampleUnix).gh;
 				if (ghB !== ghA) return ghB - ghA;
 				return Number(b.payout || 0) - Number(a.payout || 0);
 			});
 			list.slice(0, 5).forEach((row, i) => {
 				const wid = String(row.worker_id || row.id || row.name || '');
-				const gh = Number(row.hashrate_gh_s ?? (row.live && row.live.hashrate_gh_s) ?? 0);
+				const info = workerCardHashrateInfo(row, 0, sampleUnix);
 				const tr = document.createElement('tr');
 				tr.innerHTML = '<td class="text-gray-500">' + String(i + 1) + '</td>' +
 					'<td class="text-neon/95 truncate max-w-[280px] notranslate" translate="no" title="' + escapeHtml(wid) + '">' + escapeHtml(formatHiveWorkerLabel(wid)) + '</td>' +
-					'<td class="text-matrix tabular-nums">' + (gh > 0 ? fmtRigHashrateGHS(gh) : '—') + '</td>';
+					'<td class="text-matrix tabular-nums" title="' + (info.paced ? 'Declared/paced board GH/s, not measured share rate' : 'Measured board/share rate') + '">' + fmtWorkerCardGHS(info) + '</td>';
 				top.appendChild(tr);
 			});
 		}
@@ -11027,6 +11022,47 @@
 			if (!(apm > 0)) return 0;
 			const est = (apm / 60.0) / 1e9;
 			return clampRigHashrateGHS(est);
+		}
+		/** Named-fleet FORCE_HASHRATE_GHS / pacedBoardGHS pins sit in 0.1–0.8 and are not measured share rate. */
+		function namedFleetDeclaredPaceGHS(gh) {
+			const g = Number(gh || 0);
+			return g >= 0.1 && g <= 0.8;
+		}
+		function workerAttemptsSlopeGHS(row, attemptsPerMin, sampleUnix) {
+			const nowSec = Number(sampleUnix || (latestWorkStats && latestWorkStats.now_unix) || 0);
+			const wid = String((row && row.id) || (row && row.worker_id) || '');
+			const attemptsNow = Number((row && row.attempts) || 0);
+			if (wid && nowSec > 0 && attemptsNow >= 0) {
+				const prev = workerAttemptsPrevMap[wid];
+				if (prev && prev.ts > 0 && nowSec > prev.ts && attemptsNow >= prev.attempts) {
+					const dt = nowSec - prev.ts;
+					const dAtt = attemptsNow - prev.attempts;
+					if (dt >= 20 && dAtt > 0) {
+						return clampRigHashrateGHS((dAtt / dt) / 1e9);
+					}
+					if (dt >= 20 && dAtt === 0) return 0;
+				}
+			}
+			const apm = Number(attemptsPerMin || 0);
+			if (apm > 0) return clampRigHashrateGHS((apm / 60.0) / 1e9);
+			return -1;
+		}
+		function workerCardHashrateInfo(row, attemptsPerMin, sampleUnix) {
+			const coord = clampRigHashrateGHS((row && ((row.live && row.live.hashrate_gh_s) || row.hashrate_gh_s)) || 0);
+			const slope = workerAttemptsSlopeGHS(row, attemptsPerMin, sampleUnix);
+			let gh = estimateMinerHashrateGHS(row, attemptsPerMin, sampleUnix);
+			if (slope >= 0 && namedFleetDeclaredPaceGHS(coord) && slope < coord * 0.5) {
+				gh = slope;
+			}
+			const paced = namedFleetDeclaredPaceGHS(coord) && !(slope >= 0 && slope >= coord * 0.5);
+			if (paced && slope >= 0) gh = slope;
+			if (paced && slope < 0) gh = 0;
+			return { gh: gh > 0 ? gh : 0, paced: !!paced, slope: slope, coord: coord };
+		}
+		function fmtWorkerCardGHS(info) {
+			if (!info) return '—';
+			if (info.gh > 0) return fmtRigHashrateGHS(info.gh) + (info.paced ? ' paced' : '');
+			return info.paced ? 'paced' : '—';
 		}
 		/** Build NetworkStatsResponse-shaped object from GET /api/global/metrics → network */
 		function networkStatsFromGlobalNetwork(net) {
@@ -11995,7 +12031,7 @@
 			if ($('pool-strip-hash')) $('pool-strip-hash').textContent = poolStripLbl;
 			paintMiningMinerCount(minersN);
 			if ($('mining-strip-th-label')) $('mining-strip-th-label').textContent =
-				(Number(ts.global_hashrate_th_s ?? 0) > 0 && Number(ts.global_hashrate_th_s ?? 0) < 1) ? 'Pool hash (Σ GH/s)' : 'Pool hash';
+				(Number(ts.global_hashrate_th_s ?? 0) > 0 && Number(ts.global_hashrate_th_s ?? 0) < 1) ? 'Pool hash (delivered GH/s)' : 'Pool hash';
 			if ($('mining-strip-th')) $('mining-strip-th').textContent = poolStripLbl;
 			if ($('hive-note')) $('hive-note').textContent = ts.note || '';
 			const b = $('hive-mock-badge');
@@ -12035,7 +12071,10 @@
 					tr.dataset.workerId = String(row.worker_id || row.name || '');
 					const td0 = document.createElement('td'); td0.className = 'px-2 py-1.5'; td0.appendChild(dotOnline(true));
 					const td1 = document.createElement('td'); td1.className = 'px-2 py-1.5 truncate max-w-[140px]'; td1.textContent = row.name || row.worker_id || '—';
-					const td2 = document.createElement('td'); td2.className = 'px-2 py-1.5 text-matrix tabular-nums hive-fleet-gh'; td2.textContent = fmtRigHashrateGHS(row.hashrate_gh_s ?? 0);
+					const td2 = document.createElement('td'); td2.className = 'px-2 py-1.5 text-matrix tabular-nums hive-fleet-gh';
+					const fleetInfo = workerCardHashrateInfo({ id: row.worker_id || row.name, worker_id: row.worker_id, hashrate_gh_s: row.hashrate_gh_s, live: row, attempts: Number(((latestWorkStats && latestWorkStats.workers && latestWorkStats.workers[row.worker_id]) || {}).accepted_attempts || 0) }, 0, nowSec);
+					td2.textContent = fmtWorkerCardGHS(fleetInfo);
+					td2.title = fleetInfo.paced ? 'Declared/paced board GH/s, not measured share rate' : 'Board/share rate';
 					const td3 = document.createElement('td'); td3.className = 'px-2 py-1.5 text-gray-500'; td3.textContent = '—'; td3.title = 'Miner IP redacted on public pool stats';
 					const td4 = document.createElement('td'); td4.className = 'px-2 py-1.5 text-warn/80'; td4.textContent = row.simulated ? 'yes' : '';
 					tr.appendChild(td0); tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4);
@@ -12149,7 +12188,10 @@
 				const td0 = document.createElement('td'); td0.className = 'px-2 py-1.5'; td0.appendChild(dotOnline(!!row.online));
 				const td1 = document.createElement('td'); td1.className = 'px-2 py-1.5 truncate max-w-[120px] notranslate'; td1.setAttribute('translate', 'no'); td1.textContent = row.name || '—';
 				const td2 = document.createElement('td'); td2.className = 'px-2 py-1.5 text-neon/90 truncate max-w-[180px] notranslate'; td2.setAttribute('translate', 'no'); td2.textContent = row.worker_id || '—';
-				const td3 = document.createElement('td'); td3.className = 'px-2 py-1.5 text-matrix tabular-nums'; td3.textContent = fmtRigHashrateGHS(row.hashrate_gh_s ?? 0);
+				const td3 = document.createElement('td'); td3.className = 'px-2 py-1.5 text-matrix tabular-nums';
+				const metricsInfo = workerCardHashrateInfo({ id: row.worker_id || row.name, worker_id: row.worker_id, hashrate_gh_s: row.hashrate_gh_s, live: row, attempts: Number(((latestWorkStats && latestWorkStats.workers && latestWorkStats.workers[row.worker_id]) || {}).accepted_attempts || 0) }, 0, Math.floor(Date.now() / 1000));
+				td3.textContent = fmtWorkerCardGHS(metricsInfo);
+				td3.title = metricsInfo.paced ? 'Declared/paced board GH/s, not measured share rate' : 'Board/share rate';
 				const gpuT = (row.gpu_temp_c != null && row.gpu_temp_c >= 0) ? fmt(row.gpu_temp_c, 1) : '—';
 				const td3b = document.createElement('td'); td3b.className = 'px-2 py-1.5 text-warn/85 tabular-nums'; td3b.textContent = gpuT;
 				const td4 = document.createElement('td'); td4.className = 'px-2 py-1.5 text-gray-500'; td4.textContent = '—'; td4.title = 'Miner IP redacted on public pool stats';
@@ -12342,7 +12384,7 @@
 			const totalPayoutNum = Math.max(0, Number((ws && ws.total_payout_hmc) || 0));
 			let totalHashGHS = 0;
 			list.forEach((r) => {
-				const gh = Number((r.live && r.live.hashrate_gh_s) || r.hashrate_gh_s || 0);
+				const gh = workerCardHashrateInfo(r, 0, sampleUnix).gh;
 				if (gh > 0) totalHashGHS += gh;
 			});
 			const filtered = list.filter((r) => {
@@ -12370,14 +12412,12 @@
 					const dt = Math.max(0.25, (monoNow - prevRate.monoMs) / 1000);
 					attemptsPerMin = ((r.attempts - prevRate.attempts) * 60.0) / dt;
 				}
-				if (!(attemptsPerMin > 0) && r.live && Number(r.live.hashrate_gh_s || 0) > 0) {
-					attemptsPerMin = clampRigHashrateGHS(r.live.hashrate_gh_s) * 1e9 * 60;
-				}
-				const hrGHS = estimateMinerHashrateGHS(r, attemptsPerMin, sampleUnix);
+				const card = workerCardHashrateInfo(r, attemptsPerMin, sampleUnix);
+				const hrGHS = card.gh;
 				const hrEst = hrGHS > 0 && attemptsPerMin > 0 && !(r.live && Number(r.live.hashrate_gh_s || 0) > 0);
-				const hr = hrGHS > 0 ? (fmtRigHashrateGHS(hrGHS) + ' GH/s' + (hrEst ? '*' : '')) : '—';
+				const hr = (hrGHS > 0 || card.paced) ? (fmtWorkerCardGHS(card) + (hrGHS > 0 ? ' GH/s' : '') + (hrEst ? '*' : '')) : '—';
 				const payoutPct = totalPayoutNum > 0 ? (fmt((r.payout / totalPayoutNum) * 100, 2) + '%') : '—';
-				const ghNow = Number((r.live && r.live.hashrate_gh_s) || r.hashrate_gh_s || 0);
+				const ghNow = card.gh;
 				const hashPct = totalHashGHS > 0 && ghNow > 0 ? (fmt((ghNow / totalHashGHS) * 100, 2) + '%') : '—';
 				const tr = document.createElement('tr');
 				tr.className = 'cursor-pointer hover:bg-white/5';
@@ -12670,7 +12710,7 @@
 					const del = Number(ws.pool_hashrate_gh_s_delivered || 0);
 					const dev = Number(ws.pool_hashrate_gh_s_device || 0);
 					$('hive-note').textContent = del > 0
-						? `delivered search ≈ ${del.toFixed(2)} GH/s` + (dev > 0 ? `; board display Σ ≈ ${dev.toFixed(2)} GH/s` : '')
+						? `delivered search ≈ ${del.toFixed(2)} GH/s` + (dev > 0 ? `; board display Σ ≈ ${dev.toFixed(2)} GH/s` : '') + '; named-fleet 0.1–0.8 cards are paced/declared unless the attempts slope matches'
 						: 'delivered verified shares when the ~10m window is ready';
 				}
 			} else if (workTotalAttemptsPrevTs > 0 && sampleUnix > workTotalAttemptsPrevTs && totalAttempts >= workTotalAttemptsPrev) {
@@ -12714,9 +12754,6 @@
 				live: live.get(id) || null,
 			})).sort((a, b) => b.payout - a.payout);
 			latestWorkerRows = rows.slice();
-			rows.forEach((r) => {
-				workerAttemptsPrevMap[r.id] = { ts: sampleUnix, attempts: r.attempts };
-			});
 			if (!rows.length && workerCount > 0) {
 				rows.push({
 					id: String((latestWorkerStatus && latestWorkerStatus.worker_id) || 'worker-unknown'),
@@ -12733,6 +12770,7 @@
 					id: r.id,
 					worker_id: r.id,
 					hashrate_gh_s: Number((r.live && r.live.hashrate_gh_s) || r.hashrate_gh_s || 0),
+					attempts: r.attempts,
 					payout: r.payout,
 					live: r.live,
 				})));
@@ -12766,6 +12804,9 @@
 				tb.innerHTML = '<tr><td colspan="8" class="px-3 py-3 text-gray-600 text-center">No miners match filter — try “all workers”</td></tr>';
 				renderMinerLookupResult();
 				try { updateMiningPayoutLiveStrip(); } catch (_) {}
+				rows.forEach((r) => {
+					workerAttemptsPrevMap[r.id] = { ts: sampleUnix, attempts: r.attempts };
+				});
 				return;
 			}
 			const workerFrag = document.createDocumentFragment();
@@ -12777,7 +12818,7 @@
 					const dt = Math.max(0.25, (monoNow - prev.monoMs) / 1000);
 					attemptsPerMin = ((r.attempts - prev.attempts) * 60.0) / dt;
 				}
-				const hrGHS = estimateMinerHashrateGHS(r, attemptsPerMin, sampleUnix);
+				const hrGHS = workerCardHashrateInfo(r, attemptsPerMin, sampleUnix).gh;
 				patchHiveFleetRowFromWorker(r, attemptsPerMin);
 				workAttemptsRate.set(r.id, { attempts: r.attempts, ts: sampleUnix, monoMs: monoNow });
 				const rowStEarly = workers[r.id] || {};
@@ -12801,7 +12842,7 @@
 				tr.innerHTML = '<td class="px-2 py-1.5 ' + stateClass + '">' + (online ? '●' : '○') + ' ' + stateText + (isMine ? ' ★' : '') + '</td>' +
 					'<td class="px-2 py-1.5 text-neon/90 truncate max-w-[220px]" title="' + escapeHtml(r.id) + '">' + escapeHtml(r.id) + '</td>' +
 					'<td class="px-2 py-1.5 tabular-nums">' + fmtUInt(r.ranges) + '</td>' +
-					'<td class="px-2 py-1.5 text-matrix tabular-nums">' + (hrGHS > 0 ? fmtRigHashrateGHS(hrGHS) : '—') + '</td>' +
+					'<td class="px-2 py-1.5 text-matrix tabular-nums" title="' + (workerCardHashrateInfo(r, attemptsPerMin, sampleUnix).paced ? 'Declared/paced board GH/s, not measured share rate' : 'Measured board/share rate') + '">' + fmtWorkerCardGHS(workerCardHashrateInfo(r, attemptsPerMin, sampleUnix)) + '</td>' +
 					'<td class="px-2 py-1.5 tabular-nums">' + fmtUInt(r.attempts) + '</td>' +
 					(() => { const p = fmtPayoutHmc(r.payout); return '<td class="px-2 py-1.5 ' + p.cls + '" title="' + escapeHtml(p.title || '') + '">' + p.text + '</td>'; })() +
 					'<td class="px-2 py-1.5 text-gray-400 tabular-nums">' + escapeHtml(staleSec >= 0 ? fmtDur(staleSec) : '—') + '</td>' +
@@ -12817,6 +12858,9 @@
 			try { updateMiningPayoutLiveStrip(); } catch (_) {}
 			refreshOperatorHealth();
 			try { syncAnalyticsCommandNodeTable(); } catch (_) {}
+			rows.forEach((r) => {
+				workerAttemptsPrevMap[r.id] = { ts: sampleUnix, attempts: r.attempts };
+			});
 		}
 		function renderPublicMinerGuide(s) {
 			const ux = (s && s.miner_public_ux) || {};
@@ -14437,7 +14481,7 @@
 				const workTag = workUnavailable ? 'coordinator pending' : (workStaleSec > 25 ? ('work stale ' + fmtDur(workStaleSec)) : 'coordinator live');
 				const p2pTag = peers.length === 0 ? 'P2P optional' : ('P2P ' + healthy + '/' + peers.length);
 				statusLine.textContent = 'Pool status: ' + workerCount + ' workers · ' +
-					(poolGh > 0 ? fmt(poolGh, 1) + ' GH/s fleet · ' : '') + workTag + ' · ' + p2pTag;
+					(poolGh > 0 ? fmt(poolGh, 1) + ' GH/s delivered · ' : '') + workTag + ' · ' + p2pTag;
 			}
 			updateMiningAdvancedPanels();
 		}
