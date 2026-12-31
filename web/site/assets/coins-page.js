@@ -89,21 +89,36 @@
     return `${ghStr} GH/s`;
   }
 
-  async function paintLiveStats() {
-    const pool = await fetchJson(POOL_STATS);
-    const work = await fetchJson(WORK_STATS);
+  function sharedGHS() {
+    return typeof window !== "undefined" ? window.HackMeDeliveredGHS : null;
+  }
+
+  function paintFromSnapshot(work, pool) {
     const el = document.getElementById("coins-live-stats");
     if (!el) return;
+    const shared = sharedGHS();
+    const delivered = shared && typeof shared.deliveredPoolGHS === "function"
+      ? shared.deliveredPoolGHS
+      : deliveredPoolGHS;
+    const fmt = shared && typeof shared.fmtPoolGHS === "function" ? shared.fmtPoolGHS : fmtPoolGHS;
     const miners =
       (work && (work.workers_online ?? work.miners)) ??
       (pool && (pool.miners ?? pool.workers));
-    const gh = Number.isFinite(deliveredPoolGHS(work))
-      ? deliveredPoolGHS(work)
-      : deliveredPoolGHS(pool);
+    const ghWork = delivered(work);
+    const gh = Number.isFinite(ghWork) ? ghWork : delivered(pool);
     el.innerHTML = `
       <span class="pill">Pool miners: <strong>${esc(miners ?? "—")}</strong></span>
-      <span class="pill">Pool hashrate: <strong>${esc(fmtPoolGHS(gh))}</strong></span>
+      <span class="pill">Pool hashrate: <strong>${esc(fmt(gh))}</strong></span>
       <span class="pill">HMC settlement: live on hackme.tech</span>`;
+  }
+
+  async function paintLiveStats() {
+    const shared = sharedGHS();
+    const work = shared
+      ? shared.getWork() || (await shared.refresh())
+      : await fetchJson(WORK_STATS);
+    const pool = work ? null : await fetchJson(POOL_STATS);
+    paintFromSnapshot(work, pool);
   }
 
   async function init() {
@@ -122,8 +137,14 @@
     const rest = coins.filter((c) => c.id !== "sup");
     const order = sup ? [sup, ...rest.filter((c) => c.id === "hmc"), ...rest.filter((c) => c.id !== "hmc" && c.id !== "sup")] : coins;
     grid.innerHTML = order.map(renderCard).join("");
-    void paintLiveStats();
-    setInterval(paintLiveStats, 20000);
+    const shared = sharedGHS();
+    if (shared && typeof shared.subscribe === "function") {
+      shared.subscribe((work) => paintFromSnapshot(work, null));
+      void paintLiveStats();
+    } else {
+      void paintLiveStats();
+      setInterval(paintLiveStats, 12000);
+    }
   }
 
   if (document.readyState === "loading") {

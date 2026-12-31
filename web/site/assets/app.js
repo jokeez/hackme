@@ -448,9 +448,12 @@
     const miningEl = document.getElementById("news-health-mining");
     const acceptEl = document.getElementById("news-health-accept");
     const schedEl = document.getElementById("news-health-sched");
+    const shared = window.HackMeDeliveredGHS;
     const [global, work] = await Promise.all([
       fetchJson(`${apiRoot()}/global/metrics`),
-      fetchJson(coordinatorApi("/api/work/stats")),
+      shared
+        ? Promise.resolve(shared.getWork() || shared.refresh())
+        : fetchJson(coordinatorApi("/api/work/stats")),
     ]);
     if (!global && !work) {
       heightEl.textContent = "—";
@@ -493,7 +496,12 @@
       tipEl.title = tip || "";
     }
     if (hashrateEl) {
-      hashrateEl.textContent = Number.isFinite(poolTH) && poolTH > 0 ? fmtPoolHashrateTHS(poolTH, mock) : "—";
+      hashrateEl.textContent =
+        Number.isFinite(poolTH) && poolTH > 0
+          ? !mock && shared && typeof shared.fmtPoolGHS === "function"
+            ? shared.fmtPoolGHS(poolTH * 1000)
+            : fmtPoolHashrateTHS(poolTH, mock)
+          : "—";
     }
     const online = Number(
       (work && (work.workers_online != null ? work.workers_online : work.workers_count)) ||
@@ -807,9 +815,12 @@
     }
 
     const root = apiRoot();
+    const shared = window.HackMeDeliveredGHS;
     const [global, work] = await Promise.all([
       fetchJson(`${root}/global/metrics`),
-      fetchJson(coordinatorApi("/api/work/stats")),
+      shared
+        ? Promise.resolve(shared.getWork() || shared.refresh())
+        : fetchJson(coordinatorApi("/api/work/stats")),
     ]);
 
     if (!global && !work) {
@@ -859,7 +870,10 @@
     let hashText = "—";
     let hashTitle = "Pool aggregate unavailable.";
     if (Number.isFinite(poolTH) && poolTH > 0) {
-      hashText = fmtPoolHashrateTHS(poolTH, poolMock);
+      hashText =
+        !poolMock && shared && typeof shared.fmtPoolGHS === "function"
+          ? shared.fmtPoolGHS(poolTH * 1000)
+          : fmtPoolHashrateTHS(poolTH, poolMock);
       const deviceGH = Number(workBlob && workBlob.pool_hashrate_gh_s_device);
       hashTitle = poolMock
         ? "Simulated totals (HACKME_NETWORK_MOCK)."
@@ -906,6 +920,7 @@
           : NaN;
     const diffText = (() => {
       if (!Number.isFinite(gh) || gh <= 0) return "—";
+      if (shared && typeof shared.fmtPoolGHS === "function") return shared.fmtPoolGHS(gh);
       if (gh >= 1000) return `${(gh / 1000).toFixed(2)} TH/s`;
       const ghStr = gh < 0.01 ? gh.toFixed(4) : gh < 1 ? gh.toFixed(2) : gh.toFixed(1);
       return `${ghStr} GH/s`;
@@ -994,6 +1009,12 @@
   hydratePoolFromCache();
   void updateLiveStatus(liveEl);
   void loadPoolOverview();
+  if (window.HackMeDeliveredGHS && typeof window.HackMeDeliveredGHS.subscribe === "function") {
+    window.HackMeDeliveredGHS.subscribe(() => {
+      void loadPoolOverview();
+      void renderNewsHealth();
+    });
+  }
   setInterval(() => updateLiveStatus(liveEl), 15000);
   setInterval(loadPoolOverview, 12000);
   setInterval(renderNewsHealth, 20000);

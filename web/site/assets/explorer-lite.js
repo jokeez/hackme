@@ -1,4 +1,12 @@
+function sharedGHS() {
+  return typeof window !== "undefined" ? window.HackMeDeliveredGHS : null;
+}
 function poolStatsGHs(j) {
+  const shared = sharedGHS();
+  if (shared && typeof shared.deliveredPoolGHS === "function") {
+    const gh = shared.deliveredPoolGHS(j);
+    return Number.isFinite(gh) && gh > 0 ? gh : null;
+  }
   if (!j || typeof j !== 'object') return null;
   const delivered = Number(j.pool_hashrate_gh_s_delivered);
   if (Number.isFinite(delivered) && delivered > 0) return delivered;
@@ -12,27 +20,57 @@ function poolStatsGHs(j) {
   }
   return null;
 }
+function fmtHeadlineGHS(gh) {
+  const shared = sharedGHS();
+  if (shared && typeof shared.fmtPoolGHS === "function") return shared.fmtPoolGHS(gh);
+  const n = Number(gh);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1000) return `${(n / 1000).toFixed(2)} TH/s`;
+  const ghStr = n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(2) : n.toFixed(1);
+  return `${ghStr} GH/s`;
+}
+let lastPoolStats = null;
+let lastWorkStats = null;
+function headlineStats() {
+  const shared = sharedGHS();
+  const work = (shared && typeof shared.getWork === "function" && shared.getWork()) || lastWorkStats;
+  if (work && poolStatsGHs(work) != null) return work;
+  return lastPoolStats;
+}
 function summarizePool(j) {
-  if (!j || typeof j !== 'object') return '—';
-  const gh = poolStatsGHs(j);
-  const miners = j.miners ?? j.workers_online ?? j.online;
-  const tip = j.tip_height ?? j.height ?? j.canonical_tip_height;
+  if (j && typeof j === "object") lastPoolStats = j;
+  const src = headlineStats() || j;
+  if (!src || typeof src !== 'object') return '—';
+  const gh = poolStatsGHs(src);
+  const miners = (lastPoolStats && (lastPoolStats.miners ?? lastPoolStats.workers_online ?? lastPoolStats.online))
+    ?? src.miners ?? src.workers_online ?? src.online;
+  const tip = (lastPoolStats && (lastPoolStats.tip_height ?? lastPoolStats.height ?? lastPoolStats.canonical_tip_height))
+    ?? src.tip_height ?? src.height ?? src.canonical_tip_height;
   const parts = [];
-  if (gh != null) parts.push('hash ' + Number(gh).toFixed(3) + ' GH/s');
+  if (gh != null) parts.push('hash ' + fmtHeadlineGHS(gh));
   if (miners != null) parts.push('miners ' + miners);
   if (tip != null) parts.push('tip ' + tip);
   return parts.length ? parts.join(' · ') : 'pool stats loaded';
 }
 function summarizeWork(j) {
+  if (j && typeof j === "object") lastWorkStats = j;
   if (!j || typeof j !== 'object') return '—';
   const online = j.workers_online;
   const count = j.workers_count;
   const payout = j.total_payout_hmc;
+  const gh = poolStatsGHs(headlineStats() || j);
   const parts = [];
+  if (gh != null) parts.push('hash ' + fmtHeadlineGHS(gh));
   if (online != null) parts.push('live ' + online);
   if (count != null) parts.push('workers ' + count);
   if (payout != null) parts.push('payout ' + Number(payout).toFixed(2) + ' HMC');
   return parts.length ? parts.join(' · ') : 'work stats loaded';
+}
+function paintExplorerHeadlines() {
+  const poolSum = document.getElementById("poolStatsSummary");
+  const workSum = document.getElementById("workStatsSummary");
+  if (poolSum && (lastPoolStats || lastWorkStats)) poolSum.textContent = summarizePool(lastPoolStats);
+  if (workSum && lastWorkStats) workSum.textContent = summarizeWork(lastWorkStats);
 }
 async function loadJSON(url, id, summaryId, summarize) {
   const el = document.getElementById(id);
@@ -119,9 +157,22 @@ async function boot() {
       void findAddr();
     }
   } catch (_) {}
+  const shared = sharedGHS();
+  if (shared && typeof shared.refresh === "function") {
+    try {
+      lastWorkStats = (await shared.refresh()) || lastWorkStats;
+    } catch (_) {}
+    if (typeof shared.subscribe === "function") {
+      shared.subscribe((work) => {
+        lastWorkStats = work || lastWorkStats;
+        paintExplorerHeadlines();
+      });
+    }
+  }
   await Promise.all([
     loadJSON('/pool/coordinator/api/pool/stats', 'poolStats', 'poolStatsSummary', summarizePool),
     loadJSON('/pool/coordinator/api/work/stats', 'workStats', 'workStatsSummary', summarizeWork),
   ]);
+  paintExplorerHeadlines();
 }
 boot();
