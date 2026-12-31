@@ -23,6 +23,13 @@ type NetworkStatsResponse struct {
 	ActiveRigs        []NetworkRigRow `json:"active_rigs"`
 	GlobalMock        bool            `json:"global_mock"`
 	Note              string          `json:"note,omitempty"`
+	// Public pool headline fields. When set, global_hashrate_th_s is delivered
+	// verified share work, not a board/device Σ. Device Σ stays on the device field.
+	PoolHashrateGHS          float64 `json:"pool_hashrate_gh_s,omitempty"`
+	PoolHashrateGHSDelivered float64 `json:"pool_hashrate_gh_s_delivered,omitempty"`
+	PoolHashrateGHSDevice    float64 `json:"pool_hashrate_gh_s_device,omitempty"`
+	PoolHashrateKind         string  `json:"pool_hashrate_kind,omitempty"`
+	PoolHashrateNote         string  `json:"pool_hashrate_note,omitempty"`
 	// WorkersKeys is set on a public response after rig ids are re-keyed.
 	// A second redaction pass must keep those ids. Hashing a pseudonym again
 	// would split the network board from the public worker board.

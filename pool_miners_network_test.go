@@ -167,3 +167,49 @@ func TestFetchCoordinatorStats403FallbackDoesNotPublishDeviceHashrate(t *testing
 		t.Fatalf("GlobalHashrateTHS=%v want 0 while delivered is unavailable, not device 7.4", got.GlobalHashrateTHS)
 	}
 }
+
+func TestFetchCoordinatorStatsOverlaysDeliveredWhenNetworkStatsHeadlineDeviceSum(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/network/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total_miners":         32,
+			"global_hashrate_th_s": 0.0114,
+			"peer_connections":     32,
+			"note":                 "Aggregated: LAN workers (POST /api/push_work) + local command-node PoH throughput.",
+			"active_rigs": []any{
+				map[string]any{"worker_id": "gpu-a", "hashrate_gh_s": 7.1},
+				map[string]any{"worker_id": "gpu-b", "hashrate_gh_s": 4.3},
+			},
+		})
+	})
+	mux.HandleFunc("/api/work/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":                           true,
+			"workers_online":               32,
+			"miners":                       32,
+			"pool_hashrate_gh_s":           4.6,
+			"pool_hashrate_gh_s_delivered": 4.6,
+			"pool_hashrate_gh_s_device":    7.2,
+			"pool_hashrate_kind":           "delivered_verified_shares_10m",
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	got, err := fetchCoordinatorStats(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("fetchCoordinatorStats: %v", err)
+	}
+	if got.TotalMiners != 32 {
+		t.Fatalf("TotalMiners=%d want 32", got.TotalMiners)
+	}
+	if got.GlobalHashrateTHS < 0.004 || got.GlobalHashrateTHS > 0.005 {
+		t.Fatalf("GlobalHashrateTHS=%v want delivered 4.6 GH/s as TH/s, not coordinator device headline 11.4", got.GlobalHashrateTHS)
+	}
+	if got.PoolHashrateGHS < 4.5 || got.PoolHashrateGHS > 4.7 {
+		t.Fatalf("pool_hashrate_gh_s=%v want delivered 4.6", got.PoolHashrateGHS)
+	}
+	if got.PoolHashrateGHSDevice < 7 {
+		t.Fatalf("device Σ must stay on the device field, got %v", got.PoolHashrateGHSDevice)
+	}
+}
