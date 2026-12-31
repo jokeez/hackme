@@ -66,8 +66,36 @@
     return ACCENT[slide.accent] || ACCENT.cyan;
   }
 
+  function sharedGHS() {
+    return typeof window !== "undefined" ? window.HackMeDeliveredGHS : null;
+  }
+
+  function loadSharedGHS() {
+    const ready = sharedGHS();
+    if (ready) return Promise.resolve(ready);
+    return new Promise((resolve) => {
+      const existing = document.querySelector('script[data-delivered-ghs="1"]');
+      const done = () => resolve(sharedGHS());
+      if (existing) {
+        existing.addEventListener("load", done);
+        if (sharedGHS()) done();
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = `/assets/delivered-ghs.js?v=${CACHE}`;
+      s.dataset.deliveredGhs = "1";
+      s.onload = done;
+      s.onerror = done;
+      (document.head || document.body || document.documentElement).appendChild(s);
+    });
+  }
+
   /** Same delivered GH/s headline as homepage hero / pool table (app.js). */
   function deliveredPoolGHS(stats) {
+    const shared = sharedGHS();
+    if (shared && typeof shared.deliveredPoolGHS === "function") {
+      return shared.deliveredPoolGHS(stats);
+    }
     if (!stats || typeof stats !== "object") return NaN;
     const delivered = Number(stats.pool_hashrate_gh_s_delivered);
     if (Number.isFinite(delivered) && delivered > 0) return delivered;
@@ -82,6 +110,8 @@
   }
 
   function fmtPoolGHS(gh) {
+    const shared = sharedGHS();
+    if (shared && typeof shared.fmtPoolGHS === "function") return shared.fmtPoolGHS(gh);
     const n = Number(gh);
     if (!Number.isFinite(n) || n <= 0) return "—";
     if (n >= 1000) return `${(n / 1000).toFixed(2)} TH/s`;
@@ -238,36 +268,61 @@
   }
 
   async function fetchStats(url) {
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (!data || data.status === "error") return null;
-    return data;
+    const shared = sharedGHS();
+    if (shared && typeof shared.fetchStats === "function") {
+      return shared.fetchStats(url);
+    }
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || data.status === "error") return null;
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  function applyPoolSnapshot(work, pool) {
+    const primary = work || null;
+    if (!primary && !pool && !state.pool) return;
+    const merged = Object.assign({}, state.pool || {}, pool || {}, primary || {});
+    // Public GH/s is the work/stats delivered snapshot shared with hero/coins.
+    if (primary && Number.isFinite(deliveredPoolGHS(primary))) {
+      merged.pool_hashrate_gh_s_delivered = primary.pool_hashrate_gh_s_delivered;
+      merged.pool_hashrate_gh_s = primary.pool_hashrate_gh_s;
+      merged.pool_hashrate_kind = primary.pool_hashrate_kind;
+      merged.hashrate = primary.hashrate;
+    } else if (state.pool && Number.isFinite(deliveredPoolGHS(state.pool))) {
+      merged.pool_hashrate_gh_s_delivered = state.pool.pool_hashrate_gh_s_delivered;
+      merged.pool_hashrate_gh_s = state.pool.pool_hashrate_gh_s;
+      merged.pool_hashrate_kind = state.pool.pool_hashrate_kind;
+      merged.hashrate = state.pool.hashrate;
+    }
+    if (merged.miners == null) {
+      merged.miners = merged.workers_online ?? merged.workers ?? (pool && (pool.miners ?? pool.workers));
+    }
+    if (merged.tip_height == null && pool) {
+      merged.tip_height = pool.tip_height ?? pool.block_height;
+    }
+    if (!primary && !Number.isFinite(deliveredPoolGHS(merged)) && !pool) return;
+    state.pool = merged;
+    updatePoolChip();
+    refreshLivePoolSlide();
   }
 
   async function pollPool() {
     try {
       // Homepage hero reads coordinator work/stats delivered GH/s. Use the same
       // snapshot so the LIVE ticker cannot round to a second pool headline.
-      const [work, pool] = await Promise.all([fetchStats(WORK_URL), fetchStats(POOL_URL)]);
-      const primary = work || pool;
-      if (!primary) return;
-      const merged = Object.assign({}, pool || {}, work || {});
-      if (!Number.isFinite(deliveredPoolGHS(merged)) && pool) {
-        merged.pool_hashrate_gh_s_delivered = pool.pool_hashrate_gh_s_delivered;
-        merged.pool_hashrate_gh_s = pool.pool_hashrate_gh_s;
-        merged.pool_hashrate_kind = pool.pool_hashrate_kind;
-        merged.hashrate = pool.hashrate;
-      }
-      if (merged.miners == null) {
-        merged.miners = merged.workers_online ?? merged.workers ?? (pool && (pool.miners ?? pool.workers));
-      }
-      if (merged.tip_height == null && pool) {
-        merged.tip_height = pool.tip_height ?? pool.block_height;
-      }
-      state.pool = merged;
-      updatePoolChip();
-      refreshLivePoolSlide();
+      const shared = await loadSharedGHS();
+      const workP = shared ? shared.refresh() : fetchStats(WORK_URL);
+      const poolP = fetchStats(POOL_URL);
+      const [work, pool] = await Promise.all([
+        Promise.resolve(workP).catch(() => null),
+        Promise.resolve(poolP).catch(() => null),
+      ]);
+      applyPoolSnapshot(work || (shared && shared.getWork()) || null, pool);
     } catch {
       /* keep last */
     }
@@ -465,6 +520,12 @@
     paintClean(0);
     renderDots();
     bindPause();
+    const shared = await loadSharedGHS();
+    if (shared && typeof shared.subscribe === "function") {
+      shared.subscribe((work) => {
+        void fetchStats(POOL_URL).then((pool) => applyPoolSnapshot(work, pool));
+      });
+    }
     pollPool();
     state.poolTimer = setInterval(() => {
       if (!document.hidden) pollPool();

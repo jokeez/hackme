@@ -65,6 +65,30 @@ func TestHomepageTickerUsesSameDeliveredGHAsHero(t *testing.T) {
 	if !strings.Contains(string(hero), "pool_hashrate_gh_s_delivered") {
 		t.Fatal("homepage hero must keep reading delivered verified shares")
 	}
+	if !strings.Contains(src, "catch") {
+		t.Fatal("homepage ticker fetchStats must catch thrown fetches")
+	}
+	shared, err := os.ReadFile("web/site/assets/delivered-ghs.js")
+	if err != nil {
+		t.Fatal("homepage ticker/hero/coins must share delivered-ghs.js")
+	}
+	if !strings.Contains(string(shared), "pool_hashrate_gh_s_delivered") {
+		t.Fatal("shared delivered poller must read pool_hashrate_gh_s_delivered")
+	}
+	if !strings.Contains(string(hero), "HackMeDeliveredGHS") {
+		t.Fatal("homepage hero must read the shared delivered GH/s snapshot")
+	}
+	sharedSrc := string(shared)
+	if !strings.Contains(sharedSrc, "POLL_MS") || !strings.Contains(sharedSrc, "refresh()") {
+		t.Fatal("shared delivered cache must keep refreshing instead of serving one snapshot forever")
+	}
+	index, err := os.ReadFile("web/site/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(index), "delivered-ghs.js?v=20270101ghs") {
+		t.Fatal("homepage must load the shared delivered GH/s poller")
+	}
 }
 
 func TestCoinsPageUsesSameDeliveredGHAsHero(t *testing.T) {
@@ -87,5 +111,22 @@ func TestCoinsPageUsesSameDeliveredGHAsHero(t *testing.T) {
 	}
 	if strings.Contains(src, "pool_hashrate_gh_s_device") {
 		t.Fatal("coins page must not headline board/device Σ")
+	}
+	if !strings.Contains(src, "HackMeDeliveredGHS") {
+		t.Fatal("coins page must read the shared delivered GH/s snapshot")
+	}
+	html, err := os.ReadFile("web/site/coins.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(html)
+	if strings.Contains(page, "app.js?v=20261024eco1") {
+		t.Fatal("coins.html must cache-bust app.js to the current GH/s JS version")
+	}
+	if !strings.Contains(page, "app.js?v=20270101ghs") {
+		t.Fatal("coins.html must load app.js at the current GH/s JS version")
+	}
+	if !strings.Contains(page, "delivered-ghs.js?v=20270101ghs") {
+		t.Fatal("coins.html must load the shared delivered GH/s poller")
 	}
 }

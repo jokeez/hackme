@@ -246,16 +246,39 @@
     header.insertAdjacentElement("afterend", slot);
   }
 
-  function ensureDisclosureTicker() {
-    ensureDisclosureTickerSlot();
-    if (document.querySelector('script[data-disclosure-ticker="1"]')) {
+  function ensureDeliveredGHS(then) {
+    if (window.HackMeDeliveredGHS) {
+      then();
+      return;
+    }
+    const existing = document.querySelector('script[data-delivered-ghs="1"]');
+    if (existing) {
+      existing.addEventListener("load", then);
+      if (window.HackMeDeliveredGHS) then();
       return;
     }
     const s = document.createElement("script");
-    s.src = `/assets/disclosure-ticker.js?v=${TICKER_CACHE}`;
-    // async false / no defer: run ASAP after parse so hydrate is quick; script at end of body is fine
-    s.dataset.disclosureTicker = "1";
+    s.src = `/assets/delivered-ghs.js?v=${TICKER_CACHE}`;
+    s.dataset.deliveredGhs = "1";
+    s.onload = then;
+    s.onerror = then;
     document.body.appendChild(s);
+  }
+
+  function ensureDisclosureTicker() {
+    ensureDisclosureTickerSlot();
+    const already =
+      document.querySelector('script[data-disclosure-ticker="1"]') ||
+      document.querySelector('script[src*="disclosure-ticker.js"]');
+    ensureDeliveredGHS(() => {
+      if (already) return;
+      if (document.querySelector('script[data-disclosure-ticker="1"]')) return;
+      const s = document.createElement("script");
+      s.src = `/assets/disclosure-ticker.js?v=${TICKER_CACHE}`;
+      // async false / no defer: run ASAP after parse so hydrate is quick; script at end of body is fine
+      s.dataset.disclosureTicker = "1";
+      document.body.appendChild(s);
+    });
   }
 
   function fixBrandLinks() {
