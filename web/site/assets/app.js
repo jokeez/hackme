@@ -907,8 +907,8 @@
     const diffText = (() => {
       if (!Number.isFinite(gh) || gh <= 0) return "—";
       if (gh >= 1000) return `${(gh / 1000).toFixed(2)} TH/s`;
-      if (gh >= 1) return `${gh.toFixed(2)} GH/s`;
-      return `${(gh * 1000).toFixed(0)} MH/s`;
+      const ghStr = gh < 0.01 ? gh.toFixed(4) : gh < 1 ? gh.toFixed(2) : gh.toFixed(1);
+      return `${ghStr} GH/s`;
     })();
 
     let reward = Number((pd && pd.base_reward_hmc) || (work && work.base_reward_hmc));

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"hackme/internal/chain"
+	"hackme/internal/hunt"
 	"hackme/internal/store"
 )
 
@@ -167,6 +168,51 @@ func TestHubHuntCreateRejectsCustomerInventoryPath(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "not a Start path") {
 		t.Fatalf("inventory reject must say compiled harness attach is not a Start path: %s", rec.Body.String())
+	}
+}
+
+func TestHubHuntCreateLiteHarnessHashIsNotAStartPath(t *testing.T) {
+	for _, pkg := range []string{"hunt_lite", "hunt_standard", "hunt_heavy"} {
+		t.Run(pkg, func(t *testing.T) {
+			a := &app{}
+			payload := map[string]any{
+				"title":                  "neg-harness-hash",
+				"package":                pkg,
+				"budget_hmc":             20,
+				"budget_shards":          32,
+				"pool_distributed":       true,
+				"status":                 "running",
+				"catalog":                true,
+				"target_id":              "jsmn",
+				"harness_hash":           "0123456789abcdef0123456789abcdef",
+				"harness_content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			}
+			body, _ := json.Marshal(payload)
+			req := httptest.NewRequest(http.MethodPost, "/api/orders/pool/hunt", bytes.NewReader(body))
+			rec := httptest.NewRecorder()
+			a.serveHuntCampaignCreatePoolHub(rec, req, "HMC-aabbccddeeff0011")
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("hub %s Hunt must reject compiled harness_hash attach, got %d %s", pkg, rec.Code, rec.Body.String())
+			}
+			if strings.Contains(rec.Body.String(), "pool_coordinator_required") {
+				t.Fatalf("harness_hash attach reached coordinator setup: %s", rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), "hub_harness_attach_unsupported") {
+				t.Fatalf("want hub_harness_attach_unsupported, got %s", rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), "not a Start path") {
+				t.Fatalf("harness_hash reject must say compiled attach is not a Start path: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestHubHuntCreateCatalogWithoutHarnessHashIsNotAttachReject(t *testing.T) {
+	code, message, rejected := customerHubHuntCreateRejected(hunt.CreateRequest{
+		Package: "hunt_lite", PoolDistributed: true, Catalog: true, TargetID: "jsmn",
+	})
+	if rejected {
+		t.Fatalf("catalog Hunt without harness_hash must not be rejected as compiled attach: %s %s", code, message)
 	}
 }
 

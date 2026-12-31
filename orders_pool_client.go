@@ -143,6 +143,11 @@ func customerHubHuntCreateRejected(req hunt.CreateRequest) (code, message string
 			"hub pool Hunt rejects a customer path and inventory.path for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id",
 			true
 	}
+	if !hire && !diff && (strings.TrimSpace(req.HarnessHash) != "" || strings.TrimSpace(req.HarnessContentSHA256) != "") {
+		return "hub_harness_attach_unsupported",
+			"hub pool Hunt rejects compiled harness_hash attach for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id, or hunt_harness / two-commit hunt_diff with a public git_url + commit pin",
+			true
+	}
 	if strings.TrimSpace(req.LeftHarness) != "" || strings.TrimSpace(req.RightHarness) != "" || strings.TrimSpace(req.CorpusDir) != "" {
 		return "hub_diff_path_unsupported",
 			"hub differential cannot accept local harness paths or corpus_dir — use catalog target ids or published harness hashes",

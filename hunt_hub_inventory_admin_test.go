@@ -145,6 +145,7 @@ func TestNonHubLocalInventoryHuntIsNotRejectedAsHubPath(t *testing.T) {
 		"pool_distributed": false,
 		"status":           "running",
 		"repo":             map[string]any{"path": root},
+		"harness_hash":     "0123456789abcdef0123456789abcdef",
 		"inventory_target": map[string]any{"path": "fuzz/lab.c", "source": "inventory"},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", bytes.NewReader(body))
@@ -153,7 +154,8 @@ func TestNonHubLocalInventoryHuntIsNotRejectedAsHubPath(t *testing.T) {
 	rec := httptest.NewRecorder()
 	a.handleHuntAPI(rec, req)
 	if bytes.Contains(rec.Body.Bytes(), []byte("hub_inventory_path_unsupported")) ||
-		bytes.Contains(rec.Body.Bytes(), []byte("hub_local_repo_unsupported")) {
+		bytes.Contains(rec.Body.Bytes(), []byte("hub_local_repo_unsupported")) ||
+		bytes.Contains(rec.Body.Bytes(), []byte("hub_harness_attach_unsupported")) {
 		t.Fatalf("local non-hub inventory lab must not be rejected as a hub path: %s", rec.Body.String())
 	}
 }
@@ -179,7 +181,43 @@ func TestMintingHubAdminCatalogHuntIsNotRejectedAsInventory(t *testing.T) {
 	rec := httptest.NewRecorder()
 	a.handleHuntAPI(rec, req)
 	if bytes.Contains(rec.Body.Bytes(), []byte("hub_inventory_path_unsupported")) ||
-		bytes.Contains(rec.Body.Bytes(), []byte("hub_local_repo_unsupported")) {
+		bytes.Contains(rec.Body.Bytes(), []byte("hub_local_repo_unsupported")) ||
+		bytes.Contains(rec.Body.Bytes(), []byte("hub_harness_attach_unsupported")) {
 		t.Fatalf("catalog Hunt must not be rejected as a customer inventory path: %s", rec.Body.String())
+	}
+}
+
+func TestMintingHubAdminHuntCreateRejectsLiteHarnessHashAttach(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	t.Setenv("HACKME_ADMIN_TOKEN", "hunt-admin-test")
+	t.Setenv("HACKME_CHAIN_MINTING_HUB", "1")
+	t.Setenv("HACKME_ORDERS_HUB_URL", "")
+	t.Setenv("HACKME_POOL_COORDINATOR_URL", "")
+	body, _ := json.Marshal(map[string]any{
+		"title":                  "hub-admin-harness-hash",
+		"package":                "hunt_lite",
+		"budget_hmc":             20,
+		"pool_distributed":       true,
+		"status":                 "running",
+		"harness_hash":           "0123456789abcdef0123456789abcdef",
+		"harness_content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"inventory_target":       map[string]any{"id": "inv_customer", "source": "inventory", "title": "attach"},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hackme-Admin-Token", "hunt-admin-test")
+	rec := httptest.NewRecorder()
+	a.handleHuntAPI(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("minting hub Lite Hunt must reject compiled harness_hash attach, got %d %s", rec.Code, rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("hub_harness_attach_unsupported")) {
+		t.Fatalf("want hub_harness_attach_unsupported, got %s", rec.Body.String())
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("pool_coordinator_required")) {
+		t.Fatalf("harness_hash attach reached coordinator setup: %s", rec.Body.String())
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("inv_customer")) {
+		t.Fatalf("reject leaked inventory id: %s", rec.Body.String())
 	}
 }

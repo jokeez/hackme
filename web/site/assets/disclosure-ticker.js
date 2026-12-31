@@ -2,13 +2,14 @@
  * Live OSS disclosure + pool pulse banner — data from disclosure-ticker.json
  */
 (() => {
-  const CACHE = "20261222stable";
+  const CACHE = "20270101ghs";
   const JSON_URL = `/assets/disclosure-ticker.json?v=${CACHE}`;
   const CSS_URL = `/assets/disclosure-ticker.css?v=${CACHE}`;
   const POOL_URL = "/pool/coordinator/api/pool/stats";
+  const WORK_URL = "/pool/coordinator/api/work/stats";
   const FALLBACK = {
     interval_ms: 6500,
-    pool_poll_ms: 30000,
+    pool_poll_ms: 12000,
     slides: [
       {
         kind: "hub",
@@ -65,13 +66,31 @@
     return ACCENT[slide.accent] || ACCENT.cyan;
   }
 
-  function fmtHashrate(hs) {
-    const n = Number(hs);
+  /** Same delivered GH/s headline as homepage hero / pool table (app.js). */
+  function deliveredPoolGHS(stats) {
+    if (!stats || typeof stats !== "object") return NaN;
+    const delivered = Number(stats.pool_hashrate_gh_s_delivered);
+    if (Number.isFinite(delivered) && delivered > 0) return delivered;
+    const kind = String(stats.pool_hashrate_kind || "");
+    if (kind === "delivered_verified_shares_10m") {
+      const gh = Number(stats.pool_hashrate_gh_s);
+      if (Number.isFinite(gh) && gh > 0) return gh;
+      const hs = Number(stats.hashrate);
+      if (Number.isFinite(hs) && hs > 0) return hs / 1e9;
+    }
+    return NaN;
+  }
+
+  function fmtPoolGHS(gh) {
+    const n = Number(gh);
     if (!Number.isFinite(n) || n <= 0) return "—";
-    if (n >= 1e12) return `${(n / 1e12).toFixed(2)} TH/s`;
-    if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GH/s`;
-    if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MH/s`;
-    return `${Math.round(n)} H/s`;
+    if (n >= 1000) return `${(n / 1000).toFixed(2)} TH/s`;
+    const ghStr = n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(2) : n.toFixed(1);
+    return `${ghStr} GH/s`;
+  }
+
+  function poolHeadlineHash(pool) {
+    return fmtPoolGHS(deliveredPoolGHS(pool));
   }
 
   function poolStatsList(pool) {
@@ -83,9 +102,9 @@
       ];
     }
     return [
-      { k: "hash", v: fmtHashrate(pool.hashrate) },
-      { k: "miners", v: String(pool.miners ?? pool.workers ?? "—") },
-      { k: "tip", v: `#${pool.tip_height ?? pool.block_height ?? "—"}` },
+      { k: "hash", v: poolHeadlineHash(pool) },
+      { k: "miners", v: String(pool.miners ?? pool.workers_online ?? pool.workers ?? "—") },
+      { k: "tip", v: `#${pool.tip_height ?? pool.block_height ?? pool.chain_height ?? "—"}` },
     ];
   }
 
@@ -111,12 +130,12 @@
     const chips = renderStats(slide);
     const title =
       slide.live_pool && state.pool
-        ? `Official pool · ${fmtHashrate(state.pool.hashrate)}`
+        ? `Official pool · ${poolHeadlineHash(state.pool)}`
         : slide.title;
     const detail =
       slide.live_pool && state.pool
-        ? `${state.pool.miners ?? state.pool.workers ?? "—"} miners · tip ${
-            state.pool.tip_height ?? state.pool.block_height ?? "—"
+        ? `${state.pool.miners ?? state.pool.workers_online ?? state.pool.workers ?? "—"} miners · tip ${
+            state.pool.tip_height ?? state.pool.block_height ?? state.pool.chain_height ?? "—"
           }`
         : slide.detail;
     return `
@@ -207,8 +226,8 @@
       return;
     }
     chip.classList.remove("dt-poolchip--pending");
-    val.textContent = `${fmtHashrate(state.pool.hashrate)} · ${
-      state.pool.miners ?? state.pool.workers ?? "—"
+    val.textContent = `${poolHeadlineHash(state.pool)} · ${
+      state.pool.miners ?? state.pool.workers_online ?? state.pool.workers ?? "—"
     }m`;
   }
 
@@ -218,13 +237,35 @@
     paintClean(state.index);
   }
 
+  async function fetchStats(url) {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || data.status === "error") return null;
+    return data;
+  }
+
   async function pollPool() {
     try {
-      const res = await fetch(POOL_URL, { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (!data || data.status === "error") return;
-      state.pool = data;
+      // Homepage hero reads coordinator work/stats delivered GH/s. Use the same
+      // snapshot so the LIVE ticker cannot round to a second pool headline.
+      const [work, pool] = await Promise.all([fetchStats(WORK_URL), fetchStats(POOL_URL)]);
+      const primary = work || pool;
+      if (!primary) return;
+      const merged = Object.assign({}, pool || {}, work || {});
+      if (!Number.isFinite(deliveredPoolGHS(merged)) && pool) {
+        merged.pool_hashrate_gh_s_delivered = pool.pool_hashrate_gh_s_delivered;
+        merged.pool_hashrate_gh_s = pool.pool_hashrate_gh_s;
+        merged.pool_hashrate_kind = pool.pool_hashrate_kind;
+        merged.hashrate = pool.hashrate;
+      }
+      if (merged.miners == null) {
+        merged.miners = merged.workers_online ?? merged.workers ?? (pool && (pool.miners ?? pool.workers));
+      }
+      if (merged.tip_height == null && pool) {
+        merged.tip_height = pool.tip_height ?? pool.block_height;
+      }
+      state.pool = merged;
       updatePoolChip();
       refreshLivePoolSlide();
     } catch {
@@ -419,7 +460,7 @@
     const live = Array.isArray(data.slides) ? unexpired(data.slides) : [];
     state.slides = live.length ? live : unexpired(FALLBACK.slides).length ? unexpired(FALLBACK.slides) : FALLBACK.slides;
     state.interval = Number(data.interval_ms) > 2000 ? Number(data.interval_ms) : 6500;
-    state.poolPollMs = Number(data.pool_poll_ms) >= 10000 ? Number(data.pool_poll_ms) : 30000;
+    state.poolPollMs = Number(data.pool_poll_ms) >= 10000 ? Number(data.pool_poll_ms) : 12000;
 
     paintClean(0);
     renderDots();
