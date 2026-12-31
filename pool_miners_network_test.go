@@ -213,3 +213,67 @@ func TestFetchCoordinatorStatsOverlaysDeliveredWhenNetworkStatsHeadlineDeviceSum
 		t.Fatalf("device Σ must stay on the device field, got %v", got.PoolHashrateGHSDevice)
 	}
 }
+
+func TestFetchCoordinatorStatsOverlaysMeasuredRigRowsNotDeclaredPin(t *testing.T) {
+	mux := http.NewServeMux()
+	declared := make([]any, 0, 31)
+	measured := make([]any, 0, 31)
+	declaredSum := 0.0
+	for i := 0; i < 31; i++ {
+		id := "named-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		declared = append(declared, map[string]any{"worker_id": id, "name": id, "hashrate_gh_s": 0.38, "source": "remote", "online": true})
+		measured = append(measured, map[string]any{"worker_id": id, "name": id, "hashrate_gh_s": 0.003, "source": "coordinator_submit", "online": true})
+		declaredSum += 0.38
+	}
+
+	mux.HandleFunc("/api/network/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total_miners":                 31,
+			"global_hashrate_th_s":         0.0046,
+			"peer_connections":             31,
+			"pool_hashrate_gh_s":           4.6,
+			"pool_hashrate_gh_s_delivered": 4.6,
+			"pool_hashrate_gh_s_device":    6.67,
+			"pool_hashrate_kind":           "delivered_verified_shares_10m",
+			"active_rigs":                  declared,
+		})
+	})
+	mux.HandleFunc("/api/work/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":                           true,
+			"workers_online":               31,
+			"miners":                       31,
+			"pool_hashrate_gh_s":           4.6,
+			"pool_hashrate_gh_s_delivered": 4.6,
+			"pool_hashrate_gh_s_device":    6.67,
+			"pool_hashrate_kind":           "delivered_verified_shares_10m",
+			"active_rigs":                  measured,
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	got, err := fetchCoordinatorStats(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("fetchCoordinatorStats: %v", err)
+	}
+	if got.PoolHashrateGHS < 4.5 || got.PoolHashrateGHS > 4.7 {
+		t.Fatalf("headline pool_hashrate_gh_s=%v want delivered 4.6, not rig-row sum", got.PoolHashrateGHS)
+	}
+	if declaredSum < 11.5 || declaredSum > 12.2 {
+		t.Fatalf("fixture declared sum=%v want ~11.7", declaredSum)
+	}
+	rowSum := 0.0
+	for _, row := range got.ActiveRigs {
+		rowSum += row.HashrateGHS
+		if row.HashrateGHS >= 0.29 && row.HashrateGHS <= 0.41 {
+			t.Fatalf("%s hashrate_gh_s=%v looks like the 0.30–0.40 declare pin, not measured ~0.003", row.WorkerID, row.HashrateGHS)
+		}
+		if row.HashrateGHS < 0.002 || row.HashrateGHS > 0.01 {
+			t.Fatalf("%s hashrate_gh_s=%v want measured ~0.003", row.WorkerID, row.HashrateGHS)
+		}
+	}
+	if rowSum > 1 {
+		t.Fatalf("public rig-row sum=%v must not be the declared/paced ~11.7 sum", rowSum)
+	}
+}

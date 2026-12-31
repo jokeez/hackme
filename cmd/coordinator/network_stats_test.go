@@ -64,3 +64,58 @@ func TestCoordinatorPublicNetworkStatsDoesNotHeadlineDeviceWhenDeliveredUnavaila
 		t.Fatalf("kind=%q", got.PoolHashrateKind)
 	}
 }
+
+func TestCoordinatorPublicNetworkStatsRigRowsUseMeasuredNotDeclaredPin(t *testing.T) {
+	reg := lanpool.NewRegistry()
+	now := time.Now().Unix()
+	workers := map[string]workerPayoutStat{}
+	declaredSum := 0.0
+	for i := 0; i < 31; i++ {
+		id := "named-fleet-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		if err := reg.Upsert("10.0.0.1:1", lanpool.PushWorkBody{WorkerID: id, Name: id, HashrateGHS: 0.38}); err != nil {
+			t.Fatalf("upsert %s: %v", id, err)
+		}
+		declaredSum += 0.38
+		workers[id] = workerPayoutStat{LastSeenUnix: now, LastPoHSeenUnix: now, LastHashrateGHS: 0.003, PeakHashrateGHS: 0.003}
+	}
+
+	wm := &workManager{
+		shareStrict: true,
+		worker:      workers,
+		shareWorkSamples: []shareWorkSample{
+			{unix: now - 600, work: 0},
+			{unix: now, work: 4.6e9 * 600},
+		},
+		shareWorkTotal: 4.6e9 * 600,
+	}
+
+	got := coordinatorPublicNetworkStats(reg, wm)
+	if got.PoolHashrateGHS < 4.4 || got.PoolHashrateGHS > 4.8 {
+		t.Fatalf("headline pool_hashrate_gh_s=%v want delivered ~4.6, not inflated by rig rows", got.PoolHashrateGHS)
+	}
+	if declaredSum < 11.5 || declaredSum > 12.2 {
+		t.Fatalf("fixture declared sum=%v want ~11.7", declaredSum)
+	}
+
+	rowSum := 0.0
+	named := 0
+	for _, row := range got.ActiveRigs {
+		rowSum += row.HashrateGHS
+		named++
+		if row.HashrateGHS >= 0.29 && row.HashrateGHS <= 0.41 {
+			t.Fatalf("%s hashrate_gh_s=%v looks like the 0.30–0.40 declare pin, not measured ~0.003", row.WorkerID, row.HashrateGHS)
+		}
+		if row.HashrateGHS < 0.002 || row.HashrateGHS > 0.01 {
+			t.Fatalf("%s hashrate_gh_s=%v want measured share/wall ~0.003", row.WorkerID, row.HashrateGHS)
+		}
+	}
+	if named != 31 {
+		t.Fatalf("named fleet rows=%d want 31", named)
+	}
+	if rowSum > 1 {
+		t.Fatalf("public rig-row sum=%v must not be the declared/paced ~11.7 sum", rowSum)
+	}
+	if rowSum < 0.08 || rowSum > 0.12 {
+		t.Fatalf("public rig-row sum=%v want measured cards ~0.093", rowSum)
+	}
+}

@@ -30,6 +30,9 @@ func TestCoordinatorPublicNetworkStatsSourceHeadlinesDelivered(t *testing.T) {
 	if !strings.Contains(body, "PoolHashrateGHSDevice") {
 		t.Fatal("coordinator network stats must keep board/device Σ on the device field")
 	}
+	if !strings.Contains(body, "applyCoordinatorMeasuredRigHashrates") {
+		t.Fatal("coordinator network stats must overlay measured share/wall GH/s onto public rig rows")
+	}
 
 	api, err := os.ReadFile("docs/API.md")
 	if err != nil {
