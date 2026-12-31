@@ -62,7 +62,7 @@
         <div class="details-body">
           <p><strong>B2B fuzz:</strong> <code>hackme-fuzzing wizard --pack secrets --package audit</code> (or <code>--wasm guard.wasm</code>) on your local node → report token + CI <code>gate</code> URL. Packs: <code>secrets</code> · <code>script_bounds</code> · <code>filter_utf8</code> · <code>parser_expat</code>.</p>
           <p><strong>Dig</strong> (WASM packs): scan ~1 HMC · audit ~5 HMC / 256 runs · deep ~40 HMC / 2048 runs. Smoke escrow is 20/80, Deep escrow is 40/60. The hub pool caps one unit at 256 exec. Dig does not run AFL or libFuzzer.</p>
-          <p><strong>Hunt</strong> (coverage ASAN): lite ~20 HMC · standard ~60 HMC / 4,000 units · heavy ~150 HMC / 12,000 units. Escrow is 50/50. The fleet runs libFuzzer; heavy can use AFL++. See the <a href="./fuzz-guide.html">fuzz guide</a>.</p>
+          <p><strong>Hunt</strong> (coverage ASAN): lite ~20 HMC · standard ~60 HMC / 4,000 units · heavy ~150 HMC / 12,000 units. Escrow is 50/50. The fleet runs libFuzzer; heavy can use AFL++. Catalog Hunt remains the pool Start path. The minting hub, and a product Orders node that forwards to it, reject a customer inventory path, repo.path, and git_url. Compiled one-shot attach is not a Start path. See the <a href="./fuzz-guide.html">fuzz guide</a>.</p>
           <p><a href="./developers.html">Developers</a> · <a href="./fuzz-guide.html">Fuzz guide</a> · <a href="./reports/l1-crypto-stack-v4.html">L1 v4 live</a></p>
         </div>
       </details>
@@ -117,7 +117,7 @@
       <div class="panel-head"><h2>Proof of Analysis (utility layer)</h2></div>
       <p class="hero-copy">
         <strong>Dig</strong> = WASM packs (<code>wizard</code>; smoke 20/80 · Deep 40/60).
-        <strong>Hunt</strong> = coverage-guided ASAN (<code>hackme-fuzzing hunt</code>, libFuzzer fleet · AFL++ Deep · 50/50 escrow).
+        <strong>Hunt</strong> = coverage-guided ASAN (<code>hackme-fuzzing hunt</code>, libFuzzer fleet · AFL++ Deep · 50/50 escrow). Catalog Hunt remains the pool Start path. The minting hub, and a product Orders node that forwards to it, reject a customer inventory path, repo.path, and git_url. Compiled one-shot attach is not a Start path.
         Rewards tie to verified work — not blind noise. Hunt is <em>not</em> better than OSS-Fuzz.
       </p>
       <ul class="list">
@@ -300,7 +300,7 @@
         </article>
         <article class="path-card">
           <h3>Fuzzing / B2B</h3>
-          <p>Local node: <code>hackme-fuzzing wizard</code> (Scan · Dig · Audit · Deep) or <code>hunt inventory</code> · <code>POST /api/security-audit</code>. Public site: token-gated reports + research hub.</p>
+          <p>Local node: <code>hackme-fuzzing wizard</code> (Scan · Dig · Audit · Deep) or local-lab <code>hunt inventory</code> · <code>POST /api/security-audit</code>. Catalog Hunt remains the pool Start path. The minting hub, and a product Orders node that forwards to it, reject a customer inventory path, repo.path, and git_url. Compiled one-shot attach is not a Start path. Public site: token-gated reports + research hub.</p>
           <span class="mono-hint"><a href="./developers.html">developers.html</a> · <a href="./fuzz-guide.html">fuzz-guide</a></span>
         </article>
         <article class="path-card">

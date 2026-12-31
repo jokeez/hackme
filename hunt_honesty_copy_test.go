@@ -18,6 +18,38 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 	if !strings.Contains(page, "catalog Hunt pool budget") {
 		t.Fatal("homepage must name catalog Hunt as the pool budget")
 	}
+	if !strings.Contains(page, "minting hub") {
+		t.Fatal("homepage Hunt copy must say the minting hub rejects customer inventory Hunt Start paths")
+	}
+	if !strings.Contains(page, "repo.path") || !strings.Contains(page, "git_url") {
+		t.Fatal("homepage must name repo.path and git_url in the hub reject")
+	}
+	if !strings.Contains(page, "Compiled one-shot attach is not a Start path") {
+		t.Fatal("homepage must say compiled one-shot attach is not a Start path")
+	}
+	if !strings.Contains(page, "Catalog Hunt remains the pool Start path") {
+		t.Fatal("homepage must keep catalog Hunt as the pool Start path")
+	}
+
+	for _, path := range []string{"web/site/docs.html", "web/site/fuzz-campaigns.html"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		site := string(raw)
+		if !strings.Contains(site, "minting hub") {
+			t.Fatalf("%s must say the minting hub rejects customer inventory Hunt Start paths", path)
+		}
+		if !strings.Contains(site, "repo.path") || !strings.Contains(site, "git_url") {
+			t.Fatalf("%s must name repo.path and git_url in the hub reject", path)
+		}
+		if !strings.Contains(site, "Compiled one-shot attach is not a Start path") {
+			t.Fatalf("%s must say compiled one-shot attach is not a Start path", path)
+		}
+		if !strings.Contains(site, "Catalog Hunt remains the pool Start path") {
+			t.Fatalf("%s must keep catalog Hunt as the pool Start path", path)
+		}
+	}
 
 	exiv, err := os.ReadFile("web/site/reports/portfolio/exiv2.html")
 	if err != nil {
@@ -132,6 +164,12 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 	if !strings.Contains(string(dash), "sj.chain_minting_hub && !sj.desktop_mode") {
 		t.Fatal("dashboard pool inventory Start must fail-close on the minting hub")
 	}
+	if strings.Contains(string(dash), "Dig · Hunt · customer campaigns first") {
+		t.Fatal("dashboard mining banner still says Dig · Hunt · customer campaigns first")
+	}
+	if !strings.Contains(string(dash), "catalog Hunt") || !strings.Contains(string(dash), "minting hub") {
+		t.Fatal("dashboard mining banner must name catalog Hunt and the minting hub reject")
+	}
 
 	place, err := os.ReadFile("scripts/ops/place_customer_hunt.sh")
 	if err != nil {
@@ -153,8 +191,11 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 		if strings.Contains(string(raw), "78e8f34b") {
 			t.Fatalf("%s still cites stale hub 78e8f34b", path)
 		}
-		if !strings.Contains(string(raw), "6a0b19d9") {
-			t.Fatalf("%s must cite live hub 6a0b19d9 for the escrow facts", path)
+		if strings.Contains(string(raw), "8415a880") {
+			t.Fatalf("%s still cites stale hub 8415a880", path)
+		}
+		if !strings.Contains(string(raw), "7b3505b1") {
+			t.Fatalf("%s must cite live hub 7b3505b1 for the escrow facts", path)
 		}
 	}
 }

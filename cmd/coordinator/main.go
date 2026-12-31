@@ -218,7 +218,7 @@ func main() {
 		if !allowCoordPublicGET(w, r) {
 			return
 		}
-		resp := lanpool.RealNetworkStats(reg, "", lanpool.LocalMining{})
+		resp := coordinatorPublicNetworkStats(reg, wm)
 		if !coordPublishRouteOK(r, token) || strings.TrimSpace(r.URL.Query().Get("details")) != "1" {
 			resp = lanpool.RedactPublicNetworkStats(resp)
 		}

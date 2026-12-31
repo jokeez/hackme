@@ -1,0 +1,66 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"hackme/internal/lanpool"
+)
+
+func TestCoordinatorPublicNetworkStatsHeadlinesDeliveredNotDeviceSum(t *testing.T) {
+	reg := lanpool.NewRegistry()
+	_ = reg.Upsert("10.0.0.1:1", lanpool.PushWorkBody{WorkerID: "gpu-a", Name: "gpu-a", HashrateGHS: 7.1})
+	_ = reg.Upsert("10.0.0.2:1", lanpool.PushWorkBody{WorkerID: "gpu-b", Name: "gpu-b", HashrateGHS: 5.2})
+
+	now := time.Now().Unix()
+	wm := &workManager{
+		worker: map[string]workerPayoutStat{
+			"gpu-a": {LastSeenUnix: now, LastPoHSeenUnix: now, LastHashrateGHS: 7.1, PeakHashrateGHS: 7.1},
+			"gpu-b": {LastSeenUnix: now, LastPoHSeenUnix: now, LastHashrateGHS: 5.2, PeakHashrateGHS: 5.2},
+		},
+		shareWorkSamples: []shareWorkSample{
+			{unix: now - 600, work: 0},
+			{unix: now, work: 4.8e9 * 600},
+		},
+		shareWorkTotal: 4.8e9 * 600,
+	}
+
+	got := coordinatorPublicNetworkStats(reg, wm)
+	if got.TotalMiners != 2 {
+		t.Fatalf("TotalMiners=%d want 2", got.TotalMiners)
+	}
+	if got.GlobalHashrateTHS < 0.004 || got.GlobalHashrateTHS > 0.006 {
+		t.Fatalf("GlobalHashrateTHS=%v want delivered ~4.8 GH/s as TH/s, not board/device Σ", got.GlobalHashrateTHS)
+	}
+	if got.PoolHashrateGHS < 4.5 || got.PoolHashrateGHS > 5.1 {
+		t.Fatalf("pool_hashrate_gh_s=%v want delivered ~4.8", got.PoolHashrateGHS)
+	}
+	if got.PoolHashrateGHSDelivered < 4.5 || got.PoolHashrateGHSDelivered > 5.1 {
+		t.Fatalf("delivered=%v want ~4.8", got.PoolHashrateGHSDelivered)
+	}
+	if got.PoolHashrateGHSDevice < 12 {
+		t.Fatalf("device Σ must stay on the device field, got %v", got.PoolHashrateGHSDevice)
+	}
+	if got.PoolHashrateKind != "delivered_verified_shares_10m" {
+		t.Fatalf("kind=%q", got.PoolHashrateKind)
+	}
+}
+
+func TestCoordinatorPublicNetworkStatsDoesNotHeadlineDeviceWhenDeliveredUnavailable(t *testing.T) {
+	reg := lanpool.NewRegistry()
+	_ = reg.Upsert("10.0.0.1:1", lanpool.PushWorkBody{WorkerID: "gpu-a", Name: "gpu-a", HashrateGHS: 11.4})
+
+	got := coordinatorPublicNetworkStats(reg, &workManager{})
+	if got.GlobalHashrateTHS != 0 {
+		t.Fatalf("GlobalHashrateTHS=%v want 0 while delivered window is unavailable, not device 11.4", got.GlobalHashrateTHS)
+	}
+	if got.PoolHashrateGHS != 0 {
+		t.Fatalf("pool_hashrate_gh_s=%v want unavailable, not board/device Σ", got.PoolHashrateGHS)
+	}
+	if got.PoolHashrateGHSDevice < 11 {
+		t.Fatalf("device Σ must stay visible, got %v", got.PoolHashrateGHSDevice)
+	}
+	if got.PoolHashrateKind != "delivered_unavailable" {
+		t.Fatalf("kind=%q", got.PoolHashrateKind)
+	}
+}

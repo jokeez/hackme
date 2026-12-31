@@ -1496,8 +1496,13 @@ func fetchCoordinatorStats(ctx context.Context, base string) (lanpool.NetworkSta
 			out.PeerConnections = int(asUint64(netPart["peer_connections"]))
 			out.TopMiners = anySliceToStringSlice(anySlice(netPart["top_miners"]))
 			out.Note = asString(netPart["note"])
+			out.PoolHashrateGHS = asFloat64(netPart["pool_hashrate_gh_s"])
+			out.PoolHashrateGHSDelivered = asFloat64(netPart["pool_hashrate_gh_s_delivered"])
+			out.PoolHashrateGHSDevice = asFloat64(netPart["pool_hashrate_gh_s_device"])
+			out.PoolHashrateKind = asString(netPart["pool_hashrate_kind"])
+			out.PoolHashrateNote = asString(netPart["pool_hashrate_note"])
 			if out.TotalMiners > 1 {
-				return out, nil
+				return overlayCoordinatorNetworkStatsFromWork(ctx, base, out), nil
 			}
 		}
 		if fb, fbErr := coordinatorStatsFromWorkFallback(ctx, base); fbErr == nil {
@@ -1520,7 +1525,57 @@ func fetchCoordinatorStats(ctx context.Context, base string) (lanpool.NetworkSta
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		return out, err
 	}
-	return out, nil
+	return overlayCoordinatorNetworkStatsFromWork(ctx, base, out), nil
+}
+
+// overlayCoordinatorNetworkStatsFromWork keeps public pool GH/s on verified
+// delivered shares even if a coordinator /api/network/stats body still headlines
+// a board/device or push_work declared sum.
+func overlayCoordinatorNetworkStatsFromWork(ctx context.Context, base string, stats lanpool.NetworkStatsResponse) lanpool.NetworkStatsResponse {
+	ws, err := fetchCoordinatorWorkStats(ctx, base, false)
+	if err != nil || ws == nil {
+		if stats.PoolHashrateKind == "delivered_verified_shares_10m" && stats.PoolHashrateGHSDelivered > 0 {
+			stats.PoolHashrateGHS = stats.PoolHashrateGHSDelivered
+			stats.GlobalHashrateTHS = stats.PoolHashrateGHSDelivered / 1000.0
+			return stats
+		}
+		if stats.PoolHashrateGHSDelivered > 0 {
+			stats.PoolHashrateGHS = stats.PoolHashrateGHSDelivered
+			stats.GlobalHashrateTHS = stats.PoolHashrateGHSDelivered / 1000.0
+			return stats
+		}
+		// Old coordinator bodies have no delivered field. Do not keep a device Σ headline.
+		stats.GlobalHashrateTHS = 0
+		stats.PoolHashrateGHS = 0
+		stats.PoolHashrateKind = "delivered_unavailable"
+		return stats
+	}
+	return applyDeliveredWorkToNetworkStats(stats, ws)
+}
+
+func applyDeliveredWorkToNetworkStats(stats lanpool.NetworkStatsResponse, ws map[string]any) lanpool.NetworkStatsResponse {
+	delivered := deliveredWorkHashrateGH(ws)
+	device := parseAnyFloat(ws["pool_hashrate_gh_s_device"])
+	kind, _ := ws["pool_hashrate_kind"].(string)
+	if kind == "" {
+		if delivered > 0 {
+			kind = "delivered_verified_shares_10m"
+		} else {
+			kind = "delivered_unavailable"
+		}
+	}
+	stats.PoolHashrateGHS = delivered
+	stats.PoolHashrateGHSDelivered = parseAnyFloat(ws["pool_hashrate_gh_s_delivered"])
+	if stats.PoolHashrateGHSDelivered <= 0 {
+		stats.PoolHashrateGHSDelivered = delivered
+	}
+	stats.PoolHashrateGHSDevice = device
+	stats.PoolHashrateKind = kind
+	stats.GlobalHashrateTHS = delivered / 1000.0
+	if note, _ := ws["pool_hashrate_note"].(string); note != "" {
+		stats.PoolHashrateNote = note
+	}
+	return stats
 }
 
 // coordinatorStatsFromWorkFallback rebuilds network stats from public work stats
@@ -1595,6 +1650,7 @@ func networkStatsFromCoordinatorWork(ws map[string]any) (lanpool.NetworkStatsRes
 		Note:              "Coordinator /api/network/stats unavailable; miner count from /api/work/stats online workers.",
 		ActiveRigs:        networkRigRowsFromAny(ws["active_rigs"]),
 	}
+	out = applyDeliveredWorkToNetworkStats(out, ws)
 	return out, true
 }
 
