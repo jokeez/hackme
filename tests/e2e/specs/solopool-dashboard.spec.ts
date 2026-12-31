@@ -73,10 +73,11 @@ test.describe('HackMe pool multi-vector dashboard', () => {
     expect(box?.width).toBeGreaterThan(100);
   });
 
-  test('pool hashrate and payout % columns are distinct', async ({ page }) => {
+  test('board GH/s and payout % columns are distinct', async ({ page }) => {
     const headers = page.locator('.overview-miners-table thead th');
     const texts = await headers.allTextContents();
-    expect(texts.join('|')).toMatch(/Pool hashrate/i);
+    expect(texts.join('|')).toMatch(/Board GH\/s/i);
+    expect(texts.join('|')).not.toMatch(/Pool hashrate/i);
     expect(texts.join('|')).toMatch(/Payout %/i);
     expect(texts.join('|')).toMatch(/Hash %/i);
     await expect(page.getByText('payout % ≠ hashrate %')).toBeVisible();
