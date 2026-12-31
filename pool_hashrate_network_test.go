@@ -55,6 +55,51 @@ func TestApplyPoolHashrateDoesNotPublishDeviceOrRigSumWhenDeliveredUnavailable(t
 	}
 }
 
+func TestMergeWorkActiveRigsPrefersMeasuredCardsOverDeclaredPin(t *testing.T) {
+	network := map[string]any{
+		"active_rigs": []any{
+			map[string]any{"worker_id": "named-a", "hashrate_gh_s": 0.38, "source": "remote"},
+			map[string]any{"worker_id": "named-b", "hashrate_gh_s": 0.35, "source": "remote"},
+			map[string]any{"worker_id": "gpu-a", "hashrate_gh_s": 7.05, "source": "remote"},
+		},
+	}
+	work := map[string]any{
+		"active_rigs": []any{
+			map[string]any{"worker_id": "named-a", "hashrate_gh_s": 0.003, "source": "coordinator_submit"},
+			map[string]any{"worker_id": "named-b", "hashrate_gh_s": 0.004, "source": "coordinator_submit"},
+			map[string]any{"worker_id": "gpu-a", "hashrate_gh_s": 6.58, "source": "coordinator_submit"},
+		},
+		"pool_hashrate_gh_s":           4.6,
+		"pool_hashrate_gh_s_delivered": 4.6,
+		"pool_hashrate_gh_s_device":    6.59,
+		"pool_hashrate_kind":           "delivered_verified_shares_10m",
+	}
+	applyPoolHashrateToNetwork(network, work)
+	mergeWorkActiveRigsIntoNetwork(network, work)
+	if gh := parseAnyFloat(network["pool_hashrate_gh_s"]); gh < 4.5 || gh > 4.7 {
+		t.Fatalf("headline pool_hashrate_gh_s=%v want delivered 4.6", gh)
+	}
+	rowSum := 0.0
+	for _, row := range anySlice(network["active_rigs"]) {
+		m := mapFromAny(row)
+		gh := parseAnyFloat(m["hashrate_gh_s"])
+		rowSum += gh
+		id := asString(m["worker_id"])
+		if id == "gpu-a" {
+			if gh < 6.4 || gh > 6.8 {
+				t.Fatalf("gpu-a hashrate_gh_s=%v want measured 6.58", gh)
+			}
+			continue
+		}
+		if gh >= 0.29 && gh <= 0.41 {
+			t.Fatalf("%s hashrate_gh_s=%v looks like the 0.30–0.40 declare pin", id, gh)
+		}
+	}
+	if rowSum > 8 {
+		t.Fatalf("merged rig-row sum=%v must not keep declared/paced rates", rowSum)
+	}
+}
+
 func TestApplyPoolHashrateIgnoresBoardHeadlineWithoutDeliveredKind(t *testing.T) {
 	network := map[string]any{
 		"active_rigs": []any{

@@ -1514,7 +1514,8 @@ func fetchCoordinatorStats(ctx context.Context, base string) (lanpool.NetworkSta
 	if res.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
 		statusErr := fmt.Errorf("coordinator stats status=%d body=%s", res.StatusCode, strings.TrimSpace(string(b)))
-		// Fleet nginx :18083 publishes /api/work/stats and omits /api/network/stats.
+		// Fleet nginx :18083 publishes /api/work/stats. Until the prepared
+		// /api/network/stats allowlist is installed, that GET is nginx 403.
 		// Hub HACKME_POOL_COORDINATOR_URL points at that front, so a 403 here must
 		// not collapse public miner counts to the local command-node fallback of 1.
 		if fb, fbErr := coordinatorStatsFromWorkFallback(ctx, base); fbErr == nil {
@@ -1550,7 +1551,8 @@ func overlayCoordinatorNetworkStatsFromWork(ctx context.Context, base string, st
 		stats.PoolHashrateKind = "delivered_unavailable"
 		return stats
 	}
-	return applyDeliveredWorkToNetworkStats(stats, ws)
+	stats = applyDeliveredWorkToNetworkStats(stats, ws)
+	return applyMeasuredWorkRigsToNetworkStats(stats, ws)
 }
 
 func applyDeliveredWorkToNetworkStats(stats lanpool.NetworkStatsResponse, ws map[string]any) lanpool.NetworkStatsResponse {
@@ -1651,6 +1653,7 @@ func networkStatsFromCoordinatorWork(ws map[string]any) (lanpool.NetworkStatsRes
 		ActiveRigs:        networkRigRowsFromAny(ws["active_rigs"]),
 	}
 	out = applyDeliveredWorkToNetworkStats(out, ws)
+	out = applyMeasuredWorkRigsToNetworkStats(out, ws)
 	return out, true
 }
 
@@ -2470,7 +2473,52 @@ func redactPublicGlobalNetworkPart(networkPart map[string]any) {
 	networkPart["workers_keys"] = "pseudonym_v1"
 }
 
+// applyMeasuredWorkRigsToNetworkStats copies work-stats card GH/s onto public
+// network miner rows. push_work declared/paced rates must not stay on
+// hashrate_gh_s when a measured share/wall card exists.
+func applyMeasuredWorkRigsToNetworkStats(stats lanpool.NetworkStatsResponse, ws map[string]any) lanpool.NetworkStatsResponse {
+	if ws == nil {
+		return stats
+	}
+	measured := networkRigRowsFromAny(ws["active_rigs"])
+	if len(measured) == 0 {
+		return stats
+	}
+	byID := map[string]lanpool.NetworkRigRow{}
+	for _, row := range measured {
+		id := strings.TrimSpace(row.WorkerID)
+		if id == "" {
+			continue
+		}
+		byID[id] = row
+	}
+	seen := map[string]struct{}{}
+	for i := range stats.ActiveRigs {
+		id := strings.TrimSpace(stats.ActiveRigs[i].WorkerID)
+		if row, ok := byID[id]; ok {
+			stats.ActiveRigs[i].HashrateGHS = row.HashrateGHS
+			if row.Source != "" {
+				stats.ActiveRigs[i].Source = row.Source
+			}
+			if row.LastSeenUnix > 0 {
+				stats.ActiveRigs[i].LastSeenUnix = row.LastSeenUnix
+			}
+			seen[id] = struct{}{}
+			continue
+		}
+		stats.ActiveRigs[i].HashrateGHS = 0
+	}
+	for id, row := range byID {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		stats.ActiveRigs = append(stats.ActiveRigs, row)
+	}
+	return stats
+}
+
 // mergeWorkActiveRigsIntoNetwork merges coordinator submit hashrate rigs into network active_rigs.
+// Measured work-stats cards win over push_work declared/paced network rows.
 func mergeWorkActiveRigsIntoNetwork(networkPart, workPart map[string]any) {
 	if networkPart == nil {
 		return
@@ -2482,6 +2530,7 @@ func mergeWorkActiveRigsIntoNetwork(networkPart, workPart map[string]any) {
 			byID[wid] = m
 		}
 	}
+	workIDs := map[string]struct{}{}
 	if workPart != nil {
 		for _, row := range anySlice(workPart["active_rigs"]) {
 			m := mapFromAny(row)
@@ -2489,12 +2538,25 @@ func mergeWorkActiveRigsIntoNetwork(networkPart, workPart map[string]any) {
 			if wid == "" {
 				continue
 			}
+			workIDs[wid] = struct{}{}
 			if cur, ok := byID[wid]; ok {
-				if parseAnyFloat(m["hashrate_gh_s"]) > parseAnyFloat(cur["hashrate_gh_s"]) {
-					byID[wid] = m
+				cur["hashrate_gh_s"] = m["hashrate_gh_s"]
+				if src := strings.TrimSpace(asString(m["source"])); src != "" {
+					cur["source"] = src
 				}
+				if seen := asUint64(m["last_seen_unix"]); seen > 0 {
+					cur["last_seen_unix"] = seen
+				}
+				byID[wid] = cur
 			} else {
 				byID[wid] = m
+			}
+		}
+	}
+	if len(workIDs) > 0 {
+		for id, row := range byID {
+			if _, ok := workIDs[id]; !ok {
+				row["hashrate_gh_s"] = 0
 			}
 		}
 	}

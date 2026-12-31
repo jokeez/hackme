@@ -7,12 +7,14 @@ import (
 )
 
 // coordinatorPublicNetworkStats is GET /api/network/stats on the coordinator.
-// Miner rows stay the LAN/peer board. The public GH/s headline is verified
-// delivered share work, matching /api/work/stats and /api/pool/stats. Board
-// and push_work declared GH/s stay on pool_hashrate_gh_s_device.
+// Miner rows use the same measured share/wall GH/s as /api/work/stats cards.
+// The public GH/s headline is verified delivered share work, matching
+// /api/work/stats and /api/pool/stats. Board and push_work declared GH/s stay
+// on pool_hashrate_gh_s_device and are not copied onto public rig rows.
 func coordinatorPublicNetworkStats(reg *lanpool.Registry, wm *workManager) lanpool.NetworkStatsResponse {
 	resp := lanpool.RealNetworkStats(reg, "", lanpool.LocalMining{})
 	applyCoordinatorDeliveredNetworkHashrate(&resp, reg, wm)
+	applyCoordinatorMeasuredRigHashrates(&resp, wm)
 	return resp
 }
 
@@ -59,4 +61,99 @@ func coordinatorDeviceHashrateGH(reg *lanpool.Registry, wm *workManager) float64
 		}
 	}
 	return poolGH
+}
+
+// applyCoordinatorMeasuredRigHashrates replaces push_work declared/paced
+// hashrate_gh_s on public miner rows with measured share/wall rates from
+// work-stats cards. Named-fleet FORCE/paced pins must not appear as GH/s.
+func applyCoordinatorMeasuredRigHashrates(resp *lanpool.NetworkStatsResponse, wm *workManager) {
+	if resp == nil {
+		return
+	}
+	measured := map[string]map[string]any{}
+	if wm != nil {
+		_, _, rigs := wm.poolOnlineSummary(120)
+		for _, row := range rigs {
+			id, _ := row["worker_id"].(string)
+			if id == "" {
+				continue
+			}
+			measured[id] = row
+			if base := fleetBaseWorkerID(id); base != "" && base != id {
+				if _, ok := measured[base]; !ok {
+					measured[base] = row
+				}
+			}
+		}
+	}
+	seen := map[string]struct{}{}
+	for i := range resp.ActiveRigs {
+		id := resp.ActiveRigs[i].WorkerID
+		row, ok := measured[id]
+		if !ok {
+			row, ok = measured[fleetBaseWorkerID(id)]
+		}
+		if ok {
+			resp.ActiveRigs[i].HashrateGHS = measuredRigHashrateGHS(row)
+			if src, _ := row["source"].(string); src != "" {
+				resp.ActiveRigs[i].Source = src
+			}
+			if seenUnix, ok := row["last_seen_unix"].(int64); ok && seenUnix > 0 {
+				resp.ActiveRigs[i].LastSeenUnix = seenUnix
+			}
+			seen[id] = struct{}{}
+			seen[fleetBaseWorkerID(id)] = struct{}{}
+			continue
+		}
+		resp.ActiveRigs[i].HashrateGHS = 0
+	}
+	for id, row := range measured {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		if _, ok := seen[fleetBaseWorkerID(id)]; ok {
+			continue
+		}
+		name, _ := row["name"].(string)
+		if name == "" {
+			name = id
+		}
+		src, _ := row["source"].(string)
+		if src == "" {
+			src = "coordinator_submit"
+		}
+		var lastSeen int64
+		if v, ok := row["last_seen_unix"].(int64); ok {
+			lastSeen = v
+		}
+		resp.ActiveRigs = append(resp.ActiveRigs, lanpool.NetworkRigRow{
+			MetricsRow: lanpool.MetricsRow{
+				WorkerID:     id,
+				Name:         name,
+				HashrateGHS:  measuredRigHashrateGHS(row),
+				LastSeenUnix: lastSeen,
+				Online:       true,
+				Source:       src,
+			},
+		})
+		seen[id] = struct{}{}
+	}
+}
+
+func measuredRigHashrateGHS(row map[string]any) float64 {
+	if row == nil {
+		return 0
+	}
+	switch v := row["hashrate_gh_s"].(type) {
+	case float64:
+		return v
+	case float32:
+		return float64(v)
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	default:
+		return 0
+	}
 }
