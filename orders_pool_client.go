@@ -31,6 +31,13 @@ func ordersHubURL() string {
 	return ""
 }
 
+// poolDistributedHubForward is true only when this node explicitly forwards
+// product pool work to the hub. Canonical chain URL is not enough: a local
+// pool_distributed campaign must stay local even if the node follows the hub.
+func poolDistributedHubForward(cfg map[string]any) bool {
+	return poolDistributedCampaign(cfg) && ordersHubURL() != ""
+}
+
 // hubPoolAuthorityURL is where cancel/finalize for hub-held escrow must go.
 // Per-order clients discover the hub via canonical chain URL and may not set
 // HACKME_ORDERS_HUB_URL (U20-04).
@@ -471,7 +478,7 @@ func (a *app) isCustomerHubPoolMirror(ctx context.Context, campaignID string) bo
 	}
 	cfg := parseMapJSON(cfgRaw)
 	return hubPoolCampaign(cfg) || poolEscrowMirrorCampaign(cfg) ||
-		(poolDistributedCampaign(cfg) && a.hubPoolAuthorityURL() != "")
+		poolDistributedHubForward(cfg)
 }
 
 func (a *app) applyHubPoolMirrorStatus(ctx context.Context, campaignID, next string) error {
@@ -746,7 +753,7 @@ func (a *app) hubPoolCustomerGETProxied(ctx context.Context, campaignID string) 
 	}
 	cfg := parseMapJSON(cfgRaw)
 	if hubPoolCampaign(cfg) || poolEscrowMirrorCampaign(cfg) ||
-		(poolDistributedCampaign(cfg) && ordersHubURL() != "") {
+		poolDistributedHubForward(cfg) {
 		return base, true
 	}
 	return "", false
@@ -843,7 +850,7 @@ func (a *app) presentedReportTokenMatchesHubPoolCampaign(ctx context.Context, to
 		}
 		cfg := parseMapJSON(cfgRaw)
 		if hubPoolCampaign(cfg) || poolEscrowMirrorCampaign(cfg) ||
-			(poolDistributedCampaign(cfg) && a.hubPoolAuthorityURL() != "") {
+			poolDistributedHubForward(cfg) {
 			matched = true
 		}
 	}

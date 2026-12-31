@@ -39,7 +39,7 @@
         <strong>Hunt</strong> = coverage-guided ASAN via <code>hackme-fuzzing hunt …</code> (libFuzzer fleet · AFL++ Deep · 50/50 escrow). Hunt is Linux-only.
         Fund Orders first, keep the campaign id and report token, and read the report on that node.
         Distributed Hunt — <em>not</em> better than OSS-Fuzz. The pool path funds hub prepaid; unused escrow refunds to Orders prepaid. A local node is the operator UI.
-        CLEAN is not a CVE proof. Live package walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384 until a new deploy.
+        CLEAN is not a CVE proof. Live package walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384.
         A baseline comparison is real only when the report says <code>available=true</code>; <code>stub=true</code> means no comparison was made.
       </p>
       <div class="cta-row">
@@ -62,9 +62,9 @@
         # hunt_harness / two-commit hunt_diff with a public https pin.
       </div>
       <ul class="list">
-        <li><strong>hunt_lite</strong> — ~20 HMC · live pool 300s · 96 iters until a new deploy · 50/50 escrow</li>
-        <li><strong>hunt_standard</strong> — ~60 HMC · live pool 360s · 288 iters until a new deploy</li>
-        <li><strong>hunt_heavy</strong> — ~150 HMC · live pool 600s · 384 iters until a new deploy · AFL++ when present · severity-tier bounty</li>
+        <li><strong>hunt_lite</strong> — ~20 HMC · live pool 300s · 96 iters · 50/50 escrow</li>
+        <li><strong>hunt_standard</strong> — ~60 HMC · live pool 360s · 288 iters</li>
+        <li><strong>hunt_heavy</strong> — ~150 HMC · live pool 600s · 384 iters · AFL++ when present · severity-tier bounty</li>
         <li><strong>hunt_diff</strong> — ~20 HMC · was/became coordinator recheck of ≤32 frozen inputs · two catalog ids, two harness hashes, or two 40-hex commits plus a harness source or synth spec and <code>inputs_hex</code> · CLI <code>hunt create --package hunt_diff --left-commit … --right-commit … --input-hex …</code> · not equivalence · pool workers off</li>
         <li><strong>hunt_harness</strong> — ~20 HMC · 40-hex commit, <code>target_desc</code>, and either <code>source_rel</code> or <code>synth_include</code> + <code>synth_symbol</code> + <code>synth_shape</code> · CLI <code>hunt create --package hunt_harness</code> sends those fields · synth writes <code>LLVMFuzzerTestOneInput</code> that calls the named C symbol · not arbitrary crate compile</li>
         <li><strong>Pay</strong> — full PayRun for coordinator-proven <code>afl-showmap</code> edges and/or ASAN crash; structural ≠ pay; CLEAN without delta = <strong>floor</strong> (worker <code>edges_touched</code> untrusted)</li>

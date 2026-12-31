@@ -1,0 +1,106 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestDashboardPoolHashUsesDeliveredPublicField(t *testing.T) {
+	raw, err := os.ReadFile("dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	fn := extractJSFunction(html, "poolGhFromWorkStats")
+	if fn == "" {
+		t.Fatal("dashboard.html must define poolGhFromWorkStats")
+	}
+	if !strings.Contains(fn, "pool_hashrate_gh_s_delivered") {
+		t.Fatal("dashboard pool hash must read pool_hashrate_gh_s_delivered, the same public field as the site")
+	}
+	if strings.Contains(fn, "Number(ws.pool_hashrate_gh_s_device") || strings.Contains(fn, "ws.pool_hashrate_gh_s_device ||") {
+		t.Fatal("dashboard pool hash must not read board/device Σ")
+	}
+	if strings.Contains(fn, "prefer board") || strings.Contains(html, "prefer board Σ") {
+		t.Fatal("dashboard must not prefer board/device Σ as Pool hash")
+	}
+	if strings.Contains(fn, "workers[id].hashrate_gh_s") || strings.Contains(fn, "sumActiveRigsGh") {
+		t.Fatal("dashboard pool hash must not sum named-fleet worker/rig cards")
+	}
+	if !strings.Contains(html, "Headline pool hash is verified delivered share work") {
+		t.Fatal("dashboard must document that Pool hash is delivered verified share work")
+	}
+	if strings.Contains(html, "Pool hash (Σ GH/s)") {
+		t.Fatal("dashboard must not label the public Pool hash headline as a board/device Σ")
+	}
+	if !strings.Contains(html, "Board GH/s") {
+		t.Fatal("dashboard worker cards must label device/board GH/s separately from Pool hash")
+	}
+	if strings.Contains(html, "<th>Pool hashrate</th><th>Hash %</th>") {
+		t.Fatal("overview worker cards must not label board/paced GH/s as Pool hashrate")
+	}
+	if !strings.Contains(html, "namedFleetDeclaredPaceGHS") || !strings.Contains(html, "workerCardHashrateInfo") {
+		t.Fatal("dashboard must prefer measured share/attempt rate over named-fleet paced board pins")
+	}
+	if !strings.Contains(html, "Declared/paced board GH/s") {
+		t.Fatal("paced/forced worker cards must be labeled as declared/paced, not measured hashrate")
+	}
+	if strings.Contains(html, "GH/s fleet") {
+		t.Fatal("mining pool status must not present delivered pool hash as a board/fleet Σ")
+	}
+
+	site, err := os.ReadFile("web/site/assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(site)
+	if !strings.Contains(src, "pool_hashrate_gh_s_delivered") {
+		t.Fatal("site homepage must read pool_hashrate_gh_s_delivered")
+	}
+	if strings.Contains(src, "pool_hashrate_gh_s_device) ||") {
+		t.Fatal("site homepage must not prefer board/device Σ over delivered GH/s")
+	}
+}
+
+func TestDashboardResolvePoolAggregateDoesNotFallBackToDeviceSum(t *testing.T) {
+	raw, err := os.ReadFile("dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := extractJSFunction(string(raw), "resolvePoolAggregateGh")
+	if fn == "" {
+		t.Fatal("dashboard.html must define resolvePoolAggregateGh")
+	}
+	if strings.Contains(fn, "Number((latestNetworkStats && latestNetworkStats.pool_hashrate_gh_s_device)") ||
+		strings.Contains(fn, "pool_hashrate_gh_s_device ||") {
+		t.Fatal("resolvePoolAggregateGh must not fall back to board/device Σ")
+	}
+	if !strings.Contains(fn, "pool_hashrate_gh_s_delivered") {
+		t.Fatal("resolvePoolAggregateGh must use the delivered public field")
+	}
+}
+
+func extractJSFunction(src, name string) string {
+	needle := "function " + name + "("
+	i := strings.Index(src, needle)
+	if i < 0 {
+		return ""
+	}
+	rest := src[i:]
+	depth := 0
+	started := false
+	for j := 0; j < len(rest); j++ {
+		switch rest[j] {
+		case '{':
+			depth++
+			started = true
+		case '}':
+			depth--
+			if started && depth == 0 {
+				return rest[:j+1]
+			}
+		}
+	}
+	return rest
+}

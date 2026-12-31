@@ -17,7 +17,7 @@ Distributed **coverage-guided Hunt** — not an OSS-Fuzz replacement, and **not*
 **Claim** (Hunt):
 
 - `hunt_engine` / `engine`: `libfuzzer` \| `aflpp` \| `byte`
-- `engine_lease_sec`: wall seconds for coverage engines. Live hub `8415a880` stays lite **300** · standard **360** · heavy **600** until a new deploy (cap 600). A campaign that already stored `engine_lease_sec` keeps that value.
+- `engine_lease_sec`: wall seconds for coverage engines. Live hub stays lite **300** · standard **360** · heavy **600** (cap 600). A campaign that already stored `engine_lease_sec` keeps that value.
 - `engine_profile`: `fleet` \| `deep`
 - `exec_per_unit`: `1` for coverage engines (one engine window)
 - Worker advertises `hunt_engines` (CSV)

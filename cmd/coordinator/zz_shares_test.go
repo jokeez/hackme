@@ -414,6 +414,75 @@ func TestBlake3StrictPPSIgnoresReportedGHS(t *testing.T) {
 	}
 }
 
+func TestNamedFleetDeclareDoesNotReplaceShareWallGH(t *testing.T) {
+	wm := withTestTip(&workManager{
+		defaultBatch:         1 << 20,
+		maxClaimBatch:        1 << 26,
+		targetMod:            2_000_000,
+		leaseSec:             60,
+		leaseWorkSec:         3,
+		rewardPerM:           1.0,
+		baseRewardHMC:        0.01,
+		foundBonus:           0,
+		shareDivisor:         1024,
+		shareStrict:          true,
+		pohFormulaVersion:    1,
+		maxWorkers:           100,
+		maxActiveLeases:      100,
+		maxDedupEntries:      1000,
+		active:               make(map[workKey]leaseRecord),
+		worker:               make(map[string]workerPayoutStat),
+		acceptedResultHashes: make(map[string]struct{}),
+		acceptedFoundNonces:  make(map[uint64]struct{}),
+	})
+	base, size, _, mod, _, ok, reason := wm.claim("named-fleet-01", 1<<22)
+	if !ok {
+		t.Fatalf("claim: %s", reason)
+	}
+	sm := shareModForLease(mod, wm.shareDivisor, size)
+	var shares []uint64
+	for n := base; n < base+size && len(shares) < 8; n++ {
+		if chain.PohEval(n)%sm == 0 {
+			shares = append(shares, n)
+		}
+	}
+	if len(shares) < 2 {
+		t.Skip("need two shares to exercise named-fleet declare lift")
+	}
+	k := workKey{base: base, batch: size}
+	rec := wm.active[k]
+	rec.IssuedAtMs = time.Now().UnixMilli() - 2500
+	rec.IssuedAt = time.Now().Unix() - 3
+	wm.active[k] = rec
+
+	_, reasonSub, _, _, _ := wm.submit(submitWorkRequest{
+		WorkerID:    "named-fleet-01",
+		BaseNonce:   base,
+		BatchSize:   size,
+		Attempts:    size,
+		Found:       false,
+		HashrateGHS: 0.35, // FORCE_HASHRATE_GHS named-fleet pin
+		ShareNonces: shares,
+	})
+	if reasonSub != "" {
+		t.Fatalf("submit: %s", reasonSub)
+	}
+	st := wm.worker["named-fleet-01"]
+	implied := shareImpliedGHS(len(shares), sm, 2.5)
+	if implied <= 0 {
+		t.Fatalf("need a measured share/wall sample, implied=%v shares=%d sm=%d", implied, len(shares), sm)
+	}
+	if st.LastHashrateGHS <= 0 {
+		t.Fatalf("card LastHashrateGHS unset after verified shares, implied=%v", implied)
+	}
+	if st.LastHashrateGHS >= 0.29 && st.LastHashrateGHS <= 0.41 && implied < 0.1 {
+		t.Fatalf("card LastHashrateGHS=%v looks like the 0.30–0.40 declare pin, not measured share/wall %v", st.LastHashrateGHS, implied)
+	}
+	if st.LastHashrateGHS > implied*3 && st.LastHashrateGHS >= 0.1 {
+		t.Fatalf("named-fleet declare must not replace measured share/wall GH, Last=%v implied=%v", st.LastHashrateGHS, implied)
+	}
+}
+
 func TestHonestWallHashrateCapsEarlyFoundBatch(t *testing.T) {
 	// 64G lease submitted after ~2s with prev ~7 GH/s must not credit ~32 GH/s.
 	got := honestWallHashrateGHS(1<<36, 2.0, 7.0)
@@ -472,29 +541,25 @@ func TestShareImpliedGHSIgnoresSingleHugeShare(t *testing.T) {
 	}
 }
 
-func TestPacedBoardGHSMidDesktopBand(t *testing.T) {
+func TestPacedBoardGHSUsesMeasuredShareRate(t *testing.T) {
 	implied := 0.002
-	// Outside 0.1–0.8 → stay on share-implied (blocks 30–100 fantasy).
 	if got := pacedBoardGHS(implied, 0.85, 2); got != implied {
-		t.Fatalf("reported>0.8 must not lift board, got %v want %v", got, implied)
+		t.Fatalf("reported>0.8 must not replace measured share rate, got %v want %v", got, implied)
 	}
 	if got := pacedBoardGHS(implied, 50, 4); got != implied {
 		t.Fatalf("fantasy reported must not replace implied, got %v", got)
 	}
-	// Two verified shares may show the declared mid-desktop pace. CPU harvest
-	// cannot put the share-implied sample inside 0.3–0.4, and the named fleet
-	// board is that declared pace.
-	if got := pacedBoardGHS(implied, 0.45, 2); got != 0.45 {
-		t.Fatalf("two-share declare in 0.1–0.8 should lift the card, got %v", got)
+	if got := pacedBoardGHS(implied, 0.45, 2); got != implied {
+		t.Fatalf("declared 0.1–0.8 pace must not lift the card above measured share rate, got %v", got)
 	}
 	if got := pacedBoardGHS(implied, 0.35, 1); got != implied {
-		t.Fatalf("one share must not mint a mid-desktop card, got %v", got)
+		t.Fatalf("one share must stay on measured share rate, got %v", got)
 	}
-	if got := pacedBoardGHS(0.40, 0.45, 2); got != 0.45 {
-		t.Fatalf("in-band implied may follow a nearby declare, got %v", got)
+	if got := pacedBoardGHS(0.40, 0.45, 2); got != 0.40 {
+		t.Fatalf("in-band implied must stay measured, got %v", got)
 	}
 	if got := pacedBoardGHS(0, 0.45, 2); got != 0 {
-		t.Fatalf("no implied sample → no board lift, got %v", got)
+		t.Fatalf("no implied sample → no declared board lift, got %v", got)
 	}
 }
 
