@@ -388,6 +388,59 @@ func TestCustomerPoolHuntRejectsGitURLBeforeHub(t *testing.T) {
 	}
 }
 
+func TestCustomerPoolHuntCatalogWithoutHashStillForwards(t *testing.T) {
+	var saw bool
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		saw = true
+		if r.URL.Path != "/api/orders/pool/hunt" {
+			t.Fatalf("catalog Hunt forwarded to unexpected path %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"id":"catalog-forward"}`))
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", nil)
+	w := httptest.NewRecorder()
+	if !a.tryCustomerPoolHuntViaHub(w, req, hunt.CreateRequest{
+		Package: "hunt_lite", PoolDistributed: true, Catalog: true, TargetID: "jsmn",
+	}) {
+		t.Fatal("product Orders Hunt must forward catalog Hunt without harness_hash")
+	}
+	if !saw {
+		t.Fatal("catalog Hunt without harness_hash never reached the hub")
+	}
+	if w.Code != http.StatusOK {
+		t.Fatalf("catalog forward status=%d body=%s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "hub_harness_attach_unsupported") {
+		t.Fatalf("catalog Hunt without harness_hash was rejected as compiled attach: %s", w.Body.String())
+	}
+}
+
+func TestCustomerPoolHuntRejectsHarnessHashBeforeHub(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("hub must not receive a Lite compiled harness_hash attach; got %s", r.URL.Path)
+	}))
+	defer hub.Close()
+	a := reviewRC20Customer(t, hub.URL)
+	req := httptest.NewRequest(http.MethodPost, "/api/hunt/campaigns", nil)
+	w := httptest.NewRecorder()
+	if !a.tryCustomerPoolHuntViaHub(w, req, hunt.CreateRequest{
+		Package: "hunt_lite", PoolDistributed: true, Catalog: true, TargetID: "jsmn",
+		HarnessHash:          "0123456789abcdef0123456789abcdef",
+		HarnessContentSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}) {
+		t.Fatal("product Orders Hunt must handle a forwarded Lite harness_hash create")
+	}
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "not a Start path") {
+		t.Fatalf("Orders hub-forward harness_hash reject must say compiled attach is not a Start path: %s", w.Body.String())
+	}
+}
+
 func TestCustomerOneShotRejectedOnHubForwardNode(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("hub must not receive a product one-shot attach; got %s", r.URL.Path)

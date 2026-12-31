@@ -247,6 +247,11 @@ func (a *app) serveHuntCampaignCreatePoolHub(w http.ResponseWriter, r *http.Requ
 			"hub pool Hunt rejects a customer path and inventory.path for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id", nil)
 		return
 	}
+	if !hire && !diff && (strings.TrimSpace(req.HarnessHash) != "" || strings.TrimSpace(req.HarnessContentSHA256) != "") {
+		writeAPIError(w, http.StatusBadRequest, "hub_harness_attach_unsupported",
+			"hub pool Hunt rejects compiled harness_hash attach for Lite/Standard/Heavy — compiled harness attach is not a Start path. Use catalog:true + target_id, or hunt_harness / two-commit hunt_diff with a public git_url + commit pin", nil)
+		return
+	}
 	if strings.TrimSpace(req.LeftHarness) != "" || strings.TrimSpace(req.RightHarness) != "" || strings.TrimSpace(req.CorpusDir) != "" {
 		writeAPIError(w, http.StatusBadRequest, "hub_diff_path_unsupported",
 			"hub differential cannot accept local harness paths or corpus_dir — use catalog target ids or published harness hashes", nil)

@@ -1,6 +1,6 @@
 (() => {
-  const POOL_STATS = "https://hackme.tech/pool/coordinator/api/pool/stats";
-  const WORK_STATS = "https://hackme.tech/pool/coordinator/api/work/stats";
+  const POOL_STATS = "/pool/coordinator/api/pool/stats";
+  const WORK_STATS = "/pool/coordinator/api/work/stats";
 
   function esc(s) {
     return String(s ?? "")
@@ -68,12 +68,25 @@
     }
   }
 
-  function fmtHash(h) {
-    const n = Number(h);
+  /** Same delivered GH/s headline as homepage hero / ticker. */
+  function deliveredPoolGHS(stats) {
+    if (!stats || typeof stats !== "object") return NaN;
+    const delivered = Number(stats.pool_hashrate_gh_s_delivered);
+    if (Number.isFinite(delivered) && delivered > 0) return delivered;
+    const kind = String(stats.pool_hashrate_kind || "");
+    if (kind === "delivered_verified_shares_10m") {
+      const gh = Number(stats.pool_hashrate_gh_s);
+      if (Number.isFinite(gh) && gh > 0) return gh;
+    }
+    return NaN;
+  }
+
+  function fmtPoolGHS(gh) {
+    const n = Number(gh);
     if (!Number.isFinite(n) || n <= 0) return "—";
-    if (n >= 1e9) return (n / 1e9).toFixed(2) + " GH/s";
-    if (n >= 1e6) return (n / 1e6).toFixed(2) + " MH/s";
-    return n.toFixed(0) + " H/s";
+    if (n >= 1000) return `${(n / 1000).toFixed(2)} TH/s`;
+    const ghStr = n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(2) : n.toFixed(1);
+    return `${ghStr} GH/s`;
   }
 
   async function paintLiveStats() {
@@ -81,11 +94,15 @@
     const work = await fetchJson(WORK_STATS);
     const el = document.getElementById("coins-live-stats");
     if (!el) return;
-    const miners = pool && pool.miners != null ? pool.miners : work && work.miners;
-    const hash = pool && pool.hashrate != null ? pool.hashrate : work && work.hashrate_hs;
+    const miners =
+      (work && (work.workers_online ?? work.miners)) ??
+      (pool && (pool.miners ?? pool.workers));
+    const gh = Number.isFinite(deliveredPoolGHS(work))
+      ? deliveredPoolGHS(work)
+      : deliveredPoolGHS(pool);
     el.innerHTML = `
       <span class="pill">Pool miners: <strong>${esc(miners ?? "—")}</strong></span>
-      <span class="pill">Pool hashrate: <strong>${esc(fmtHash(hash))}</strong></span>
+      <span class="pill">Pool hashrate: <strong>${esc(fmtPoolGHS(gh))}</strong></span>
       <span class="pill">HMC settlement: live on hackme.tech</span>`;
   }
 
