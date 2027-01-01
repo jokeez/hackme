@@ -465,13 +465,19 @@ async function refreshWorkers() {
       const payout = Number(w.payout_hmc ?? w.payout ?? 0);
       const gh = Number(w.hashrate_gh_s || live.hashrate_gh_s || 0);
       const seen = Number(w.last_seen_unix || live.last_seen_unix || 0);
+      const fuzzSeen = Number(w.last_fuzz_seen_unix || live.last_fuzz_seen_unix || 0);
+      const pohSeen = Number(w.last_poh_seen_unix || live.last_poh_seen_unix || 0);
+      // Fuzz-only heartbeats can refresh last_seen without PoH work. Keep the
+      // row, but do not call it a live pool miner.
+      const fuzzOnly = !online && fuzzSeen > 0 && !(pohSeen > 0);
+      const statusLbl = online ? 'live' : (fuzzOnly ? 'offline · fuzz-only' : 'offline');
       const age = seen > 0 ? Math.max(0, sampleUnix - seen) : -1;
       const tr = document.createElement('tr');
-      const nameSuffix = pruned ? ' <span class="muted">(mirror)</span>' : (localOnly ? ' <span class="muted">(local)</span>' : '');
+      const nameSuffix = pruned ? ' <span class="muted">(mirror)</span>' : (localOnly ? ' <span class="muted">(local)</span>' : (fuzzOnly ? ' <span class="muted">(fuzz-only)</span>' : ''));
       tr.innerHTML =
-        '<td class="' + (online ? 'worker-online' : 'worker-off') + '" title="' + (online ? 'live' : 'offline') + '">' + (online ? '●' : '○') + '</td>' +
+        '<td class="' + (online ? 'worker-online' : 'worker-off') + '" title="' + statusLbl + '">' + (online ? '●' : '○') + '</td>' +
         '<td class="mono">' + esc(id) + nameSuffix + '</td>' +
-        '<td class="' + (online ? 'worker-online' : 'worker-off') + '">' + (online ? 'live' : 'offline') + '</td>' +
+        '<td class="' + (online ? 'worker-online' : 'worker-off') + '">' + statusLbl + '</td>' +
         '<td class="mono">' + esc(online && gh > 0 ? fmtGh(gh) : '—') + '</td>' +
         '<td class="mono muted">' + esc(age >= 0 ? (fmtDurShort(age) + ' ago') : '—') + '</td>' +
         '<td class="mono">' + String(ranges) + '</td>' +
@@ -482,6 +488,10 @@ async function refreshWorkers() {
     if (note) {
       const liveN = Number(j.workers_online != null ? j.workers_online : (j.miners != null ? j.miners : onlineN));
       const trackedN = Number(j.workers_count || ids.length);
+      const heading = $('workers-heading');
+      if (heading) {
+        heading.textContent = 'Coordinator workers · ' + liveN + ' live · ' + trackedN + ' tracked IDs';
+      }
       const stale = j.stale === true ? (' · stale ' + Number(j.stale_sec || 0) + 's') : '';
       const desk = String(j.desktop_worker_id || '').trim();
       const injected = j.desktop_worker_injected === true;

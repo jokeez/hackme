@@ -62,3 +62,52 @@ func TestFullExplorerPoolLaneUsesKnownMiners(t *testing.T) {
 		t.Fatal("full explorer pool lane must paint miners N when the count is known")
 	}
 }
+
+func TestFullExplorerHeadingDoesNotCallTrackedOfflineIDsLive(t *testing.T) {
+	html, err := os.ReadFile("explorer.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(html)
+	if strings.Contains(page, "Coordinator workers (live)") {
+		t.Fatal("full explorer heading must not call the tracked worker table live")
+	}
+	if !strings.Contains(page, `id="workers-heading"`) {
+		t.Fatal("full explorer must keep a workers heading the script can relabel")
+	}
+	raw, err := os.ReadFile("explorer.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	if strings.Contains(src, "Coordinator workers (live)") {
+		t.Fatal("full explorer script must not restore the live-only workers heading")
+	}
+	if !strings.Contains(src, "workers-heading") {
+		t.Fatal("full explorer must paint the workers heading from live vs tracked counts")
+	}
+	if !strings.Contains(src, "tracked IDs") {
+		t.Fatal("full explorer must label workers_count as tracked IDs")
+	}
+	if !strings.Contains(src, "j.workers_online") || !strings.Contains(src, "j.miners") {
+		t.Fatal("full explorer live count must prefer workers_online/miners")
+	}
+	if !strings.Contains(src, "offline · fuzz-only") {
+		t.Fatal("full explorer must label listed fuzz-only IDs as offline, not live")
+	}
+	liteHTML, err := os.ReadFile("web/site/explorer-lite.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(liteHTML), "Coordinator workers (live)") {
+		t.Fatal("explorer-lite must not call tracked coordinator IDs live")
+	}
+	liteJS, err := os.ReadFile("web/site/assets/explorer-lite.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lite := string(liteJS)
+	if !strings.Contains(lite, "live ") || !strings.Contains(lite, "tracked IDs") {
+		t.Fatal("explorer-lite must keep live miners separate from tracked IDs")
+	}
+}
