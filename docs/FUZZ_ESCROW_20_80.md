@@ -28,7 +28,7 @@ Unused bounty (no winner) is **refunded** on `FinalizeFuzzEscrow` / cancel: to t
 
 - `POST /api/fuzz/campaigns` with `"budget_hmc": 10.0` opens escrow (requires `budget_runs` ≥ 8, **budget_hmc ≥ 0.5 HMC**, per-run slice ≥ 0.0001 HMC).
 - `POST /api/fuzz/pool/settle` (admin): `{ "kind": "run|finding|crash_bonus|finalize", "campaign_id", "miner_address", "severity", "event_id" }`.
-- `GET /api/fuzz/campaigns/{id}/escrow` — escrow state + live fields (auth: report token or admin; not public). Live public nginx on hub `9ead406b` proxies this authenticated GET. Without a valid token the node answers 401. The previous live hub binary `fa430b63` is historical. This is not a claim that escrow v2 is complete.
+- `GET /api/fuzz/campaigns/{id}/escrow` — escrow state + live fields (auth: report token or admin; not public). Live public nginx on hub `42ed7a96` proxies this authenticated GET. Without a valid token the node answers 401. The previous live hub binary `9ead406b` is historical. This is not a claim that escrow v2 is complete.
 - `GET /api/fuzz/campaigns/{id}/proof-bundle` — report + findings + escrow (report token).
 
 ## Coordinator settle `event_id`
