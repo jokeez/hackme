@@ -125,7 +125,7 @@ Classic manifest path remains for integrators; **wizard + packs** is the support
 - `POST /api/tasks/from_code` — **403** on hackme.tech.
 - `/api/fuzz/*` admin — **403** on hub; report paths gated by report token.
 - Unauthenticated `POST /api/ci/dig`, `/api/ci/hunt`, and `/api/ci/hunt/baseline` on the live hub return **401**. GET on those CI paths is nginx **403**.
-- Public `GET /api/fuzz/campaigns/{id}/escrow` on live hub `fa430b63` is proxied by nginx. Without a valid report token or admin header the node answers **401**. Admin `/api/fuzz/escrow/v2/*` inventory stays off the public allowlist.
+- Public `GET /api/fuzz/campaigns/{id}/escrow` on live hub `9ead406b` is proxied by nginx. Without a valid report token or admin header the node answers **401**. Admin `/api/fuzz/escrow/v2/*` inventory stays off the public allowlist. The previous live hub binary `fa430b63` is historical.
 - Action `v1.2.1` is the hub payer path. `v1.2.0` is the node CI-token path only.
 
 ---
