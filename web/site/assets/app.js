@@ -1,5 +1,5 @@
 (() => {
-  /** Channel label (UI / news). Artifact URLs use PUBLISHED_ARTIFACT_VER. */
+  /** Published installer channel label (UI / news). Artifact URLs use PUBLISHED_ARTIFACT_VER. */
   const RELEASE_VER = "0.1.1";
   /** Published downloadables on GitHub / dist (installer channel). */
   const PUBLISHED_ARTIFACT_VER = "0.1.1";
@@ -40,7 +40,7 @@
     newsDisplay: "/assets/news-display.json",
     newsArchive: "/assets/news.json",
     releaseChannel: RELEASE_VER,
-    releaseChannelNote: RELEASE_VER + " stable channel — Economics v2 at block 550,000 (≈ Nov 15) · longer wallets · miner/Orders packages (deb/rpm/Arch/Docker) · Dig/Hunt · soft-launch Exchange desk; installers " + PUBLISHED_ARTIFACT_VER,
+    releaseChannelNote: RELEASE_VER + " published installer channel — Economics v2 at block 550,000 (≈ Nov 15) · longer wallets · miner/Orders packages (deb/rpm/Arch/Docker) · Dig/Hunt · soft-launch Exchange desk; installers " + PUBLISHED_ARTIFACT_VER + ". This is not a product-stable declaration.",
     publishedArtifactVer: PUBLISHED_ARTIFACT_VER,
     releaseBase: `/dist/release_${PUBLISHED_ARTIFACT_VER}`,
     // Primary downloads: DNS-only dl.hackme.tech. Apex /dist and GitHub stay as the same bytes.

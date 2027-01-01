@@ -247,4 +247,53 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 			t.Fatalf("%s must cite live hub b2aac534 for the current binary", path)
 		}
 	}
+
+	orders, err := os.ReadFile("web/site/orders.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordersHTML := string(orders)
+	if strings.Contains(ordersHTML, "harness binary is distributed to pool workers") {
+		t.Fatal("orders.html closed-source copy still says a built harness binary goes to pool workers")
+	}
+	if !strings.Contains(ordersHTML, "hunt_diff") || !strings.Contains(ordersHTML, "pool workers stay off") {
+		t.Fatal("orders.html must keep hunt_diff pool workers off")
+	}
+
+	if strings.Contains(string(dash), "Dig on Windows · 0.1.1") {
+		t.Fatal("Windows dashboard kicker still implies Windows Dig is a live pool path on 0.1.1")
+	}
+	if !strings.Contains(string(dash), "local Dig lab") {
+		t.Fatal("Windows dashboard copy must describe local Dig lab")
+	}
+
+	appJS, err := os.ReadFile("web/site/assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(appJS), "stable channel") {
+		t.Fatal("app.js still sells published 0.1.1 as a stable channel")
+	}
+	if !strings.Contains(string(appJS), "published installer channel") {
+		t.Fatal("app.js must name the published installer channel")
+	}
+	if !strings.Contains(string(appJS), "not a product-stable declaration") {
+		t.Fatal("app.js must say published 0.1.1 is not a product-stable declaration")
+	}
+
+	for _, path := range []string{
+		"web/site/assets/news.json",
+		"web/site/assets/news-feed.json",
+		"web/site/assets/miner-notices.json",
+		"web/site/assets/disclosure-ticker.json",
+	} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copy := string(raw)
+		if strings.Contains(copy, "0.1.1 STABLE") || strings.Contains(copy, "current stable channel") {
+			t.Fatalf("%s still sells published 0.1.1 as a completed stable channel", path)
+		}
+	}
 }

@@ -156,12 +156,15 @@
         What differs after the harness exists is where that binary then runs,
         and we would rather you choose on the facts than find out afterwards.
       </p>
-      <h3>On the pool &mdash; faster</h3>
+      <h3>On the pool &mdash; catalog Hunt</h3>
       <p>
-        The harness binary is distributed to pool workers, which are <strong>other people&rsquo;s
-        machines</strong>. Your source stays private; the compiled binary does not, and a binary can
-        be reverse-engineered. That is how distributed fuzzing works everywhere, not a quirk of
-        ours. Right for teams whose secret is the product rather than the harness.
+        Catalog Hunt remains the pool Start path. Catalog Hunt ASAN shards run on Linux pool workers.
+        Closed-source pool attach is not a Start-button path: the minting hub rejects a customer
+        inventory path, and compiled <code>harness_hash</code> attach is unsupported.
+        A public https <code>hunt_harness</code> pin clones that public tree on the hub to build the
+        harness. The tree still stays off worker claims and public listings.
+        <code>hunt_diff</code> pool workers stay off; that SKU is a coordinator recheck, not a pool
+        Start. Hunt is Linux-only.
       </p>
       <h3>Confidential &mdash; nothing leaves</h3>
       <p>
@@ -184,7 +187,7 @@
       <div class="panel-head"><h2>Questions</h2></div>
       <details>
         <summary><strong>Does my code leave my machine?</strong></summary>
-        <p class="subtle">For scans on your own node, no. For pool runs, the compiled test harness (not your source tree) runs on miners' machines inside a sandbox. Do not order pool runs for code you cannot share in compiled form; use a local scan instead.</p>
+        <p class="subtle">For scans on your own node, no. Catalog Hunt pool runs send catalog ASAN shards to Linux pool workers. Closed-source inventory attach is not a pool Start. <code>hunt_diff</code> pool workers stay off. Do not treat a private tree as a current pool Start path.</p>
       </details>
       <details>
         <summary><strong>What if a crash is found?</strong></summary>
