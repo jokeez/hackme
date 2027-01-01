@@ -140,6 +140,9 @@ func TestApplyWorkStatsPoolFieldsHashrateLane(t *testing.T) {
 	if status["pool_workers_count"] != uint64(32) {
 		t.Fatalf("workers live=%v want 32 (not tracked 53)", status["pool_workers_count"])
 	}
+	if status["pool_total_miners"] != uint64(32) {
+		t.Fatalf("pool_total_miners=%v want 32 from workers_online", status["pool_total_miners"])
+	}
 	pd := ws["pool_display"].(map[string]any)
 	if pd["workers_online"] != uint64(32) || pd["workers_tracked"] != uint64(53) {
 		t.Fatalf("pool_display=%v", pd)

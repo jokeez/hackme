@@ -39,3 +39,26 @@ func TestExplorerLiteLabelsTrackedIDsSeparatelyFromLiveMiners(t *testing.T) {
 		t.Fatal("explorer-lite must keep workers_online/miners as the live/pool miner count")
 	}
 }
+
+func TestFullExplorerPoolLaneUsesKnownMiners(t *testing.T) {
+	raw, err := os.ReadFile("explorer.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	if strings.Contains(src, "payout addrs") {
+		t.Fatal("full explorer pool lane must not label live miners as payout addrs")
+	}
+	if strings.Contains(src, "miners: Number(s.pool_total_miners || 0)") {
+		t.Fatal("full explorer must not treat a missing pool_total_miners as miners n/a")
+	}
+	if !strings.Contains(src, "s.pool_workers_count") || !strings.Contains(src, "s.workers_online") || !strings.Contains(src, "s.miners") {
+		t.Fatal("full explorer must fall back to miners/workers_online/pool_workers_count")
+	}
+	if !strings.Contains(src, "j.miners") || !strings.Contains(src, "j.workers_online") {
+		t.Fatal("full explorer work/stats paint must prefer miners/workers_online")
+	}
+	if !strings.Contains(src, "'miners ' + miners") {
+		t.Fatal("full explorer pool lane must paint miners N when the count is known")
+	}
+}

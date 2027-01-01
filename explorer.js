@@ -97,8 +97,18 @@ function fmtWallHashFromGh(gh) {
 let lastExplorerPoolTM = 0;
 let lastExplorerPoolGh = 0;
 let lastExplorerPoolSrc = '';
+let lastExplorerPoolMiners = 0;
+let lastExplorerPoolWorkers = 0;
 // Match dashboard: ignore chain solo floor (251) as pool M.
 const POOL_TARGET_MOD_FLOOR = 2000000;
+
+function explorerKnownCount() {
+  for (let i = 0; i < arguments.length; i++) {
+    const n = Number(arguments[i]);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return 0;
+}
 
 function paintExplorerPoolLane(opts) {
   const o = opts || {};
@@ -106,8 +116,13 @@ function paintExplorerPoolLane(opts) {
   const tmIn = tmRaw >= POOL_TARGET_MOD_FLOOR ? tmRaw : 0;
   const ghIn = Number(o.hashGh || 0);
   const thIn = Number(o.hashTH || 0);
-  const miners = Number(o.miners || 0);
-  const wk = Number(o.workers || 0);
+  let miners = explorerKnownCount(o.miners, o.workers_online, o.workers);
+  let wk = explorerKnownCount(o.workers, o.workers_online, o.miners);
+  if (miners > 0) lastExplorerPoolMiners = miners;
+  if (wk > 0) lastExplorerPoolWorkers = wk;
+  if (!(miners > 0)) miners = lastExplorerPoolMiners;
+  if (!(wk > 0)) wk = lastExplorerPoolWorkers;
+  if (!(miners > 0) && wk > 0) miners = wk;
   const src = String(o.src || '').trim();
   const loadHint = Number(o.loadHint || 0);
   const loadCapped = o.loadCapped === true;
@@ -143,7 +158,7 @@ function paintExplorerPoolLane(opts) {
   if (poolStrip) {
     if (poolTM > 0 || poolGh > 0) {
       const thLbl = poolGh > 0 ? fmtPoolAggTHS(poolGh / 1000) : '—';
-      const minerLbl = miners > 0 ? ('payout addrs ' + miners) : 'miners n/a';
+      const minerLbl = miners > 0 ? ('miners ' + miners) : 'miners n/a';
       const wkLbl = wk > 0 ? ('workers ' + wk) : '';
       if (poolTM > 0) {
         poolStrip.textContent = 'pool: target ' + poolTM + ' · hash ' + thLbl + ' · ' + minerLbl + (wkLbl ? (' · ' + wkLbl) : '');
@@ -203,8 +218,9 @@ function applyStatusPayload(s) {
       targetMod: Number(s.pool_target_mod || 0),
       hashTH: Number(s.pool_global_hashrate_th_s || 0),
       hashGh: Number(s.pool_hashrate_gh_s || 0),
-      miners: Number(s.pool_total_miners || 0),
-      workers: Number(s.pool_workers_count || 0),
+      miners: explorerKnownCount(s.pool_total_miners, s.miners, s.workers_online, s.pool_workers_count),
+      workers: explorerKnownCount(s.pool_workers_count, s.workers_online, s.miners, s.pool_total_miners),
+      workers_online: explorerKnownCount(s.workers_online, s.miners, s.pool_total_miners, s.pool_workers_count),
       src: String(s.pool_lane_mode || '') === 'hashrate'
         ? 'status · public hashrate lane'
         : (String(s.pool_target_mod_source || '').trim() || 'status'),
@@ -342,12 +358,11 @@ function applyWorkStatsPayload(j) {
     }
   }
   // Do not fall back to summing named-fleet board cards: that display Σ is not delivered search work.
-  const workersN = Number(
-    (j.miners != null ? j.miners : null) ??
-    (j.workers_online != null ? j.workers_online : null) ??
-    (pd && pd.workers_online != null ? pd.workers_online : null) ??
-    (pd && pd.miners != null ? pd.miners : null) ??
-    0
+  const workersN = explorerKnownCount(
+    j.miners,
+    j.workers_online,
+    pd && pd.workers_online,
+    pd && pd.miners
   );
   paintExplorerPoolLane({
     targetMod: Number(j.target_mod || 0),
@@ -355,6 +370,7 @@ function applyWorkStatsPayload(j) {
     hashTH: Number(j.pool_global_hashrate_th_s || 0),
     miners: workersN,
     workers: workersN,
+    workers_online: workersN,
     src: (pd && String(pd.mode || '') === 'hashrate')
       ? 'work/stats · public hashrate lane'
       : 'work/stats',
