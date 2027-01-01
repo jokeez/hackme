@@ -43,6 +43,16 @@ func deriveLongAddress(pub ed25519.PublicKey) string {
 	return "HMC-" + hex.EncodeToString(sum[:])
 }
 
+// presentedMinerAddress is the exact payout form this worker will claim and submit.
+// Default stays short so a worker can roll out before the coordinator.
+// HACKME_MINER_ADDRESS_FORM=long presents the full pubkey hash and must not be truncated.
+func presentedMinerAddress(pub ed25519.PublicKey) string {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("HACKME_MINER_ADDRESS_FORM")), "long") {
+		return deriveLongAddress(pub)
+	}
+	return deriveAddress(pub)
+}
+
 func main() {
 	genSeed := flag.Bool("gen-seed", false, "generate ed25519 seed (32 bytes hex) and derived miner address")
 	printAddress := flag.Bool("print-address", false, "print short and long miner addresses for HACKME_MINER_ED25519_SEED_HEX")
@@ -157,7 +167,8 @@ func main() {
 		"miner_sig_ed25519":    hex.EncodeToString(sig),
 		"miner_sig_alg":        "ed25519",
 		"submit_nonce":         submitNonce,
-		"miner_address":        deriveAddress(pub),
+		"miner_address":        presentedMinerAddress(pub),
+		"miner_address_short":  deriveAddress(pub),
 		"miner_address_long":   deriveLongAddress(pub),
 	}
 	enc := json.NewEncoder(os.Stdout)
@@ -212,7 +223,8 @@ func signClaim(lane string) {
 		"miner_sig":            hex.EncodeToString(sig),
 		"miner_sig_alg":        "ed25519",
 		"claim_nonce":          nonce,
-		"miner_address":        deriveAddress(pub),
+		"miner_address":        presentedMinerAddress(pub),
+		"miner_address_short":  deriveAddress(pub),
 		"miner_address_long":   deriveLongAddress(pub),
 	}
 	enc := json.NewEncoder(os.Stdout)

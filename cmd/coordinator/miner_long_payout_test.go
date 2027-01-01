@@ -49,6 +49,32 @@ func TestPayoutAddressForMinerKeepsExactOwnedForm(t *testing.T) {
 	}
 }
 
+func TestEmptyClaimHintLocksShortNotLong(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubHex := hex.EncodeToString(pub)
+	short := signerAddr(pub)
+	long := longAddrOf(pub)
+	wm := &workManager{
+		hybridSignerEnabled: true,
+		claimRequirePubKey:  true,
+		worker:              map[string]workerPayoutStat{},
+	}
+	if ok, reason := wm.checkClaimMinerIdentity("rig-empty", pubHex, ""); !ok {
+		t.Fatalf("empty hint claim: %s", reason)
+	}
+	wm.bindClaimPayout("rig-empty", pubHex, "")
+	got := wm.lockedPayoutAddress("rig-empty")
+	if got != short {
+		t.Fatalf("empty claim hint lock=%q want short %q", got, short)
+	}
+	if chain.IsLongAddress(got) || got == long {
+		t.Fatal("empty claim hint must not become an independent long payout identity")
+	}
+}
+
 func TestClaimLongAddressLocksExactForm(t *testing.T) {
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
