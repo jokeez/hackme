@@ -152,11 +152,15 @@
           <a href="https://github.com/jokeez/hackme/blob/main/docs/HUNT_COVERAGE_ENGINES.md" target="_blank" rel="noreferrer">HUNT_COVERAGE_ENGINES.md</a>.
         </p>
       </details>
-      <pre class="code-block" style="margin-top:1rem"><code># Dig
+      <pre class="code-block" style="margin-top:1rem"><code># Published 0.1.1 wizard / hunt create omit Idempotency-Key and are not the live pool path.
+# Live hub Dig/Hunt create requires Idempotency-Key or a client-stable campaign id.
+# Current hub UI: live hub dashboard and catalog Hunt. A later installer channel is not shipped here.
+
+# Dig (origin/main source CLI sends Idempotency-Key; published 0.1.1 does not)
 export HACKME_ADMIN_TOKEN=…   # local node only
 hackme-fuzzing wizard --pack filter_utf8 --package audit --title "Filter preflight"
 
-# Hunt
+# Hunt — catalog Hunt remains the pool Start path. Inventory is local-lab.
 bash install_hunt_engines.sh --desktop   # from the install folder (./linux or /opt/hackme)
 hackme-fuzzing hunt packages
 hackme-fuzzing hunt create --package hunt_lite --target jsmn

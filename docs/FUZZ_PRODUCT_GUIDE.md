@@ -1,8 +1,8 @@
 # Fuzz campaigns — product & operator guide
 
-HackMe **B2B security fuzz** runs on your **local node** (`127.0.0.1:8080`). The public site is catalog + onboarding only — orders, wallet, and reports stay on your machine.
+HackMe **B2B security fuzz** live pool Dig/Hunt create requires `Idempotency-Key` or a client-stable campaign id. Published 0.1.1 dashboard/CLI/proxy omit that header, so installing published 0.1.1 and pressing Start / `hunt create` is not the live pool customer path. The current hub UI is the live hub dashboard and catalog Hunt. A later allowed installer channel is not shipped here. This is not a claim that 0.1.1 is stable-ready.
 
-**Customer entry:** `hackme-fuzzing wizard` · **Site guide:** [fuzz-guide.html](https://hackme.tech/fuzz-guide.html) · **HTTP tables:** [API.md](API.md) (Fuzz Campaigns)
+**Customer entry:** live hub dashboard / catalog Hunt · **Site guide:** [fuzz-guide.html](https://hackme.tech/fuzz-guide.html) · **HTTP tables:** [API.md](API.md) (Fuzz Campaigns)
 
 ---
 
@@ -37,7 +37,7 @@ Install engines (no miner AFL git clone): `bash scripts/ops/install_hunt_engines
 | API | Purpose |
 |-----|---------|
 | `GET /api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets, paid Differential (`hunt_diff`), and paid Harness for hire (`hunt_harness`). Admin token also lists explicit Hunt MSAN (`hunt_msan`). |
-| `GET /api/hunt/targets` | Curated OSS catalog (`upstream/oss_cve_targets.json`) |
+| `GET /api/hunt/targets` | Curated OSS catalog (`upstream/oss_cve_targets.json`). Disclaimer: catalog Hunt remains the pool Start path; inventory is local-lab; hub rejects inventory path, `repo.path`, `git_url`, and compiled `harness_hash` attach. |
 | `POST /api/hunt/inventory` | Admin: scan local path for `LLVMFuzzerTestOneInput` / Rust `fuzz_target!` + **pack-map suggest** |
 | `POST /api/hunt/pack-suggest` | Admin: Dig/Hunt pack hints for one path |
 | `POST /api/hunt/repo/pin` | Admin: pin local path or shallow git clone |

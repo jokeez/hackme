@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -28,6 +29,8 @@ func doWizard(base string, args []string) error {
 	publicProof := fs.Bool("public-proof", false, "publish Proof of Fuzz page + badge (no secret findings)")
 	publicOK := fs.Bool("allow-public-base", false, "allow non-loopback base (not recommended)")
 	where := fs.String("where", "", "pool (paid on chain, run by pool miners) | local (free, on this machine). Default: pool for audit/deep, local for scan")
+	campaignIDFlag := fs.String("id", "", "client-stable campaign id (reuse on retry)")
+	idemFlag := fs.String("idempotency-key", "", "Idempotency-Key reused on retry")
 	var seeds seedList
 	fs.Var(&seeds, "seed", "example input file or directory of files for a check_bytes guard (repeatable; real packets/files make the fuzzer reach deep code)")
 	_ = fs.Parse(args)
@@ -145,6 +148,8 @@ func doWizard(base string, args []string) error {
 	if *publicProof {
 		payload["public_proof"] = true
 	}
+	campaignID, idemKey := wizardCreateIdentity(*campaignIDFlag, *idemFlag, campTitle, pkg.Name, strings.TrimSpace(*packName), wasmHex, strings.TrimSpace(*payerRef), modeHint(*where, pkg.Name))
+	payload["campaign_id"] = campaignID
 	if len(seeds) > 0 {
 		hexSeeds, err := readSeedInputs(seeds)
 		if err != nil {
@@ -174,7 +179,8 @@ func doWizard(base string, args []string) error {
 		if v, ok := payload["seed_byte_corpus"]; ok {
 			order["seed_byte_corpus"] = v
 		}
-		done, err := runPoolOrder(base, order)
+		order["campaign_id"] = campaignID
+		done, err := runPoolOrder(base, order, idemKey)
 		if done || err != nil {
 			return err
 		}
@@ -183,7 +189,7 @@ func doWizard(base string, args []string) error {
 	} else {
 		payload["pool_distributed"] = false
 	}
-	b, code, err := postSecurityAuditAuth(base, payload)
+	b, code, err := postSecurityAuditAuth(base, payload, idemKey)
 	if err != nil {
 		return err
 	}
@@ -194,7 +200,9 @@ func doWizard(base string, args []string) error {
 	if err := json.Unmarshal(b, &resp); err != nil {
 		return err
 	}
-	campaignID, _ := resp["campaign_id"].(string)
+	if got, _ := resp["campaign_id"].(string); strings.TrimSpace(got) != "" {
+		campaignID = got
+	}
 	orderID, _ := resp["order_id"].(string)
 	reportTok, _ := resp["customer_report_token"].(string)
 	if campaignID == "" || reportTok == "" {
@@ -435,13 +443,63 @@ func statusHint(campaignID, orderID string) string {
 	return s
 }
 
+func modeHint(where, pkgName string) string {
+	mode := strings.ToLower(strings.TrimSpace(where))
+	if mode != "" {
+		return mode
+	}
+	if pkgName == "audit" || pkgName == "deep" {
+		return "pool"
+	}
+	return "local"
+}
+
+func wizardIdempotencyHeaders(idemKey string) map[string]string {
+	k := strings.TrimSpace(idemKey)
+	if k == "" {
+		return nil
+	}
+	return map[string]string{"Idempotency-Key": k}
+}
+
+// wizardCreateIdentity keeps a Dig wizard retry on the same campaign. The local
+// node forwards Idempotency-Key to the hub; a client-stable campaign_id is the fallback.
+func wizardCreateIdentity(campaignID, idemKey string, parts ...string) (string, string) {
+	id := strings.TrimSpace(campaignID)
+	if id == "" {
+		id = strings.TrimSpace(os.Getenv("HACKME_DIG_CAMPAIGN_ID"))
+	}
+	if id == "" {
+		sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+		id = "dig-cli-" + hex.EncodeToString(sum[:8])
+	}
+	key := strings.TrimSpace(idemKey)
+	if key == "" {
+		key = strings.TrimSpace(os.Getenv("HACKME_ORDERS_IDEMPOTENCY_KEY"))
+	}
+	if key == "" {
+		key = id
+	}
+	if len(key) < 8 {
+		key += "-stable"
+	}
+	if len(key) > 200 {
+		key = key[:200]
+	}
+	if len(id) > 96 {
+		id = id[:96]
+	}
+	return id, key
+}
+
 // postSecurityAuditAuth tries node admin, then loopback desktop local-auth.
 // Developer/integrator tokens cannot create paid security-audit escrow (admin-strict API).
-func postSecurityAuditAuth(base string, payload map[string]any) ([]byte, int, error) {
+func postSecurityAuditAuth(base string, payload map[string]any, idemKey string) ([]byte, int, error) {
 	body, _ := json.Marshal(payload)
 	path := "/api/security-audit"
+	hdr := wizardIdempotencyHeaders(idemKey)
 	if adm := adminToken(); adm != "" {
-		b, code, err := apiDoAdmin(base, adm, http.MethodPost, path, body)
+		b, code, err := apiDoAdminHdr(base, adm, http.MethodPost, path, body, hdr)
 		if err != nil {
 			return b, code, err
 		}
@@ -451,7 +509,7 @@ func postSecurityAuditAuth(base string, payload map[string]any) ([]byte, int, er
 	}
 	if fuzzingcli.IsLoopbackBase(base) {
 		if adm := fetchLoopbackAdminToken(base); adm != "" {
-			b, code, err := apiDoAdmin(base, adm, http.MethodPost, path, body)
+			b, code, err := apiDoAdminHdr(base, adm, http.MethodPost, path, body, hdr)
 			if err != nil {
 				return b, code, err
 			}
@@ -547,7 +605,7 @@ func readSeedInputs(paths []string) ([]string, error) {
 
 // runPoolOrder pays for the scan on chain and puts it on the public pool via the local node.
 // done=false (and no error) means the network does not accept paid pool orders yet.
-func runPoolOrder(base string, order map[string]any) (bool, error) {
+func runPoolOrder(base string, order map[string]any, idemKey string) (bool, error) {
 	adm := adminToken()
 	if adm == "" && fuzzingcli.IsLoopbackBase(base) {
 		adm = fetchLoopbackAdminToken(base)
@@ -557,7 +615,7 @@ func runPoolOrder(base string, order map[string]any) (bool, error) {
 	}
 	body, _ := json.Marshal(order)
 	fmt.Println("Paying for the scan on chain and sending it to the pool — this waits for one block (~30 s)…")
-	b, code, err := apiDoAdmin(base, adm, http.MethodPost, "/api/orders/pool-order", body)
+	b, code, err := apiDoAdminHdr(base, adm, http.MethodPost, "/api/orders/pool-order", body, wizardIdempotencyHeaders(idemKey))
 	if err != nil {
 		return false, err
 	}

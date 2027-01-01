@@ -6,7 +6,7 @@ import (
 	"hackme/internal/fuzzupstream"
 )
 
-const catalogDisclaimer = "Catalog targets ship pinned OSS profiles — not your private repo until Hunt inventory + Accept (Phase 2)."
+const catalogDisclaimer = "Catalog Hunt remains the pool Start path. Own-repo inventory is local-lab only. The minting hub rejects a customer inventory path, repo.path, git_url, and compiled harness_hash attach."
 
 // ListCatalogTargets returns reuse-ready targets from upstream/oss_cve_targets.json.
 func ListCatalogTargets(repoRoot string, priorityMax int) ([]TargetSummary, error) {
