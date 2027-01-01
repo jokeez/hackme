@@ -3,7 +3,7 @@
     {
       "id": "2026-12-22-hackme-0-1-1",
       "date": "2026-12-22",
-      "title": "HackMe 0.1.1 stable — wallet exchange login over HTTP/1.1",
+      "title": "HackMe 0.1.1 published installers — wallet exchange login over HTTP/1.1",
       "featured": true,
       "status": "published",
       "tags": [
@@ -12,7 +12,7 @@
         "wallet",
         "exchange"
       ],
-      "summary": "0.1.1 is the current stable channel after 0.1.0. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.",
+      "summary": "0.1.1 is the published installer channel after 0.1.0. This is not a product-stable declaration. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.",
       "impact": "A 0.1.0 install updates through the signed latest.json feed. Long HMC-+64 and short HMC-+16 remain distinct on-chain accounts. This is not a claim that escrow v2 is complete, and Windows Hunt engines stay Linux-only.",
       "action": "Downloads: https://hackme.tech/downloads.html · notes: https://github.com/jokeez/hackme/blob/main/docs/releases/HACKME_0.1.1_RELEASE.md · feed: https://hackme.tech/dist/latest.json",
       "links": {
@@ -22,18 +22,18 @@
         "news": "https://hackme.tech/news.html#2026-12-22-hackme-0-1-1"
       },
       "telegram": {
-        "headline": "HackMe 0.1.1 STABLE",
-        "body": "Current stable channel: 0.1.1. Wallet exchange login uses HTTP/1.1. Verify SHA256SUMS. Setup has no Authenticode signature.\n\nhttps://hackme.tech/downloads.html"
+        "headline": "HackMe 0.1.1 published installers",
+        "body": "Published installer channel: 0.1.1. This is not a product-stable declaration. Wallet exchange login uses HTTP/1.1. Verify SHA256SUMS. Setup has no Authenticode signature.\n\nhttps://hackme.tech/downloads.html"
       },
       "social": {
-        "lead": "HackMe 0.1.1 is the current stable channel and ships the wallet HTTP/1.1 exchange login client.",
+        "lead": "HackMe 0.1.1 is the published installer channel and ships the wallet HTTP/1.1 exchange login client. This is not a product-stable declaration.",
         "bullets": [
           "0.1.0 archives keep their published hashes",
           "Long and short HMC addresses stay distinct accounts",
           "Setup has no Authenticode signature",
           "Signed latest.json self-update from 0.1.0"
         ],
-        "body": "**HackMe 0.1.1 STABLE**\n\nCurrent stable channel. Wallet exchange login over HTTP/1.1. Verify SHA256SUMS.\n\nhttps://hackme.tech/downloads.html"
+        "body": "**HackMe 0.1.1 published installers**\n\nPublished installer channel. This is not a product-stable declaration. Wallet exchange login over HTTP/1.1. Verify SHA256SUMS.\n\nhttps://hackme.tech/downloads.html"
       }
     },
     {

@@ -20,15 +20,15 @@
     },
     {
       "kind": "release",
-      "badge": "STABLE",
-      "title": "0.1.1 STABLE — wallet exchange login over HTTP/1.1",
-      "detail": "Current stable channel after 0.1.0. Signed latest.json (ed25519). Verify SHA256SUMS. Setup has no Authenticode signature.",
+      "badge": "INSTALLERS",
+      "title": "0.1.1 published installers — wallet exchange login over HTTP/1.1",
+      "detail": "Published installer channel after 0.1.0. This is not a product-stable declaration. Signed latest.json (ed25519). Verify SHA256SUMS. Setup has no Authenticode signature.",
       "cta": "Downloads",
       "href": "/downloads.html#start",
       "accent": "success",
       "stats": [
         "0.1.1",
-        "STABLE",
+        "installers",
         "signed"
       ]
     },

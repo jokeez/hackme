@@ -3,10 +3,10 @@
   "updated_unix": 1797962655,
   "notices": [
     {
-      "id": "stable-0-1-1",
+      "id": "installers-0-1-1",
       "severity": "info",
-      "title": "0.1.1 STABLE — wallet exchange login over HTTP/1.1",
-      "body": "0.1.1 is the current stable channel. The desktop wallet fetches the exchange login challenge over HTTP/1.1. Upgrade from 0.1.0 through the signed latest.json feed. A 0.1.0-rc20 install still uses hop_hackme_from_rc20. The updater keeps wallet and settings. Setup has no Authenticode signature; verify SHA256SUMS.",
+      "title": "0.1.1 published installers — wallet exchange login over HTTP/1.1",
+      "body": "0.1.1 is the published installer channel. This is not a product-stable declaration. The desktop wallet fetches the exchange login challenge over HTTP/1.1. Upgrade from 0.1.0 through the signed latest.json feed. A 0.1.0-rc20 install still uses hop_hackme_from_rc20. The updater keeps wallet and settings. Setup has no Authenticode signature; verify SHA256SUMS.",
       "cta_label": "Downloads",
       "cta_href": "/downloads.html"
     },

@@ -138,6 +138,12 @@ func TestListCatalogTargets(t *testing.T) {
 		if !strings.Contains(tg.Disclosure, "Catalog Hunt remains the pool Start path") {
 			t.Fatalf("catalog disclaimer must keep catalog Hunt as the pool Start path: %q", tg.Disclosure)
 		}
+		if !strings.Contains(tg.Disclosure, "Linux-only") {
+			t.Fatalf("catalog disclaimer must say Hunt is Linux-only: %q", tg.Disclosure)
+		}
+		if !strings.Contains(tg.Disclosure, "hunt_diff pool workers stay off") {
+			t.Fatalf("catalog disclaimer must say hunt_diff pool workers stay off: %q", tg.Disclosure)
+		}
 	}
 }
 

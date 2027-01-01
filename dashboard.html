@@ -4829,7 +4829,7 @@
 			const hmc = COIN_DASH_PROFILES.hmc;
 			if (hmc) {
 				hmc.heroCopy = 'Live <strong class="text-white/90">HMC</strong> pool · Dig + PoH on this PC · Hunt engines = <strong class="text-warn/90">Linux pool</strong> · Wallet.';
-				hmc.hint = 'Live PoW · Dig on Windows · Hunt = Linux miners';
+				hmc.hint = 'Live PoW · local Dig lab on Windows · Hunt = Linux miners';
 			}
 			if (activeDashboardCoinId === 'hmc') {
 				const c = $('eco-hero-copy');
@@ -4844,7 +4844,7 @@
 			const fuzzTitle = $('mining-fuzz-banner-title');
 			const fuzzCopy = $('mining-fuzz-banner-copy');
 			const fuzzKicker = $('mining-fuzz-banner-kicker');
-			if (fuzzKicker) fuzzKicker.textContent = 'B2B fuzz · Dig on Windows · 0.1.1';
+			if (fuzzKicker) fuzzKicker.textContent = 'B2B fuzz · local Dig lab · published 0.1.1';
 			if (fuzzTitle) fuzzTitle.textContent = 'Dig on this PC · catalog Hunt via Linux pool';
 			if (fuzzCopy) {
 				fuzzCopy.innerHTML = '<strong class="text-neon/90">Dig</strong> WASM runs here · smoke <strong class="text-white/85">20/80</strong> · Deep <strong class="text-white/85">40/60</strong>. <strong class="text-matrix">Catalog Hunt</strong> ASAN engines are <strong class="text-warn/90">Linux-only</strong> — publish from Orders so the public Linux pool runs coverage. Catalog Hunt remains the pool Start path. The minting hub rejects a customer inventory path, repo.path, and git_url. Compiled one-shot attach is not a Start path. Place Dig/Hunt on <strong class="text-neon/80">#orders</strong>.';
@@ -16826,14 +16826,41 @@
 			return String(status || '—');
 		}
 
-		function newOrdersStartIdempotencyKey(prefix) {
-			if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-				return prefix + '-' + window.crypto.randomUUID();
+		function ordersStartFormValue(id) {
+			return String(($(id) && $(id).value) || '').trim();
+		}
+
+		async function ordersStartIdentityHex(parts) {
+			const joined = (parts || []).map((p) => String(p == null ? '' : p)).join('\0');
+			if (window.crypto && window.crypto.subtle && typeof TextEncoder === 'function') {
+				const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(joined));
+				return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
 			}
-			const buf = new Uint8Array(16);
-			if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
-			else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
-			return prefix + '-' + Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+			let h1 = 2166136261;
+			let h2 = 2166136261 ^ 0x9e3779b9;
+			for (let i = 0; i < joined.length; i++) {
+				const c = joined.charCodeAt(i);
+				h1 ^= c;
+				h1 = Math.imul(h1, 16777619);
+				h2 ^= c + i;
+				h2 = Math.imul(h2, 16777619);
+			}
+			return ('00000000' + (h1 >>> 0).toString(16)).slice(-8) + ('00000000' + (h2 >>> 0).toString(16)).slice(-8);
+		}
+
+		// Match CLI create identity as closely as the dashboard can without secrets:
+		// hash the Start form so a double-click or retry of the same Start reuses
+		// campaign_id / id and Idempotency-Key. Do not mint a per-click UUID.
+		async function dashboardDigCreateIdentity(parts) {
+			const hex = await ordersStartIdentityHex(parts);
+			const id = 'dig-dash-' + hex;
+			return { campaignId: id, idem: id };
+		}
+
+		async function dashboardHuntCreateIdentity(parts) {
+			const hex = await ordersStartIdentityHex(parts);
+			const id = 'hunt-dash-' + hex;
+			return { campaignId: id, idem: id };
 		}
 
 		function setOrdersStartBusy(btn, busy) {
@@ -16848,7 +16875,7 @@
 			const startBtn = $('btn-hunt-run');
 			if (startBtn && startBtn.disabled) return;
 			setOrdersStartBusy(startBtn, true);
-			const idem = newOrdersStartIdempotencyKey('hunt');
+			let idem = '';
 			try {
 			await ensureDesktopAdminToken(true);
 			updateOrdersMarketUIMode();
@@ -16866,7 +16893,8 @@
 				if (msg) msg.textContent = ordersInsufficientSpendableMessage(need);
 				return;
 			}
-			const title = String(($('hunt-title') && $('hunt-title').value) || '').trim() || ('hunt-' + Date.now());
+			const formTitle = ordersStartFormValue('hunt-title');
+			const title = formTitle || ('hunt-' + Date.now());
 			const poolDist = !$('hunt-pool-distributed') || $('hunt-pool-distributed').checked;
 			const budgetRaw = ($('hunt-budget-hmc') && $('hunt-budget-hmc').value) || '';
 			const body = {
@@ -17004,6 +17032,34 @@
 				body.pool_distributed = true;
 			}
 			const createPath = useOneShot ? '/api/hunt/campaigns/one-shot' : '/api/hunt/campaigns';
+			const ident = await dashboardHuntCreateIdentity([
+				formTitle, pkg, mode, poolDist ? 'pool' : 'local', budgetRaw,
+				ordersStartFormValue('hunt-target-id'),
+				ordersStartFormValue('hunt-inventory-target'),
+				ordersStartFormValue('hunt-repo-path'),
+				ordersStartFormValue('hunt-git-url'),
+				ordersStartFormValue('hunt-git-ref'),
+				ordersStartFormValue('hunt-hire-git-url'),
+				ordersStartFormValue('hunt-hire-commit'),
+				ordersStartFormValue('hunt-hire-source-rel'),
+				ordersStartFormValue('hunt-hire-synth-include'),
+				ordersStartFormValue('hunt-hire-synth-symbol'),
+				ordersStartFormValue('hunt-hire-synth-shape'),
+				ordersStartFormValue('hunt-diff-family'),
+				ordersStartFormValue('hunt-diff-left-target'),
+				ordersStartFormValue('hunt-diff-right-target'),
+				ordersStartFormValue('hunt-diff-git-url'),
+				ordersStartFormValue('hunt-diff-left-commit'),
+				ordersStartFormValue('hunt-diff-right-commit'),
+				ordersStartFormValue('hunt-diff-source-rel'),
+				ordersStartFormValue('hunt-diff-synth-include'),
+				ordersStartFormValue('hunt-diff-synth-symbol'),
+				ordersStartFormValue('hunt-diff-synth-shape'),
+				ordersStartFormValue('hunt-diff-inputs'),
+			]);
+			idem = ident.idem;
+			body.id = ident.campaignId;
+			body.campaign_id = ident.campaignId;
 			if (msg) msg.textContent = useOneShot
 				? 'One-shot publish+create (size/sync preflight)…'
 				: 'Creating Hunt campaign (50/50 escrow)…';
@@ -17084,7 +17140,7 @@
 			const startBtn = $('btn-audit-run');
 			if (startBtn && startBtn.disabled) return;
 			setOrdersStartBusy(startBtn, true);
-			const idem = newOrdersStartIdempotencyKey('dig');
+			let idem = '';
 			try {
 			await ensureDesktopAdminToken(true);
 			updateOrdersMarketUIMode();
@@ -17099,8 +17155,10 @@
 				if (msg) msg.textContent = 'Pick a Dig preset, or open Custom guard and paste source / upload WASM.';
 				return;
 			}
-			const title = String(($('audit-title') && $('audit-title').value) || '').trim() || ('audit-' + Date.now());
-			const payerRef = String(($('audit-payer') && $('audit-payer').value) || '').trim() || ('audit:' + title.slice(0, 32));
+			const formTitle = String(($('audit-title') && $('audit-title').value) || '').trim();
+			const title = formTitle || ('audit-' + Date.now());
+			const formPayer = String(($('audit-payer') && $('audit-payer').value) || '').trim();
+			const payerRef = formPayer || ('audit:' + title.slice(0, 32));
 			const budgetHmc = Math.max(0.5, Number(($('audit-budget-hmc') && $('audit-budget-hmc').value) || 1));
 			const budgetRuns = Math.max(8, Math.floor(Number(($('audit-runs') && $('audit-runs').value) || 64)));
 			const includePoH = !!( $('audit-include-poh') && $('audit-include-poh').checked );
@@ -17136,6 +17194,22 @@
 					else if (depthTier === 'bytes_corpus') body.dig_package = 'deep';
 					else body.dig_package = 'audit';
 				}
+				const ident = await dashboardDigCreateIdentity([
+					formTitle,
+					depthTier,
+					digPreset,
+					auditWasmHex || '',
+					customOpen ? code : '',
+					lang,
+					formPayer,
+					poolDist ? 'pool' : 'local',
+					includePoH ? 'poh' : 'nopoh',
+					String(budgetHmc),
+					String(budgetRuns),
+					String(body.dig_package || ''),
+				]);
+				idem = ident.idem;
+				body.campaign_id = ident.campaignId;
 				let r = await fetch('/api/security-audit', {
 					method: 'POST',
 					headers: Object.assign({ 'Content-Type': 'application/json', 'Idempotency-Key': idem }, adminHeaders()),

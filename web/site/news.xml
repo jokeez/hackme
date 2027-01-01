@@ -4,15 +4,15 @@
 <title>HackMe Network News</title>
 <link>https://hackme.tech/news.html</link>
 <description>Official HackMe pool, release, and research notices.</description>
-<lastBuildDate>Fri, 01 Jan 2027 00:13:03 +0000</lastBuildDate>
+<lastBuildDate>Fri, 01 Jan 2027 02:39:01 +0000</lastBuildDate>
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
 <item>
-<title>HackMe 0.1.1 stable — wallet exchange login over HTTP/1.1</title>
+<title>HackMe 0.1.1 published installers — wallet exchange login over HTTP/1.1</title>
 <link>https://hackme.tech/news.html#2026-12-22-hackme-0-1-1</link>
 <guid isPermaLink="false">2026-12-22-hackme-0-1-1</guid>
 <pubDate>Tue, 22 Dec 2026 00:00:00 +0000</pubDate>
-<description>0.1.1 is the current stable channel after 0.1.0. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.</description>
+<description>0.1.1 is the published installer channel after 0.1.0. This is not a product-stable declaration. The desktop wallet fetches the exchange login challenge over HTTP/1.1 so a long-address login does not stall on HTTP/2. Published 0.1.0 archives stay at their original hashes. Setup has no Authenticode signature; verify SHA256SUMS.</description>
 </item>
 <item>
 <title>Dig/Hunt escrow opens switched at block 645,000</title>
@@ -75,7 +75,7 @@
 <link>https://hackme.tech/news.html#2026-11-05-miningboard-listed</link>
 <guid isPermaLink="false">2026-11-05-miningboard-listed</guid>
 <pubDate>Thu, 05 Nov 2026 00:00:00 +0000</pubDate>
-<description>MiningBoard verified our pool-v1 feed and listed HMC + HackMe Official Pool (as of 2026-11-04 UTC). They read our endpoint directly: hashrate, miners, fee 0%, CUSTOM payout, min payout 0.0001 HMC — not a third-party estimate. Chain params from our docs (30s ASERT, 0.01 HMC/block with halvings, 0.002 HMC floor, 100M max) checked clean.</description>
+<description>MiningBoard verified our pool-v1 feed and listed HMC + HackMe Official Pool (as of 2026-11-04 UTC). They read our endpoint directly: hashrate, miners, fee 0%, CUSTOM payout, min payout 0.0001 HMC — not a third-party estimate. Chain params from our docs at listing time (30s ASERT, 0.01 HMC/block with halvings, 0.002 HMC floor, 100M max) checked clean. From block 550,000 the live reward is 0.1 HMC; MiningBoard&#x27;s public coin page still showed 0.01 on 2026-12-25.</description>
 </item>
 <item>
 <title>0.1.0-rc18.1 — Orders publish token · pool Dig/Hunt without admin</title>

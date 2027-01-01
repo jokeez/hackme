@@ -406,6 +406,18 @@ func TestDashboardDigHuntStartSendsIdempotencyKey(t *testing.T) {
 	if !strings.Contains(html, "setOrdersStartBusy(startBtn, true)") {
 		t.Fatal("dashboard Start is not disabled while in flight")
 	}
+	if strings.Contains(html, "newOrdersStartIdempotencyKey") {
+		t.Fatal("dashboard Start still mints a per-click Idempotency-Key")
+	}
+	if !strings.Contains(html, "body.campaign_id = ident.campaignId") {
+		t.Fatal("dashboard Dig/Hunt Start must send a client-stable campaign_id")
+	}
+	if !strings.Contains(html, "body.id = ident.campaignId") {
+		t.Fatal("dashboard Hunt Start must send a client-stable id")
+	}
+	if !strings.Contains(html, "dashboardDigCreateIdentity") || !strings.Contains(html, "dashboardHuntCreateIdentity") {
+		t.Fatal("dashboard Start must derive identity from the Start form")
+	}
 }
 
 func TestDigWizardSourceSendsIdempotencyKey(t *testing.T) {
