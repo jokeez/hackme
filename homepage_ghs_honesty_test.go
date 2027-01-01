@@ -89,6 +89,19 @@ func TestHomepageTickerUsesSameDeliveredGHAsHero(t *testing.T) {
 	if !strings.Contains(string(index), "delivered-ghs.js?v=20270101ghs") {
 		t.Fatal("homepage must load the shared delivered GH/s poller")
 	}
+	if strings.Contains(string(hero), "paintPoolRow(cache, { degraded: true })") ||
+		strings.Contains(string(hero), "paintPoolRow(cached, { degraded: true })") {
+		t.Fatal("homepage first paint must not headline cached GH/s before delivered work/stats")
+	}
+	if !strings.Contains(string(hero), "cacheWithoutHeadlineGHS") {
+		t.Fatal("homepage must hide cached GH/s until delivered work/stats is known")
+	}
+	if strings.Contains(string(index), `href="/pool/coordinator/api/pool/stats"`) {
+		t.Fatal("homepage public hashrate API link must point at work/stats delivered, not pool/stats")
+	}
+	if !strings.Contains(string(index), `href="/pool/coordinator/api/work/stats"`) {
+		t.Fatal("homepage public hashrate API link must name coordinator work/stats")
+	}
 }
 
 func TestCoinsPageUsesSameDeliveredGHAsHero(t *testing.T) {
@@ -128,5 +141,16 @@ func TestCoinsPageUsesSameDeliveredGHAsHero(t *testing.T) {
 	}
 	if !strings.Contains(page, "delivered-ghs.js?v=20270101ghs") {
 		t.Fatal("coins.html must load the shared delivered GH/s poller")
+	}
+	coins, err := os.ReadFile("web/site/assets/ecosystem-coins.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	coinJSON := string(coins)
+	if strings.Contains(coinJSON, `"pool": "https://hackme.tech/pool/coordinator/api/pool/stats"`) {
+		t.Fatal("coin cards must not present pool/stats as the public hashrate link")
+	}
+	if !strings.Contains(coinJSON, `"pool": "https://hackme.tech/pool/coordinator/api/work/stats"`) {
+		t.Fatal("coin cards must point the displayed pool hashrate link at work/stats")
 	}
 }

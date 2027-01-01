@@ -30,7 +30,7 @@
       "id": "rc18-share-pps",
       "severity": "info",
       "title": "Blake3 share-PPS · CUDA/OpenCL",
-      "body": "Blake3 PoH LIVE. Pool pays verified shares (SHARE_STRICT PPS at M/1024). Pool GH/s is blake3_pow_ghs (shares/wall). NVIDIA CUDA / AMD OpenCL. Hunt = Linux + bubblewrap.",
+      "body": "Blake3 PoH LIVE. Pool pays verified shares (SHARE_STRICT PPS at M/1024). Public pool GH/s is delivered verified shares (~10m); board/device Σ is separate. NVIDIA CUDA / AMD OpenCL. Hunt = Linux + bubblewrap.",
       "cta_label": "Downloads",
       "cta_href": "/downloads.html"
     },

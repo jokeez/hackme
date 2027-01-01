@@ -16,7 +16,7 @@
       "trade": "On-chain transfers live on hackme.tech chain",
       "links": {
         "profile": "https://hackme.tech/coin-hmc.html",
-        "pool": "https://hackme.tech/pool/coordinator/api/pool/stats",
+        "pool": "https://hackme.tech/pool/coordinator/api/work/stats",
         "explorer": "https://hackme.tech/explorer-lite.html",
         "transparency": "https://hackme.tech/token-transparency.html",
         "economics": "https://hackme.tech/economics-model.html"

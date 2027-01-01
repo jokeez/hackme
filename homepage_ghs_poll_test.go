@@ -29,3 +29,11 @@ func TestTickerHeroCoinsFormatSameDeliveredSnapshot(t *testing.T) {
 func TestExplorerNewsFormatSameDeliveredSnapshot(t *testing.T) {
 	runHomepageGHSPollJS(t, "leftover")
 }
+
+func TestHomepageFirstPaintHidesCachedDeviceGHS(t *testing.T) {
+	runHomepageGHSPollJS(t, "firstpaint")
+}
+
+func TestPublicPagesHeadlineWorkStatsNotPoolStatsBoundary(t *testing.T) {
+	runHomepageGHSPollJS(t, "boundary")
+}

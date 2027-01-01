@@ -105,7 +105,7 @@
       (work && (work.workers_online ?? work.miners)) ??
       (pool && (pool.miners ?? pool.workers));
     const ghWork = delivered(work);
-    const gh = Number.isFinite(ghWork) ? ghWork : delivered(pool);
+    const gh = Number.isFinite(ghWork) ? ghWork : NaN;
     el.innerHTML = `
       <span class="pill">Pool miners: <strong>${esc(miners ?? "—")}</strong></span>
       <span class="pill">Pool hashrate: <strong>${esc(fmt(gh))}</strong></span>
@@ -117,7 +117,7 @@
     const work = shared
       ? shared.getWork() || (await shared.refresh())
       : await fetchJson(WORK_STATS);
-    const pool = work ? null : await fetchJson(POOL_STATS);
+    const pool = await fetchJson(POOL_STATS);
     paintFromSnapshot(work, pool);
   }
 
@@ -139,7 +139,9 @@
     grid.innerHTML = order.map(renderCard).join("");
     const shared = sharedGHS();
     if (shared && typeof shared.subscribe === "function") {
-      shared.subscribe((work) => paintFromSnapshot(work, null));
+      shared.subscribe((work) => {
+        void fetchJson(POOL_STATS).then((pool) => paintFromSnapshot(work, pool));
+      });
       void paintLiveStats();
     } else {
       void paintLiveStats();
