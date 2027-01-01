@@ -36,7 +36,7 @@ func TestExplorerLitePoolHashUsesDeliveredNotDeviceSum(t *testing.T) {
 	if !strings.Contains(page, "delivered-ghs.js?v=20270101ghs") {
 		t.Fatal("explorer-lite.html must load the shared delivered GH/s poller")
 	}
-	if !strings.Contains(page, "explorer-lite.js?v=20270101ghs") {
+	if !strings.Contains(page, "explorer-lite.js?v=20270101min") {
 		t.Fatal("explorer-lite.html must cache-bust explorer-lite.js to the current GH/s JS version")
 	}
 	if !strings.Contains(page, "GH/s = delivered verified shares (~10m)") {
@@ -111,7 +111,7 @@ func TestNewsAndCoinPagesUseSameDeliveredGHCache(t *testing.T) {
 	if !strings.Contains(newsPage, "delivered-ghs.js?v=20270101ghs") {
 		t.Fatal("news.html must load the shared delivered GH/s poller")
 	}
-	if !strings.Contains(newsPage, "app.js?v=20270101ghs") {
+	if !strings.Contains(newsPage, "app.js?v=20270101min") {
 		t.Fatal("news.html must cache-bust app.js to the current GH/s JS version")
 	}
 	app, err := os.ReadFile("web/site/assets/app.js")
@@ -134,7 +134,7 @@ func TestNewsAndCoinPagesUseSameDeliveredGHCache(t *testing.T) {
 		if strings.Contains(html, "app.js?v=20261024eco1") {
 			t.Fatalf("%s must cache-bust app.js to the current GH/s JS version", page)
 		}
-		if !strings.Contains(html, "app.js?v=20270101ghs") {
+		if !strings.Contains(html, "app.js?v=20270101min") {
 			t.Fatalf("%s must load app.js at the current GH/s JS version", page)
 		}
 		if !strings.Contains(html, "delivered-ghs.js?v=20270101ghs") {
@@ -170,7 +170,7 @@ func TestInnerPagesCacheBustAppJSAndContactHashrateLink(t *testing.T) {
 				t.Fatalf("%s still loads stale app.js cache-bust %s while showing the public ticker", path, ver)
 			}
 		}
-		if !strings.Contains(html, "app.js?v=20270101ghs") {
+		if !strings.Contains(html, "app.js?v=20270101min") {
 			t.Fatalf("%s must cache-bust app.js to the current GH/s JS version", path)
 		}
 		return nil

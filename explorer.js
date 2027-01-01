@@ -343,9 +343,11 @@ function applyWorkStatsPayload(j) {
   }
   // Do not fall back to summing named-fleet board cards: that display Σ is not delivered search work.
   const workersN = Number(
-    (pd && pd.workers_count) ||
-    j.workers_count ||
-    Object.keys(j.workers || {}).length || 0
+    (j.miners != null ? j.miners : null) ??
+    (j.workers_online != null ? j.workers_online : null) ??
+    (pd && pd.workers_online != null ? pd.workers_online : null) ??
+    (pd && pd.miners != null ? pd.miners : null) ??
+    0
   );
   paintExplorerPoolLane({
     targetMod: Number(j.target_mod || 0),
@@ -462,13 +464,14 @@ async function refreshWorkers() {
       tb.appendChild(tr);
     });
     if (note) {
-      const wc = Number(j.workers_count || ids.length);
+      const liveN = Number(j.workers_online != null ? j.workers_online : (j.miners != null ? j.miners : onlineN));
+      const trackedN = Number(j.workers_count || ids.length);
       const stale = j.stale === true ? (' · stale ' + Number(j.stale_sec || 0) + 's') : '';
       const desk = String(j.desktop_worker_id || '').trim();
       const injected = j.desktop_worker_injected === true;
       let extra = '';
       if (injected && desk) extra = ' · ' + desk + ' shown from local mirror (re-start pool worker to re-register on coordinator)';
-      note.textContent = 'Registered coordinator workers: ' + wc + ' · live ' + onlineN + ' · pool attempts ' + String(j.accepted_attempts || 0) + stale + extra;
+      note.textContent = 'Pool miners: ' + liveN + ' · tracked IDs ' + trackedN + ' · pool attempts ' + String(j.accepted_attempts || 0) + stale + extra;
     }
   } catch (e) {
     tb.innerHTML = '<tr><td colspan="8" class="muted">' + esc(String(e.message || 'unavailable')) + '</td></tr>';

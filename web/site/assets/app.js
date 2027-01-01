@@ -524,11 +524,13 @@
             : fmtPoolHashrateTHS(poolTH, mock)
           : "—";
     }
-    const online = Number(
-      (work && (work.workers_online != null ? work.workers_online : work.workers_count)) ||
-        (global && global.work && global.work.workers_count) ||
-        0
-    );
+    const onlineRaw =
+      (work && work.workers_online != null) ? work.workers_online
+        : (work && work.miners != null) ? work.miners
+        : (global && global.work && global.work.workers_online != null) ? global.work.workers_online
+        : (global && global.work && global.work.miners != null) ? global.work.miners
+        : null;
+    const online = Number(onlineRaw != null ? onlineRaw : 0);
     if (miningEl) {
       miningEl.textContent = online > 0 ? `${online} online` : work || global ? "0 online" : "—";
     }
@@ -955,21 +957,16 @@
     }
     const rewardText = Number.isFinite(reward) && reward > 0 ? `${reward.toFixed(6)} HMC` : "—";
 
-    const online = Number(
-      (work && work.workers_online) ||
-        (work && work.miners) ||
-        (pd && pd.workers_count) ||
-        (global && global.work && global.work.workers_online) ||
-        NaN
-    );
-    const known = Number(
-      (pd && pd.workers_count) ||
-        (work && work.workers_count) ||
-        (global && global.work && global.work.workers_count) ||
-        (work && work.workers && Object.keys(work.workers).length) ||
-        0
-    );
-    const miners = Number.isFinite(online) && online >= 0 ? online : known;
+    const onlineRaw =
+      (work && work.workers_online != null) ? work.workers_online
+        : (work && work.miners != null) ? work.miners
+        : (pd && pd.workers_online != null) ? pd.workers_online
+        : (pd && pd.miners != null) ? pd.miners
+        : (global && global.work && global.work.workers_online != null) ? global.work.workers_online
+        : (global && global.work && global.work.miners != null) ? global.work.miners
+        : null;
+    const online = Number(onlineRaw != null ? onlineRaw : NaN);
+    const miners = Number.isFinite(online) && online >= 0 ? online : NaN;
     const workersText = Number.isFinite(miners) && miners >= 0 ? String(Math.floor(miners)) : "—";
 
     const poolOk =

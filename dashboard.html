@@ -7985,6 +7985,45 @@
 			if (ref > 0 && est > ref * 4) return 0;
 			return Math.min(est, 5000);
 		}
+		/** Public IDs are hashed, so fuzz-only rows cannot be dropped by workerfuzz name alone. */
+		function workerStatIsFuzzOnly(id, st) {
+			if (typeof isFuzzPoolWorkerId === 'function' && isFuzzPoolWorkerId(id)) return true;
+			const w = st || {};
+			const live = w.live || {};
+			const poh = Number(w.last_poh_seen_unix || live.last_poh_seen_unix || 0);
+			const fuzz = Number(w.last_fuzz_seen_unix || live.last_fuzz_seen_unix || 0);
+			const gh = Number(w.hashrate_gh_s || live.hashrate_gh_s || 0);
+			if (poh > 0 || gh > 0) return false;
+			return fuzz > 0;
+		}
+		function deliveredWorkStatsPresent(ws) {
+			if (!ws || typeof ws !== 'object' || ws.ok === false) return false;
+			if (Number(ws.pool_hashrate_gh_s_delivered || 0) > 0) return true;
+			if (String(ws.pool_hashrate_kind || '') === 'delivered_verified_shares_10m' && Number(ws.pool_hashrate_gh_s || 0) > 0) return true;
+			if (ws.ok === true) return true;
+			if (ws.workers_online != null || ws.miners != null) return true;
+			return false;
+		}
+		function poolMinerHeadlineFromWorkStats(ws) {
+			if (!ws || typeof ws !== 'object') return 0;
+			const pd = (ws.pool_display && typeof ws.pool_display === 'object') ? ws.pool_display : null;
+			const raw = (ws.miners != null) ? ws.miners
+				: (ws.workers_online != null) ? ws.workers_online
+				: (pd && pd.workers_online != null) ? pd.workers_online
+				: (pd && pd.miners != null) ? pd.miners
+				: 0;
+			const n = Number(raw);
+			return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+		}
+		function trackedCoordinatorIdsFromWorkStats(ws) {
+			if (!ws || typeof ws !== 'object') return 0;
+			const pd = (ws.pool_display && typeof ws.pool_display === 'object') ? ws.pool_display : null;
+			const raw = (ws.workers_count != null) ? ws.workers_count
+				: (pd && pd.workers_tracked != null) ? pd.workers_tracked
+				: 0;
+			const n = Number(raw);
+			return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+		}
 		/** Live PoH miners only — never workers_count (map keeps stale offline rows). */
 		function poolWorkersCountFromWorkStats(ws) {
 			if (!ws || typeof ws !== 'object') return 0;
@@ -7993,8 +8032,8 @@
 			const workers = ws.workers || {};
 			let pohOnline = 0;
 			for (const id of Object.keys(workers)) {
-				if (typeof isFuzzPoolWorkerId === 'function' && isFuzzPoolWorkerId(id)) continue;
 				const w = workers[id] || {};
+				if (workerStatIsFuzzOnly(id, w)) continue;
 				const gh = clampRigHashrateGHS(w.hashrate_gh_s);
 				const poh = Number(w.last_poh_seen_unix || 0);
 				const seen = Number(w.last_seen_unix || 0);
@@ -12322,6 +12361,10 @@
 			if (s.indexOf('bootstrap-fuzz') === 0 || s.indexOf('vps-canary-fuzz') === 0) return true;
 			return false;
 		}
+		function isFuzzPoolWorkerRow(r) {
+			if (!r) return false;
+			return workerStatIsFuzzOnly(r.id, r);
+		}
 		function miningWorkerDisplaySeenUnix(r, rowSt) {
 			const st = rowSt || {};
 			return Math.max(
@@ -12341,7 +12384,7 @@
 		function miningWorkerRowVisible(r, rowSt, online, sampleUnix) {
 			const myId = String((latestWorkerStatus && latestWorkerStatus.worker_id) || '');
 			const isMine = myId !== '' && r.id === myId;
-			const isFuzz = isFuzzPoolWorkerId(r.id);
+			const isFuzz = isFuzzPoolWorkerRow(r);
 			if (miningWorkersFilter === 'fuzz') return isFuzz;
 			// Default PoH table: hide workerfuzz (escrow diggers; payout_hmc always 0 here).
 			if (isFuzz && miningWorkersFilter !== 'all') return false;
@@ -12388,7 +12431,7 @@
 				if (gh > 0) totalHashGHS += gh;
 			});
 			const filtered = list.filter((r) => {
-				if (isFuzzPoolWorkerId(r.id)) return false; // PoH overview — not fuzz diggers
+				if (isFuzzPoolWorkerRow(r)) return false; // PoH overview — hashed public IDs included
 				const online = overviewMinerOnline(r, ws, sampleUnix);
 				if (miningWorkerTooStaleOffline(r, {}, online, sampleUnix)) return false;
 				if (overviewMinersFilter === 'live') return online;
@@ -12398,7 +12441,14 @@
 			const limitN = Math.max(1, Number(overviewMinersLimit || 8));
 			const shown = filtered.slice(0, limitN);
 			const meta = $('overview-miners-meta');
-			if (meta) meta.textContent = 'showing ' + fmtUInt(shown.length) + ' / ' + fmtUInt(list.length) + ' · filter=' + overviewMinersFilter;
+			if (meta) {
+				const poolMiners = poolMinerHeadlineFromWorkStats(ws) || filtered.length;
+				const tracked = trackedCoordinatorIdsFromWorkStats(ws);
+				let metaText = 'showing ' + fmtUInt(shown.length) + ' / ' + fmtUInt(poolMiners) + ' pool miners';
+				if (tracked > poolMiners) metaText += ' · ' + fmtUInt(tracked) + ' tracked IDs';
+				metaText += ' · filter=' + overviewMinersFilter;
+				meta.textContent = metaText;
+			}
 			if (!shown.length) {
 				overviewTB.innerHTML = '<tr><td colspan="9" class="px-3 py-3 text-gray-600 text-center">No miners for selected filter</td></tr>';
 				return;
@@ -12749,6 +12799,8 @@
 				payout_address: String(st.payout_address || ''),
 				hashrate_gh_s: Number(st.hashrate_gh_s || 0),
 				last_seen_unix: Number(st.last_seen_unix || 0),
+				last_poh_seen_unix: Number(st.last_poh_seen_unix || 0),
+				last_fuzz_seen_unix: Number(st.last_fuzz_seen_unix || 0),
 				online: !!st.online,
 				abuse: abuse[id] || {},
 				live: live.get(id) || null,
@@ -12766,7 +12818,7 @@
 				});
 			}
 			if (rows.length) {
-				renderHiveTopMiners(rows.filter((r) => !isFuzzPoolWorkerId(r.id)).map((r) => ({
+				renderHiveTopMiners(rows.filter((r) => !isFuzzPoolWorkerRow(r)).map((r) => ({
 					id: r.id,
 					worker_id: r.id,
 					hashrate_gh_s: Number((r.live && r.live.hashrate_gh_s) || r.hashrate_gh_s || 0),
@@ -12794,9 +12846,12 @@
 			if (metaEl) {
 				let fuzzHidden = 0;
 				if (miningWorkersFilter !== 'all' && miningWorkersFilter !== 'fuzz') {
-					fuzzHidden = rows.filter((r) => isFuzzPoolWorkerId(r.id)).length;
+					fuzzHidden = rows.filter((r) => isFuzzPoolWorkerRow(r)).length;
 				}
-				metaEl.textContent = 'showing ' + fmtUInt(visibleRows.length) + ' / ' + fmtUInt(rows.length) +
+				const poolMiners = poolMinerHeadlineFromWorkStats(ws) || Math.max(0, rows.length - fuzzHidden);
+				const tracked = trackedCoordinatorIdsFromWorkStats(ws) || rows.length;
+				metaEl.textContent = 'showing ' + fmtUInt(visibleRows.length) + ' / ' + fmtUInt(poolMiners) + ' pool miners' +
+					(tracked > poolMiners ? (' · ' + fmtUInt(tracked) + ' tracked IDs') : '') +
 					(fuzzHidden ? (' · ' + fmtUInt(fuzzHidden) + ' fuzz hidden') : '') +
 					' · filter=' + miningWorkersFilter;
 			}
@@ -14102,20 +14157,27 @@
 						}
 					}
 					const soloStrip = st && !st.network_mode_active;
+					const deliveredPresent = deliveredWorkStatsPresent(wk) || deliveredWorkStatsPresent(latestWorkStats);
 					if ($('pool-strip-source')) {
 						$('pool-strip-source').textContent = soloStrip
 							? 'local aggregate (status · hive / metrics)'
-							: 'fallback: status/wallet/work';
+							: (deliveredPresent
+								? (latestGlobalSource || 'coordinator work/stats')
+								: 'fallback: status/wallet/work');
 					}
 					if ($('pool-strip-source-wrap')) {
 						$('pool-strip-source-wrap').className = soloStrip
 							? 'px-2 py-1 rounded border border-neon/25 text-gray-300'
-							: 'px-2 py-1 rounded border border-warn/30 text-warn';
+							: (deliveredPresent
+								? 'px-2 py-1 rounded border border-matrix/30 text-matrix'
+								: 'px-2 py-1 rounded border border-warn/30 text-warn');
 					}
 					if ($('kpi-challenge-sub')) {
 						$('kpi-challenge-sub').textContent = soloStrip
 							? 'local PoH (no coordinator work stream in solo)'
-							: 'fallback from local APIs (status/wallet/work)';
+							: (deliveredPresent
+								? 'GLOBAL(VPS) chain + coordinator'
+								: 'fallback from local APIs (status/wallet/work)');
 					}
 					refreshChainHeightDisambiguation();
 					if (st) syncOverviewHeightCard(null, st);
@@ -14152,11 +14214,13 @@
 				if ($('kpi-challenge-sub')) $('kpi-challenge-sub').textContent = 'GLOBAL(VPS) chain + coordinator';
 				if ($('pool-strip-source')) $('pool-strip-source').textContent = latestGlobalSource || 'global-metrics';
 				if ($('pool-strip-source-wrap')) $('pool-strip-source-wrap').className = 'px-2 py-1 rounded border border-matrix/30 text-matrix';
-				// Coordinator optional for solo nodes — only fall back when chain tip or pool target_mod is actually missing.
+				// Public work/stats redacts target_mod, and a follower local tip can be #0
+				// while canonical_tip_height is live. Do not stamp fallback just for those.
 				const tipN = Number(chain.tip_height || 0);
-				const tm = Number(work.target_mod || 0);
-				const missingLocalTip = chain.has_genesis === true && tipN <= 0;
-				if (tm <= 0 || missingLocalTip) {
+				const canonTipN = Number(chain.canonical_tip_height || latestCanonicalChainHeight || 0);
+				const workPresent = deliveredWorkStatsPresent(work) || deliveredWorkStatsPresent(latestWorkStats);
+				const missingChainTip = !(canonTipN > 0) && !(tipN > 0);
+				if (!workPresent || missingChainTip) {
 					await applyApiFallback();
 				}
 				syncOverviewHeightCard(chain, null);
