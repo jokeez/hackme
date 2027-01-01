@@ -447,6 +447,9 @@ async function refreshWorkers() {
     tb.innerHTML = '';
     if (!ids.length) {
       tb.innerHTML = '<tr><td colspan="8" class="muted">no workers on coordinator</td></tr>';
+      const headingEmpty = $('workers-heading');
+      if (headingEmpty) headingEmpty.textContent = 'Coordinator workers';
+      if (note) note.textContent = 'Pool miners = payout addresses; coord workers = registered rigs on coordinator.';
       return;
     }
     const sampleUnix = Number(j.now_unix || Math.floor(Date.now() / 1000));
@@ -469,7 +472,7 @@ async function refreshWorkers() {
       const pohSeen = Number(w.last_poh_seen_unix || live.last_poh_seen_unix || 0);
       // Fuzz-only heartbeats can refresh last_seen without PoH work. Keep the
       // row, but do not call it a live pool miner.
-      const fuzzOnly = !online && fuzzSeen > 0 && !(pohSeen > 0);
+      const fuzzOnly = !online && fuzzSeen > 0 && (!(pohSeen > 0) || fuzzSeen >= pohSeen);
       const statusLbl = online ? 'live' : (fuzzOnly ? 'offline · fuzz-only' : 'offline');
       const age = seen > 0 ? Math.max(0, sampleUnix - seen) : -1;
       const tr = document.createElement('tr');
@@ -501,6 +504,8 @@ async function refreshWorkers() {
     }
   } catch (e) {
     tb.innerHTML = '<tr><td colspan="8" class="muted">' + esc(String(e.message || 'unavailable')) + '</td></tr>';
+    const headingFail = $('workers-heading');
+    if (headingFail) headingFail.textContent = 'Coordinator workers';
     if (note) note.textContent = 'Coordinator workers unavailable — check pool API path (/pool/api on hackme.tech).';
   }
 }

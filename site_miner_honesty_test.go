@@ -95,6 +95,9 @@ func TestFullExplorerHeadingDoesNotCallTrackedOfflineIDsLive(t *testing.T) {
 	if !strings.Contains(src, "offline · fuzz-only") {
 		t.Fatal("full explorer must label listed fuzz-only IDs as offline, not live")
 	}
+	if !strings.Contains(src, "headingEmpty") || !strings.Contains(src, "headingFail") {
+		t.Fatal("full explorer must reset the workers heading when the table is empty or unavailable")
+	}
 	liteHTML, err := os.ReadFile("web/site/explorer-lite.html")
 	if err != nil {
 		t.Fatal(err)
