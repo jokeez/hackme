@@ -12002,7 +12002,7 @@
 			if (rigsGh > 0) {
 				applyPoolHashDisplayGh(rigsGh, '*');
 				if ($('hive-note') && !$('hive-note').textContent) {
-					$('hive-note').textContent = 'pool strip: Σ worker hashrate from coordinator (*)';
+					$('hive-note').textContent = 'pool strip: delivered verified shares from coordinator work/stats (*)';
 				}
 				return;
 			}
@@ -13314,13 +13314,24 @@
 			let hashSub = 'idle · waiting for pool/metrics';
 
 			const aps = m ? Number(m.mining_attempts_per_sec || 0) : 0;
-			if (aps > 0.25) {
+			const poolDeliveredGh = resolvePoolAggregateGh(ws);
+			const poolCtx = typeof isPoolWorkContext === 'function' && isPoolWorkContext();
+			// Pool hashrate KPI must use the same delivered work/stats snapshot as the
+			// overview/mining Pool hash strip. Network global_hashrate_th_s is a later
+			// poll of the same ~10m window and can sit 0.1 GH/s away at 1 decimal.
+			if (poolCtx && poolDeliveredGh > 0) {
+				hashMain = poolHashLabelFromGh(poolDeliveredGh, '');
+				hashSub = 'delivered verified shares · ~10m';
+			} else if (aps > 0.25) {
 				hashMain = fmtMiningTrialRate(aps) || fmt(aps, 0) + ' trials/s';
 				const be = String(m.mining_poh_backend || 'mixed').trim() || 'mixed';
 				hashSub = be.toUpperCase() + ' · aggregate PoH trials/s · WASM verify on solve';
-			} else if (net && Number(net.global_hashrate_th_s || 0) > 1e-12 && Number(net.global_hashrate_th_s) <= 10) {
-				hashMain = fmtPoolAggHashrate(net.global_hashrate_th_s);
-				hashSub = net.global_mock ? 'demo aggregate · network stats' : 'pool aggregate · GH/s';
+			} else if (poolDeliveredGh > 0) {
+				hashMain = poolHashLabelFromGh(poolDeliveredGh, '');
+				hashSub = 'delivered verified shares · ~10m';
+			} else if (net && Number(net.pool_hashrate_gh_s_delivered || 0) > 0) {
+				hashMain = poolHashLabelFromGh(Number(net.pool_hashrate_gh_s_delivered), '');
+				hashSub = net.global_mock ? 'demo aggregate · network stats' : 'delivered verified shares · ~10m';
 			} else if (ws && ws.ok !== false && Number(ws.accepted_attempts || 0) > 0) {
 				hashMain = fmtUInt(ws.accepted_attempts);
 				hashSub = 'coordinator Σ accepted attempts';
@@ -14527,9 +14538,11 @@
 				if (!r.ok) throw new Error('HTTP ' + r.status);
 				const j = await r.json();
 				renderWorkStats(j);
+				try { if (typeof syncOverviewKpiCards === 'function') syncOverviewKpiCards(); } catch (_) {}
 			} catch (e) {
 				if (lastGoodWorkStats) renderWorkStats(lastGoodWorkStats);
 				else renderWorkStats({ ok: false, reason: e && e.message ? e.message : 'request failed' });
+				try { if (typeof syncOverviewKpiCards === 'function') syncOverviewKpiCards(); } catch (_) {}
 			}
 			void refreshOperatorHealth();
 		}

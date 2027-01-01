@@ -28,6 +28,7 @@ payout_units        = accepted_shares × pay_price_units
 
 - Client-reported `hashrate_gh_s` / raw **attempts do not pay** under share-PPS.
 - Pool GH/s for load comes from **shares / wall**, not fantasy client GH/s.
+- Public headline GH/s is delivered verified shares (~10m) from coordinator work/stats. Live economics page: https://hackme.tech/economics-model.html. Hub binary SHA and site `origin/main` SHA are independent; see `docs/API.md`.
 - **Hybrid signer** must be valid when strict mode is on.
 - **Max 3 active leases** per worker id (fair share for home rigs).
 - Live knobs (operator): `HACKME_COORDINATOR_SHARE_STRICT=1`, `HACKME_COORDINATOR_SHARE_PRICE_EMA=1`, `HACKME_COORDINATOR_SHARE_PRICE_EMA_ALPHA=0.25`, `REWARD_AUTO=0`.
