@@ -1552,7 +1552,22 @@ func overlayCoordinatorNetworkStatsFromWork(ctx context.Context, base string, st
 		return stats
 	}
 	stats = applyDeliveredWorkToNetworkStats(stats, ws)
-	return applyMeasuredWorkRigsToNetworkStats(stats, ws)
+	stats = applyMeasuredWorkRigsToNetworkStats(stats, ws)
+	return applyWorkOnlineMinersToNetworkStats(stats, ws)
+}
+
+// applyWorkOnlineMinersToNetworkStats keeps public /api/network/stats
+// total_miners on coordinator workers_online. A proxied coordinator body can
+// still count only fresh push_work heartbeats while active_rigs already lists
+// the work/stats online set.
+func applyWorkOnlineMinersToNetworkStats(stats lanpool.NetworkStatsResponse, ws map[string]any) lanpool.NetworkStatsResponse {
+	n := workOnlineMinerCount(ws)
+	if n <= 0 {
+		return stats
+	}
+	stats.TotalMiners = n
+	stats.PeerConnections = n
+	return stats
 }
 
 func applyDeliveredWorkToNetworkStats(stats lanpool.NetworkStatsResponse, ws map[string]any) lanpool.NetworkStatsResponse {

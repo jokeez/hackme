@@ -348,4 +348,7 @@ func TestHandleWorkerStatusHeartbeatFields(t *testing.T) {
 			t.Fatalf("missing field %s in %v", k, out)
 		}
 	}
+	if out["public_worker_id"] != publicWorkerPseudoKey(wid) {
+		t.Fatalf("public_worker_id=%v want %s", out["public_worker_id"], publicWorkerPseudoKey(wid))
+	}
 }
