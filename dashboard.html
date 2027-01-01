@@ -3355,7 +3355,7 @@
 								</select>
 							</div>
 							<div class="order-field flex items-end">
-								<label class="text-[11px] text-gray-400 flex items-center gap-2 mb-2"><input type="checkbox" id="audit-pool-distributed" class="rounded" checked /> Pool distributed (public miners · one-click)</label>
+								<label class="text-[11px] text-gray-400 flex items-center gap-2 mb-2"><input type="checkbox" id="audit-pool-distributed" class="rounded" /> Pool distributed (public miners · one-click)</label>
 							</div>
 						</div>
 						<p class="text-[11px] text-gray-500 mb-2">Start Dig with a shipped pack on this node — no <code class="text-neon/80">wasm_check_hex</code> paste. Advanced custom guard below is optional.</p>
@@ -3459,7 +3459,7 @@
 							</label>
 						</div>
 						<div id="hunt-inventory-fields" class="hidden mt-2 space-y-2">
-							<p id="hunt-inventory-hub-hint" class="text-[10px] text-gray-500 font-mono">Pool Start on a product Orders node fail-closes a customer inventory path. Uncheck Pool distributed for a local lab inventory Hunt. Hub Lite/Standard/Heavy reject inventory.path; compiled-binary attach is not an Orders Start path.</p>
+							<p id="hunt-inventory-hub-hint" class="text-[10px] text-gray-500 font-mono">Inventory Hunt is local-lab only. Catalog Hunt remains the pool Start path. Hub Lite/Standard/Heavy reject inventory.path; compiled-binary attach is not an Orders Start path.</p>
 							<div class="grid grid-cols-1 md:grid-cols-3 gap-2">
 								<label class="text-[10px] text-gray-500">Repo path (local)<br><input id="hunt-repo-path" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="/path/to/repo" /></label>
 								<label class="text-[10px] text-gray-500">Git URL (optional)<br><input id="hunt-git-url" class="mt-1 w-full text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="https://github.com/…" /></label>
@@ -3519,7 +3519,7 @@
 								<label class="text-[10px] text-gray-500">Frozen inputs hex, one per line<br><textarea id="hunt-diff-inputs" class="mt-1 w-full h-16 text-xs font-mono rounded border border-white/15 bg-black/60 px-2 py-1 text-warn" placeholder="7b7d"></textarea></label>
 							</div>
 						</div>
-						<label class="mt-3 text-[11px] text-gray-400 flex items-center gap-2"><input type="checkbox" id="hunt-pool-distributed" checked class="rounded" /> Pool distributed (miners run ASAN shards)</label>
+						<label id="hunt-pool-distributed-wrap" class="mt-3 text-[11px] text-gray-400 flex items-center gap-2"><input type="checkbox" id="hunt-pool-distributed" checked class="rounded" /> Pool distributed (miners run ASAN shards)</label>
 						<p id="hunt-path-hint" class="text-[10px] text-gray-500 font-mono">Pool Hunt on a product Orders node starts a catalog target. Hub rejects a customer repo.path and inventory.path for Lite/Standard/Heavy. Own-repo inventory stays on a local lab node. Compiled-binary attach is not an Orders Start path. Hunt is Linux-only. Live walls stay Lite 300s/96, Standard 360s/288, Heavy 600s/384.</p>
 						<div id="hunt-scope-contract" class="order-scope-box space-y-1">
 							<p class="text-[9px] uppercase tracking-[0.2em] text-gray-500 mb-1">Before you pay · Hunt scope</p>
@@ -15981,6 +15981,7 @@
 			const p = presets[tier] || presets.wasm_only;
 			if ($('audit-budget-hmc')) $('audit-budget-hmc').value = String(p.hmc);
 			if ($('audit-runs')) $('audit-runs').value = String(p.runs);
+			if ($('audit-pool-distributed')) $('audit-pool-distributed').checked = tier !== 'wasm_only';
 			syncDigSkuCards(tier);
 			updateAuditBillingStrip(p);
 			updateAuditScopeContract();
@@ -16536,7 +16537,7 @@
 				$('btn-hunt-goto-fuzz').addEventListener('click', () => switchTab('fuzz'));
 			}
 			if ($('hunt-package')) {
-				$('hunt-package').addEventListener('change', () => { syncHuntModeUI(); updateHuntScopeContract(); });
+				$('hunt-package').addEventListener('change', () => { syncHuntModeUI(); updateHuntScopeContract(); refreshHuntSpendableHint(); });
 			}
 			if ($('hunt-mode')) {
 				$('hunt-mode').addEventListener('change', syncHuntModeUI);
@@ -16598,6 +16599,37 @@
 			if (pkg === 'hunt_standard') return 60;
 			return 20;
 		}
+		function huntPoolExecutionAllowed() {
+			const pkg = huntPackageKey();
+			const mode = String(($('hunt-mode') && $('hunt-mode').value) || 'catalog');
+			if (pkg === 'hunt_diff') return false;
+			if (pkg !== 'hunt_harness' && mode === 'inventory') return false;
+			return true;
+		}
+		function huntStartPoolDistributed() {
+			if (!huntPoolExecutionAllowed()) return false;
+			return !$('hunt-pool-distributed') || $('hunt-pool-distributed').checked;
+		}
+		function syncHuntStartHonesty() {
+			const pkg = huntPackageKey();
+			const allowed = huntPoolExecutionAllowed();
+			const poolEl = $('hunt-pool-distributed');
+			const wrap = $('hunt-pool-distributed-wrap') || (poolEl && poolEl.closest && poolEl.closest('label'));
+			const btn = $('btn-hunt-run');
+			if (poolEl) {
+				const wasBlocked = !!poolEl.disabled;
+				poolEl.disabled = !allowed;
+				if (!allowed) poolEl.checked = false;
+				else if (wasBlocked) poolEl.checked = true;
+			}
+			if (wrap && wrap.classList) wrap.classList.toggle('hidden', !allowed);
+			if (btn && btn.getAttribute('aria-busy') !== 'true') {
+				if (pkg === 'hunt_diff') btn.textContent = 'Start coordinator recheck';
+				else if (!allowed) btn.textContent = 'Start local lab Hunt';
+				else btn.textContent = 'Start Hunt campaign';
+			}
+			try { refreshHuntSpendableHint(); } catch (_) {}
+		}
 		function syncHuntModeUI() {
 			const pkg = huntPackageKey();
 			const mode = String(($('hunt-mode') && $('hunt-mode').value) || 'catalog');
@@ -16613,6 +16645,7 @@
 			if (inv) inv.classList.toggle('hidden', hire || diff || mode !== 'inventory');
 			if (hireBox) hireBox.classList.toggle('hidden', !hire);
 			if (diffBox) diffBox.classList.toggle('hidden', !diff);
+			syncHuntStartHonesty();
 			updateHuntScopeContract();
 		}
 
@@ -16895,7 +16928,7 @@
 			}
 			const formTitle = ordersStartFormValue('hunt-title');
 			const title = formTitle || ('hunt-' + Date.now());
-			const poolDist = !$('hunt-pool-distributed') || $('hunt-pool-distributed').checked;
+			const poolDist = huntStartPoolDistributed();
 			const budgetRaw = ($('hunt-budget-hmc') && $('hunt-budget-hmc').value) || '';
 			const body = {
 				title,
@@ -16945,7 +16978,7 @@
 				const synthShape = String(($('hunt-diff-synth-shape') && $('hunt-diff-synth-shape').value) || 'bytes_size').trim();
 				const inputs = String(($('hunt-diff-inputs') && $('hunt-diff-inputs').value) || '').split(/\s+/).map((s) => s.trim()).filter(Boolean);
 				body.family = family;
-				body.pool_distributed = true;
+				body.pool_distributed = false;
 				if (leftCommit || rightCommit) {
 					if (!family) {
 						if (msg) msg.textContent = 'Two-commit differential needs a family label.';
@@ -17007,7 +17040,7 @@
 						const st = await fetch('/api/status', { cache: 'no-store' });
 						const sj = await st.json().catch(() => ({}));
 						if (sj && (sj.orders_hub_forward || (sj.chain_minting_hub && !sj.desktop_mode))) {
-							if (msg) msg.textContent = 'Pool Hunt on this Orders node runs catalog targets. Uncheck Pool distributed for a local lab inventory Hunt, or use Harness for hire with a public https commit pin.';
+							if (msg) msg.textContent = 'Inventory Hunt is local-lab only. Catalog Hunt remains the pool Start path, or use Harness for hire with a public https commit pin.';
 							return;
 						}
 					} catch (_) {}
