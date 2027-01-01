@@ -4,7 +4,7 @@
 <title>HackMe Network News</title>
 <link>https://hackme.tech/news.html</link>
 <description>Official HackMe pool, release, and research notices.</description>
-<lastBuildDate>Tue, 22 Dec 2026 18:05:08 +0000</lastBuildDate>
+<lastBuildDate>Fri, 01 Jan 2027 00:13:03 +0000</lastBuildDate>
 <atom:link href="https://hackme.tech/news.xml" rel="self" type="application/rss+xml"/>
 <language>en-us</language>
 <item>
@@ -96,7 +96,7 @@
 <link>https://hackme.tech/news.html#2026-10-26-rc18-live</link>
 <guid isPermaLink="false">2026-10-26-rc18-live</guid>
 <pubDate>Mon, 26 Oct 2026 00:00:00 +0000</pubDate>
-<description>0.1.0-rc18 introduced SHARE_STRICT share-PPS: verified Blake3 share_nonces (work % (M/1024) == 0) pay. Pool hashrate kind is blake3_pow_ghs (shares/wall). NVIDIA CUDA and AMD OpenCL Blake3 miners are supported (see BLAKE3_GPU_MATRIX). Dig/Hunt remain useful-work lanes; Hunt needs Linux+bwrap. Legacy soft-mode copy is retired. Superseded by 0.1.0-rc18.1 (Orders publish).</description>
+<description>0.1.0-rc18 introduced SHARE_STRICT share-PPS: verified Blake3 share_nonces (work % (M/1024) == 0) pay. At that release the pool advertised hashrate kind blake3_pow_ghs (shares/wall). Current public pool GH/s is delivered verified shares (~10m). NVIDIA CUDA and AMD OpenCL Blake3 miners are supported (see BLAKE3_GPU_MATRIX). Dig/Hunt remain useful-work lanes; Hunt needs Linux+bwrap. Legacy soft-mode copy is retired. Superseded by 0.1.0-rc18.1 (Orders publish).</description>
 </item>
 <item>
 <title>Blake3 PoH LIVE — tip ≥ #485000 · honest ~few GH/s wall-rate</title>

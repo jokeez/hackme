@@ -198,7 +198,7 @@
       "id": "2026-10-26-rc18-live",
       "date": "2026-10-26",
       "title": "0.1.0-rc18 — Blake3 share-PPS LIVE · CUDA/OpenCL · ISO channel",
-      "summary": "0.1.0-rc18 introduced SHARE_STRICT share-PPS: verified Blake3 share_nonces (work % (M/1024) == 0) pay. Pool hashrate kind is blake3_pow_ghs (shares/wall). NVIDIA CUDA and AMD OpenCL Blake3 miners are supported (see BLAKE3_GPU_MATRIX). Dig/Hunt remain useful-work lanes; Hunt needs Linux+bwrap. Legacy soft-mode copy is retired. Superseded by 0.1.0-rc18.1 (Orders publish).",
+      "summary": "0.1.0-rc18 introduced SHARE_STRICT share-PPS: verified Blake3 share_nonces (work % (M/1024) == 0) pay. At that release the pool advertised hashrate kind blake3_pow_ghs (shares/wall). Current public pool GH/s is delivered verified shares (~10m). NVIDIA CUDA and AMD OpenCL Blake3 miners are supported (see BLAKE3_GPU_MATRIX). Dig/Hunt remain useful-work lanes; Hunt needs Linux+bwrap. Legacy soft-mode copy is retired. Superseded by 0.1.0-rc18.1 (Orders publish).",
       "impact": "Historical release note — historical note — current channel is 0.1.1. Upgrade via Downloads / self-update / apt. Verify SHA256SUMS before install.",
       "action": "Downloads: https://hackme.tech/downloads.html · GitHub: https://github.com/jokeez/hackme/releases/tag/0.1.0-rc18.1 · Economics: https://hackme.tech/economics-model.html",
       "tags": [
@@ -217,7 +217,7 @@
       "date": "2026-10-24",
       "title": "Blake3 PoH LIVE — tip ≥ #485000 · honest ~few GH/s wall-rate",
       "summary": "Mainnet crossed the Blake3 gate at height 485000. Pool formula is blake3_v3(prev‖miner‖nonce_le)%M==0. Pool runs share-PPS (SHARE_STRICT): verified shares at M/1024; GH/s from shares/wall. Real PoW GH/s is wall-timed Blake3 throughput (~few GH/s fleet class) — not the pre-cliff hybrid algebraic calib. Dig/Hunt leases remain live. Economics v2 (emission lock, pool-from-emission, burn-on-orders) is upcoming RFC — not live numbers as gospel.",
-      "impact": "Dashboard/site must show blake3_pow_ghs. Rebuild workerpoh so submit ghs= matches wall rate. Soft 429/no-work on fuzz is OK. Exchange: soft-launch desk (matching + HMC/SUP; Soft-MM tape; USDT HOT_SEND=0) + listing pack ready; no foreign CEX listing claimed.",
+      "impact": "Historical release note — current public pool GH/s is delivered verified shares, not blake3_pow_ghs. Rebuild workerpoh so submit ghs= matches wall rate. Soft 429/no-work on fuzz is OK. Exchange: soft-launch desk (matching + HMC/SUP; Soft-MM tape; USDT HOT_SEND=0) + listing pack ready; no foreign CEX listing claimed.",
       "action": "Downloads: https://hackme.tech/downloads.html · Listing: https://hackme.tech/listing.html · Pool: https://hackme.tech/pool/explorer",
       "tags": [
         "blake3",

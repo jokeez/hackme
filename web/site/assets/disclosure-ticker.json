@@ -92,7 +92,7 @@
       "kind": "product",
       "badge": "POOL",
       "title": "Share-PPS · verified shares at M/1024",
-      "detail": "Live pool: SHARE_STRICT pays verified share_nonces · GH/s = blake3_pow_ghs (shares/wall)",
+      "detail": "Live pool: SHARE_STRICT pays verified share_nonces · GH/s = delivered verified shares (~10m)",
       "cta": "Economics",
       "href": "/economics-model.html",
       "accent": "neon",

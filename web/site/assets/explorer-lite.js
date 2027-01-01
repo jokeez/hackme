@@ -31,17 +31,21 @@ function fmtHeadlineGHS(gh) {
 }
 let lastPoolStats = null;
 let lastWorkStats = null;
-function headlineStats() {
+function headlineWork() {
   const shared = sharedGHS();
   const work = (shared && typeof shared.getWork === "function" && shared.getWork()) || lastWorkStats;
   if (work && poolStatsGHs(work) != null) return work;
-  return lastPoolStats;
+  return work || null;
+}
+function headlineGHS() {
+  const work = headlineWork();
+  return work ? poolStatsGHs(work) : null;
 }
 function summarizePool(j) {
   if (j && typeof j === "object") lastPoolStats = j;
-  const src = headlineStats() || j;
+  const src = lastPoolStats || j;
   if (!src || typeof src !== 'object') return '—';
-  const gh = poolStatsGHs(src);
+  const gh = headlineGHS();
   const miners = (lastPoolStats && (lastPoolStats.miners ?? lastPoolStats.workers_online ?? lastPoolStats.online))
     ?? src.miners ?? src.workers_online ?? src.online;
   const tip = (lastPoolStats && (lastPoolStats.tip_height ?? lastPoolStats.height ?? lastPoolStats.canonical_tip_height))
@@ -58,9 +62,10 @@ function summarizeWork(j) {
   const online = j.workers_online;
   const count = j.workers_count;
   const payout = j.total_payout_hmc;
-  const gh = poolStatsGHs(headlineStats() || j);
+  const gh = headlineGHS();
   const parts = [];
   if (gh != null) parts.push('hash ' + fmtHeadlineGHS(gh));
+  else parts.push('hash —');
   if (online != null) parts.push('live ' + online);
   if (count != null) parts.push('workers ' + count);
   if (payout != null) parts.push('payout ' + Number(payout).toFixed(2) + ' HMC');

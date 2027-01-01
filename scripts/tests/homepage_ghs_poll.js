@@ -487,11 +487,190 @@ async function testLeftoverPagesMatchDeliveredHeadline() {
   await testSameSnapshotFormat();
 }
 
+async function testFirstPaintHidesCachedDeviceGHS() {
+  const env = installDOM();
+  const stale = {
+    hash: "12.8 GH/s",
+    diff: "12.8 GH/s",
+    workers: "32",
+    height: "683340",
+    reward: "0.100000 HMC",
+    status: "online",
+    ts: Date.now() - 60000,
+  };
+  global.localStorage.setItem("hackme.pool.stats.v1", JSON.stringify(stale));
+  global.localStorage.setItem("hackme.pool.stats.v2", JSON.stringify(stale));
+  env.byId["hero-live-hash"].textContent = "—";
+  env.byId["pool-live-hash"].textContent = "—";
+  env.byId["pool-live-diff"].textContent = "—";
+
+  let releaseWork;
+  const workGate = new Promise((resolve) => {
+    releaseWork = resolve;
+  });
+  const work = {
+    ok: true,
+    pool_hashrate_gh_s_delivered: 4.75,
+    pool_hashrate_gh_s: 4.75,
+    pool_hashrate_kind: "delivered_verified_shares_10m",
+    workers_online: 32,
+    miners: 32,
+    tip_height: 683340,
+    hashrate_hs: 4.75e9,
+  };
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("disclosure-ticker.json")) {
+      return jsonResponse({
+        interval_ms: 6500,
+        pool_poll_ms: 12000,
+        slides: [{ kind: "hub", badge: "Research", title: "Pool", live_pool: true, href: "/reports/oss-cve/" }],
+      });
+    }
+    if (u.includes("/api/work/stats")) {
+      await workGate;
+      return jsonResponse(work);
+    }
+    if (u.includes("/api/pool/stats")) {
+      return jsonResponse({
+        pool_hashrate_gh_s_delivered: 12.8,
+        pool_hashrate_gh_s: 12.8,
+        pool_hashrate_kind: "delivered_verified_shares_10m",
+        miners: 32,
+        tip_height: 683340,
+      });
+    }
+    if (u.includes("global/metrics")) {
+      return jsonResponse({
+        chain: { tip_height: 683340, canonical_tip_height: 683340, tip_hash: "abc" },
+        work: { ok: true, workers_online: 32 },
+        network: { pool_hashrate_gh_s_delivered: 4.75 },
+      });
+    }
+    if (u.includes("/api/status")) return jsonResponse({ version: "test", commit: "fa430b63" });
+    return jsonResponse({}, false);
+  };
+
+  loadScript("assets/delivered-ghs.js");
+  loadScript("assets/app.js");
+  await sleep(40);
+  const heroFirst = env.byId["hero-live-hash"].textContent;
+  const tableFirst = env.byId["pool-live-hash"].textContent;
+  const shareFirst = env.byId["pool-live-diff"].textContent;
+  if (String(heroFirst).includes("12.8") || String(tableFirst).includes("12.8") || String(shareFirst).includes("12.8")) {
+    fail("first paint headlined cached device/board GH/s: " + JSON.stringify({ heroFirst, tableFirst, shareFirst }));
+  }
+  if (heroFirst !== "—" || tableFirst !== "—" || shareFirst !== "—") {
+    fail("first paint must hide GH/s until delivered is known: " + JSON.stringify({ heroFirst, tableFirst, shareFirst }));
+  }
+  releaseWork();
+  await waitFor(() => {
+    return (
+      env.byId["hero-live-hash"].textContent === "4.8 GH/s" &&
+      env.byId["pool-live-hash"].textContent === "4.8 GH/s" &&
+      env.byId["pool-live-diff"].textContent === "4.8 GH/s"
+    );
+  });
+}
+
+async function testWorkStatsBoundaryBeatsPoolStats() {
+  const env = installDOM();
+  const work = {
+    ok: true,
+    pool_hashrate_gh_s_delivered: 4.26,
+    pool_hashrate_gh_s: 4.26,
+    pool_hashrate_kind: "delivered_verified_shares_10m",
+    workers_online: 32,
+    miners: 32,
+    tip_height: 683340,
+    hashrate_hs: 4.26e9,
+  };
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("disclosure-ticker.json")) {
+      return jsonResponse({
+        interval_ms: 6500,
+        pool_poll_ms: 12000,
+        slides: [{ kind: "hub", badge: "Research", title: "Pool", live_pool: true, href: "/reports/oss-cve/" }],
+      });
+    }
+    if (u.includes("ecosystem-coins.json")) {
+      return jsonResponse({ coins: [{ id: "hmc", symbol: "HMC", name: "HackMe Coin", status: "live" }] });
+    }
+    if (u.includes("/api/work/stats")) return jsonResponse(work);
+    if (u.includes("/api/pool/stats")) {
+      return jsonResponse({
+        pool_hashrate_gh_s_delivered: 4.24,
+        pool_hashrate_gh_s: 4.24,
+        pool_hashrate_kind: "delivered_verified_shares_10m",
+        miners: 32,
+        workers: 32,
+        tip_height: 683340,
+        hashrate: 4.24e9,
+      });
+    }
+    if (u.includes("global/metrics")) {
+      return jsonResponse({
+        chain: { tip_height: 683340, canonical_tip_height: 683340, tip_hash: "abc" },
+        work: { ok: true, workers_online: 32 },
+        network: { pool_hashrate_gh_s_delivered: 4.26 },
+      });
+    }
+    if (u.includes("/api/status")) return jsonResponse({ version: "test", commit: "fa430b63" });
+    return jsonResponse({}, false);
+  };
+
+  loadScript("assets/delivered-ghs.js");
+  await window.HackMeDeliveredGHS.refresh();
+  const sharedHeadline = window.HackMeDeliveredGHS.headline(window.HackMeDeliveredGHS.getWork());
+  if (sharedHeadline !== "4.3 GH/s") fail("shared formatter want 4.3 GH/s from work/stats 4.26, got " + sharedHeadline);
+
+  loadScript("assets/disclosure-ticker.js");
+  loadScript("assets/app.js");
+  loadScript("assets/coins-page.js");
+  loadScript("assets/explorer-lite.js");
+
+  await waitFor(() => {
+    const hero = env.byId["hero-live-hash"].textContent;
+    const table = env.byId["pool-live-hash"].textContent;
+    const share = env.byId["pool-live-diff"].textContent;
+    const coins = String(env.byId["coins-live-stats"].innerHTML || env.byId["coins-live-stats"]._html || "");
+    const news = env.byId["news-health-hashrate"].textContent;
+    const explorer = env.byId["poolStatsSummary"].textContent;
+    return (
+      chipText().includes("4.3 GH/s") &&
+      hero === "4.3 GH/s" &&
+      table === "4.3 GH/s" &&
+      share === "4.3 GH/s" &&
+      coins.includes("4.3 GH/s") &&
+      news === "4.3 GH/s" &&
+      String(explorer).includes("4.3 GH/s")
+    );
+  });
+
+  const shown = {
+    ticker: chipText(),
+    hero: env.byId["hero-live-hash"].textContent,
+    table: env.byId["pool-live-hash"].textContent,
+    share: env.byId["pool-live-diff"].textContent,
+    coins: String(env.byId["coins-live-stats"].innerHTML || ""),
+    news: env.byId["news-health-hashrate"].textContent,
+    explorer: env.byId["poolStatsSummary"].textContent,
+    workSum: env.byId["workStatsSummary"].textContent,
+  };
+  for (const [k, v] of Object.entries(shown)) {
+    if (!String(v).includes("4.3 GH/s")) fail(k + " did not headline work/stats 4.3 GH/s: " + v);
+    if (String(v).includes("4.2 GH/s")) fail(k + " headlined pool/stats 4.2 GH/s instead of work/stats: " + v);
+  }
+}
+
 (async () => {
   const mode = process.argv[2] || "all";
   if (mode === "throw" || mode === "all") await testTickerSurvivesPoolThrow();
   if (mode === "snapshot" || mode === "all") await testSameSnapshotFormat();
   if (mode === "leftover") await testLeftoverPagesMatchDeliveredHeadline();
+  if (mode === "firstpaint") await testFirstPaintHidesCachedDeviceGHS();
+  if (mode === "boundary") await testWorkStatsBoundaryBeatsPoolStats();
   console.log("ok", mode);
   process.exit(0);
 })().catch((err) => {
