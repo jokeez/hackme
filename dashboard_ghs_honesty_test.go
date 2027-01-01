@@ -41,10 +41,17 @@ func TestDashboardPoolHashUsesDeliveredPublicField(t *testing.T) {
 		t.Fatal("overview worker cards must not label board/paced GH/s as Pool hashrate")
 	}
 	if !strings.Contains(html, "namedFleetDeclaredPaceGHS") || !strings.Contains(html, "workerCardHashrateInfo") {
-		t.Fatal("dashboard must prefer measured share/attempt rate over named-fleet paced board pins")
+		t.Fatal("dashboard must keep named-fleet board card helpers")
+	}
+	cardFn := extractJSFunction(html, "workerCardHashrateInfo")
+	if cardFn == "" {
+		t.Fatal("dashboard.html must define workerCardHashrateInfo")
+	}
+	if strings.Contains(cardFn, "gh = slope") {
+		t.Fatal("named-fleet cards must show coordinator board/FORCE GH/s, not rewrite 0.1–0.8 pins to the attempts slope")
 	}
 	if !strings.Contains(html, "Declared/paced board GH/s") {
-		t.Fatal("paced/forced worker cards must be labeled as declared/paced, not measured hashrate")
+		t.Fatal("paced/forced worker cards must stay labeled as declared/paced board GH/s")
 	}
 	if strings.Contains(html, "GH/s fleet") {
 		t.Fatal("mining pool status must not present delivered pool hash as a board/fleet Σ")

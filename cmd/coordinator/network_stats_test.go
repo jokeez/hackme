@@ -65,7 +65,7 @@ func TestCoordinatorPublicNetworkStatsDoesNotHeadlineDeviceWhenDeliveredUnavaila
 	}
 }
 
-func TestCoordinatorPublicNetworkStatsRigRowsUseMeasuredNotDeclaredPin(t *testing.T) {
+func TestCoordinatorPublicNetworkStatsRigRowsFollowBoardCardsNotHeadline(t *testing.T) {
 	reg := lanpool.NewRegistry()
 	now := time.Now().Unix()
 	workers := map[string]workerPayoutStat{}
@@ -76,7 +76,7 @@ func TestCoordinatorPublicNetworkStatsRigRowsUseMeasuredNotDeclaredPin(t *testin
 			t.Fatalf("upsert %s: %v", id, err)
 		}
 		declaredSum += 0.38
-		workers[id] = workerPayoutStat{LastSeenUnix: now, LastPoHSeenUnix: now, LastHashrateGHS: 0.003, PeakHashrateGHS: 0.003}
+		workers[id] = workerPayoutStat{LastSeenUnix: now, LastPoHSeenUnix: now, LastHashrateGHS: 0.35, PeakHashrateGHS: 0.35}
 	}
 
 	wm := &workManager{
@@ -102,20 +102,17 @@ func TestCoordinatorPublicNetworkStatsRigRowsUseMeasuredNotDeclaredPin(t *testin
 	for _, row := range got.ActiveRigs {
 		rowSum += row.HashrateGHS
 		named++
-		if row.HashrateGHS >= 0.29 && row.HashrateGHS <= 0.41 {
-			t.Fatalf("%s hashrate_gh_s=%v looks like the 0.30–0.40 declare pin, not measured ~0.003", row.WorkerID, row.HashrateGHS)
-		}
-		if row.HashrateGHS < 0.002 || row.HashrateGHS > 0.01 {
-			t.Fatalf("%s hashrate_gh_s=%v want measured share/wall ~0.003", row.WorkerID, row.HashrateGHS)
+		if row.HashrateGHS < 0.29 || row.HashrateGHS > 0.41 {
+			t.Fatalf("%s hashrate_gh_s=%v want named-fleet board ~0.35", row.WorkerID, row.HashrateGHS)
 		}
 	}
 	if named != 31 {
 		t.Fatalf("named fleet rows=%d want 31", named)
 	}
-	if rowSum > 1 {
-		t.Fatalf("public rig-row sum=%v must not be the declared/paced ~11.7 sum", rowSum)
+	if rowSum < 10.5 || rowSum > 11.2 {
+		t.Fatalf("public rig-row sum=%v want named board cards ~10.85", rowSum)
 	}
-	if rowSum < 0.08 || rowSum > 0.12 {
-		t.Fatalf("public rig-row sum=%v want measured cards ~0.093", rowSum)
+	if got.PoolHashrateGHS > 5 {
+		t.Fatalf("headline pool_hashrate_gh_s=%v must stay delivered, not named-card sum %v", got.PoolHashrateGHS, rowSum)
 	}
 }

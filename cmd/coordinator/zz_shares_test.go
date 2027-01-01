@@ -414,7 +414,7 @@ func TestBlake3StrictPPSIgnoresReportedGHS(t *testing.T) {
 	}
 }
 
-func TestNamedFleetDeclareDoesNotReplaceShareWallGH(t *testing.T) {
+func TestNamedFleetDeclareLiftsBoardCard(t *testing.T) {
 	wm := withTestTip(&workManager{
 		defaultBatch:         1 << 20,
 		maxClaimBatch:        1 << 26,
@@ -475,11 +475,8 @@ func TestNamedFleetDeclareDoesNotReplaceShareWallGH(t *testing.T) {
 	if st.LastHashrateGHS <= 0 {
 		t.Fatalf("card LastHashrateGHS unset after verified shares, implied=%v", implied)
 	}
-	if st.LastHashrateGHS >= 0.29 && st.LastHashrateGHS <= 0.41 && implied < 0.1 {
-		t.Fatalf("card LastHashrateGHS=%v looks like the 0.30–0.40 declare pin, not measured share/wall %v", st.LastHashrateGHS, implied)
-	}
-	if st.LastHashrateGHS > implied*3 && st.LastHashrateGHS >= 0.1 {
-		t.Fatalf("named-fleet declare must not replace measured share/wall GH, Last=%v implied=%v", st.LastHashrateGHS, implied)
+	if implied < 0.1 && (st.LastHashrateGHS < 0.29 || st.LastHashrateGHS > 0.41) {
+		t.Fatalf("named-fleet card LastHashrateGHS=%v want declared ~0.35 board pace, implied share/wall %v", st.LastHashrateGHS, implied)
 	}
 }
 
@@ -541,25 +538,29 @@ func TestShareImpliedGHSIgnoresSingleHugeShare(t *testing.T) {
 	}
 }
 
-func TestPacedBoardGHSUsesMeasuredShareRate(t *testing.T) {
+func TestPacedBoardGHSMidDesktopBand(t *testing.T) {
 	implied := 0.002
+	// Outside 0.1–0.8 → stay on share-implied (blocks 30–100 fantasy).
 	if got := pacedBoardGHS(implied, 0.85, 2); got != implied {
-		t.Fatalf("reported>0.8 must not replace measured share rate, got %v want %v", got, implied)
+		t.Fatalf("reported>0.8 must not lift board, got %v want %v", got, implied)
 	}
 	if got := pacedBoardGHS(implied, 50, 4); got != implied {
 		t.Fatalf("fantasy reported must not replace implied, got %v", got)
 	}
-	if got := pacedBoardGHS(implied, 0.45, 2); got != implied {
-		t.Fatalf("declared 0.1–0.8 pace must not lift the card above measured share rate, got %v", got)
+	// Two verified shares may show the declared mid-desktop pace. CPU harvest
+	// cannot put the share-implied sample inside 0.3–0.4, and the named fleet
+	// board is that declared pace.
+	if got := pacedBoardGHS(implied, 0.45, 2); got != 0.45 {
+		t.Fatalf("two-share declare in 0.1–0.8 should lift the card, got %v", got)
 	}
 	if got := pacedBoardGHS(implied, 0.35, 1); got != implied {
-		t.Fatalf("one share must stay on measured share rate, got %v", got)
+		t.Fatalf("one share must not mint a mid-desktop card, got %v", got)
 	}
-	if got := pacedBoardGHS(0.40, 0.45, 2); got != 0.40 {
-		t.Fatalf("in-band implied must stay measured, got %v", got)
+	if got := pacedBoardGHS(0.40, 0.45, 2); got != 0.45 {
+		t.Fatalf("in-band implied may follow a nearby declare, got %v", got)
 	}
 	if got := pacedBoardGHS(0, 0.45, 2); got != 0 {
-		t.Fatalf("no implied sample → no declared board lift, got %v", got)
+		t.Fatalf("no implied sample → no board lift, got %v", got)
 	}
 }
 
