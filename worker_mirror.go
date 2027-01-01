@@ -178,7 +178,17 @@ func coordinatorWorkerRowFromStats(ws map[string]any, workerID string) (map[stri
 	if ws == nil {
 		return nil, false
 	}
-	row, ok := coordinatorWorkersMap(ws)[strings.TrimSpace(workerID)]
+	wid := strings.TrimSpace(workerID)
+	workers := coordinatorWorkersMap(ws)
+	row, ok := workers[wid]
+	if !ok {
+		// Public /api/work/stats re-keys worker ids. The local desktop id must
+		// still resolve to the same board card, otherwise the GPU hint falls
+		// back to local measured GH/s.
+		if key := publicWorkerPseudoKey(wid); key != "" {
+			row, ok = workers[key]
+		}
+	}
 	if !ok {
 		return nil, false
 	}

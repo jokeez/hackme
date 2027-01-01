@@ -15,7 +15,35 @@ func coordinatorPublicNetworkStats(reg *lanpool.Registry, wm *workManager) lanpo
 	resp := lanpool.RealNetworkStats(reg, "", lanpool.LocalMining{})
 	applyCoordinatorDeliveredNetworkHashrate(&resp, reg, wm)
 	applyCoordinatorMeasuredRigHashrates(&resp, wm)
+	applyCoordinatorWorkOnlineMiners(&resp, wm)
 	return resp
+}
+
+// applyCoordinatorWorkOnlineMiners sets total_miners / peer_connections from
+// work/stats online workers. RealNetworkStats counts push_work heartbeats
+// (45s). Work cards stay online for ~120s, so a heartbeat gap can drop the
+// network miner field to ~19-26 while /api/work/stats and active_rigs stay 32.
+func applyCoordinatorWorkOnlineMiners(resp *lanpool.NetworkStatsResponse, wm *workManager) {
+	if resp == nil {
+		return
+	}
+	n := 0
+	if wm != nil {
+		_, online, _ := wm.poolOnlineSummary(120)
+		n = online
+	}
+	if n <= 0 {
+		for _, row := range resp.ActiveRigs {
+			if row.Online {
+				n++
+			}
+		}
+	}
+	if n <= 0 {
+		return
+	}
+	resp.TotalMiners = n
+	resp.PeerConnections = n
 }
 
 func applyCoordinatorDeliveredNetworkHashrate(resp *lanpool.NetworkStatsResponse, reg *lanpool.Registry, wm *workManager) {

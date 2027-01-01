@@ -214,6 +214,50 @@ func TestFetchCoordinatorStatsOverlaysDeliveredWhenNetworkStatsHeadlineDeviceSum
 	}
 }
 
+func TestFetchCoordinatorStatsLiftsFlappingTotalMinersToWorkOnline(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/network/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total_miners":                 21,
+			"global_hashrate_th_s":         0.0057,
+			"peer_connections":             21,
+			"pool_hashrate_gh_s":           5.7,
+			"pool_hashrate_gh_s_delivered": 5.7,
+			"pool_hashrate_gh_s_device":    13.2,
+			"pool_hashrate_kind":           "delivered_verified_shares_10m",
+			"active_rigs": []any{
+				map[string]any{"worker_id": "gpu-a", "hashrate_gh_s": 6.5, "online": true},
+				map[string]any{"worker_id": "gpu-b", "hashrate_gh_s": 0.31, "online": true},
+			},
+		})
+	})
+	mux.HandleFunc("/api/work/stats", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":                           true,
+			"workers_online":               32,
+			"miners":                       32,
+			"workers_count":                40,
+			"pool_hashrate_gh_s":           5.7,
+			"pool_hashrate_gh_s_delivered": 5.7,
+			"pool_hashrate_gh_s_device":    13.2,
+			"pool_hashrate_kind":           "delivered_verified_shares_10m",
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	got, err := fetchCoordinatorStats(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatalf("fetchCoordinatorStats: %v", err)
+	}
+	if got.TotalMiners != 32 {
+		t.Fatalf("TotalMiners=%d want 32 workers_online, not flapping push_work 21 or tracked 40", got.TotalMiners)
+	}
+	if got.PeerConnections != 32 {
+		t.Fatalf("PeerConnections=%d want 32", got.PeerConnections)
+	}
+}
+
 func TestFetchCoordinatorStatsFollowsWorkStatsBoardCardsNotHeadline(t *testing.T) {
 	mux := http.NewServeMux()
 	declared := make([]any, 0, 31)

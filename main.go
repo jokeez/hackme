@@ -3496,6 +3496,7 @@ func (a *app) handleWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		"session_seconds":            sessionSec,
 		"coord_url":                  coordURL,
 		"worker_id":                  workerID,
+		"public_worker_id":           publicWorkerPseudoKey(workerID),
 		"batch_size":                 batchSize,
 		"hashrate_gh_s":              displayGH,
 		"measured_hashrate_gh_s":     measuredGH,

@@ -119,6 +119,31 @@ func TestDashboardResolvePoolAggregateDoesNotFallBackToDeviceSum(t *testing.T) {
 	}
 }
 
+func TestDashboardGPUCardUsesCoordinatorWorkCardNotLocalMeasured(t *testing.T) {
+	raw, err := os.ReadFile("dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	fn := extractJSFunction(html, "coordinatorWorkerGH")
+	if fn == "" {
+		t.Fatal("dashboard.html must define coordinatorWorkerGH")
+	}
+	if !strings.Contains(fn, "public_worker_id") && !strings.Contains(html, "function localWorkerStatsIds") {
+		t.Fatal("GPU/pool worker GH/s must resolve the public work/stats card id")
+	}
+	ids := extractJSFunction(html, "localWorkerStatsIds")
+	if ids == "" || !strings.Contains(ids, "public_worker_id") {
+		t.Fatal("local worker lookup must include public_worker_id so redacted work/stats cards still match")
+	}
+	if !strings.Contains(fn, "active_rigs") {
+		t.Fatal("coordinatorWorkerGH must fall back to work/stats active_rigs cards")
+	}
+	if strings.Contains(fn, "measured_hashrate_gh_s") {
+		t.Fatal("coordinatorWorkerGH must not paint local measured GH/s as the pool worker card")
+	}
+}
+
 func extractJSFunction(src, name string) string {
 	needle := "function " + name + "("
 	i := strings.Index(src, needle)

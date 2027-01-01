@@ -116,3 +116,28 @@ func TestCoordinatorPublicNetworkStatsRigRowsFollowBoardCardsNotHeadline(t *test
 		t.Fatalf("headline pool_hashrate_gh_s=%v must stay delivered, not named-card sum %v", got.PoolHashrateGHS, rowSum)
 	}
 }
+
+func TestCoordinatorPublicNetworkStatsCountsWorkOnlineWhenPushWorkFlaps(t *testing.T) {
+	reg := lanpool.NewRegistry()
+	now := time.Now().Unix()
+	workers := map[string]workerPayoutStat{}
+	for i := 0; i < 32; i++ {
+		id := "pool-worker-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		workers[id] = workerPayoutStat{LastSeenUnix: now, LastPoHSeenUnix: now, LastHashrateGHS: 0.31, PeakHashrateGHS: 0.31}
+		if i < 21 {
+			if err := reg.Upsert("10.0.0.1:1", lanpool.PushWorkBody{WorkerID: id, Name: id, HashrateGHS: 0.31}); err != nil {
+				t.Fatalf("upsert %s: %v", id, err)
+			}
+		}
+	}
+	got := coordinatorPublicNetworkStats(reg, &workManager{worker: workers})
+	if got.TotalMiners != 32 {
+		t.Fatalf("TotalMiners=%d want 32 work/stats online workers, not 21 push_work heartbeats", got.TotalMiners)
+	}
+	if got.PeerConnections != 32 {
+		t.Fatalf("PeerConnections=%d want 32", got.PeerConnections)
+	}
+	if len(got.ActiveRigs) != 32 {
+		t.Fatalf("active_rigs=%d want 32", len(got.ActiveRigs))
+	}
+}

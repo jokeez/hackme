@@ -9624,10 +9624,29 @@
 			return 0;
 		}
 
-		function coordinatorWorkerGH(ws, wst) {
+		function localWorkerStatsIds(wst) {
+			const ids = [];
 			const myId = String((wst && wst.worker_id) || '').trim();
-			if (myId && ws && ws.workers && ws.workers[myId]) {
-				const gh = clampRigHashrateGHS(ws.workers[myId].hashrate_gh_s);
+			const pubId = String((wst && wst.public_worker_id) || '').trim();
+			if (myId) ids.push(myId);
+			if (pubId && pubId !== myId) ids.push(pubId);
+			return ids;
+		}
+		function coordinatorWorkerGH(ws, wst) {
+			const ids = localWorkerStatsIds(wst);
+			if (ws && ws.workers) {
+				for (const id of ids) {
+					if (ws.workers[id]) {
+						const gh = clampRigHashrateGHS(ws.workers[id].hashrate_gh_s);
+						if (gh > 0) return gh;
+					}
+				}
+			}
+			const rigs = (ws && Array.isArray(ws.active_rigs)) ? ws.active_rigs : [];
+			for (const row of rigs) {
+				const rid = String((row && (row.worker_id || row.id || row.name)) || '').trim();
+				if (!rid || ids.indexOf(rid) < 0) continue;
+				const gh = clampRigHashrateGHS(row.hashrate_gh_s);
 				if (gh > 0) return gh;
 			}
 			const coord = Number((wst && wst.coordinator_hashrate_gh_s) || 0);
