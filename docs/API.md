@@ -119,7 +119,7 @@ Repo + **coverage-guided** ASAN Hunt on the **local node** (admin). Hunt engines
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/hunt/packages` | Hunt Lite / Standard / Heavy ASAN presets, paid **Hunt Differential** (`hunt_diff`, 20 HMC, floor 15), and paid **Harness for hire** (`hunt_harness`, 20 HMC, floor 15). Unauthenticated callers do not see admin-only SKUs such as `hunt_msan`. Admin token lists the explicit **Hunt MSAN** triage SKU (`hunt_msan`, 40 HMC). Default Hunt stays ASAN. `hunt_diff` is a coordinator-rechecked was/became smoke, not equivalence. A two-commit `hunt_diff` order requires `inputs_hex`. `hunt_harness` pins a commit, builds one C/C++ harness on the hub or customer node, then runs Hunt Lite. See [HUNT_HARNESS_FOR_HIRE.md](HUNT_HARNESS_FOR_HIRE.md). |
-| GET | `/api/hunt/targets` | Curated OSS catalog from `upstream/oss_cve_targets.json` (C/C++ + `language=rust`). |
+| GET | `/api/hunt/targets` | Curated OSS catalog from `upstream/oss_cve_targets.json` (C/C++ + `language=rust`). Each target disclaimer keeps catalog Hunt as the pool Start path. Own-repo inventory is local-lab only. The minting hub rejects a customer inventory path, `repo.path`, `git_url`, and compiled `harness_hash` attach. |
 | POST | `/api/hunt/inventory` | Admin: scan local path for `LLVMFuzzerTestOneInput` / Rust `fuzz_target!`; returns targets + `build_hints`. |
 | POST | `/api/hunt/pack-suggest` | Admin: Dig/Hunt pack hints for one path. |
 | POST | `/api/hunt/repo/pin` | Admin: pin local path or shallow git clone. |

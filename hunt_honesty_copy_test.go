@@ -171,6 +171,34 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 		t.Fatal("dashboard mining banner must name catalog Hunt and the minting hub reject")
 	}
 
+	for _, path := range []string{"web/site/downloads.html", "web/site/orders.html", "web/site/fuzz-guide.html", "web/site/roadmap.html"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		site := string(raw)
+		if strings.Contains(site, "0.1.1 STABLE") {
+			t.Fatalf("%s still titles or pills published 0.1.1 as STABLE", path)
+		}
+		if !strings.Contains(site, "Idempotency-Key") {
+			t.Fatalf("%s must say published 0.1.1 omits Idempotency-Key", path)
+		}
+		if !strings.Contains(site, "catalog Hunt") && !strings.Contains(site, "Catalog Hunt") {
+			t.Fatalf("%s must keep catalog Hunt as the pool Start path", path)
+		}
+	}
+	dl, err := os.ReadFile("web/site/downloads.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dlHTML := string(dl)
+	if strings.Contains(dlHTML, "Hunt (Linux): <code>hunt pin</code> → <code>hunt build</code> → <code>hunt create</code>") {
+		t.Fatal("downloads.html still tells customers that published 0.1.1 hunt pin/build/create is the live pool path")
+	}
+	if !strings.Contains(dlHTML, "live hub dashboard") {
+		t.Fatal("downloads.html must name the live hub dashboard as the current hub UI")
+	}
+
 	place, err := os.ReadFile("scripts/ops/place_customer_hunt.sh")
 	if err != nil {
 		t.Fatal(err)

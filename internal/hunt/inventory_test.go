@@ -3,6 +3,7 @@ package hunt
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -129,6 +130,14 @@ func TestListCatalogTargets(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no reuse-ready catalog target")
+	}
+	for _, tg := range targets {
+		if strings.Contains(tg.Disclosure, "Phase 2") || strings.Contains(tg.Disclosure, "Hunt inventory + Accept") {
+			t.Fatalf("catalog disclaimer still points at inventory as the next pool path: %q", tg.Disclosure)
+		}
+		if !strings.Contains(tg.Disclosure, "Catalog Hunt remains the pool Start path") {
+			t.Fatalf("catalog disclaimer must keep catalog Hunt as the pool Start path: %q", tg.Disclosure)
+		}
 	}
 }
 

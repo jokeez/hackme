@@ -5,7 +5,7 @@
 | Need | Where |
 |------|--------|
 | Pay for useful-PoW orders | **Local node** `http://127.0.0.1:8080/#orders` + developer or admin token |
-| Create a paid Dig/Hunt campaign | **Local node** wizard/API + **admin** token. A developer token opens orders, not campaign create. |
+| Create a paid Dig/Hunt campaign | Live hub Dig/Hunt create requires `Idempotency-Key` or a client-stable campaign id. Published 0.1.1 dashboard/CLI/proxy omit that header. The current hub UI is the live hub dashboard and catalog Hunt. A developer token opens orders, not campaign create. |
 | Wallet / escrow | **Local node** `#wallet` (your `hackme.db`) |
 | Automation | **hackme-fuzzing CLI** → `--base http://127.0.0.1:8080` only (wizard **blocks** hackme.tech) |
 | Watch network | [fuzzing-console.html](https://hackme.tech/fuzzing-console.html) (read-only) |
@@ -19,7 +19,7 @@ There is **no** order-creation UI on hackme.tech (removed `/pool/developer`).
 
 ## Quick start
 
-1. Install/run `hackme-node` (desktop `.env` or VPS-style layout on your PC) on `http://127.0.0.1:8080`.
+1. Published 0.1.1 can still install a local `hackme-node` on `http://127.0.0.1:8080`. Installing published 0.1.1 and pressing Start / `hunt create` is not the live pool Dig/Hunt customer path. A later allowed installer channel is not shipped here.
 2. Ensure **local spendable HMC** (`GET /api/wallet` → `balance_orders_spendable_hmc`). On-chain display alone is not enough for escrow. Fresh installs get a local wallet via genesis; follower desktops must fund the local wallet row.
 3. Open dashboard → **Developer token** → **Issue**, or (when `HACKME_INTEGRATOR_SELF_REGISTER=1`):
 

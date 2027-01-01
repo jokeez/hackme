@@ -366,6 +366,9 @@ func TestFirstPartyHubCreateCallersSendStableIdentity(t *testing.T) {
 		"cmd/fuzzingclient/hunt.go": {
 			"Idempotency-Key", `"id":`,
 		},
+		"cmd/fuzzingclient/wizard.go": {
+			"Idempotency-Key", "campaign_id", "apiDoAdminHdr",
+		},
 	}
 	for path, want := range needles {
 		raw, err := os.ReadFile(path)
@@ -402,6 +405,26 @@ func TestDashboardDigHuntStartSendsIdempotencyKey(t *testing.T) {
 	}
 	if !strings.Contains(html, "setOrdersStartBusy(startBtn, true)") {
 		t.Fatal("dashboard Start is not disabled while in flight")
+	}
+}
+
+func TestDigWizardSourceSendsIdempotencyKey(t *testing.T) {
+	raw, err := os.ReadFile("cmd/fuzzingclient/wizard.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	if !strings.Contains(src, `"Idempotency-Key"`) {
+		t.Fatal("Dig wizard does not send Idempotency-Key")
+	}
+	if !strings.Contains(src, "apiDoAdminHdr") {
+		t.Fatal("Dig wizard still uses apiDoAdmin without extra headers")
+	}
+	if strings.Contains(src, `apiDoAdmin(base, adm, http.MethodPost, "/api/orders/pool-order"`) {
+		t.Fatal("Dig wizard pool-order still posts without Idempotency-Key")
+	}
+	if strings.Contains(src, `apiDoAdmin(base, adm, http.MethodPost, path, body)`) {
+		t.Fatal("Dig wizard security-audit still posts without Idempotency-Key")
 	}
 }
 
