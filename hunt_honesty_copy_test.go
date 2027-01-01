@@ -261,8 +261,11 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 		if strings.Contains(string(raw), "live hub `1ef599d5`") || strings.Contains(string(raw), "Live on hub `1ef599d5`") || strings.Contains(string(raw), "nginx on hub `1ef599d5`") {
 			t.Fatalf("%s still cites stale live hub 1ef599d5", path)
 		}
-		if !strings.Contains(string(raw), "0aceee5b") {
-			t.Fatalf("%s must cite live hub 0aceee5b for the current binary", path)
+		if strings.Contains(string(raw), "live hub `0aceee5b`") || strings.Contains(string(raw), "Live on hub `0aceee5b`") || strings.Contains(string(raw), "nginx on hub `0aceee5b`") {
+			t.Fatalf("%s still cites stale live hub 0aceee5b", path)
+		}
+		if !strings.Contains(string(raw), "f3e40802") {
+			t.Fatalf("%s must cite live hub f3e40802 for the current binary", path)
 		}
 	}
 	for _, path := range []string{"docs/API.md", "docs/design/escrow-close-v2-contract.md"} {
@@ -276,6 +279,9 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 		}
 		if strings.Contains(doc, "after hub `0aceee5b`: public escrow GET without a token still returns 401, public pending-no-escrow still returns nginx 403, and loopback pending-no-escrow without a token still returns 401. Admin drain-read was not re-run") {
 			t.Fatalf("%s still says the post-0aceee5b admin drain-read was not re-run", path)
+		}
+		if strings.Contains(doc, "after hub `f3e40802`: public escrow GET without a token still returns 401, public pending-no-escrow still returns nginx 403, and loopback pending-no-escrow without a token still returns 401. Admin drain-read was not re-run") {
+			t.Fatalf("%s still says the post-f3e40802 admin drain-read was not re-run", path)
 		}
 		if !strings.Contains(doc, "hold_for_review") {
 			t.Fatalf("%s must keep the pending-no-escrow hold_for_review wording", path)
