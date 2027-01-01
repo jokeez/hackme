@@ -11089,19 +11089,17 @@
 		function workerCardHashrateInfo(row, attemptsPerMin, sampleUnix) {
 			const coord = clampRigHashrateGHS((row && ((row.live && row.live.hashrate_gh_s) || row.hashrate_gh_s)) || 0);
 			const slope = workerAttemptsSlopeGHS(row, attemptsPerMin, sampleUnix);
-			let gh = estimateMinerHashrateGHS(row, attemptsPerMin, sampleUnix);
-			if (slope >= 0 && namedFleetDeclaredPaceGHS(coord) && slope < coord * 0.5) {
-				gh = slope;
-			}
-			const paced = namedFleetDeclaredPaceGHS(coord) && !(slope >= 0 && slope >= coord * 0.5);
-			if (paced && slope >= 0) gh = slope;
-			if (paced && slope < 0) gh = 0;
+			// Named-fleet cards show the coordinator board/FORCE GH/s (~0.3), matching the
+			// pre-overlay look. Pool hash / KPI stay on delivered verified shares.
+			let gh = coord;
+			if (!(gh > 0)) gh = estimateMinerHashrateGHS(row, attemptsPerMin, sampleUnix);
+			const paced = namedFleetDeclaredPaceGHS(coord);
 			return { gh: gh > 0 ? gh : 0, paced: !!paced, slope: slope, coord: coord };
 		}
 		function fmtWorkerCardGHS(info) {
 			if (!info) return '—';
-			if (info.gh > 0) return fmtRigHashrateGHS(info.gh) + (info.paced ? ' paced' : '');
-			return info.paced ? 'paced' : '—';
+			if (info.gh > 0) return fmtRigHashrateGHS(info.gh);
+			return '—';
 		}
 		/** Build NetworkStatsResponse-shaped object from GET /api/global/metrics → network */
 		function networkStatsFromGlobalNetwork(net) {

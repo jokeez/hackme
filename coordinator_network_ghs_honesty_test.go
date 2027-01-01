@@ -31,7 +31,7 @@ func TestCoordinatorPublicNetworkStatsSourceHeadlinesDelivered(t *testing.T) {
 		t.Fatal("coordinator network stats must keep board/device Σ on the device field")
 	}
 	if !strings.Contains(body, "applyCoordinatorMeasuredRigHashrates") {
-		t.Fatal("coordinator network stats must overlay measured share/wall GH/s onto public rig rows")
+		t.Fatal("coordinator network stats must copy work-stats card GH/s onto public rig rows")
 	}
 
 	api, err := os.ReadFile("docs/API.md")

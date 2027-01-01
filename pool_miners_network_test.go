@@ -214,7 +214,7 @@ func TestFetchCoordinatorStatsOverlaysDeliveredWhenNetworkStatsHeadlineDeviceSum
 	}
 }
 
-func TestFetchCoordinatorStatsOverlaysMeasuredRigRowsNotDeclaredPin(t *testing.T) {
+func TestFetchCoordinatorStatsFollowsWorkStatsBoardCardsNotHeadline(t *testing.T) {
 	mux := http.NewServeMux()
 	declared := make([]any, 0, 31)
 	measured := make([]any, 0, 31)
@@ -222,7 +222,7 @@ func TestFetchCoordinatorStatsOverlaysMeasuredRigRowsNotDeclaredPin(t *testing.T
 	for i := 0; i < 31; i++ {
 		id := "named-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
 		declared = append(declared, map[string]any{"worker_id": id, "name": id, "hashrate_gh_s": 0.38, "source": "remote", "online": true})
-		measured = append(measured, map[string]any{"worker_id": id, "name": id, "hashrate_gh_s": 0.003, "source": "coordinator_submit", "online": true})
+		measured = append(measured, map[string]any{"worker_id": id, "name": id, "hashrate_gh_s": 0.35, "source": "coordinator_submit", "online": true})
 		declaredSum += 0.38
 	}
 
@@ -266,14 +266,14 @@ func TestFetchCoordinatorStatsOverlaysMeasuredRigRowsNotDeclaredPin(t *testing.T
 	rowSum := 0.0
 	for _, row := range got.ActiveRigs {
 		rowSum += row.HashrateGHS
-		if row.HashrateGHS >= 0.29 && row.HashrateGHS <= 0.41 {
-			t.Fatalf("%s hashrate_gh_s=%v looks like the 0.30–0.40 declare pin, not measured ~0.003", row.WorkerID, row.HashrateGHS)
-		}
-		if row.HashrateGHS < 0.002 || row.HashrateGHS > 0.01 {
-			t.Fatalf("%s hashrate_gh_s=%v want measured ~0.003", row.WorkerID, row.HashrateGHS)
+		if row.HashrateGHS < 0.29 || row.HashrateGHS > 0.41 {
+			t.Fatalf("%s hashrate_gh_s=%v want work-stats board ~0.35", row.WorkerID, row.HashrateGHS)
 		}
 	}
-	if rowSum > 1 {
-		t.Fatalf("public rig-row sum=%v must not be the declared/paced ~11.7 sum", rowSum)
+	if rowSum < 10.5 || rowSum > 11.2 {
+		t.Fatalf("public rig-row sum=%v want named board cards ~10.85", rowSum)
+	}
+	if got.PoolHashrateGHS > 5 {
+		t.Fatalf("headline pool_hashrate_gh_s=%v must stay delivered, not named-card sum %v", got.PoolHashrateGHS, rowSum)
 	}
 }

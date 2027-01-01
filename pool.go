@@ -2474,8 +2474,7 @@ func redactPublicGlobalNetworkPart(networkPart map[string]any) {
 }
 
 // applyMeasuredWorkRigsToNetworkStats copies work-stats card GH/s onto public
-// network miner rows. push_work declared/paced rates must not stay on
-// hashrate_gh_s when a measured share/wall card exists.
+// network miner rows. Named-fleet cards may show the declared/paced board GH/s.
 func applyMeasuredWorkRigsToNetworkStats(stats lanpool.NetworkStatsResponse, ws map[string]any) lanpool.NetworkStatsResponse {
 	if ws == nil {
 		return stats
@@ -2518,7 +2517,7 @@ func applyMeasuredWorkRigsToNetworkStats(stats lanpool.NetworkStatsResponse, ws 
 }
 
 // mergeWorkActiveRigsIntoNetwork merges coordinator submit hashrate rigs into network active_rigs.
-// Measured work-stats cards win over push_work declared/paced network rows.
+// Work-stats cards win over push_work heartbeat rows.
 func mergeWorkActiveRigsIntoNetwork(networkPart, workPart map[string]any) {
 	if networkPart == nil {
 		return

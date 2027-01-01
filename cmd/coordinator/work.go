@@ -3345,6 +3345,11 @@ func (m *workManager) submit(req submitWorkRequest) (accepted bool, reason strin
 		if rawGH <= 0 && wallSec >= 0.05 && wallGH > 0 {
 			rawGH = wallGH
 		}
+		// Mid-desktop declare (named LIVE 0.1–0.8): card follows declare once we have any
+		// verified sample — blocks wall-bootstrap twin rows at ~4.5–5 GH/s.
+		if reportedGH >= 0.1 && reportedGH <= 0.8 && rawGH > reportedGH {
+			rawGH = reportedGH
+		}
 		// Do NOT seed rawGH from batch/wall on short RTT walls. That path treated
 		// early-found 64G leases (CPU canary found=true in <1s) as hundreds of GH/s,
 		// then adaptClaimBatch grew MAX leases and share-PPS volume exploded.

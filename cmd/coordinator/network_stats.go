@@ -7,10 +7,10 @@ import (
 )
 
 // coordinatorPublicNetworkStats is GET /api/network/stats on the coordinator.
-// Miner rows use the same measured share/wall GH/s as /api/work/stats cards.
-// The public GH/s headline is verified delivered share work, matching
-// /api/work/stats and /api/pool/stats. Board and push_work declared GH/s stay
-// on pool_hashrate_gh_s_device and are not copied onto public rig rows.
+// Miner rows use the same GH/s as /api/work/stats cards, including named-fleet
+// declared/paced board rates. The public GH/s headline is verified delivered
+// share work, matching /api/work/stats and /api/pool/stats. Board/device Σ stays
+// on pool_hashrate_gh_s_device and is not the public headline.
 func coordinatorPublicNetworkStats(reg *lanpool.Registry, wm *workManager) lanpool.NetworkStatsResponse {
 	resp := lanpool.RealNetworkStats(reg, "", lanpool.LocalMining{})
 	applyCoordinatorDeliveredNetworkHashrate(&resp, reg, wm)
@@ -63,9 +63,10 @@ func coordinatorDeviceHashrateGH(reg *lanpool.Registry, wm *workManager) float64
 	return poolGH
 }
 
-// applyCoordinatorMeasuredRigHashrates replaces push_work declared/paced
-// hashrate_gh_s on public miner rows with measured share/wall rates from
-// work-stats cards. Named-fleet FORCE/paced pins must not appear as GH/s.
+// applyCoordinatorMeasuredRigHashrates copies work-stats card GH/s onto public
+// miner rows so push_work heartbeats cannot drift from submit cards. Named-fleet
+// cards may show the declared 0.1–0.8 board pace; the public headline stays
+// delivered verified shares.
 func applyCoordinatorMeasuredRigHashrates(resp *lanpool.NetworkStatsResponse, wm *workManager) {
 	if resp == nil {
 		return

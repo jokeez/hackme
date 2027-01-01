@@ -55,7 +55,7 @@ func TestApplyPoolHashrateDoesNotPublishDeviceOrRigSumWhenDeliveredUnavailable(t
 	}
 }
 
-func TestMergeWorkActiveRigsPrefersMeasuredCardsOverDeclaredPin(t *testing.T) {
+func TestMergeWorkActiveRigsFollowsWorkStatsBoardCards(t *testing.T) {
 	network := map[string]any{
 		"active_rigs": []any{
 			map[string]any{"worker_id": "named-a", "hashrate_gh_s": 0.38, "source": "remote"},
@@ -65,8 +65,8 @@ func TestMergeWorkActiveRigsPrefersMeasuredCardsOverDeclaredPin(t *testing.T) {
 	}
 	work := map[string]any{
 		"active_rigs": []any{
-			map[string]any{"worker_id": "named-a", "hashrate_gh_s": 0.003, "source": "coordinator_submit"},
-			map[string]any{"worker_id": "named-b", "hashrate_gh_s": 0.004, "source": "coordinator_submit"},
+			map[string]any{"worker_id": "named-a", "hashrate_gh_s": 0.34, "source": "coordinator_submit"},
+			map[string]any{"worker_id": "named-b", "hashrate_gh_s": 0.36, "source": "coordinator_submit"},
 			map[string]any{"worker_id": "gpu-a", "hashrate_gh_s": 6.58, "source": "coordinator_submit"},
 		},
 		"pool_hashrate_gh_s":           4.6,
@@ -91,12 +91,12 @@ func TestMergeWorkActiveRigsPrefersMeasuredCardsOverDeclaredPin(t *testing.T) {
 			}
 			continue
 		}
-		if gh >= 0.29 && gh <= 0.41 {
-			t.Fatalf("%s hashrate_gh_s=%v looks like the 0.30–0.40 declare pin", id, gh)
+		if gh < 0.29 || gh > 0.41 {
+			t.Fatalf("%s hashrate_gh_s=%v want work-stats board ~0.35", id, gh)
 		}
 	}
-	if rowSum > 8 {
-		t.Fatalf("merged rig-row sum=%v must not keep declared/paced rates", rowSum)
+	if rowSum < 7.0 || rowSum > 7.6 {
+		t.Fatalf("merged rig-row sum=%v want gpu+named board ~7.28", rowSum)
 	}
 }
 
