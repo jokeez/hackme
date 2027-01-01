@@ -3414,6 +3414,7 @@ func (a *app) handleWorkerStatus(w http.ResponseWriter, r *http.Request) {
 			logPath = latestWorkerpohLogPath(logRoot)
 		}
 	}
+	childPID := pid
 	if running && pid == 0 {
 		wp := latestWorkerpohWorkerLogPath(logRoot)
 		if wp != "" {
@@ -3428,6 +3429,12 @@ func (a *app) handleWorkerStatus(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if startedAt == 0 && logPath != "" {
 			startedAt = workerLogStartedUnix(logPath)
+		}
+		if workerID == "" {
+			workerID = workerIDFromLatestWorkerpohLog(logRoot)
+		}
+		if live := liveExternalWorkerpohPID(logRoot, workerID); live > 0 {
+			pid = live
 		}
 	} else if running {
 		wp := latestWorkerpohWorkerLogPath(logRoot)
@@ -3505,7 +3512,7 @@ func (a *app) handleWorkerStatus(w http.ResponseWriter, r *http.Request) {
 		"coordinator_last_seen_unix": coordLastSeen,
 		"telemetry_source":           telemetrySource,
 		"log_path":                   logPath,
-		"external_worker":            running && pid == 0,
+		"external_worker":            running && childPID == 0,
 		"submit_heartbeat_unix":      hbUnix,
 		"submit_heartbeat_age_sec":   hbAge,
 		"submit_heartbeat_stale_sec": hbStaleSec,

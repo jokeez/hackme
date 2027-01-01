@@ -262,6 +262,26 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 			t.Fatalf("%s must cite live hub 1ef599d5 for the current binary", path)
 		}
 	}
+	for _, path := range []string{"docs/API.md", "docs/design/escrow-close-v2-contract.md"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := string(raw)
+		if strings.Contains(doc, "Admin drain-read was not re-run") && strings.Contains(doc, "1ef599d5") {
+			// Historical earlier-hub bullets may still say the drain-read was not re-run.
+			// The post-1ef599d5 sentence itself must not stay stale.
+			if strings.Contains(doc, "after hub `1ef599d5`") && strings.Contains(doc, "Admin drain-read was not re-run. Holds stay `hold_for_review`. No payout, ACK, or SQL rewrite was done. Escrow v2 is not complete.\n- Publish-scoped") {
+				t.Fatalf("%s still says the post-1ef599d5 admin drain-read was not re-run", path)
+			}
+		}
+		if path == "docs/API.md" && strings.Contains(doc, "is not re-run here") {
+			t.Fatal("docs/API.md still says the pending-no-escrow admin drain-read is not re-run")
+		}
+		if !strings.Contains(doc, "hold_for_review") {
+			t.Fatalf("%s must keep the pending-no-escrow hold_for_review wording", path)
+		}
+	}
 
 	orders, err := os.ReadFile("web/site/orders.html")
 	if err != nil {

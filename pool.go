@@ -356,6 +356,11 @@ func applyWorkStatsPoolFields(statusBody map[string]any, ws map[string]any) {
 		workersLive = asUint64(ws["workers_count"])
 	}
 	statusBody["pool_workers_count"] = workersLive
+	if miners := asUint64(ws["miners"]); miners > 0 {
+		statusBody["pool_total_miners"] = miners
+	} else if workersLive > 0 {
+		statusBody["pool_total_miners"] = workersLive
+	}
 	gh := parseAnyFloat(ws["pool_hashrate_gh_s"])
 	if !(gh > 0) {
 		if pd, ok := ws["pool_display"].(map[string]any); ok {
