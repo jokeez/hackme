@@ -1,6 +1,7 @@
 package workerfuzzloop
 
 import (
+	"encoding/hex"
 	"io"
 	"strings"
 	"testing"
@@ -8,6 +9,44 @@ import (
 
 	"hackme/internal/chain"
 )
+
+func TestLoadHybridKeyHonorsLongFormWithoutTruncating(t *testing.T) {
+	seed := make([]byte, 32)
+	for i := range seed {
+		seed[i] = byte(i + 3)
+	}
+	t.Setenv("HACKME_MINER_ED25519_SEED_HEX", hex.EncodeToString(seed))
+	t.Setenv("HACKME_MINER_SEED_FILE", "")
+	t.Setenv("HACKME_MINER_ADDRESS_FORM", "")
+	_, _, shortAddr, hybrid, err := LoadHybridKey()
+	if err != nil || !hybrid {
+		t.Fatalf("default hybrid key: hybrid=%v err=%v", hybrid, err)
+	}
+	if !chain.IsLegacyAddress(shortAddr) {
+		t.Fatalf("default payout %q want legacy-16", shortAddr)
+	}
+	t.Setenv("HACKME_MINER_ADDRESS_FORM", "long")
+	_, pubHex, longAddr, hybrid, err := LoadHybridKey()
+	if err != nil || !hybrid {
+		t.Fatalf("long hybrid key: hybrid=%v err=%v", hybrid, err)
+	}
+	if !chain.IsLongAddress(longAddr) {
+		t.Fatalf("long payout %q want HMC- + 64 hex", longAddr)
+	}
+	if chain.LegacyAddressOfLong(longAddr) != shortAddr {
+		t.Fatalf("long %q is not the sibling of short %q", longAddr, shortAddr)
+	}
+	if !chain.PubKeyOwnsAddress(pubHex, longAddr) {
+		t.Fatal("long payout must bind the full pubkey hash")
+	}
+	forged := shortAddr + strings.Repeat("0", 48)
+	if forged == longAddr {
+		forged = shortAddr + strings.Repeat("1", 48)
+	}
+	if chain.PubKeyOwnsAddress(pubHex, forged) {
+		t.Fatal("prefix-sharing forged long must not bind")
+	}
+}
 
 func TestPayoutIsTreasury(t *testing.T) {
 	if chain.DevFeeAddress == "" {

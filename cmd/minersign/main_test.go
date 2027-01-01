@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 
@@ -21,6 +23,34 @@ func TestCanonicalClaimBytesVerify(t *testing.T) {
 	other := worksubmit.CanonicalClaimBytes("worker-shannon", 33554432, 99, "fuzz")
 	if ed25519.Verify(pub, other, sig) {
 		t.Fatal("poh claim signature must not verify on the fuzz lane")
+	}
+}
+
+func TestPresentedMinerAddressHonorsLongForm(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := deriveAddress(pub)
+	long := deriveLongAddress(pub)
+	sum := sha256.Sum256(pub)
+	wantLong := "HMC-" + hex.EncodeToString(sum[:])
+	if short == long || len(short) != 20 || len(long) != 68 {
+		t.Fatalf("derived forms short=%q long=%q", short, long)
+	}
+	if long != wantLong {
+		t.Fatalf("long form %q must be the full pubkey hash %q", long, wantLong)
+	}
+	t.Setenv("HACKME_MINER_ADDRESS_FORM", "")
+	if got := presentedMinerAddress(pub); got != short {
+		t.Fatalf("default form %q want short %q", got, short)
+	}
+	t.Setenv("HACKME_MINER_ADDRESS_FORM", "long")
+	if got := presentedMinerAddress(pub); got != long {
+		t.Fatalf("long form %q want %q", got, long)
+	}
+	if strings.HasPrefix(presentedMinerAddress(pub), short) && presentedMinerAddress(pub) != long {
+		t.Fatal("long form must not be truncated to the short sibling")
 	}
 }
 
