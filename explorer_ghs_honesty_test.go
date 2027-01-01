@@ -39,6 +39,12 @@ func TestExplorerLitePoolHashUsesDeliveredNotDeviceSum(t *testing.T) {
 	if !strings.Contains(page, "explorer-lite.js?v=20270101ghs") {
 		t.Fatal("explorer-lite.html must cache-bust explorer-lite.js to the current GH/s JS version")
 	}
+	if !strings.Contains(page, "GH/s = delivered verified shares (~10m)") {
+		t.Fatal("explorer-lite.html must say public GH/s is delivered verified shares (~10m)")
+	}
+	if strings.Contains(page, "pool_hashrate_gh_s_device") {
+		t.Fatal("explorer-lite.html must not headline board/device Σ")
+	}
 	if strings.Contains(src, "return lastPoolStats") {
 		t.Fatal("explorer-lite must not headline pool/stats when work/stats delivered is missing")
 	}

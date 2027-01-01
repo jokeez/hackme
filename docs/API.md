@@ -164,6 +164,10 @@ If `HACKME_P2P_TOKEN` is specified, `/api/p2p/*` requires the header `X-Hackme-P
 
 ## Pool / “hive” (LAN coordinator + step to P2P)
 
+Public pool GH/s on https://hackme.tech is delivered verified shares (~10m) from coordinator `GET /api/work/stats` (`pool_hashrate_gh_s_delivered`). Board/device Σ stays on `pool_hashrate_gh_s_device`. Live economics copy is https://hackme.tech/economics-model.html (`/economics.html` is not a public page).
+
+The running hub binary and the public site tree are cited separately. Hub `/api/status` `commit` is the live node binary. As of 2027-01-01 that binary is still `fa430b63` unless a later hub overlay replaced it. Public site files follow `origin/main`: after site-only PR #375 that tree was `0ce05a27`; PR #376 moved node `origin/main` to `3a5242ee` without changing the hub binary. A later site deploy can move the site SHA again while the hub binary stays put.
+
 | Method | Path | Description |
 |--------|------|----------|
 | GET | `/api/network/stats` | **Coordinator public pool:** `global_hashrate_th_s` and `pool_hashrate_gh_s` are verified delivered share work when the ~10m window is ready (`pool_hashrate_kind=delivered_verified_shares_10m`). Board/device Σ and push_work declared GH/s stay on `pool_hashrate_gh_s_device` and are not the public headline. Public `active_rigs[].hashrate_gh_s` is the measured share/wall rate from `/api/work/stats` cards, not a named-fleet FORCE/paced declare. Until the delivered window is ready, the public headline stays unavailable and is not board/device Σ. `peer_connections` = number of online workers, `global_mock: false`. **LAN + command node without a coordinator:** sum of GH/s of remote workers (online &lt;45 s) + local PoH. **`HACKME_NETWORK_MOCK=1`** - old random “global” layer + simulated rigs with an empty pool, `global_mock: true`. If **`HACKME_POOL_COORDINATOR_URL`** is given, the command node will proxy this GET to the coordinator and overlay delivered work/stats plus measured rig GH/s when the coordinator body is reachable; on coordinator error it falls back to `/api/work/stats` delivered GH/s. |

@@ -63,6 +63,37 @@ func TestDashboardPoolHashUsesDeliveredPublicField(t *testing.T) {
 	}
 }
 
+func TestDashboardOverviewKPIUsesDeliveredWorkStatsNotNetworkPoll(t *testing.T) {
+	raw, err := os.ReadFile("dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	fn := extractJSFunction(html, "syncOverviewKpiCards")
+	if fn == "" {
+		t.Fatal("dashboard.html must define syncOverviewKpiCards")
+	}
+	if !strings.Contains(fn, "resolvePoolAggregateGh") {
+		t.Fatal("overview Pool hashrate KPI must use the same delivered work/stats aggregate as the Pool hash strip")
+	}
+	if !strings.Contains(fn, "poolHashLabelFromGh") {
+		t.Fatal("overview Pool hashrate KPI must format delivered GH/s with the same 1-decimal strip formatter")
+	}
+	if strings.Contains(fn, "fmtPoolAggHashrate(net.global_hashrate_th_s)") {
+		t.Fatal("overview Pool hashrate KPI must not headline a separate network-stats poll")
+	}
+	if strings.Contains(fn, "pool_hashrate_gh_s_device") {
+		t.Fatal("overview Pool hashrate KPI must not read board/device Σ")
+	}
+	refresh := extractJSFunction(html, "refreshWorkStats")
+	if refresh == "" {
+		t.Fatal("dashboard.html must define refreshWorkStats")
+	}
+	if !strings.Contains(refresh, "syncOverviewKpiCards") {
+		t.Fatal("work/stats refresh must repaint the Pool hashrate KPI from the same delivered snapshot as the strip")
+	}
+}
+
 func TestDashboardResolvePoolAggregateDoesNotFallBackToDeviceSum(t *testing.T) {
 	raw, err := os.ReadFile("dashboard.html")
 	if err != nil {
