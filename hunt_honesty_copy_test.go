@@ -256,6 +256,9 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 	if strings.Contains(ordersHTML, "harness binary is distributed to pool workers") {
 		t.Fatal("orders.html closed-source copy still says a built harness binary goes to pool workers")
 	}
+	if strings.Contains(ordersHTML, "What differs after the harness exists is where that binary then runs") {
+		t.Fatal("orders.html closed-source intro still implies a built harness binary is placed on workers")
+	}
 	if !strings.Contains(ordersHTML, "hunt_diff") || !strings.Contains(ordersHTML, "pool workers stay off") {
 		t.Fatal("orders.html must keep hunt_diff pool workers off")
 	}
@@ -265,6 +268,12 @@ func TestHuntHonestyCopyDoesNotOverclaimOwnRepoOrInventoryStart(t *testing.T) {
 	}
 	if !strings.Contains(string(dash), "local Dig lab") {
 		t.Fatal("Windows dashboard copy must describe local Dig lab")
+	}
+	if strings.Contains(string(dash), "Stable channel") {
+		t.Fatal("dashboard still sells published 0.1.1 as a stable channel")
+	}
+	if !strings.Contains(string(dash), "published installer channel") {
+		t.Fatal("dashboard must name the published installer channel")
 	}
 
 	appJS, err := os.ReadFile("web/site/assets/app.js")
