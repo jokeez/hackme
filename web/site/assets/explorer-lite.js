@@ -59,7 +59,7 @@ function summarizePool(j) {
 function summarizeWork(j) {
   if (j && typeof j === "object") lastWorkStats = j;
   if (!j || typeof j !== 'object') return '—';
-  const online = j.workers_online;
+  const online = j.workers_online != null ? j.workers_online : j.miners;
   const count = j.workers_count;
   const payout = j.total_payout_hmc;
   const gh = headlineGHS();
@@ -67,7 +67,7 @@ function summarizeWork(j) {
   if (gh != null) parts.push('hash ' + fmtHeadlineGHS(gh));
   else parts.push('hash —');
   if (online != null) parts.push('live ' + online);
-  if (count != null) parts.push('workers ' + count);
+  if (count != null) parts.push('tracked IDs ' + count);
   if (payout != null) parts.push('payout ' + Number(payout).toFixed(2) + ' HMC');
   return parts.length ? parts.join(' · ') : 'work stats loaded';
 }

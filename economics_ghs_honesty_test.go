@@ -24,7 +24,7 @@ func TestEconomicsModelPublicPoolHashrateIsDelivered(t *testing.T) {
 	if strings.Contains(html, "app.js?v=20260914dev1") {
 		t.Fatal("economics-model.html must cache-bust app.js to the current GH/s JS version")
 	}
-	if !strings.Contains(html, "app.js?v=20270101ghs") {
+	if !strings.Contains(html, "app.js?v=20270101min") {
 		t.Fatal("economics-model.html must load app.js at the current GH/s JS version")
 	}
 	if !strings.Contains(html, "delivered-ghs.js?v=20270101ghs") {

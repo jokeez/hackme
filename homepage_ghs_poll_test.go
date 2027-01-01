@@ -37,3 +37,7 @@ func TestHomepageFirstPaintHidesCachedDeviceGHS(t *testing.T) {
 func TestPublicPagesHeadlineWorkStatsNotPoolStatsBoundary(t *testing.T) {
 	runHomepageGHSPollJS(t, "boundary")
 }
+
+func TestHomepageMinersPreferOnlineNotTrackedCount(t *testing.T) {
+	runHomepageGHSPollJS(t, "miners")
+}

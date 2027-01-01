@@ -664,6 +664,72 @@ async function testWorkStatsBoundaryBeatsPoolStats() {
   }
 }
 
+async function testHomepageMinersPreferOnlineNotTrackedCount() {
+  const env = installDOM();
+  const work = {
+    ok: true,
+    pool_hashrate_gh_s_delivered: 4.5,
+    pool_hashrate_gh_s: 4.5,
+    pool_hashrate_kind: "delivered_verified_shares_10m",
+    miners: 32,
+    workers_count: 40,
+    tip_height: 683340,
+    hashrate_hs: 4.5e9,
+    total_payout_hmc: 1.25,
+  };
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("disclosure-ticker.json")) {
+      return jsonResponse({
+        interval_ms: 6500,
+        pool_poll_ms: 12000,
+        slides: [{ kind: "hub", badge: "Research", title: "Pool", live_pool: true, href: "/reports/oss-cve/" }],
+      });
+    }
+    if (u.includes("ecosystem-coins.json")) {
+      return jsonResponse({ coins: [{ id: "hmc", symbol: "HMC", name: "HackMe Coin", status: "live" }] });
+    }
+    if (u.includes("/api/work/stats")) return jsonResponse(work);
+    if (u.includes("/api/pool/stats")) {
+      return jsonResponse({ miners: 32, workers: 40, tip_height: 683340 });
+    }
+    if (u.includes("global/metrics")) {
+      return jsonResponse({
+        chain: { tip_height: 683340, canonical_tip_height: 683340, tip_hash: "abc" },
+        work: { ok: true, miners: 32, workers_count: 40 },
+        network: { pool_hashrate_gh_s_delivered: 4.5, total_miners: 32 },
+      });
+    }
+    if (u.includes("/api/status")) return jsonResponse({ version: "test", commit: "fa430b63" });
+    return jsonResponse({}, false);
+  };
+
+  loadScript("assets/delivered-ghs.js");
+  await window.HackMeDeliveredGHS.refresh();
+  loadScript("assets/disclosure-ticker.js");
+  loadScript("assets/app.js");
+  loadScript("assets/explorer-lite.js");
+
+  await waitFor(() => {
+    const table = String(env.byId["pool-live-workers"].textContent || "");
+    const hero = String(env.byId["hero-live-workers"].textContent || "");
+    const workSum = String(env.byId["workStatsSummary"].textContent || "");
+    return (table === "32" || table.includes("32")) && (hero.includes("32") || hero === "32") && workSum.includes("tracked IDs 40");
+  });
+
+  const table = String(env.byId["pool-live-workers"].textContent || "");
+  const hero = String(env.byId["hero-live-workers"].textContent || "");
+  const workSum = String(env.byId["workStatsSummary"].textContent || "");
+  if (table.includes("40") || hero.includes("40")) {
+    fail("homepage miner headline used tracked workers_count 40: table=" + table + " hero=" + hero);
+  }
+  if (!(table === "32" || table.includes("32"))) fail("homepage pool table miners want 32, got " + table);
+  if (!hero.includes("32")) fail("homepage hero miners want 32, got " + hero);
+  if (!workSum.includes("live 32")) fail("explorer-lite must keep live 32: " + workSum);
+  if (!workSum.includes("tracked IDs 40")) fail("explorer-lite must label 40 as tracked IDs: " + workSum);
+  if (workSum.includes("workers 40")) fail("explorer-lite still prints unlabeled workers 40: " + workSum);
+}
+
 (async () => {
   const mode = process.argv[2] || "all";
   if (mode === "throw" || mode === "all") await testTickerSurvivesPoolThrow();
@@ -671,6 +737,7 @@ async function testWorkStatsBoundaryBeatsPoolStats() {
   if (mode === "leftover") await testLeftoverPagesMatchDeliveredHeadline();
   if (mode === "firstpaint") await testFirstPaintHidesCachedDeviceGHS();
   if (mode === "boundary") await testWorkStatsBoundaryBeatsPoolStats();
+  if (mode === "miners" || mode === "all") await testHomepageMinersPreferOnlineNotTrackedCount();
   console.log("ok", mode);
   process.exit(0);
 })().catch((err) => {

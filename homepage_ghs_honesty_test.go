@@ -136,7 +136,7 @@ func TestCoinsPageUsesSameDeliveredGHAsHero(t *testing.T) {
 	if strings.Contains(page, "app.js?v=20261024eco1") {
 		t.Fatal("coins.html must cache-bust app.js to the current GH/s JS version")
 	}
-	if !strings.Contains(page, "app.js?v=20270101ghs") {
+	if !strings.Contains(page, "app.js?v=20270101min") {
 		t.Fatal("coins.html must load app.js at the current GH/s JS version")
 	}
 	if !strings.Contains(page, "delivered-ghs.js?v=20270101ghs") {
