@@ -42,4 +42,10 @@ func TestCoordinatorPublicNetworkStatsSourceHeadlinesDelivered(t *testing.T) {
 	if !strings.Contains(doc, "pool_hashrate_gh_s_device") || !strings.Contains(doc, "verified delivered share work") {
 		t.Fatal("docs/API.md must say public coordinator network stats headline delivered GH/s")
 	}
+	if strings.Contains(doc, "measured share/wall rate") {
+		t.Fatal("docs/API.md must not say public rig GH/s is measured share/wall rate after named-fleet cards restored the declare")
+	}
+	if !strings.Contains(doc, "0.30-0.40") {
+		t.Fatal("docs/API.md must say named-fleet cards show the restored ~0.30-0.40 declare")
+	}
 }
