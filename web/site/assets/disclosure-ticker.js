@@ -288,16 +288,27 @@
     if (!primary && !pool && !state.pool) return;
     const merged = Object.assign({}, state.pool || {}, pool || {}, primary || {});
     // Public GH/s is the work/stats delivered snapshot shared with hero/coins.
+    // pool/stats can round to a different 1-decimal headline, so never copy it onto hash.
     if (primary && Number.isFinite(deliveredPoolGHS(primary))) {
       merged.pool_hashrate_gh_s_delivered = primary.pool_hashrate_gh_s_delivered;
       merged.pool_hashrate_gh_s = primary.pool_hashrate_gh_s;
       merged.pool_hashrate_kind = primary.pool_hashrate_kind;
       merged.hashrate = primary.hashrate;
-    } else if (state.pool && Number.isFinite(deliveredPoolGHS(state.pool))) {
+    } else if (state.pool && Number.isFinite(deliveredPoolGHS(state.pool)) && state.pool._ghsFromWork) {
       merged.pool_hashrate_gh_s_delivered = state.pool.pool_hashrate_gh_s_delivered;
       merged.pool_hashrate_gh_s = state.pool.pool_hashrate_gh_s;
       merged.pool_hashrate_kind = state.pool.pool_hashrate_kind;
       merged.hashrate = state.pool.hashrate;
+      merged._ghsFromWork = true;
+    } else {
+      delete merged.pool_hashrate_gh_s_delivered;
+      delete merged.pool_hashrate_gh_s;
+      delete merged.pool_hashrate_kind;
+      delete merged.hashrate;
+      delete merged._ghsFromWork;
+    }
+    if (primary && Number.isFinite(deliveredPoolGHS(primary))) {
+      merged._ghsFromWork = true;
     }
     if (merged.miners == null) {
       merged.miners = merged.workers_online ?? merged.workers ?? (pool && (pool.miners ?? pool.workers));
@@ -305,7 +316,7 @@
     if (merged.tip_height == null && pool) {
       merged.tip_height = pool.tip_height ?? pool.block_height;
     }
-    if (!primary && !Number.isFinite(deliveredPoolGHS(merged)) && !pool) return;
+    if (!primary && !pool && !state.pool) return;
     state.pool = merged;
     updatePoolChip();
     refreshLivePoolSlide();

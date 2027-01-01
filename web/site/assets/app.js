@@ -294,7 +294,7 @@
   }
 
   const API_PROBE_MS = 4500;
-  const POOL_CACHE_KEY = "hackme.pool.stats.v1";
+  const POOL_CACHE_KEY = "hackme.pool.stats.v2";
 
   function readPoolCache() {
     try {
@@ -379,14 +379,35 @@
     }
   }
 
+  /** Keep last-known workers/height, but never headline a cached GH/s figure. */
+  function cacheWithoutHeadlineGHS(cache) {
+    if (!cache || typeof cache !== "object") return cache;
+    const copy = Object.assign({}, cache);
+    copy.hash = "—";
+    copy.diff = "—";
+    copy.hashTitle = "Waiting for delivered verified shares.";
+    return copy;
+  }
+
+  function hideHeadlineGHS() {
+    ["pool-live-hash", "pool-live-diff", "hero-live-hash"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = "—";
+      el.title = "Waiting for delivered verified shares.";
+    });
+  }
+
   function hydratePoolFromCache() {
     const cache = readPoolCache();
     if (!cache) {
       setPoolUpdated("fetching…", false);
       paintPoolRow(null, { skeleton: true });
+      hideHeadlineGHS();
       return;
     }
-    paintPoolRow(cache, { degraded: true });
+    paintPoolRow(cacheWithoutHeadlineGHS(cache), { degraded: true });
+    hideHeadlineGHS();
   }
 
   async function fetchJson(url, timeoutMs = API_PROBE_MS) {
@@ -811,7 +832,8 @@
 
     const cached = readPoolCache();
     if (cached && hashEl.textContent === "—") {
-      paintPoolRow(cached, { degraded: true });
+      paintPoolRow(cacheWithoutHeadlineGHS(cached), { degraded: true });
+      hideHeadlineGHS();
     }
 
     const root = apiRoot();
@@ -825,7 +847,8 @@
 
     if (!global && !work) {
       if (cached) {
-        paintPoolRow(cached, { degraded: true });
+        paintPoolRow(cacheWithoutHeadlineGHS(cached), { degraded: true });
+        hideHeadlineGHS();
         return;
       }
       paintPoolRow(
