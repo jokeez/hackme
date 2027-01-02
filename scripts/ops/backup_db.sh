@@ -20,7 +20,9 @@
 # restarts whenever another connection writes, so a busy coordinator database
 # can rewrite the snapshot forever without finishing. `VACUUM INTO` reads one
 # consistent snapshot and writes a compacted copy. Each snapshot is then
-# quick_check'ed before it goes into the archive.
+# quick_check'ed before it goes into the archive. Snapshots are streamed into
+# the archive one at a time, so peak disk use is the largest snapshot plus the
+# archive. The archive only gets its final name once it is complete.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -42,24 +44,124 @@ case "$BACKUP_DIR$DB_PATHS" in
     ;;
 esac
 
-free_mb="$(df -Pm "$BACKUP_DIR" | awk 'NR==2 {print $4}')"
-need_mb=0
+free_mb_now() { df -Pm "$BACKUP_DIR" | awk 'NR==2 {print $4}'; }
+
+# Estimated size of the VACUUM INTO copy in MB: the file minus its free pages,
+# read from the SQLite header so the estimate never opens the live database.
+snapshot_mb() {
+  local db="$1" sz page free
+  sz="$(du -Pm "$db" | awk '{print $1}')"
+  page="$(od -An -tu2 --endian=big -j16 -N2 "$db" 2>/dev/null | tr -d ' ' || true)"
+  free="$(od -An -tu4 --endian=big -j36 -N4 "$db" 2>/dev/null | tr -d ' ' || true)"
+  [[ "$page" == "1" ]] && page=65536
+  if [[ "$page" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]] && (( page >= 512 )); then
+    sz=$((sz - page * free / 1048576))
+    (( sz < 0 )) && sz=0
+  fi
+  if [[ -s "$db-wal" ]]; then
+    sz=$((sz + $(du -Pm "$db-wal" | awk '{print $1}')))
+  fi
+  echo $((sz + 1))
+}
+
+free_mb="$(free_mb_now)"
+total_mb=0
+largest_mb=0
 for db in $DB_PATHS; do
   if [[ -f "$db" && -s "$db" ]]; then
-    sz="$(du -Pm "$db" | awk '{print $1}')"
-    need_mb=$((need_mb + sz + 1))
+    sz="$(snapshot_mb "$db")"
+    total_mb=$((total_mb + sz))
+    (( sz > largest_mb )) && largest_mb=$sz
   fi
 done
-# Snapshots and the archive share this filesystem. Keep MIN_FREE_MB after the
-# uncompressed copies, because the archive is written while those copies exist.
+
+# Only one uncompressed snapshot exists at a time, next to the growing archive.
+# Size the archive from the largest recent one plus 50%; with no history assume
+# half of the uncompressed total.
+archive_mb=0
+while IFS= read -r prev; do
+  [[ -n "$prev" ]] || continue
+  sz="$(du -Pm "$prev" | awk '{print $1}')"
+  (( sz * 3 / 2 > archive_mb )) && archive_mb=$((sz * 3 / 2))
+done < <(ls -1t "$BACKUP_DIR"/hackme-db-*.tar.gz 2>/dev/null | head -7 || true)
+(( archive_mb < total_mb / 8 )) && archive_mb=$((total_mb / 8))
+if ! compgen -G "$BACKUP_DIR/hackme-db-*.tar.gz" >/dev/null; then
+  archive_mb=$((total_mb / 2))
+fi
+(( archive_mb > total_mb )) && archive_mb=$total_mb
+need_mb=$((largest_mb + archive_mb))
+
 if [[ -n "$free_mb" ]] && (( free_mb < need_mb + MIN_FREE_MB )); then
   log "ABORT: only ${free_mb} MB free in $BACKUP_DIR, snapshots need about ${need_mb} MB plus ${MIN_FREE_MB} MB reserve" >&2
   log "       Prune old archives or leftover database copies rather than letting a backup fill the disk" >&2
   exit 3
 fi
 
+if ! command -v python3 >/dev/null 2>&1; then
+  log "ABORT: python3 is required to stream snapshots into the archive" >&2
+  exit 4
+fi
+
 tmp_dir="$(mktemp -d "$BACKUP_DIR/.incomplete.XXXXXX")"
-trap 'rm -rf "$tmp_dir"' EXIT
+writer_pid=""
+cleanup() {
+  if [[ -n "$writer_pid" ]]; then
+    kill "$writer_pid" 2>/dev/null || true
+    wait "$writer_pid" 2>/dev/null || true
+  fi
+  rm -rf "$tmp_dir"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT
+trap '' PIPE
+
+# Stream each checked snapshot into the archive and drop it right away. Holding
+# every uncompressed copy until the end needed more free space than the hub had
+# from 2026-12-27 on, and no backup was taken for a week.
+PART="$tmp_dir/archive.part"
+coproc ARCHIVER {
+  exec python3 -I -c '
+import os, shutil, sys, tarfile
+out, root, floor = sys.argv[1], sys.argv[2], int(sys.argv[3]) << 20
+
+class Guard:
+    # The preflight archive size is an estimate, so enforce a floor while writing.
+    def __init__(self, f):
+        self.f, self.n = f, 0
+    def read(self, size):
+        self.n += size
+        if self.n >= 64 << 20:
+            self.n = 0
+            if shutil.disk_usage(root).free < floor:
+                sys.exit("free space fell below the reserve while writing the archive")
+        return self.f.read(size)
+
+done = False
+with tarfile.open(out, "w:gz", compresslevel=6, format=tarfile.GNU_FORMAT) as tar:
+    tar.add(root, arcname=".", recursive=False)
+    for line in sys.stdin:
+        name = line.rstrip("\n")
+        if name == "/":
+            done = True
+            break
+        info = tar.gettarinfo(root + "/" + name, arcname="./" + name)
+        with open(root + "/" + name, "rb") as f:
+            tar.addfile(info, Guard(f))
+        print("ok", flush=True)
+sys.exit(0 if done else 1)
+' "$PART" "$tmp_dir" "$((MIN_FREE_MB / 2))"
+}
+writer_pid="$ARCHIVER_PID"
+exec {arch_in}>&"${ARCHIVER[1]}" {arch_out}<&"${ARCHIVER[0]}"
+
+archive_add() {
+  local ack=""
+  if ! printf '%s\n' "$1" >&"$arch_in" || ! read -r ack <&"$arch_out" || [[ "$ack" != "ok" ]]; then
+    log "ABORT: writing $1 to the archive failed" >&2
+    exit 4
+  fi
+  rm -f "${tmp_dir:?}/$1"
+}
 
 have_sqlite=0
 command -v sqlite3 >/dev/null 2>&1 && have_sqlite=1
@@ -81,6 +183,11 @@ for db in $DB_PATHS; do
   if [[ ! -s "$db" ]]; then
     skipped+=("$name (empty)")
     continue
+  fi
+  free_mb="$(free_mb_now)"
+  if [[ -n "$free_mb" ]] && (( free_mb < $(snapshot_mb "$db") + MIN_FREE_MB / 2 )); then
+    log "ABORT: only ${free_mb} MB free in $BACKUP_DIR before snapshotting $name" >&2
+    exit 3
   fi
   log "snapshot start $name ($(du -h "$db" | cut -f1))"
   if (( have_sqlite )); then
@@ -105,6 +212,7 @@ for db in $DB_PATHS; do
   echo "db=$db" >>"$tmp_dir/METADATA.txt"
   copied=$((copied + 1))
   log "snapshot $name ($(du -h "$tmp_dir/$name" | cut -f1))"
+  archive_add "$name"
 done
 
 if (( copied == 0 )); then
@@ -115,7 +223,19 @@ if (( ${#skipped[@]} )); then
   log "skipped: ${skipped[*]}"
 fi
 
-tar -C "$tmp_dir" -czf "$OUT" .
+archive_add METADATA.txt
+printf '/\n' >&"$arch_in" || true
+if ! wait "$writer_pid"; then
+  writer_pid=""
+  log "ABORT: finishing the archive failed" >&2
+  exit 4
+fi
+writer_pid=""
+if ! gzip -t "$PART"; then
+  log "ABORT: archive failed gzip -t" >&2
+  exit 4
+fi
+mv "$PART" "$OUT"
 log "created $OUT ($(du -h "$OUT" | cut -f1), $copied database(s))"
 
 # Retention last: a failed snapshot must never delete a good archive.

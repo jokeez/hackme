@@ -23,6 +23,7 @@ ENV_FILE="${FAILED_UNITS_WATCH_ENV:-/opt/hackme/.secrets/ledger_invariant.env}"
 
 STATE_DIR="${FAILED_UNITS_STATE_DIR:-/opt/hackme/data/failed-units-watch}"
 STATE_FILE="$STATE_DIR/last_state"
+UNITS_FILE="$STATE_DIR/last_units"
 mkdir -p "$STATE_DIR" 2>/dev/null || true
 
 # Units allowed to sit failed, newline- or space-separated, matched exactly.
@@ -69,10 +70,11 @@ prev=""
 
 if (( ${#kept[@]} == 0 )); then
   echo "[failed-units] none"
-  if [[ "$prev" == "bad" ]]; then
+  if [[ "$prev" == "bad" || "$prev" == "bad2" ]]; then
     notify "HackMe $(hostname -s): no failed systemd units left."
   fi
   echo "ok" >"$STATE_FILE" 2>/dev/null || true
+  : >"$UNITS_FILE" 2>/dev/null || true
   exit 0
 fi
 
@@ -82,9 +84,23 @@ for u in "${kept[@]}"; do
   echo "[failed-units]   $u: $(systemctl show "$u" -p Result --value 2>/dev/null)" >&2
 done
 
-# Only page on a change, so a unit nobody intends to fix does not alert hourly.
-if [[ "$prev" != "bad" ]]; then
-  notify "HackMe $(hostname -s): systemd units failed — ${list}. Check: systemctl --failed; journalctl -u <unit> -n 50"
+# Only page when a unit newly fails, so a unit nobody intends to fix does not
+# alert hourly. Tracking the set matters: with a bare ok/bad flag, one unit left
+# failed silenced the alert for every later failure, including node watchdog.
+added=()
+if [[ "$prev" != "bad" && "$prev" != "bad2" ]]; then
+  added=("${kept[@]}")
+elif [[ -r "$UNITS_FILE" ]]; then
+  for u in "${kept[@]}"; do
+    grep -qxF -- "$u" "$UNITS_FILE" || added+=("$u")
+  done
+elif [[ "$prev" == "bad2" ]]; then
+  added=("${kept[@]}")
 fi
-echo "bad" >"$STATE_FILE" 2>/dev/null || true
+# prev=bad is state from the older script, which kept no set: adopt it quietly.
+if (( ${#added[@]} > 0 )); then
+  notify "HackMe $(hostname -s): systemd units failed — ${list}(new: ${added[*]}). Check: systemctl --failed; journalctl -u <unit> -n 50"
+fi
+printf '%s\n' "${kept[@]}" >"$UNITS_FILE" 2>/dev/null || true
+echo "bad2" >"$STATE_FILE" 2>/dev/null || true
 exit 1
