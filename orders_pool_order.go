@@ -895,6 +895,12 @@ func poolEscrowMirrorCampaign(cfg map[string]any) bool {
 	return truthy(cfg["orders_pool_mirror"])
 }
 
+// customerHubRegisteredMirror is a customer Orders row whose pool campaign was
+// registered by the hub. The customer node must not republish it.
+func customerHubRegisteredMirror(cfg map[string]any) bool {
+	return poolEscrowMirrorCampaign(cfg) || hubPoolCampaign(cfg)
+}
+
 // syncPoolOrderMirror pulls coordinator progress for a paid pool order at most every 30 s.
 func (a *app) syncPoolOrderMirror(ctx context.Context, campaignID string, now int64) {
 	a.poolSyncMu.Lock()

@@ -2213,7 +2213,9 @@ func (a *app) handleFuzzCampaignPulse(w http.ResponseWriter, r *http.Request, ca
 	var poolRC coordinatorPoolCampaign
 	var poolOK bool
 	if poolDistributedCampaign(c.Config) {
-		_ = a.syncPoolCampaignProgressFromCoordinator(r.Context(), campaignID)
+		// Pulse is a customer read. Closing escrow can drain settle for minutes
+		// and must not block status retrieval.
+		_ = a.applyPoolCampaignProgressFromCoordinator(r.Context(), campaignID, false)
 		if c2, err2 := a.getFuzzCampaign(r.Context(), campaignID); err2 == nil {
 			c = c2
 		}

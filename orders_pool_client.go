@@ -331,10 +331,11 @@ func (a *app) mirrorHubPoolCampaignLocal(ctx context.Context, hubJSON []byte) er
 		status = escrowV2CampaignPending
 	}
 	cfg := map[string]any{
-		"pool_distributed": true,
-		"hub_pool":         true,
-		"hub_url":          ordersHubURL(),
-		"auto_runner":      "0",
+		"pool_distributed":   true,
+		"hub_pool":           true,
+		"orders_pool_mirror": true,
+		"hub_url":            ordersHubURL(),
+		"auto_runner":        "0",
 	}
 	reportHash := ""
 	if tok := strings.TrimSpace(resp.CustomerReportToken); tok != "" {
