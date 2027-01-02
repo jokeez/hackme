@@ -48,6 +48,7 @@ func main() {
 		ShareWall:        *shareWall || fuzzupstream.ShareWallFromEnv(),
 		MutatorDictFn:    hunt.MutatorDictForTarget,
 		HarnessVariant:   fuzzupstream.HarnessVariantFromEnv(),
+		ExecErrorLog:     os.Stderr,
 	}
 	if ossResearchHuntMustIsolate() {
 		opts.RequireIsolate = true

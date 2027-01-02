@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +37,16 @@ type HuntOptions struct {
 	// RequireIsolate fail-closes RunHunt when Runner is missing. Hub/coordinator
 	// OSS research sets this; a local desk CLI may leave it off.
 	RequireIsolate bool
+	// ExecErrorLog, when set, receives the text of infra errors. It stays out of
+	// ROLLUP.json, which feeds published reports.
+	ExecErrorLog io.Writer
+}
+
+func clipLogText(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "..."
+	}
+	return s
 }
 
 // ShareWallFromEnv returns true when HACKME_OSS_SHARE_WALL is a truthy value.
@@ -153,6 +164,13 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 		}
 		if opts.Runner != nil {
 			runOpts.PersistentBatch = false
+		}
+		if w := opts.ExecErrorLog; w != nil {
+			id := t.ID
+			runOpts.OnExecError = func(i int, err error, tail string) {
+				fmt.Fprintf(w, "infra error: %s iter=%d at=%s err=%q output=%q\n", id, i,
+					time.Now().UTC().Format(time.RFC3339), clipLogText(err.Error(), 400), clipLogText(tail, 300))
+			}
 		}
 		if opts.MutatorDictFn != nil {
 			runOpts.MutatorDict = opts.MutatorDictFn(t.ID)

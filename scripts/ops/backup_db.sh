@@ -232,6 +232,7 @@ if ! gzip -t "$PART"; then
   log "ABORT: archive failed gzip -t" >&2
   exit 4
 fi
+chmod 600 "$PART"
 mv "$PART" "$OUT"
 log "created $OUT ($(du -h "$OUT" | cut -f1), $copied database(s))"
 
