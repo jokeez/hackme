@@ -828,10 +828,15 @@ func (a *app) serveSecurityAudit(w http.ResponseWriter, r *http.Request, req sec
 		}
 	} else {
 		spendNeed := escrowBudgetHMC + pohCostHMC
-		if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), spendNeed); fundErr != nil {
-			_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
-			writeOrdersAutoFundOrEscrowFailed(w, fundErr)
-			return
+		// Customer-funded pool orders already paid the hub on chain. V2 admit
+		// reserves the concrete hub debit account. Local Orders spendable and
+		// the 15 HMC Fund Orders minimum are the wrong gate for that path.
+		if !(req.poolOrderChainFunded && a.escrowV2OpenRequired(r.Context())) {
+			if _, fundErr := a.ensureOrdersSpendableForBudget(r.Context(), spendNeed); fundErr != nil {
+				_, _ = a.db.ExecContext(r.Context(), `DELETE FROM fuzz_campaigns WHERE id=?`, campaignID)
+				writeOrdersAutoFundOrEscrowFailed(w, fundErr)
+				return
+			}
 		}
 		if a.finishEscrowV2ClientOpen(w, r, campaignID, "", escrowBudgetHMC, budgetRuns, escrowSplit, chain.FeeAssetHMC, "property", title, "", orderID, reportToken, reportTokenHashHex, cfgMap) {
 			return

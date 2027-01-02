@@ -97,7 +97,8 @@ func (s *Service) admitEscrowPendingV2(ctx context.Context, authenticatedOwner s
 	if existErr != nil && !errors.Is(existErr, sql.ErrNoRows) {
 		return out, existErr
 	}
-	if existErr == nil && !escrowV2PendingOwnerCompatible(existingOwner, authenticatedOwner, b.Open.PayerAddress == "", escrowV2TxWallet(ctx, tx)) {
+	hubShort := escrowV2TxWallet(ctx, tx)
+	if existErr == nil && !escrowV2PendingOwnerCompatible(existingOwner, authenticatedOwner, b.Open.PayerAddress == "", hubShort, s.escrowV2TxHubLong(hubShort)) {
 		return out, errEscrowIntentConflict
 	}
 	// Existing ownerless reservations require explicit reconciliation; never
