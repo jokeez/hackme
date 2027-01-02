@@ -17438,16 +17438,17 @@
 							body: JSON.stringify({ status: 'cancelled' }),
 						});
 						const j = await r.json().catch(() => ({}));
-						const closePending = !r.ok && (
-							String((j && j.code) || '') === 'escrow_close_pending' ||
-							String((j && j.code) || '') === 'hub_pool_close_failed' ||
-							/escrow is still locked/i.test(String((j && (j.error || j.message)) || ''))
-						);
+						const closePending = !r.ok && String((j && j.code) || '') === 'escrow_close_pending' &&
+							(/^(cancelled|completed)$/i.test(String((j && j.status) || '')));
 						if (!r.ok && !closePending) {
 							if (hint) hint.textContent = 'Cancel failed: ' + String((j && (j.message || j.error || j.code)) || ('HTTP ' + r.status));
 							return;
 						}
-						if (hint) hint.textContent = 'Cancelled · unused escrow returns to Orders after hub confirm.';
+						if (closePending) {
+							if (hint) hint.textContent = 'Cancelled · unused escrow is still closing on the hub. Refund is not claimed until escrow closes.';
+						} else {
+							if (hint) hint.textContent = 'Cancelled · unused escrow returns to Orders after hub confirm.';
+						}
 						await refreshFuzzCustomerCampaigns();
 					} catch (e) {
 						if (hint) hint.textContent = 'Cancel error: ' + String(e && e.message ? e.message : e);

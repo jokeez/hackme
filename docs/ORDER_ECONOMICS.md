@@ -6,6 +6,7 @@ When a customer node creates Dig/Hunt with **`pool_distributed: true`** (product
 
 - Customer Orders is a **thin client**: Fund → hub tenant prepaid → `POST /api/orders/pool/dig|hunt`.
 - **Fuzz escrow opens on the hub** from that prepaid (not on the laptop SQLite). Cancel/finalize refund unused escrow **to Orders prepaid**, not the on-chain wallet.
+- CLI `hackme-fuzzing wizard --where pool` is a separate self-serve path: `POST /api/orders/pool-order` pays the hub **on chain**. Unused escrow refunds **on chain** to the paying account. Dashboard Dig Start and `hunt create` stay on prepaid.
 - Package prices are **fee-from-price** under Economics v2 (live from block **#550,000**): listed HMC includes 10% (5% burn + 5% platform). Example: Hunt Standard **60 = 54 miner escrow + 6 fee**.
 - Hub mints `hubv1` and registers on the coordinator; settle applies on the hub node. See [ORDERS_PUBLISH.md](ORDERS_PUBLISH.md).
 
