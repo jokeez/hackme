@@ -725,6 +725,7 @@ func (s *Service) SetCampaignStatus(ctx context.Context, id, status string) erro
 			 SET status='cancelled', updated_at=?
 			 WHERE campaign_id=? AND status IN ('pending','leased','replay_pending')`,
 			now, id)
+		_ = s.reconcileCampaignNativePending(ctx, id)
 	} else if status == "completed" || status == "paused" {
 		// Completed and paused stop new claims. A leased shard or an accepted
 		// replay is already submitted work and must still finish, or the finding
