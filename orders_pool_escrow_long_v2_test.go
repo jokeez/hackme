@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"testing"
 
 	"hackme/internal/chain"
@@ -16,7 +17,11 @@ func TestOrdersPoolEscrowLongPayerV2ClaimAndRetry(t *testing.T) {
 	t.Cleanup(chain.ResetEconomicsV2ActivationHeightForTest)
 
 	f := newPoolEscrowFixture(t)
-	t.Setenv("HACKME_REPO_ROOT", ".")
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HACKME_REPO_ROOT", wd)
 	ctx := context.Background()
 	if err := f.a.ensureOrdersPoolEscrowTable(ctx); err != nil {
 		t.Fatal(err)
@@ -119,7 +124,7 @@ func TestOrdersPoolEscrowLongPayerV2ClaimAndRetry(t *testing.T) {
 		t.Fatalf("v2 pending must reserve without spending yet: long %d", longUnits)
 	}
 	var payerShortUnits uint64
-	err := f.a.db.QueryRow(`SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, payerShort).Scan(&payerShortUnits)
+	err = f.a.db.QueryRow(`SELECT COALESCE(balance_units,0) FROM accounts WHERE address=?`, payerShort).Scan(&payerShortUnits)
 	if err == nil && payerShortUnits != 0 {
 		t.Fatalf("payer short account %d; long and short must stay distinct", payerShortUnits)
 	}
