@@ -10,8 +10,8 @@ package main
 // The node is not a signing oracle: it signs only "hackme-exchange-wallet|v1|<uuid>|<own
 // address>|<32 hex>" that it fetched itself, and the redirect target is fixed in code, so a
 // phishing page can open the confirmation page but never receive the signature. The page cannot
-// be framed (clickjacking) and the approve call needs the desktop loopback + same-origin gates
-// that already protect wallet sends.
+// be framed (clickjacking) and the approve call needs the desktop session cookie (or admin
+// token) plus the loopback gates that already protect wallet sends.
 
 import (
 	"bytes"
@@ -89,8 +89,14 @@ func (a *app) handleExchangeLoginApprove(w http.ResponseWriter, r *http.Request)
 	if !exchangeLoginGate(w, r) || !requireDesktopLoopbackMutating(w, r) {
 		return
 	}
+	// Header-only confirmation is spoofable by any local caller. Require the
+	// launcher-issued desktop session cookie or the admin token.
+	if !desktopTrustedCaller(r) {
+		writeAPIError(w, http.StatusForbidden, "desktop_session_required", "approve from the HackMe dashboard after opening it from the launcher", nil)
+		return
+	}
 	// A plain browser form cannot set this header cross-origin; the page's own fetch does.
-	if r.Header.Get("X-HackMe-Exchange-Login") != "1" {
+	if r.Header.Get("X-HackMe-Exchange-Login") != "1" && !desktopAdminTokenOK(r) {
 		writeAPIError(w, http.StatusForbidden, "confirm_required", "approve from the HackMe dashboard page", nil)
 		return
 	}

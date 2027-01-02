@@ -95,7 +95,7 @@ elif [[ -x "${INSTALL_DIR}/start_hackme_miner.sh" ]]; then
   fi
   if [[ -f "$TPL_DASH" ]]; then
     # Dashboard without desktop launcher: open browser only (may be empty if node down).
-    sed "s#__INSTALL_DIR__/hackme_desktop_launch.sh --open#/usr/bin/xdg-open http://127.0.0.1:8080/#g; s#__INSTALL_DIR__#${INSTALL_DIR}#g" \
+    sed "s#__INSTALL_DIR__/hackme_desktop_launch.sh --open#${INSTALL_DIR}/start_hackme_miner.sh --open#g; s#__INSTALL_DIR__#${INSTALL_DIR}#g" \
       "$TPL_DASH" >"${APP_DIR}/hackme-dashboard.desktop"
     chmod 0644 "${APP_DIR}/hackme-dashboard.desktop"
   fi

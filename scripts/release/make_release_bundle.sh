@@ -390,6 +390,7 @@ cp -a "${ROOT_DIR}/scripts/release/linux/icons/." "${LINUX_DIR}/icons/" 2>/dev/n
 }
 cp "${ROOT_DIR}/scripts/release/linux/hackme-node.service.template" "${LINUX_DIR}/hackme-node.service.template"
 cp "${ROOT_DIR}/scripts/ops/desktop_mode_up.sh" "${LINUX_DIR}/desktop_mode_up.sh"
+cp "${ROOT_DIR}/scripts/ops/desktop_open_url.sh" "${LINUX_DIR}/desktop_open_url.sh"
 cp "${ROOT_DIR}/scripts/ops/desktop_mode_status.sh" "${LINUX_DIR}/desktop_mode_status.sh"
 cp "${ROOT_DIR}/scripts/ops/desktop_mode_stop.sh" "${LINUX_DIR}/desktop_mode_stop.sh"
 cp "${ROOT_DIR}/scripts/release/linux/hackme-desktop.service.template" "${LINUX_DIR}/hackme-desktop.service.template" 2>/dev/null || true

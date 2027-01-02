@@ -26,8 +26,24 @@ func TestDesktopLocalAuthBrowserPOST(t *testing.T) {
 		_ = json.NewDecoder(rec.Body).Decode(&body)
 		return rec.Code, body
 	}
-	if code, body := call("same-origin", "http://127.0.0.1:18590", "http://127.0.0.1:18590/#orders"); code != 200 || body["admin_token"] != "desktop-secret" {
-		t.Fatalf("dashboard POST must get the token, got %d %#v", code, body)
+	if code, body := call("same-origin", "http://127.0.0.1:18590", "http://127.0.0.1:18590/#orders"); code != 200 || body["admin_token"] != nil {
+		t.Fatalf("forged dashboard POST without session cookie must not get the token, got %d %#v", code, body)
+	}
+	resetDesktopSessionForTest()
+	initDesktopSession(t.TempDir())
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/desktop/local-auth", nil)
+	req.RemoteAddr = "127.0.0.1:9"
+	req.Host = "127.0.0.1:18590"
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Origin", "http://127.0.0.1:18590")
+	req.Header.Set("Referer", "http://127.0.0.1:18590/#orders")
+	attachDesktopSessionForTest(req)
+	handleDesktopLocalAuth(rec, req)
+	body := map[string]any{}
+	_ = json.NewDecoder(rec.Body).Decode(&body)
+	if rec.Code != 200 || body["admin_token"] != "desktop-secret" {
+		t.Fatalf("dashboard POST with session cookie must get the token, got %d %#v", rec.Code, body)
 	}
 	if code, body := call("cross-site", "https://evil.example", "https://evil.example/x"); code == 200 && body["admin_token"] != nil {
 		t.Fatalf("cross-site POST must not get the token: %#v", body)
