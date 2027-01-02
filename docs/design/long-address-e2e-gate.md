@@ -5,13 +5,14 @@ and smoke are recorded below. The live 2026-12-22 treasury orders+exchange path
 was re-proven only in part. The 2026-12-27 pass re-proved the live orders/pool
 path. The 2026-12-30 exchange re-prove did not move funds and is not a closed
 gate. The 2027-01-02 funded pass re-proved the live orders/pool script, wallet
-Fund Orders from a long-only account, and the funded exchange circle. Desktop
-`POST /api/orders/pool-order` still fails on the public hub because
-`/api/tx/by-nonce` is nginx 403. The published `0.1.1` wallet fetched the live
-long challenge over HTTP/1.1 and signed it. Escrow/orders v2 kind activation
-stays a separate stage. Open-v2 height `645000` is live. Close/settle/reopen v2
-is live from height `655311`. This gate is not a claim that escrow v2 is
-complete.
+Fund Orders from a long-only account, and the funded exchange circle. A later
+2027-01-02 desktop pool-order pass paid from a long-only account after the
+client stopped depending on public `/api/tx/by-nonce`. Hub claim still failed,
+so a running campaign cancel was not observed. The published `0.1.1` wallet
+fetched the live long challenge over HTTP/1.1 and signed it. Escrow/orders v2
+kind activation stays a separate stage. Open-v2 height `645000` is live.
+Close/settle/reopen v2 is live from height `655311`. This gate is not a claim
+that escrow v2 is complete.
 
 Progress:
 
@@ -205,6 +206,33 @@ Progress:
     wallet release re-check; worker default address form
     (`HACKME_MINER_ADDRESS_FORM=long` is still opt-in); desk SPA Connect was
     not re-driven in this pass. Long-address E2E is not complete.
+- **Live desktop pool-order pass (2027-01-02, after #404):** tested client
+  `origin/main` `3ef69f777fcc1c388c672c15ec05b1fe92cb4ea1`. Live hub stayed
+  `0.1.1` commit `b8551fa44120` after the desktop session-secret deploy; this
+  slice is a desktop client lookup change and did not restart the hub. Public
+  `GET /api/tx/by-nonce` remains nginx 403. Desktop lookup now uses already
+  public `/api/tx/pool`, `/api/address/{addr}`, `/api/wallet/activity`, and
+  `/api/tx/{hash}`. Treasury start `2923447655832` units. Top-up
+  `e02204ca49923b9f41829cf6cbb384493dc058ba560c956bed5899f4c3aef33a` credited
+  long `HMC-313ba29e50db72842e4d8b1a62f071c7a710da272f3d4ec1844154f502bdefd2`
+  with 1.05 HMC and left short `HMC-313ba29e50db7284` at 0. Desktop
+  `POST /api/orders/pool-order` paid
+  `73e967b5bc83c9b96233569b15ebc956b24523b7012d7b9b025d55b906fff580` from that
+  long account to hub long
+  `HMC-dfc143732a1fc3bcd5baf2055ca6ef14788f8efaa017832978f95a203d0880f6`.
+  The earlier `canonical payment lookup failed` 502 did not recur. Hub claim
+  then failed `escrow_v2_pending_failed` / `chain: escrow intent identity
+  conflict`. Campaign `campaign-pool-20270102t093349949686` was not created.
+  Hub refund `a7dcd59865a4ef523ff72692a9821dea348b95c8b07b5424f064b5e3cf459753`
+  returned 1 HMC to the exact long account. A second desktop pool-order paid
+  `939e5956489ca963d266fa79822b21c1475095c69d3d290010194df8f2aec306` and the
+  hub claim failed `insufficient_on_chain` (`available to start 0.1500 HMC`).
+  Hub refund `39c4c9ce9d81a344efd832b0f19f2932974d38b76c9d01501fdeb3cb8b3b4bf1`
+  again credited the exact long account. Sweep
+  `56c4c8a8b6854098d1465b03c25d7c691cc9b5f3626544394f3bb739962d277f` returned
+  leftover long funds to treasury. Short and long test balances ended at 0.
+  Hub admin cancel of a running pool-order campaign was not exercised because
+  claim never created the campaign. Long-address E2E is not complete.
 
 ## Why this was a separate gate
 
@@ -241,11 +269,12 @@ orders/pool long-address path on hub `0.1.1` and did not re-run exchange
 login/deposit/trade/withdraw. The 2026-12-30 exchange re-prove did not move
 funds and is not a closed gate. The 2027-01-02 funded pass re-proved the live
 orders/pool script, wallet Fund Orders from a long-only account, hub-side
-cancel refund of prepaid Dig, and the funded exchange circle. Desktop
-pool-order still fails on public `/api/tx/by-nonce` 403. Keep the required
-stage list above as the regression bar if address handling changes again.
-Long-address E2E is not complete. This is not a claim that escrow v2 is
-complete.
+cancel refund of prepaid Dig, and the funded exchange circle. The later
+2027-01-02 desktop pool-order pass paid from a long-only account without
+opening public `/api/tx/by-nonce`. Hub claim still failed, and a running
+campaign cancel/refund was not observed. Keep the required stage list above
+as the regression bar if address handling changes again. Long-address E2E is
+not complete. This is not a claim that escrow v2 is complete.
 
 ## Product preference
 
