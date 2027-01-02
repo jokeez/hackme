@@ -130,6 +130,15 @@ Progress:
   login/deposit/trade/withdraw is still outside this slice. This is not a
   claim that the long-address E2E gate is closed.
 
+- **Isolated local harness:** `scripts/tests/long_address_local_e2e.sh` runs real
+  node, coordinator and exchange-api binaries on a throwaway chain with generated
+  keys, and drives the desk SPA in Chromium when that checkout is present. It covers
+  both address forms and prefix-only forgeries across prepaid Orders, desktop Fund
+  Orders, per-order pool escrow with on-chain refund, and exchange
+  login/deposit/credit/place/cancel/2FA withdraw. Initial balances are a fixture,
+  escrow v2 heights stay unset, and no worker executes campaigns. This is local
+  evidence only and does not close the gate.
+
 ## Why this was a separate gate
 
 - The chain accepts both `HMC-`+16 hex (legacy) and `HMC-`+64 hex (long). They are
