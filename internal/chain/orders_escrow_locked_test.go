@@ -41,3 +41,37 @@ func TestOrdersEscrowLockedUnitsIncludesOpenHunt(t *testing.T) {
 		t.Fatalf("hmc=%v units=%d err=%v", hmc, units, err)
 	}
 }
+
+func TestOrdersEscrowLockedUnitsForPayerIgnoresOtherTenants(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), "escrow-locked-payer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := New(db)
+	addr := "HMC-1234567890123456"
+	if _, _, err := svc.InitGenesis(ctx, addr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO fuzz_campaign_escrow
+		(campaign_id, budget_units, runs_pool_units, bounty_pool_units, budget_runs, per_run_units, status, created_at, payer_address)
+		VALUES ('payer-a', 100, 20, 80, 10, 2, 'open', 1, 'HMC-aaaaaaaaaaaaaaaa'),
+		       ('payer-b', 100, 20, 80, 10, 2, 'open', 1, 'HMC-bbbbbbbbbbbbbbbb')`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.OrdersEscrowLockedUnitsForPayer(ctx, "HMC-aaaaaaaaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 100 {
+		t.Fatalf("payer locked=%d want 100", got)
+	}
+	other, err := svc.OrdersEscrowLockedUnitsForPayer(ctx, "HMC-cccccccccccccccc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other != 0 {
+		t.Fatalf("unknown payer locked=%d want 0", other)
+	}
+}

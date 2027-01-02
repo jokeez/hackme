@@ -274,7 +274,7 @@ func TestHandleWalletHubPrepaidAuthoritative(t *testing.T) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok": true, "spendable_hmc": 42.5,
+			"ok": true, "spendable_hmc": 42.5, "escrow_locked_hmc": 18.0,
 		})
 	}))
 	t.Cleanup(hub.Close)
@@ -297,5 +297,12 @@ func TestHandleWalletHubPrepaidAuthoritative(t *testing.T) {
 	spend, _ := out["balance_orders_spendable_hmc"].(float64)
 	if spend != 42.5 {
 		t.Fatalf("spendable_hmc=%v want 42.5", spend)
+	}
+	locked, _ := out["balance_orders_escrow_locked_hmc"].(float64)
+	if locked != 18.0 {
+		t.Fatalf("escrow_locked_hmc=%v want hub 18", locked)
+	}
+	if src, _ := out["balance_orders_escrow_locked_source"].(string); src != "hub_prepaid" {
+		t.Fatalf("escrow locked source=%q", src)
 	}
 }

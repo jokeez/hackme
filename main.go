@@ -1992,10 +1992,12 @@ func (a *app) handleWallet(w http.ResponseWriter, r *http.Request) {
 		"On-chain (balance_on_chain_hmc) can auto-fund Start but is not itself escrow budget. " +
 		"In escrow (balance_orders_escrow_locked_hmc) unlocks only after Dig/Hunt finalize or cancel refund."
 	ordersSpendableSource := "local"
+	escrowLockedSource := "local"
 	// rc20: when Orders points at the public hub, Start budget is hub tenant prepaid.
 	if ordersHubURL() != "" {
 		hubCtx, hubCancel := context.WithTimeout(ctx, 8*time.Second)
 		hubHMC, hubErr := a.fetchHubOrdersPrepaidHMC(hubCtx)
+		hubLocked, hubLockedOK, hubLockErr := a.fetchHubOrdersEscrowLockedHMC(hubCtx)
 		hubCancel()
 		if hubErr == nil {
 			ordersSpendableHMC = hubHMC
@@ -2010,30 +2012,40 @@ func (a *app) handleWallet(w http.ResponseWriter, r *http.Request) {
 			ordersSpendableSource = "hub_prepaid_unavailable"
 			ordersSpendableNote = "Hub prepaid unreachable — Fund/Start blocked until HACKME_ORDERS_HUB_URL answers. " + hubErr.Error()
 		}
+		if hubLockErr == nil && hubLockedOK {
+			escrowLockedHMC = hubLocked
+			escrowLockedUnits = chain.HMCToUnits(hubLocked)
+			escrowLockedSource = "hub_prepaid"
+			ordersSpendableNote += " In escrow is hub-held Dig/Hunt escrow for this tenant."
+		} else {
+			escrowLockedSource = "hub_escrow_unreported"
+			ordersSpendableNote += " Hub escrow locked amount is unavailable; local in-escrow is not the hub hold."
+		}
 	}
 	out := map[string]any{
-		"address":                            displayAddr,
-		"balance_hmc":                        bal,
-		"balance_units":                      balanceUnits,
-		"balance_sup":                        supSt.BalanceSUP,
-		"balance_sup_units":                  supSt.BalanceSUPUnits,
-		"sup_next_nonce":                     supSt.SUPNextNonce,
-		"next_nonce":                         nextNonce,
-		"wallet_source":                      walletSource,
-		"balance_local_mirror_hmc":           localMirrorHMC,
-		"balance_local_mirror_units":         localMirrorUnits,
-		"balance_display_hmc":                dispH,
-		"balance_display_units":              dispU,
-		"balance_display_mode":               dispMode,
-		"balance_primary_hmc":                dispH,
-		"balance_primary_units":              dispU,
-		"balance_orders_spendable_hmc":       ordersSpendableHMC,
-		"balance_orders_spendable_units":     ordersSpendableUnits,
-		"balance_orders_spendable_source":    ordersSpendableSource,
-		"balance_orders_escrow_locked_hmc":   escrowLockedHMC,
-		"balance_orders_escrow_locked_units": escrowLockedUnits,
-		"balance_alignment":                  alignment,
-		"orders_spendable_note":              ordersSpendableNote,
+		"address":                             displayAddr,
+		"balance_hmc":                         bal,
+		"balance_units":                       balanceUnits,
+		"balance_sup":                         supSt.BalanceSUP,
+		"balance_sup_units":                   supSt.BalanceSUPUnits,
+		"sup_next_nonce":                      supSt.SUPNextNonce,
+		"next_nonce":                          nextNonce,
+		"wallet_source":                       walletSource,
+		"balance_local_mirror_hmc":            localMirrorHMC,
+		"balance_local_mirror_units":          localMirrorUnits,
+		"balance_display_hmc":                 dispH,
+		"balance_display_units":               dispU,
+		"balance_display_mode":                dispMode,
+		"balance_primary_hmc":                 dispH,
+		"balance_primary_units":               dispU,
+		"balance_orders_spendable_hmc":        ordersSpendableHMC,
+		"balance_orders_spendable_units":      ordersSpendableUnits,
+		"balance_orders_spendable_source":     ordersSpendableSource,
+		"balance_orders_escrow_locked_hmc":    escrowLockedHMC,
+		"balance_orders_escrow_locked_units":  escrowLockedUnits,
+		"balance_orders_escrow_locked_source": escrowLockedSource,
+		"balance_alignment":                   alignment,
+		"orders_spendable_note":               ordersSpendableNote,
 	}
 	// Economics v2 long address of this node's key (same key, full sha256): shown so owners can
 	// move funds to it after the activation height. Never for a foreign/looked-up address.
