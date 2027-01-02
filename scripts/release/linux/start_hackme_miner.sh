@@ -294,7 +294,20 @@ fi
 start_worker || true
 
 if command -v xdg-open >/dev/null 2>&1; then
-  (sleep 2; xdg-open "$BASE_URL/#ecosystem" >/dev/null 2>&1 &) || true
+  (
+    sleep 2
+    helper=""
+    url="$BASE_URL/#ecosystem"
+    for helper in "$INSTALL_DIR/desktop_open_url.sh" "$INSTALL_DIR/scripts/ops/desktop_open_url.sh"; do
+      if [[ -f "$helper" ]]; then
+        # shellcheck source=/dev/null
+        source "$helper"
+        url="$(hackme_desktop_open_url "$BASE_URL" "${HACKME_DATA_DIR:-$INSTALL_DIR/data}" "#ecosystem")"
+        break
+      fi
+    done
+    xdg-open "$url" >/dev/null 2>&1
+  ) || true
 fi
 
 echo ""

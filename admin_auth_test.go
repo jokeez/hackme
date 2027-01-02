@@ -222,7 +222,7 @@ func TestDesktopLocalAuthAlwaysReturnsTokenOnLoopback(t *testing.T) {
 		t.Fatalf("Sec-Fetch-Site alone must omit admin_token, got %#v", body["admin_token"])
 	}
 
-	// Dashboard document context: Origin + Referer loopback same-origin.
+	// Forged Origin + Referer without the session cookie must NOT yield the token.
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/desktop/local-auth", nil)
 	req.RemoteAddr = "127.0.0.1:9"
@@ -233,8 +233,25 @@ func TestDesktopLocalAuthAlwaysReturnsTokenOnLoopback(t *testing.T) {
 	handleDesktopLocalAuth(rec, req)
 	body = map[string]any{}
 	_ = json.NewDecoder(rec.Body).Decode(&body)
+	if body["admin_token"] != nil {
+		t.Fatalf("forged Origin+Referer must omit admin_token, got %#v", body["admin_token"])
+	}
+
+	resetDesktopSessionForTest()
+	initDesktopSession(t.TempDir())
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/desktop/local-auth", nil)
+	req.RemoteAddr = "127.0.0.1:9"
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.Header.Set("Referer", "http://127.0.0.1:8080/")
+	attachDesktopSessionForTest(req)
+	handleDesktopLocalAuth(rec, req)
+	body = map[string]any{}
+	_ = json.NewDecoder(rec.Body).Decode(&body)
 	if body["admin_token"] != "desktop-secret" {
-		t.Fatalf("Origin+Referer same-origin must return admin_token, got %#v", body["admin_token"])
+		t.Fatalf("session cookie + Origin+Referer must return admin_token, got %#v", body["admin_token"])
 	}
 
 	t.Setenv("HACKME_DESKTOP_EXPOSE_ADMIN_TOKEN", "1")
@@ -264,7 +281,7 @@ func TestRequireAdminAuthOrDesktopLoopback(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("want 401, got %d body=%s", rec.Code, rec.Body.String())
 	}
-	// Browser same-origin document (dashboard) may pass without repeating the header.
+	// Forged browser headers without the session cookie must not pass.
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/worker/start", nil)
 	req.RemoteAddr = "127.0.0.1:9"
@@ -272,8 +289,21 @@ func TestRequireAdminAuthOrDesktopLoopback(t *testing.T) {
 	req.Header.Set("Origin", "http://127.0.0.1:8080")
 	req.Header.Set("Referer", "http://127.0.0.1:8080/#wallet")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if requireAdminAuthOrDesktopLoopback(rec, req) {
+		t.Fatal("forged same-origin headers without session cookie must not allow worker start")
+	}
+	resetDesktopSessionForTest()
+	initDesktopSession(t.TempDir())
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/worker/start", nil)
+	req.RemoteAddr = "127.0.0.1:9"
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.Header.Set("Referer", "http://127.0.0.1:8080/#wallet")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	attachDesktopSessionForTest(req)
 	if !requireAdminAuthOrDesktopLoopback(rec, req) {
-		t.Fatal("desktop browser same-origin document should allow worker start without header")
+		t.Fatal("desktop session cookie should allow worker start without admin header")
 	}
 	// Admin header still works from any client.
 	rec = httptest.NewRecorder()
@@ -320,8 +350,22 @@ func TestRequireAdminAuthOrDesktopLoopbackUnsetTokenRemote(t *testing.T) {
 	req.Header.Set("Origin", "http://127.0.0.1:8080")
 	req.Header.Set("Referer", "http://127.0.0.1:8080/#wallet")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if requireAdminAuthOrDesktopLoopback(rec, req) {
+		t.Fatal("forged browser headers without session cookie must not reach Fund Orders when admin token unset")
+	}
+	t.Setenv("HACKME_DESKTOP_MODE", "1")
+	resetDesktopSessionForTest()
+	initDesktopSession(t.TempDir())
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/orders/fund", nil)
+	req.RemoteAddr = "127.0.0.1:9"
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.Header.Set("Referer", "http://127.0.0.1:8080/#wallet")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	attachDesktopSessionForTest(req)
 	if !requireAdminAuthOrDesktopLoopback(rec, req) {
-		t.Fatal("loopback browser same-origin document without token should still pass")
+		t.Fatal("loopback desktop session cookie without token should still pass")
 	}
 }
 
@@ -337,8 +381,14 @@ func TestDesktopLoopbackAdminOKRejectsEmptyOriginEvenWhenTokenUnset(t *testing.T
 	req.Header.Set("Origin", "http://127.0.0.1:8080")
 	req.Header.Set("Referer", "http://127.0.0.1:8080/")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if desktopLoopbackAdminOK(req) {
+		t.Fatal("forged browser headers must not pass desktopLoopbackAdminOK when token unset")
+	}
+	resetDesktopSessionForTest()
+	initDesktopSession(t.TempDir())
+	attachDesktopSessionForTest(req)
 	if !desktopLoopbackAdminOK(req) {
-		t.Fatal("browser same-origin document should pass when token unset")
+		t.Fatal("session cookie + same-origin document should pass when token unset")
 	}
 }
 
@@ -361,8 +411,14 @@ func TestDesktopLoopbackAdminOKRejectsSecFetchSiteAlone(t *testing.T) {
 		t.Fatal("cross-port Referer must not authorize")
 	}
 	req.Header.Set("Referer", "http://127.0.0.1:8080/")
+	if desktopLoopbackAdminOK(req) {
+		t.Fatal("full forged same-origin headers without session cookie must not authorize")
+	}
+	resetDesktopSessionForTest()
+	initDesktopSession(t.TempDir())
+	attachDesktopSessionForTest(req)
 	if !desktopLoopbackAdminOK(req) {
-		t.Fatal("full same-origin browser document should authorize")
+		t.Fatal("session cookie + same-origin browser document should authorize")
 	}
 }
 

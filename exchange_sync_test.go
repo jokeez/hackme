@@ -82,16 +82,19 @@ func syncApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
+	resetDesktopSessionForTest()
+	initDesktopSession(dir)
 	return &app{signer: signer, dataDir: dir, rlHits: make(map[string]rateSlot), rlBan: make(map[string]int64)}
 }
 
 func localReq(method, path string, hdr map[string]string) *http.Request {
 	r := httptest.NewRequest(method, "http://127.0.0.1:18080"+path, nil)
 	r.RemoteAddr, r.Host = "127.0.0.1:50000", "127.0.0.1:18080"
-	// Match desktopLocalAuthBrowserDocumentOK (Origin+Referer+Sec-Fetch-Site).
+	// Session cookie is required; Origin+Referer remain a CSRF backstop.
 	r.Header.Set("Origin", "http://127.0.0.1:18080")
 	r.Header.Set("Referer", "http://127.0.0.1:18080/")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	attachDesktopSessionForTest(r)
 	for k, v := range hdr {
 		r.Header.Set(k, v)
 	}

@@ -564,6 +564,7 @@ func main() {
 		log.Printf("lan_peer_rigs load: %v", err)
 	}
 	liveApp = a
+	initDesktopSession(absDataDir)
 	go a.runAddressBindLoop(context.Background())
 	go func() {
 		wctx, wcancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -604,6 +605,7 @@ func main() {
 	mux.HandleFunc("/api/worker/stop", a.handleWorkerStop)
 	mux.HandleFunc("/api/worker/status", a.handleWorkerStatus)
 	mux.HandleFunc("/api/desktop/local-auth", handleDesktopLocalAuth)
+	mux.HandleFunc("/api/desktop/session", handleDesktopSession)
 	mux.HandleFunc("/api/worker/settlement", a.handleWorkerSettlement)
 	mux.HandleFunc("/api/settlement/canonical.json", a.handleSettlementCanonicalJSON)
 	mux.HandleFunc("/api/miner/notices", a.handleMinerNotices)
@@ -4393,16 +4395,12 @@ func (a *app) allowLoopbackAdminTxSend(r *http.Request) bool {
 	return secretsEqualConstantTime(extractAdminSecret(r), adminTokenFromEnv())
 }
 
-// allowLoopbackDesktopDashboardAuth lets same-origin desktop dashboard POST transfers without
-// repeating the admin header (wallet is already loopback-trusted). Does not skip canonical relay.
-// Requires literal loopback Host (127.0.0.1/localhost/::1) so DNS-rebinding cannot simpleSign-spend.
-// Bare curl / Sec-Fetch-Site-only spoof cannot simpleSign — use admin token / pre-signed wire tx.
+// allowLoopbackDesktopDashboardAuth lets the desktop dashboard POST transfers without
+// repeating the admin header when the browser holds the HttpOnly session cookie.
+// Does not skip canonical relay. Requires literal loopback Host so DNS-rebinding
+// cannot simpleSign-spend. Forged Origin / Referer / Sec-Fetch-Site cannot simpleSign.
 func (a *app) allowLoopbackDesktopDashboardAuth(r *http.Request) bool {
-	return adminAuthEnabled() &&
-		envBool("HACKME_DESKTOP_MODE", false) &&
-		requestFromLoopback(r) &&
-		requestHostIsLoopbackLiteral(r) &&
-		desktopLocalAuthBrowserDocumentOK(r)
+	return adminAuthEnabled() && desktopLoopbackAdminOK(r)
 }
 
 func (a *app) handleTransferSend(w http.ResponseWriter, r *http.Request) {

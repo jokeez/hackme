@@ -57,10 +57,14 @@ func walletMsg(id, addr string) string {
 
 func TestExchangeLogin_SignsOnlyTheExchangeChallenge(t *testing.T) {
 	a, signer := exchangeLoginRig(t, walletMsg)
+	resetDesktopSessionForTest()
+	initDesktopSession(t.TempDir())
 	w := httptest.NewRecorder()
-	a.handleExchangeLoginApprove(w, approveReq(map[string]string{
+	req := approveReq(map[string]string{
 		"X-HackMe-Exchange-Login": "1", "Origin": "http://127.0.0.1:18080", "Sec-Fetch-Site": "same-origin",
-	}))
+	})
+	attachDesktopSessionForTest(req)
+	a.handleExchangeLoginApprove(w, req)
 	if w.Code != 200 {
 		t.Fatalf("approve: %d %s", w.Code, w.Body.String())
 	}
@@ -100,6 +104,7 @@ func TestExchangeLogin_Refusals(t *testing.T) {
 		{"cross-site page", walletMsg, map[string]string{"X-HackMe-Exchange-Login": "1", "Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, nil, "1", http.StatusForbidden},
 		{"other localhost port", walletMsg, map[string]string{"X-HackMe-Exchange-Login": "1", "Origin": "http://127.0.0.1:5199", "Sec-Fetch-Site": "same-site"}, nil, "1", http.StatusForbidden},
 		{"no confirm header", walletMsg, map[string]string{"Origin": "http://127.0.0.1:18080", "Sec-Fetch-Site": "same-origin"}, nil, "1", http.StatusForbidden},
+		{"forged headers without session", walletMsg, sameOrigin, nil, "1", http.StatusForbidden},
 		{"dns rebinding host", walletMsg, sameOrigin, func(r *http.Request) { r.Host = "evil.example:18080" }, "1", http.StatusNotFound},
 		{"remote client", walletMsg, sameOrigin, func(r *http.Request) { r.RemoteAddr = "203.0.113.5:4000" }, "1", http.StatusNotFound},
 		{"not desktop mode", walletMsg, sameOrigin, nil, "0", http.StatusNotFound},
@@ -118,7 +123,12 @@ func TestExchangeLogin_Refusals(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			a, _ := exchangeLoginRig(t, c.msg)
 			t.Setenv("HACKME_DESKTOP_MODE", c.desktop)
+			resetDesktopSessionForTest()
+			initDesktopSession(t.TempDir())
 			r := approveReq(c.headers)
+			if c.name != "forged headers without session" && c.name != "no confirm header" {
+				attachDesktopSessionForTest(r)
+			}
 			if c.mutate != nil {
 				c.mutate(r)
 			}

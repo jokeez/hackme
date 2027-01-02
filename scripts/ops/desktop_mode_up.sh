@@ -407,6 +407,12 @@ if ! curl -fsS "$BASE_URL/api/status" >/dev/null 2>&1; then
   exit 1
 fi
 
+_DESKTOP_OPEN_HELPER="$ROOT_DIR/scripts/ops/desktop_open_url.sh"
+if [[ ! -f "$_DESKTOP_OPEN_HELPER" ]]; then
+  _DESKTOP_OPEN_HELPER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/desktop_open_url.sh"
+fi
+# shellcheck source=desktop_open_url.sh
+source "$_DESKTOP_OPEN_HELPER"
 open_app_window() {
   local url="$1"
   if command -v google-chrome >/dev/null 2>&1; then
@@ -432,10 +438,12 @@ open_app_window() {
   return 1
 }
 
-if open_app_window "$BASE_URL"; then
+DESKTOP_DATA_DIR="${HACKME_DATA_DIR:-$ROOT_DIR/data}"
+DASH_URL="$(hackme_desktop_open_url "$BASE_URL" "$DESKTOP_DATA_DIR" "")"
+if open_app_window "$DASH_URL"; then
   echo "[desktop-up] opened dashboard window: $BASE_URL"
 else
-  echo "[desktop-up] node ready at $BASE_URL (open manually)"
+  echo "[desktop-up] node ready at $BASE_URL (open from the launcher so the dashboard receives a session)"
 fi
 
 if [[ "${DESKTOP_PROFILE}" == "worker" && "${WORKER_AUTOSTART}" == "1" ]]; then
