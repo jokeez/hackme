@@ -7789,7 +7789,7 @@
 			const showCustomerFuzz = canAudit || loadCustomerFuzzCampaigns().length > 0;
 			if (fuzzBanner) fuzzBanner.classList.toggle('hidden', admin);
 			if (fuzzAdmin) fuzzAdmin.classList.toggle('hidden', !admin);
-			if (fuzzCustomer) fuzzCustomer.classList.toggle('hidden', !showCustomerFuzz || admin);
+			if (fuzzCustomer) fuzzCustomer.classList.toggle('hidden', !showCustomerFuzz);
 			document.querySelectorAll('[data-tab="fuzz"]').forEach((el) => {
 				el.classList.toggle('hidden', !canViewFuzzTab());
 			});

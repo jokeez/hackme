@@ -164,7 +164,7 @@ func (a *app) reconcilePoolSyncCampaigns() {
 		}
 		// A paid pool order's mirror (customer node) is registered by the hub, never from here:
 		// if progress is not readable yet, just wait for the next tick.
-		if poolEscrowMirrorCampaign(parseMapJSON(cfgJSON)) {
+		if customerHubRegisteredMirror(parseMapJSON(cfgJSON)) {
 			continue
 		}
 		// Retry missing campaigns — including previously failed (hub cap may rise), but
@@ -212,6 +212,9 @@ func (a *app) retryFailedPoolSyncCampaigns() {
 			continue
 		}
 		if _, ok := failed[id]; !ok {
+			continue
+		}
+		if customerHubRegisteredMirror(parseMapJSON(cfgJSON)) {
 			continue
 		}
 		// Startup retry runs 3s after the worker boots, so a campaign that failed inside
@@ -428,7 +431,7 @@ func (a *app) poolFallbackToLocal(ctx context.Context, id, reason string) {
 		return
 	}
 	cfg := parseMapJSON(cfgRaw)
-	if cfg == nil || !poolDistributedCampaign(cfg) || poolEscrowMirrorCampaign(cfg) {
+	if cfg == nil || !poolDistributedCampaign(cfg) || customerHubRegisteredMirror(cfg) {
 		return // a paid pool order's mirror never turns into a local run
 	}
 	if envBool("HACKME_CHAIN_MINTING_HUB", false) {
@@ -549,6 +552,9 @@ func (a *app) schedulePoolFuzzSync(ctx context.Context, c fuzzAutoCampaign) (syn
 
 func (a *app) syncPoolFuzzCampaignSync(ctx context.Context, c fuzzAutoCampaign, title, desc, ctype string) error {
 	cfg := parseMapJSON(c.ConfigJSON)
+	if customerHubRegisteredMirror(cfg) {
+		return nil
+	}
 	req, err := a.preparePoolRegisterRequest(ctx, c, title, desc, ctype, cfg)
 	if err != nil {
 		return err
