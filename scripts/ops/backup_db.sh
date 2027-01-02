@@ -10,6 +10,9 @@
 #                $ROOT/data/hackme.db). A path that does not exist is skipped with a
 #                note; the run only fails if NOTHING could be backed up.
 #   DB_PATH      single-database form, kept for older callers
+#   JSON_PATHS   space-separated JSON state files to include (default: none). Each
+#                copy must parse. Missing files are skipped; invalid ones abort.
+#                Seeds, tokens and keys are refused.
 #   BACKUP_DIR   default $ROOT/backups
 #   KEEP         how many archives to keep (default 7, 0 = keep everything)
 #   MIN_FREE_MB  refuse to start below this much free space in BACKUP_DIR (default 3000)
@@ -28,6 +31,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DB_PATH="${DB_PATH:-$ROOT_DIR/data/hackme.db}"
 DB_PATHS="${DB_PATHS:-$DB_PATH}"
+JSON_PATHS="${JSON_PATHS:-}"
 BACKUP_DIR="${BACKUP_DIR:-$ROOT_DIR/backups}"
 KEEP="${KEEP:-7}"
 MIN_FREE_MB="${MIN_FREE_MB:-3000}"
@@ -43,6 +47,15 @@ case "$BACKUP_DIR$DB_PATHS" in
     exit 3
     ;;
 esac
+
+# Allowlist by name only, and refuse anything that looks like key material.
+for jf in $JSON_PATHS; do
+  lname="$(basename "$jf" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$lname" != *.json || "$jf" == */.secrets/* || "$lname" =~ (seed|token|secret|key|passw|mnemonic|wallet|cred) ]]; then
+    log "ABORT: refusing to back up $lname as JSON state" >&2
+    exit 3
+  fi
+done
 
 free_mb_now() { df -Pm "$BACKUP_DIR" | awk 'NR==2 {print $4}'; }
 
@@ -220,6 +233,65 @@ if (( ${#skipped[@]} )); then
   log "skipped: ${skipped[*]}"
 fi
 
+# Captured after the databases, so settlement watermarks here are never older
+# than the ones in the snapshots. Some writers truncate in place, hence retries.
+capture_json() {
+  python3 -I -c '
+import json, os, re, stat, sys, time
+src, dst = sys.argv[1], sys.argv[2]
+bad = re.compile(r"^(.*_)?(seed|seed_hex|token|secret|password|passwd|mnemonic|private_key|privkey|api_key|secret_key)$", re.I)
+
+def check(v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if bad.match(k) and isinstance(x, str) and x:
+                sys.exit(5)
+            check(x)
+    elif isinstance(v, list):
+        for x in v:
+            check(x)
+
+for attempt in range(5):
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            sys.exit(4)
+        raw = f.read()
+    try:
+        doc = json.loads(raw)
+        break
+    except ValueError:
+        time.sleep(1)
+else:
+    sys.exit(4)
+check(doc)
+with open(os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+    f.write(raw)
+' "$1" "$2"
+}
+
+json_copied=0
+for jf in $JSON_PATHS; do
+  name="$(basename "$jf")"
+  if [[ ! -e "$jf" && ! -L "$jf" ]]; then
+    log "skipped: $name (missing)"
+    continue
+  fi
+  rc=0
+  capture_json "$jf" "$tmp_dir/$name" || rc=$?
+  if (( rc == 5 )); then
+    log "ABORT: $name contains a field that looks like a secret" >&2
+    exit 4
+  elif (( rc != 0 )); then
+    log "ABORT: $name is not a readable, valid JSON file" >&2
+    exit 4
+  fi
+  echo "json=$jf" >>"$tmp_dir/METADATA.txt"
+  json_copied=$((json_copied + 1))
+  log "json $name (valid)"
+  archive_add "$name"
+done
+
 archive_add METADATA.txt
 printf '/\n' >&"$arch_in" || true
 if ! wait "$writer_pid"; then
@@ -234,7 +306,7 @@ if ! gzip -t "$PART"; then
 fi
 chmod 600 "$PART"
 mv "$PART" "$OUT"
-log "created $OUT ($(du -h "$OUT" | cut -f1), $copied database(s))"
+log "created $OUT ($(du -h "$OUT" | cut -f1), $copied database(s), $json_copied json file(s))"
 
 # Retention last: a failed snapshot must never delete a good archive.
 if (( KEEP > 0 )); then

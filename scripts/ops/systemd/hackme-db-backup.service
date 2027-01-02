@@ -13,6 +13,8 @@ Environment=BACKUP_DIR=/opt/hackme/backups
 Environment=KEEP=7
 Environment=MIN_FREE_MB=4000
 Environment="DB_PATHS=/opt/hackme/data/hackme.db /opt/hackme/data/coordinator.db /opt/hackme/data/coordinator_fuzz.db /opt/hackme/data/worker_settlement.db /opt/hackme/data/worker_settlement_state.db /opt/hackme/data/worker_settlement_state.named-fleet.db /opt/hackme/data/hms_coordinator.db"
+# Settlement and subsidy state only. Never list seeds, tokens or keys here.
+Environment="JSON_PATHS=/opt/hackme/data/worker_settlement_state.json /opt/hackme/data/worker_settlement_state.named-fleet.json /opt/hackme/data/hms_worker_settlement_state.json /opt/hackme/data/pool_subsidy_budget_state.json /opt/hackme/data/pool_subsidy_budget_state.json.latest.json /opt/hackme/data/settlement_canonical_public.json"
 ExecStart=/usr/bin/bash /opt/hackme/scripts/ops/backup_db.sh
 # coordinator_fuzz.db is multi-gigabyte; the previous 1h cap killed the
 # 2026-12-21 run after the chain and coordinator snapshots had finished.
