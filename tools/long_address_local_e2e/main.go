@@ -24,6 +24,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -98,12 +99,32 @@ func main() {
 	flag.IntVar(&e.port, "port", 28640, "first of five loopback ports")
 	out := flag.String("out", "", "report path")
 	only := flag.String("only", "", "comma list of orders,wallet,exchange (default all)")
+	suites := flag.String("suites", "", "prerequisite suite results, name=PASS|FAIL,...")
 	flag.Parse()
 	if e.bin == "" || e.work == "" || e.port < 1024 || (e.port <= 8080 && e.port+4 >= 8080) {
 		fmt.Fprintln(os.Stderr, "need -bin, -work and a port range away from 8080")
 		os.Exit(2)
 	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	for _, i := range ifaces {
+		if i.Flags&net.FlagLoopback == 0 {
+			fmt.Fprintln(os.Stderr, "refusing to run outside a private network namespace")
+			os.Exit(2)
+		}
+	}
 	e.repo, _ = filepath.Abs(e.repo)
+	for _, s := range strings.Split(*suites, ",") {
+		if name, st, found := strings.Cut(s, "="); found {
+			if st != "PASS" {
+				st = "FAIL"
+			}
+			e.steps = append(e.steps, step{"suite." + name, st, "suite-" + name + ".log"})
+		}
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	go func() { <-sig; e.stopAll(); os.Exit(130) }()
@@ -513,7 +534,7 @@ func (e *env) setup() {
 		return num(st, "tip_height") >= 9, fmt.Sprint(st["tip_height"])
 	})
 	e.chainID = str(st, "tx_chain_id")
-	check(e.chainID != "" && obj(st, "economics_v2")["active_at_tip"] == true, "v2 inactive: %s", js(st["economics_v2"]))
+	check(e.chainID == "hackme-local-e2e" && obj(st, "economics_v2")["active_at_tip"] == true, "v2 inactive: %s", js(st["economics_v2"]))
 	e.pass("hub+coordinator up, tip=%.0f tx_chain_id=%s", num(st, "tip_height"), e.chainID)
 }
 
@@ -613,7 +634,7 @@ func (e *env) prepaidCircle(f string) {
 		code, m := e.pool(k, near(me), "POST", "fund/confirm", M{"tx_hash": tx, "amount_units": 15 * unit})
 		check(code == 401, "prefix-only confirm -> %d %s", code, js(m))
 		code2, m2 := e.submit(k, near(me), sib, unit, "forged")
-		check(code2 >= 400, "prefix-only spend -> %d %s", code2, js(m2))
+		check(code2 == 400 && str(m2, "code") == "address_pubkey_mismatch", "prefix-only spend -> %d %s", code2, js(m2))
 		e.pass("confirm 401 %s; chain spend %d %s", str(m, "code"), code2, str(m2, "code"))
 		id("fund")
 	}
@@ -665,7 +686,7 @@ func (e *env) prepaidCircle(f string) {
 	check(ho == k.short() && co == k.short(), "owner hub=%s coord=%s", ho, co)
 	check(esc == k.short()+"|"+chain.DevFeeAddress, "escrow payer|debit=%s", esc)
 	mid := e.prepaid(k, me)
-	check(mid < before, "no prepaid debit")
+	check(before-mid > 0.9999 && before-mid < 1.0001, "prepaid debit %.4f", before-mid)
 	e.pass("%s on hub+coordinator; owner=payer=legacy key, debit=treasury; prepaid %.4f", cid, mid)
 
 	id("cancel")
@@ -751,7 +772,7 @@ func (e *env) walletOrders() {
 			cdb := openDB(e.fuzzDB)
 			co := e.q(cdb, `SELECT owner_ref FROM fuzz_campaigns WHERE id=?`, cid)
 			cdb.Close()
-			check(co != "", "campaign missing on coordinator")
+			check(co == me || co == k.short(), "coordinator owner %q", co)
 			e.pass("%s paid from %s to hub long; hub owner=concrete debit, local owner=legacy, coord owner len=%d", cid, f, len(co))
 
 			if f == "long" {
@@ -785,6 +806,7 @@ func (e *env) walletOrders() {
 				got = e.bal(t.me)
 				return got > t.left, e.q(e.db, `SELECT refund_status||' '||refund_error FROM orders_pool_escrow WHERE campaign_id=?`, t.cid)
 			})
+			check(got-t.left == 9*unit/10, "refunded %s", hmc(got-t.left))
 			check(e.bal(t.sib) == 0, "refund reached sibling account")
 			from := e.q(e.db, `SELECT from_address FROM tx_history WHERE to_address=? AND tx_json LIKE '%orders_escrow_refund%'`, t.me)
 			check(from == e.hubKey.long() || from == e.hubKey.short(), "refund sender %q", from)
@@ -919,13 +941,22 @@ func (e *env) exCircle(f string) {
 	if f == "long" {
 		id("deposit.prefix-only")
 		e.send(e.faucet, e.faucet.short(), near(dl), 3*unit, "la-e2e forged deposit")
-		time.Sleep(5 * time.Second)
-		e.exAdminC().do("POST", "/admin/node-watch-sync", M{})
+		// A later control deposit proves the watcher has moved past the forged one.
+		ck := e.newKey("control")
+		cc := e.loginOK(ck, ck.short())
+		cd := cc.ok("GET", "/deposit/address?asset=HMC", nil)
+		e.send(e.faucet, e.faucet.short(), str(cd, "deposit_address_long"), 3*unit, "la-e2e control deposit")
+		e.credit(cc, 3*unit)
+		wait("node watch sync", 30*time.Second, func() (bool, string) {
+			code, r := e.exAdminC().do("POST", "/admin/node-watch-sync", M{})
+			check(code == 200 || code == 409, "node watch sync -> %d %s", code, js(r))
+			return code == 200, js(r)
+		})
 		got, _ := exBal(c)
 		check(got == 40*unit, "prefix-only deposit credited: %s", hmc(got))
 		code, m := e.exAdminC().do("POST", "/admin/credit", M{"tx_id": "la-e2e-" + rnd(6), "address": near(me), "asset": "HMC", "amount": unit, "reason": "e2e"})
 		check(code == 400, "admin credit prefix-only -> %d %s", code, js(m))
-		e.pass("on-chain transfer to prefix-only deposit not credited; admin credit 400 %s", str(m, "code"))
+		e.pass("on-chain transfer to prefix-only deposit not credited after a later control deposit; admin credit 400 %s", str(m, "code"))
 	}
 
 	id("order.place")
@@ -946,6 +977,9 @@ func (e *env) exCircle(f string) {
 
 	id("withdraw")
 	sec := str(c.ok("POST", "/auth/2fa/setup", M{}), "secret_base32")
+	if left := 30 - time.Now().Unix()%30; left < 8 { // keep step n-1 inside the window
+		time.Sleep(time.Duration(left+1) * time.Second)
+	}
 	n := time.Now().Unix() / 30
 	conf := c.ok("POST", "/auth/2fa/confirm", M{"code": totp(sec, n-1)})
 	if t := str(conf, "csrf_token"); t != "" { // enabling 2FA rotates sessions
@@ -959,7 +993,7 @@ func (e *env) exCircle(f string) {
 	if f == "long" {
 		code, r1 := c.do("POST", "/withdraw", M{"asset": "HMC", "amount": unit, "destination": near(me),
 			"client_withdraw_id": "la-e2e-wd-" + rnd(6), "totp_code": totp(sec, n)})
-		check(code == 400, "prefix-only own withdraw -> %d %s", code, js(r1))
+		check(code == 400 && str(r1, "code") == "self_destination", "prefix-only own withdraw -> %d %s", code, js(r1))
 		e.record("exchange.long.withdraw.prefix-only", "PASS", "own-prefix long destination refused 400 "+str(r1, "code"))
 	}
 	wd["totp_code"] = totp(sec, n)

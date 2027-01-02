@@ -12,7 +12,7 @@
 #   LA_E2E_ONLY=orders,wallet,exchange
 #   LA_E2E_PORT=28640        first of five loopback ports
 #   LA_E2E_OUT=DIR           where report.json and logs are kept
-#   LA_E2E_REQUIRE_ALL=1     fail when the exchange API or SPA checkout is missing
+#   LA_E2E_REQUIRE_ALL=1     fail when the exchange API, SPA checkout or its browser driver is missing
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GO="${GO:-go}"
@@ -35,13 +35,14 @@ SPA="$(find_dir "${HACKME_EXCHANGE_SPA_DIR:-}" "$ROOT/../hackme-exchange" "$ROOT
 [[ -n "${HACKME_EXCHANGE_SPA_DIR:-}" && ! -d "${HACKME_EXCHANGE_SPA_DIR}" ]] && { echo "missing $HACKME_EXCHANGE_SPA_DIR" >&2; exit 2; }
 if [[ -n "$SPA" && ! -d "$SPA/node_modules" ]]; then echo "$SPA has no node_modules (npm ci)" >&2; SPA=""; fi
 if [[ "${LA_E2E_REQUIRE_ALL:-0}" == 1 && ( -z "$API" || -z "$SPA" ) ]]; then echo "exchange API and SPA checkouts required" >&2; exit 2; fi
+if [[ "${LA_E2E_REQUIRE_ALL:-0}" == 1 && ! -f "$SPA/scripts/long_address_local_e2e.mjs" ]]; then echo "$SPA has no scripts/long_address_local_e2e.mjs" >&2; rm -rf "${WORK:?}"; exit 2; fi
 
 cleanup() {
   cp "$WORK"/run/*.log "$WORK"/run/*.png "$OUT"/ 2>/dev/null || true
   rm -rf "${WORK:?}"
 }
 trap cleanup EXIT
-mkdir -p "$WORK/bin" "$WORK/run"
+mkdir -p "$WORK/bin" "$WORK/run" "$WORK/repo"
 
 # Private network and PID namespaces keep the run away from live services.
 ISO=(bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent)
@@ -53,6 +54,10 @@ echo "[long-e2e] running in private network and PID namespaces"
 
 echo "[long-e2e] building (output: $OUT)"
 cd "$ROOT"
+# Nodes look for operator secrets and state under their repo root, so give them
+# a private copy of the tracked files only.
+git ls-files -z --cached | tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -xf - -C "$WORK/repo"
+[[ -f "$WORK/repo/go.mod" ]] || { echo "could not export tracked files from $ROOT" >&2; exit 2; }
 "$GO" build -o "$WORK/bin/hackme" .
 "$GO" build -o "$WORK/bin/coordinator" ./cmd/coordinator
 "$GO" build -tags longe2e -o "$WORK/bin/driver" ./tools/long_address_local_e2e
@@ -63,9 +68,11 @@ if [[ -n "$API" ]]; then
 fi
 
 rc=0
+suites=""
 suite() { # name, command...
-  local name="$1"; shift
-  if "$@" >"$OUT/suite-$name.log" 2>&1; then echo "PASS         suite.$name"; else echo "FAIL         suite.$name (see $OUT/$name.log)"; rc=1; fi
+  local name="$1" st=PASS; shift
+  if "$@" >"$OUT/suite-$name.log" 2>&1; then echo "PASS         suite.$name"; else echo "FAIL         suite.$name (see $OUT/suite-$name.log)"; rc=1; st=FAIL; fi
+  suites="${suites:+$suites,}$name=$st"
 }
 if [[ "${LA_E2E_SKIP_TESTS:-0}" != 1 ]]; then
   suite node "$GO" test -count=1 -v -run 'Long|TestOrdersFundE2E|TestExchangeLogin|TestParseOptionalHMCAddressFormats|TestPresentedMinerAddress|TestPayoutAddressForMinerKeepsExactOwnedForm' . ./internal/chain ./cmd/coordinator ./cmd/minersign
@@ -73,7 +80,7 @@ if [[ "${LA_E2E_SKIP_TESTS:-0}" != 1 ]]; then
   [[ -n "$SPA" ]] && suite spa bash -c 'cd "$1" && shift && "$@"' _ "$SPA" npx --no-install vitest run src/walletLogin.test.ts src/adapters/deskWallet.test.ts src/labCustody.test.ts src/deskDepositAddress.test.ts
 fi
 
-"${ISO[@]}" "$WORK/bin/driver" -bin "$WORK/bin" -work "$WORK/run" -repo "$ROOT" -port "$PORT" \
+"${ISO[@]}" "$WORK/bin/driver" -bin "$WORK/bin" -work "$WORK/run" -repo "$WORK/repo" -port "$PORT" -suites "$suites" \
   -spa "$SPA" -only "${LA_E2E_ONLY:-}" -out "$OUT/report.json" 2>&1 | tee "$OUT/run.log" || rc=1
 echo "[long-e2e] report: $OUT/report.json (local evidence only; this does not close the gate)"
 exit "$rc"
