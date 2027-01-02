@@ -21,8 +21,8 @@
 # can rewrite the snapshot forever without finishing. `VACUUM INTO` reads one
 # consistent snapshot and writes a compacted copy. Each snapshot is then
 # quick_check'ed before it goes into the archive. Snapshots are streamed into
-# the archive one at a time, so peak disk use is the largest snapshot plus the
-# archive. The archive only gets its final name once it is complete.
+# the archive one at a time, largest first, so peak disk use is about the
+# largest snapshot. The archive only gets its final name once it is complete.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -67,29 +67,26 @@ snapshot_mb() {
 free_mb="$(free_mb_now)"
 total_mb=0
 largest_mb=0
+largest_db=""
 for db in $DB_PATHS; do
   if [[ -f "$db" && -s "$db" ]]; then
     sz="$(snapshot_mb "$db")"
     total_mb=$((total_mb + sz))
-    (( sz > largest_mb )) && largest_mb=$sz
+    if (( sz > largest_mb )); then
+      largest_mb=$sz
+      largest_db="$db"
+    fi
   fi
 done
 
-# Only one uncompressed snapshot exists at a time, next to the growing archive.
-# Size the archive from the largest recent one plus 50%; with no history assume
-# half of the uncompressed total.
-archive_mb=0
-while IFS= read -r prev; do
-  [[ -n "$prev" ]] || continue
-  sz="$(du -Pm "$prev" | awk '{print $1}')"
-  (( sz * 3 / 2 > archive_mb )) && archive_mb=$((sz * 3 / 2))
-done < <(ls -1t "$BACKUP_DIR"/hackme-db-*.tar.gz 2>/dev/null | head -7 || true)
-(( archive_mb < total_mb / 8 )) && archive_mb=$((total_mb / 8))
-if ! compgen -G "$BACKUP_DIR/hackme-db-*.tar.gz" >/dev/null; then
-  archive_mb=$((total_mb / 2))
-fi
-(( archive_mb > total_mb )) && archive_mb=$total_mb
-need_mb=$((largest_mb + archive_mb))
+# The largest database is snapshotted first, while the archive is still empty,
+# so the peak is that one snapshot. MIN_FREE_MB covers the archive written after
+# it, and the writer stops if free space drops below half of that reserve.
+need_mb=$largest_mb
+order="$largest_db"
+for db in $DB_PATHS; do
+  [[ "$db" == "$largest_db" ]] || order="$order $db"
+done
 
 if [[ -n "$free_mb" ]] && (( free_mb < need_mb + MIN_FREE_MB )); then
   log "ABORT: only ${free_mb} MB free in $BACKUP_DIR, snapshots need about ${need_mb} MB plus ${MIN_FREE_MB} MB reserve" >&2
@@ -174,7 +171,7 @@ skipped=()
   echo "method=$([[ $have_sqlite == 1 ]] && echo 'sqlite3 VACUUM INTO + quick_check' || echo 'missing sqlite3')"
 } >"$tmp_dir/METADATA.txt"
 
-for db in $DB_PATHS; do
+for db in $order; do
   name="$(basename "$db")"
   if [[ ! -f "$db" ]]; then
     skipped+=("$name (missing)")
