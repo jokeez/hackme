@@ -106,3 +106,25 @@ func TestHuntParentWallOutlastsTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestHuntWithOptionsReportsExecErrors(t *testing.T) {
+	bin := "/bin/true"
+	if _, err := os.Stat(bin); err != nil {
+		t.Skip("no /bin/true")
+	}
+	var got []string
+	_, err := HuntWithOptions(context.Background(), ".", Target{ID: "mpack", Title: "t"}, bin,
+		[][]byte{[]byte("{}")}, 20, 256, 10, HuntRunOptions{
+			FailClosed: true,
+			Runner: func(ctx context.Context, bin string, args []string, env []string, stdin []byte, wall time.Duration) (string, error) {
+				return "bwrap: detail", errors.New("hunt isolate: bwrap required")
+			},
+			OnExecError: func(i int, err error, tail string) { got = append(got, err.Error()+"|"+tail) },
+		})
+	if err == nil || !strings.Contains(err.Error(), "20 infra errors") {
+		t.Fatalf("want fail-closed error, got %v", err)
+	}
+	if len(got) != maxReportedExecErrors || got[0] != "hunt isolate: bwrap required|bwrap: detail" {
+		t.Fatalf("reported %q", got)
+	}
+}

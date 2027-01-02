@@ -325,7 +325,12 @@ type HuntRunOptions struct {
 	// Local Hunt sets this with Runner. OSS research Hunt keeps the historic
 	// "0 successful execs" floor unless FailClosed is set.
 	FailClosed bool
+	// OnExecError, when set, receives the first few infra errors of a hunt with
+	// the harness output tail. It is for operator logs only and changes no verdict.
+	OnExecError func(iteration int, err error, tail string)
 }
+
+const maxReportedExecErrors = 5
 
 const defaultMaxCorpus = 512
 
@@ -399,6 +404,12 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 
 	seenCrash := map[string]bool{}
 	execErrors := 0
+	noteExecError := func(i int, err error, tail string) {
+		execErrors++
+		if opts.OnExecError != nil && execErrors <= maxReportedExecErrors {
+			opts.OnExecError(i, err, tail)
+		}
+	}
 	saved := 0
 	lengthSeen := map[int]int{}
 
@@ -457,7 +468,7 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 				return huntMutateInput(bs, maxInput, randomBytes(16), opts.MutatorDict, bc)
 			}, runOpts)
 			if err != nil {
-				execErrors++
+				noteExecError(i, err, "")
 				continue
 			}
 		}
@@ -484,7 +495,7 @@ func HuntWithOptions(ctx context.Context, repoRoot string, t Target, binPath str
 		var err error
 		crash, info, tail, err = RunInputDetailed(ctx, binPath, input, runOpts)
 		if err != nil {
-			execErrors++
+			noteExecError(i, err, tail)
 			continue
 		}
 		rep.Iterations++
