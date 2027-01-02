@@ -4,10 +4,14 @@ Status: **long-address E2E is not complete.** A 2026-12-18 identity-fix rollout
 and smoke are recorded below. The live 2026-12-22 treasury orders+exchange path
 was re-proven only in part. The 2026-12-27 pass re-proved the live orders/pool
 path. The 2026-12-30 exchange re-prove did not move funds and is not a closed
-gate. The published `0.1.1` wallet fetched the live long challenge over
-HTTP/1.1 and signed it. Escrow/orders v2 kind activation stays a separate stage.
-Open-v2 height `645000` is live. Close/settle/reopen v2 is live from height
-`655311`. This gate is not a claim that escrow v2 is complete.
+gate. The 2027-01-02 funded pass re-proved the live orders/pool script, wallet
+Fund Orders from a long-only account, and the funded exchange circle. Desktop
+`POST /api/orders/pool-order` still fails on the public hub because
+`/api/tx/by-nonce` is nginx 403. The published `0.1.1` wallet fetched the live
+long challenge over HTTP/1.1 and signed it. Escrow/orders v2 kind activation
+stays a separate stage. Open-v2 height `645000` is live. Close/settle/reopen v2
+is live from height `655311`. This gate is not a claim that escrow v2 is
+complete.
 
 Progress:
 
@@ -138,6 +142,69 @@ Progress:
   login/deposit/credit/place/cancel/2FA withdraw. Initial balances are a fixture,
   escrow v2 heights stay unset, and no worker executes campaigns. This is local
   evidence only and does not close the gate.
+- **Live funded long-address pass (2027-01-02, separate from escrow):** tested
+  client `origin/main` `a5d47253c5116f8177b3c19423844da2281bc08f`. Live hub
+  `0.1.1` commit `f3e40802dd70` (build `2027-01-01T08:17:28Z`). Desk SPA deploy
+  meta `2027-01-02T06:09:22.571Z`. Exchange API origin `6a8a3e2b735a` (#34);
+  desk origin `78845e712a3f`. Treasury start `2923477021332` units, end
+  `2923447610332` units. All payouts were from `HMC-719006d93916ad52`.
+  - Orders script `HACKME_ALLOW_LIVE_POOL_LONG_E2E=1`
+    `scripts/tests/pool_coordinator_long_address_e2e.sh`: **PASS**. Top-up
+    `557cc7e6dbabe18de562c913a9473991227ce4161b46e45181600025c4239ac4` credited
+    long `HMC-444eeecafc6247ce1f71c1b93eac5d897fae9ff16ff7cee3cfa2af2daaee35a8`
+    and left short `HMC-444eeecafc6247ce` at 0. Fund
+    `af0790526a2341f7662f49bf9bc2cdd3f46c48a5617d2ef16f33dfaa9c50721f` debited
+    that long account. Long Owner-Ref confirm credited prepaid 15. A forged
+    prefix Owner-Ref was refused. Dig
+    `campaign-pool-long-e2e-20270102t083609z` registered on the short prepaid
+    key, picked up 54 runs, cancelled, and refunded prepaid to 14.725625. Hub
+    and witness escrow closed to payer `HMC-444eeecafc6247ce` with debit
+    treasury.
+  - Wallet from the same `origin/main` tree, long-only funds: Fund Orders
+    **PASS**. Top-up
+    `4f25442dbb63e434a2df287178d188550dc8060e5eae6c70b2b7199fefa93dc1`.
+    `POST /api/orders/fund`
+    `b11839b330a6d7e17173815792eb8e50b888fec3478bb4f478e15ce49f1299e5` debited
+    long `HMC-e826efe458202084f4f2324644a31870321899fdeb357c2ee08b043e1f74d503`
+    and credited prepaid 15; short `HMC-e826efe458202084` stayed 0. Desktop
+    `POST /api/orders/pool-order` **FAIL**: `502 payment_submit_failed`
+    `canonical payment lookup failed`. Public
+    `GET /api/tx/by-nonce` is nginx 403; hub loopback answers 200. No pool-order
+    payment left the long account. Wallet Start Dig
+    `campaign-audit-20270102t084230845925` spent prepaid, hub-side cancel
+    refunded prepaid to 14.9, and short stayed 0. On-chain pool-order refund
+    was not observed.
+  - Exchange `/desk-api`: **PASS**. Fresh key short `HMC-9d94651486b73c59` and
+    long `HMC-9d94651486b73c59b42dd8aca3e8a4e8a8ade14ceadae143c6d00e96288ff211`
+    logged into the same legacy-16 session. Forged long refused `401
+    bad_signature`. Top-ups
+    `aab2b9da5b5effac13715dd0a3a767eb95ce8df13b25f20095e902e0bd52b119` and
+    `850154a174f24d10622ae5695f4a26dbdf15b2f755f519c9094ececefad5e02c`. Deposits
+    to the long deposit form
+    `2d172a5f7f697fa272917a372c75cc8923f622b5e9c2400c56b13f2169e0da8d` and
+    `902747b643484b7d3b68fd6b8be528918d762b5cc8f9383e704ed7c342b91b9e` credited
+    one shared HMC balance. A first 0.02 HMC sell failed closed on
+    `min_notional`. Limit sell `afc23a1c-c20c-4190-b154-5b512a4e3aa6` at price
+    `910552` qty `131788191` was placed and cancelled inside the live band.
+    TOTP enrolled. Withdraw without TOTP refused `401 2fa_required`. Withdraw
+    `46482723-4043-4bd3-b420-ff6767bec6ca` paid
+    `ca71debbcf598925612f21b4c9682c22909720d457bcd3fc4ab80435d33f7980` to dest
+    long `HMC-d6978bf0b7d30bfe246af28178352a6d7ab03b15556b0ffed9d29a719722a8c4`;
+    dest short stayed 0. Remaining exchange HMC withdrew as
+    `d8510bcb9885fcc53f3b8143957ce0321f791c13fede3fab46170fb12fa476b3`. Short
+    and long logins still showed one balance.
+  - Sweep back to treasury: pool
+    `ca2bf6f46bbacdb4252f8d1ee3d884d8d7e2ef7e6889bec5953851881d9e0fcb`, wallet
+    `8a9fc3e9b22ce99fc03ed797ae80380c64c842178a2efc2f11a34c6a17e53b3c`, exchange
+    `3ea12cd1287e4c7671f564d21dcf60d798f79cd56028ff8007cabd24a4e3ca6c`, dest
+    `8fea47ec27213de9e7743a0685c0afba6584ae1df0d58841108ec01ec046896f`. Test
+    short and long chain balances ended at 0. Hub prepaid leftovers stay on the
+    throwaway owner keys (script 14.725625, wallet 14.9) because prepaid has no
+    on-chain cash-out.
+  - Still open: public `/api/tx/by-nonce` for desktop pool-order; published
+    wallet release re-check; worker default address form
+    (`HACKME_MINER_ADDRESS_FORM=long` is still opt-in); desk SPA Connect was
+    not re-driven in this pass. Long-address E2E is not complete.
 
 ## Why this was a separate gate
 
@@ -172,9 +239,13 @@ slices still change long debit and refund handling. The shipped `0.1.1` wallet
 passed the remaining HTTP/1.1 login check. The 2026-12-27 run re-proved the live
 orders/pool long-address path on hub `0.1.1` and did not re-run exchange
 login/deposit/trade/withdraw. The 2026-12-30 exchange re-prove did not move
-funds and is not a closed gate. Keep the required stage list above as the
-regression bar if address handling changes again. Long-address E2E is not
-complete. This is not a claim that escrow v2 is complete.
+funds and is not a closed gate. The 2027-01-02 funded pass re-proved the live
+orders/pool script, wallet Fund Orders from a long-only account, hub-side
+cancel refund of prepaid Dig, and the funded exchange circle. Desktop
+pool-order still fails on public `/api/tx/by-nonce` 403. Keep the required
+stage list above as the regression bar if address handling changes again.
+Long-address E2E is not complete. This is not a claim that escrow v2 is
+complete.
 
 ## Product preference
 
