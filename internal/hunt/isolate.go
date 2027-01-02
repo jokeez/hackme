@@ -515,20 +515,29 @@ func wrapBubblewrap(bin string, args []string, dir string, extraBind, extraRo []
 		"--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
 		"--tmpfs", "/tmp",
 	)
+	bindWritable := func(p string) string {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return ""
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil || abs == "" {
+			return ""
+		}
+		kept := filterSecretPrefixRoots([]string{abs})
+		if len(kept) != 1 {
+			return ""
+		}
+		argv = append(argv, "--bind", kept[0], kept[0])
+		return kept[0]
+	}
 	if dir = sanitizeCageDir(dir); dir != "" {
-		abs, err := filepath.Abs(dir)
-		if err == nil {
-			if kept := filterSecretPrefixRoots([]string{abs}); len(kept) == 1 {
-				argv = append(argv, "--bind", kept[0], kept[0], "--chdir", kept[0])
-			}
+		if bound := bindWritable(dir); bound != "" {
+			argv = append(argv, "--chdir", bound)
 		}
 	}
-	for _, p := range filterSecretPrefixRoots(extraBind) {
-		if abs, err := filepath.Abs(strings.TrimSpace(p)); err == nil && abs != "" {
-			if kept := filterSecretPrefixRoots([]string{abs}); len(kept) == 1 {
-				argv = append(argv, "--bind", kept[0], kept[0])
-			}
-		}
+	for _, p := range extraBind {
+		bindWritable(p)
 	}
 	for _, p := range filterSecretPrefixRoots(extraRo) {
 		if abs, err := filepath.Abs(strings.TrimSpace(p)); err == nil && abs != "" {
@@ -546,6 +555,15 @@ func wrapBubblewrap(bin string, args []string, dir string, extraBind, extraRo []
 			argv = append(argv, "--ro-bind", absBin, absBin)
 		}
 		bin = absBin
+	}
+	// A later --ro-bind of the harness directory remounts a corpus that lives
+	// under that same parent as read-only. Crash artifacts then stay inside the
+	// cage and never land on the host. Re-bind the writable paths last.
+	if dir != "" {
+		bindWritable(dir)
+	}
+	for _, p := range extraBind {
+		bindWritable(p)
 	}
 	argv = append(argv, "--", bin)
 	argv = append(argv, args...)
