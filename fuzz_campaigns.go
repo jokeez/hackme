@@ -999,6 +999,15 @@ func (a *app) handleFuzzCampaignsList(w http.ResponseWriter, r *http.Request) {
 		if !showAll && poolfuzz.IsInternalGateCampaign(c.ID, c.Title, c.OwnerRef, c.Config) {
 			continue
 		}
+		if a.isCustomerHubPoolMirror(r.Context(), c.ID) {
+			st := strings.ToLower(strings.TrimSpace(c.Status))
+			if st != "completed" && st != "cancelled" && st != "failed" {
+				a.refreshHubPoolMirrorStatus(r.Context(), c.ID, "")
+				if c2, err2 := a.getFuzzCampaign(r.Context(), c.ID); err2 == nil {
+					c = c2
+				}
+			}
+		}
 		a.enrichFuzzCampaignFromCoordinator(r.Context(), &c)
 		out = append(out, c)
 	}
@@ -2218,6 +2227,12 @@ func (a *app) handleFuzzCampaignPulse(w http.ResponseWriter, r *http.Request, ca
 	}
 	var poolRC coordinatorPoolCampaign
 	var poolOK bool
+	if a.isCustomerHubPoolMirror(r.Context(), campaignID) {
+		a.refreshHubPoolMirrorStatus(r.Context(), campaignID, extractReportToken(r))
+		if c2, err2 := a.getFuzzCampaign(r.Context(), campaignID); err2 == nil {
+			c = c2
+		}
+	}
 	if poolDistributedCampaign(c.Config) {
 		// Pulse is a customer read. Closing escrow can drain settle for minutes
 		// and must not block status retrieval.
