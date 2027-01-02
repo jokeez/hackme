@@ -436,32 +436,216 @@ func matchPoolOrderFunding(txs []chain.TransferStatusRow, memo, to string) strin
 // lookupPoolOrderFunding finds a not-rejected transfer for this campaign memo.
 // A lookup error is fail-closed: paying again without knowing whether the first
 // submit landed can debit the wallet twice.
+//
+// Public nginx on hackme.tech deny-by-defaults /api/ and never published
+// GET /api/tx/by-nonce (the hash route is [A-Za-z0-9]+, so the hyphenated path
+// falls through to 403). Hub loopback still answers by-nonce. Desktop nodes
+// talking to the public hub therefore reconstruct the same (from, nonce) view
+// from already-public reads: /api/tx/pool, /api/address/{addr},
+// /api/wallet/activity, and /api/tx/{hash}. An unknown slot is never treated as
+// confirmed.
 func (a *app) lookupPoolOrderFunding(ctx context.Context, base, from string, nonce uint64, memo, to string) (string, bool, error) {
-	if hash, err := a.fetchCanonicalPoolFundingByNonce(ctx, base, from, nonce, memo, to); err == nil {
+	hash, answered, err := a.fetchCanonicalPoolFundingByNonce(ctx, base, from, nonce, memo, to)
+	if answered && err == nil {
 		if hash != "" {
 			return hash, true, nil
 		}
-	} else if a.chain != nil && a.canonicalBaseIsSelfNode(base) {
-		txs, localErr := a.chain.TransfersByFromNonce(ctx, from, nonce)
-		if localErr != nil {
-			return "", false, fmt.Errorf("canonical payment lookup failed")
+		if local, localFound, localErr := a.localPoolOrderFundingIfAuthoritative(ctx, base, from, nonce, memo, to); localErr != nil {
+			return "", false, localErr
+		} else if localFound {
+			return local, true, nil
 		}
-		if hash := matchPoolOrderFunding(txs, memo, to); hash != "" {
+		return "", false, nil
+	}
+	if hash, found, decided := a.lookupPoolOrderFundingPublic(ctx, base, from, nonce, memo, to); decided {
+		if found {
 			return hash, true, nil
 		}
 		return "", false, nil
-	} else {
+	}
+	if local, localFound, localErr := a.localPoolOrderFundingIfAuthoritative(ctx, base, from, nonce, memo, to); localErr != nil {
+		return "", false, localErr
+	} else if localFound {
+		return local, true, nil
+	} else if a.localChainAuthoritativeFor(ctx, base) {
+		return "", false, nil
+	}
+	return "", false, fmt.Errorf("canonical payment lookup failed")
+}
+
+// localChainAuthoritativeFor is true when this node's ledger is the canonical
+// view, or when the local tip hash matches the canonical tip. A lagging desktop
+// replica must not report an empty slot as unused.
+func (a *app) localChainAuthoritativeFor(ctx context.Context, base string) bool {
+	if a == nil || a.chain == nil {
+		return false
+	}
+	if a.canonicalBaseIsSelfNode(base) {
+		return true
+	}
+	localH, localHash, err := a.chain.Tip(ctx)
+	if err != nil || strings.TrimSpace(localHash) == "" {
+		return false
+	}
+	st, status, ferr := a.fetchCanonicalPublicJSON(ctx, strings.TrimRight(base, "/")+"/api/status?lite=1")
+	if ferr != nil || status != http.StatusOK || st == nil {
+		return false
+	}
+	canonHash := strings.TrimSpace(asString(st["canonical_tip_hash"]))
+	if canonHash == "" {
+		canonHash = strings.TrimSpace(asString(st["tip_hash"]))
+	}
+	canonH := asUint64(st["canonical_tip_height"])
+	if canonH == 0 {
+		canonH = asUint64(st["tip_height"])
+	}
+	return canonHash != "" && strings.EqualFold(canonHash, localHash) && canonH == localH
+}
+
+func (a *app) localPoolOrderFundingIfAuthoritative(ctx context.Context, base, from string, nonce uint64, memo, to string) (string, bool, error) {
+	if !a.localChainAuthoritativeFor(ctx, base) {
+		return "", false, nil
+	}
+	txs, err := a.chain.TransfersByFromNonce(ctx, from, nonce)
+	if err != nil {
 		return "", false, fmt.Errorf("canonical payment lookup failed")
 	}
-	if a.chain != nil && a.canonicalBaseIsSelfNode(base) {
-		txs, localErr := a.chain.TransfersByFromNonce(ctx, from, nonce)
-		if localErr == nil {
-			if hash := matchPoolOrderFunding(txs, memo, to); hash != "" {
-				return hash, true, nil
-			}
-		}
+	if hash := matchPoolOrderFunding(txs, memo, to); hash != "" {
+		return hash, true, nil
 	}
 	return "", false, nil
+}
+
+// lookupPoolOrderFundingPublic rebuilds a (from, nonce) payment view from routes
+// that public nginx already publishes. decided is false when those reads cannot
+// prove either a match or an unused slot.
+func (a *app) lookupPoolOrderFundingPublic(ctx context.Context, base, from string, nonce uint64, memo, to string) (hash string, found, decided bool) {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	from = strings.TrimSpace(from)
+	if base == "" || from == "" {
+		return "", false, false
+	}
+	if h := a.matchPoolOrderFundingFromPool(ctx, base, from, nonce, memo, to); h != "" {
+		return h, true, true
+	}
+	if h := a.matchPoolOrderFundingFromActivity(ctx, base, from, nonce, memo, to); h != "" {
+		return h, true, true
+	}
+	_, nextNonce, ok := a.fetchCanonicalAddressState(ctx, from)
+	if !ok {
+		return "", false, false
+	}
+	if nextNonce == nonce {
+		// Included transfers consume the slot. A still-pending payment would have
+		// matched in the public mempool above. Re-read the pool so a submit that
+		// landed between the first scan and the nonce read is not treated as unused.
+		if h := a.matchPoolOrderFundingFromPool(ctx, base, from, nonce, memo, to); h != "" {
+			return h, true, true
+		}
+		pool, status, err := a.fetchCanonicalPublicJSON(ctx, base+"/api/tx/pool")
+		if err != nil || status != http.StatusOK || pool == nil {
+			return "", false, false
+		}
+		return "", false, true
+	}
+	return "", false, false
+}
+
+func (a *app) matchPoolOrderFundingFromPool(ctx context.Context, base, from string, nonce uint64, memo, to string) string {
+	parsed, status, err := a.fetchCanonicalPublicJSON(ctx, strings.TrimRight(base, "/")+"/api/tx/pool")
+	if err != nil || status != http.StatusOK || parsed == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(parsed["txs"])
+	var txs []chain.TransferStatusRow
+	_ = json.Unmarshal(raw, &txs)
+	filtered := make([]chain.TransferStatusRow, 0, len(txs))
+	for _, tx := range txs {
+		if !strings.EqualFold(strings.TrimSpace(tx.From), from) {
+			continue
+		}
+		if tx.Nonce != nonce {
+			continue
+		}
+		filtered = append(filtered, tx)
+	}
+	return matchPoolOrderFunding(filtered, memo, to)
+}
+
+func (a *app) matchPoolOrderFundingFromActivity(ctx context.Context, base, from string, nonce uint64, memo, to string) string {
+	u := strings.TrimRight(base, "/") + "/api/wallet/activity?address=" + url.QueryEscape(from) + "&limit=80&window_hours=720"
+	parsed, status, err := a.fetchCanonicalPublicJSON(ctx, u)
+	if err != nil || status != http.StatusOK || parsed == nil {
+		return ""
+	}
+	data, _ := parsed["data"].(map[string]any)
+	if data == nil {
+		data = parsed
+	}
+	recent, _ := data["recent"].([]any)
+	memo = strings.TrimSpace(memo)
+	for _, item := range recent {
+		row, _ := item.(map[string]any)
+		if row == nil {
+			continue
+		}
+		if memo != "" && strings.TrimSpace(asString(row["memo"])) != memo {
+			continue
+		}
+		txHash := strings.TrimSpace(asString(row["tx_hash"]))
+		if txHash == "" {
+			continue
+		}
+		txMap, txStatus, txErr := a.fetchCanonicalPublicJSON(ctx, strings.TrimRight(base, "/")+"/api/tx/"+url.PathEscape(txHash))
+		if txErr != nil || txStatus != http.StatusOK || txMap == nil {
+			continue
+		}
+		raw, _ := json.Marshal([]map[string]any{txMap})
+		var txs []chain.TransferStatusRow
+		_ = json.Unmarshal(raw, &txs)
+		if len(txs) == 0 {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(txs[0].From), from) || txs[0].Nonce != nonce {
+			continue
+		}
+		if h := matchPoolOrderFunding(txs, memo, to); h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+func (a *app) fetchCanonicalPublicJSON(ctx context.Context, u string) (map[string]any, int, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	resp, err := netutil.HTTPClientHTTP1NoRedirect(8 * time.Second).Do(req)
+	if err == nil && resp != nil {
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if resp.StatusCode == http.StatusOK {
+			var parsed map[string]any
+			if json.Unmarshal(body, &parsed) == nil {
+				return parsed, resp.StatusCode, nil
+			}
+		} else {
+			return nil, resp.StatusCode, nil
+		}
+	}
+	curlCtx, curlCancel := context.WithTimeout(ctx, 8*time.Second)
+	parsed, curlErr := fetchJSONViaCurl(curlCtx, u, nil)
+	curlCancel()
+	if curlErr != nil {
+		if err != nil {
+			return nil, 0, err
+		}
+		return nil, 0, curlErr
+	}
+	return parsed, http.StatusOK, nil
 }
 
 // lookupPoolOrderFundingToHub recovers a campaign payment sent to either hub form.
@@ -485,35 +669,19 @@ func (a *app) lookupPoolOrderFundingToHub(ctx context.Context, base, from string
 	return "", false, nil
 }
 
-func (a *app) fetchCanonicalPoolFundingByNonce(ctx context.Context, base, from string, nonce uint64, memo, to string) (string, error) {
+func (a *app) fetchCanonicalPoolFundingByNonce(ctx context.Context, base, from string, nonce uint64, memo, to string) (string, bool, error) {
 	u := strings.TrimRight(base, "/") + "/api/tx/by-nonce?from=" + url.QueryEscape(from) + "&nonce=" + fmt.Sprintf("%d", nonce)
-	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
+	parsed, status, err := a.fetchCanonicalPublicJSON(ctx, u)
 	if err != nil {
-		return "", err
+		return "", false, fmt.Errorf("canonical payment lookup failed")
 	}
-	resp, err := netutil.HTTPClientHTTP1NoRedirect(8 * time.Second).Do(req)
-	var parsed map[string]any
-	if err == nil && resp != nil {
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode == http.StatusOK {
-			_ = json.Unmarshal(body, &parsed)
-		}
-	}
-	if parsed == nil {
-		curlCtx, curlCancel := context.WithTimeout(ctx, 8*time.Second)
-		parsed, err = fetchJSONViaCurl(curlCtx, u, nil)
-		curlCancel()
-		if err != nil {
-			return "", fmt.Errorf("canonical payment lookup failed")
-		}
+	if status != http.StatusOK || parsed == nil {
+		return "", false, fmt.Errorf("canonical payment lookup failed")
 	}
 	raw, _ := json.Marshal(parsed["txs"])
 	var txs []chain.TransferStatusRow
 	_ = json.Unmarshal(raw, &txs)
-	return matchPoolOrderFunding(txs, memo, to), nil
+	return matchPoolOrderFunding(txs, memo, to), true, nil
 }
 
 // finishPaidPoolOrder waits for inclusion and claims the hub escrow for an already-paid campaign.
