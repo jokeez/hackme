@@ -25,6 +25,7 @@ fi
 grep -q 'update_hackme_miner.sh' "$LIST" || { echo "[gate] FAIL updater missing in deb" >&2; exit 1; }
 grep -q 'usr/share/applications/hackme.desktop' "$LIST" || { echo "[gate] FAIL desktop entry missing" >&2; exit 1; }
 grep -q 'hackme_desktop_launch.sh' "$LIST" || { echo "[gate] FAIL desktop launcher missing in deb" >&2; exit 1; }
+grep -q 'desktop_open_url.sh' "$LIST" || { echo "[gate] FAIL desktop bootstrap helper missing in deb" >&2; exit 1; }
 grep -q 'usr/share/icons/hicolor/.*/apps/hackme.png' "$LIST" || { echo "[gate] FAIL icon missing" >&2; exit 1; }
 # Desktop Exec must point at the XDG launcher (not bare xdg-open / unwritable start alone)
 DESKTOP_TMP="$(mktemp -d)"

@@ -105,23 +105,13 @@ for line in sys.stdin:
 [[ -n "$pid" ]] && echo "$pid" >"$OUT/orders.pid"
 log "Orders up pid=${pid:-?} status=$(head -c 120 "$OUT/status.json")"
 
-# Admin/local-auth for mutating routes
+# Admin token for mutating routes. Desktop local-auth no longer returns a token to CLI.
 AUTH_HDR=()
-if tok="$(python3 - <<'PY' 2>/dev/null
-import json,urllib.request,os
-base=os.environ.get("BASE","")
-# try desktop local-auth cookie/token endpoints used by dashboard
-for path in ("/api/desktop/local-auth","/api/local-auth"):
-  try:
-    with urllib.request.urlopen(base+path, timeout=5) as r:
-      j=json.load(r)
-      t=j.get("admin_token") or j.get("token") or ""
-      if t: print(t); raise SystemExit
-  except Exception:
-    pass
-PY
-)" 2>/dev/null; then
-  :
+if [[ -z "${HACKME_ADMIN_TOKEN:-}" && -f "${HACKME_ADMIN_TOKEN_FILE:-}" ]]; then
+  HACKME_ADMIN_TOKEN="$(tr -d '\r\n' <"$HACKME_ADMIN_TOKEN_FILE")"
+fi
+if [[ -z "${HACKME_ADMIN_TOKEN:-}" && -f "${XDG_CONFIG_HOME:-$HOME/.config}/hackme/env.orders" ]]; then
+  HACKME_ADMIN_TOKEN="$(grep -m1 '^HACKME_ADMIN_TOKEN=' "${XDG_CONFIG_HOME:-$HOME/.config}/hackme/env.orders" | cut -d= -f2- | tr -d '\r\n')"
 fi
 BASE="$BASE_LOCAL" python3 - <<'PY' >"$OUT/local_auth.json" 2>"$OUT/local_auth.err" || true
 import json,urllib.request,os
@@ -135,6 +125,8 @@ for path in ("/api/desktop/local-auth","/api/local-auth","/api/status"):
     out[path]={"error":str(e)}
 print(json.dumps(out, indent=2))
 PY
+ADMIN="${HACKME_ADMIN_TOKEN:-}"
+if [[ -z "$ADMIN" ]]; then
 ADMIN="$(python3 -c '
 import json,os,glob
 j=json.load(open("'"$OUT/local_auth.json"'"))
@@ -149,6 +141,7 @@ for p in pathlib.Path("'"$XDG_CONFIG_HOME"'").rglob("env.orders"):
     if line.startswith("HACKME_ADMIN_TOKEN=") or line.startswith("HACKME_REQUIRE_ADMIN_TOKEN="):
       print(line.split("=",1)[1].strip()); raise SystemExit
 ' 2>/dev/null || true)"
+fi
 # Also read from data dir seed address via show_node_addr
 DATA_DIR="$(python3 -c '
 import pathlib

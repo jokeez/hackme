@@ -92,7 +92,7 @@ func (a *app) handleExchangeLoginApprove(w http.ResponseWriter, r *http.Request)
 	// Header-only confirmation is spoofable by any local caller. Require the
 	// launcher-issued desktop session cookie or the admin token.
 	if !desktopTrustedCaller(r) {
-		writeAPIError(w, http.StatusForbidden, "desktop_session_required", "approve from the HackMe dashboard after opening it from the launcher", nil)
+		writeAPIError(w, http.StatusForbidden, "desktop_session_required", "open HackMe from the launcher so this page receives a local session, then approve again", nil)
 		return
 	}
 	// A plain browser form cannot set this header cross-origin; the page's own fetch does.
@@ -172,14 +172,44 @@ button{flex:1;padding:11px;border-radius:9px;border:0;font-weight:600;cursor:poi
 <p class="addr">%s</p>
 <p class="warn" style="opacity:.85">Legacy form (same key): %s</p>
 <p class="warn">Only approve if you just pressed "Sign in with HackMe" on exchange.hackme.tech. This logs you in; it cannot move coins, and exchange withdrawals still need your 2FA code.</p>
+<p class="warn">Open HackMe from the app launcher first so this page receives a local session. A bookmark to the dashboard is not enough.</p>
 <div class="row"><button id="no" type="button">Cancel</button><button id="ok" type="button">Log in</button></div>
 <p id="msg" role="status"></p></div>
 <script>
 const ok=document.getElementById('ok'),no=document.getElementById('no'),msg=document.getElementById('msg');
+function bootFromLocation(){
+  try{
+    const u=new URL(location.href);
+    const q=String(u.searchParams.get('hm_boot')||'').trim();
+    if(q) return q;
+    const m=String(location.hash||'').match(/(?:^|[&#?])hm_boot=([0-9a-fA-F]+)/);
+    return m?m[1]:'';
+  }catch(_){return '';}
+}
+function stripBoot(){
+  try{
+    const u=new URL(location.href);
+    u.searchParams.delete('hm_boot');
+    let hash=String(u.hash||'').replace(/[?&#]hm_boot=[0-9a-fA-F]+/g,'');
+    if(hash==='#') hash='';
+    const search=u.searchParams.toString();
+    history.replaceState(null,'',u.pathname+(search?'?'+search:'')+hash);
+  }catch(_){}
+}
+async function exchangeBoot(){
+  const boot=bootFromLocation();
+  if(!boot) return;
+  try{
+    await fetch('/api/desktop/session',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({bootstrap:boot})});
+  }catch(_){}
+  stripBoot();
+}
 no.onclick=()=>{msg.textContent='Cancelled — you can close this tab.';ok.disabled=no.disabled=true;};
 ok.onclick=async()=>{ok.disabled=no.disabled=true;msg.textContent='Signing in…';
- try{const r=await fetch('/api/exchange-login/approve',{method:'POST',headers:{'X-HackMe-Exchange-Login':'1'},credentials:'same-origin'});
+ try{await exchangeBoot();
+  const r=await fetch('/api/exchange-login/approve',{method:'POST',headers:{'X-HackMe-Exchange-Login':'1'},credentials:'same-origin'});
   const j=await r.json();if(!r.ok||!j.redirect){throw new Error(j.error||j.message||('HTTP '+r.status));}
   location.replace(j.redirect);}catch(e){msg.textContent='Could not log in: '+e.message;ok.disabled=no.disabled=false;}};
+exchangeBoot();
 document.title='Log in to HackMe Exchange — %s';
 </script></body></html>`

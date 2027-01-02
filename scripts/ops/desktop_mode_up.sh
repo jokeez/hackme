@@ -439,11 +439,23 @@ open_app_window() {
 }
 
 DESKTOP_DATA_DIR="${HACKME_DATA_DIR:-$ROOT_DIR/data}"
-DASH_URL="$(hackme_desktop_open_url "$BASE_URL" "$DESKTOP_DATA_DIR" "")"
-if open_app_window "$DASH_URL"; then
+DASH_TARGET=""
+if f="$(hackme_desktop_wait_secret_file "$BASE_URL" "$DESKTOP_DATA_DIR")"; then
+  boot="$(hackme_desktop_read_secret "$f" || true)"
+  if [[ -n "$boot" ]] && command -v python3 >/dev/null 2>&1; then
+    DASH_TARGET="$(hackme_desktop_write_trampoline "$BASE_URL" "$boot" "")"
+  fi
+fi
+if [[ -z "$DASH_TARGET" ]]; then
+  DASH_TARGET="$(hackme_desktop_open_url "$BASE_URL" "$DESKTOP_DATA_DIR" "")"
+fi
+if open_app_window "$DASH_TARGET"; then
   echo "[desktop-up] opened dashboard window: $BASE_URL"
 else
   echo "[desktop-up] node ready at $BASE_URL (open from the launcher so the dashboard receives a session)"
+fi
+if [[ "$DASH_TARGET" == *.html ]]; then
+  (sleep 8; rm -f "$DASH_TARGET") >/dev/null 2>&1 &
 fi
 
 if [[ "${DESKTOP_PROFILE}" == "worker" && "${WORKER_AUTOSTART}" == "1" ]]; then

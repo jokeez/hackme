@@ -15,6 +15,8 @@ Pass the token in one of the following ways:
 
 Lab-only: `HACKME_REQUIRE_ADMIN_TOKEN=0` on a **loopback** bind. Do not open a public bind without a token. Threat model: **`docs/SECURITY.md`**.
 
+Desktop CLI clients must send `HACKME_ADMIN_TOKEN`, `HACKME_ADMIN_TOKEN_FILE`, or a local token file (`.secrets/hackme_admin_token`, `~/.config/hackme/admin.token`, Orders `env.orders`). `GET`/`POST /api/desktop/local-auth` no longer returns `admin_token` to CLI callers. Forged `Origin` / `Referer` / `Sec-Fetch-Site` headers are not enough. The dashboard receives the token only after the launcher bootstrap exchange (`hm_boot` → HttpOnly session cookie).
+
 ## Statics and page
 
 | Method | Path | Description |

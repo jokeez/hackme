@@ -518,7 +518,7 @@ func postSecurityAuditAuth(base string, payload map[string]any, idemKey string) 
 			}
 		}
 	}
-	return nil, 0, fmt.Errorf("authentication required: set HACKME_ADMIN_TOKEN or use a desktop node on loopback (GET /api/desktop/local-auth)")
+	return nil, 0, fmt.Errorf("authentication required: set HACKME_ADMIN_TOKEN or a token file (GET /api/desktop/local-auth no longer returns a token to CLI clients)")
 }
 
 func fetchLoopbackAdminToken(base string) string {

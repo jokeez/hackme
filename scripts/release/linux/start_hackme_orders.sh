@@ -400,24 +400,19 @@ start_node() {
 }
 
 open_orders() {
-  local helper="" url="${BASE_URL}/#orders"
+  local helper=""
   for helper in \
     "$INSTALL_DIR/desktop_open_url.sh" \
-    "$INSTALL_DIR/scripts/ops/desktop_open_url.sh"; do
+    "$INSTALL_DIR/scripts/ops/desktop_open_url.sh" \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/hackme/desktop_open_url.sh"; do
     if [[ -f "$helper" ]]; then
       # shellcheck source=/dev/null
       source "$helper"
-      url="$(hackme_desktop_open_url "$BASE_URL" "$DATA_DIR" "#orders")"
-      break
+      hackme_desktop_open_browser "$BASE_URL" "$DATA_DIR" "#orders"
+      return 0
     fi
   done
-  if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$url" >/dev/null 2>&1 || /usr/bin/xdg-open "$url" >/dev/null 2>&1 || true
-  elif command -v gio >/dev/null 2>&1; then
-    gio open "$url" >/dev/null 2>&1 || true
-  else
-    notify "Open in browser: $url"
-  fi
+  notify "Open the dashboard from this launcher so it receives a local session."
 }
 
 case "$MODE" in

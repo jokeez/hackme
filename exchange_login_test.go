@@ -156,4 +156,11 @@ func TestExchangeLogin_PageIsLocalAndUnframeable(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatal("page must not be frameable")
 	}
+	body := w.Body.String()
+	if !strings.Contains(body, "hm_boot") || !strings.Contains(body, "/api/desktop/session") {
+		t.Fatal("exchange-login page must exchange the launcher bootstrap secret")
+	}
+	if !strings.Contains(body, "app launcher") {
+		t.Fatal("exchange-login page must tell the user to open the launcher")
+	}
 }

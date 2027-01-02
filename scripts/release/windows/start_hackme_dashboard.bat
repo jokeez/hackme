@@ -14,7 +14,7 @@ if not exist "hackme.exe" (
   exit /b 1
 )
 rem Open browser shortly after the HTTP server binds (best-effort).
-start "hackme-browser-delay" cmd /c "timeout /t 3 /nobreak >nul && (if exist data\desktop_bootstrap.secret (for /f \"usebackq delims=\" %%S in (data\desktop_bootstrap.secret) do start http://127.0.0.1:8080/?hm_boot=%%S#mining) else start http://127.0.0.1:8080/#mining)"
+start "hackme-browser-delay" cmd /c "timeout /t 3 /nobreak >nul && call \"%~dp0desktop_open_dashboard.bat\" http://127.0.0.1:8080 \"%CD%\data\" #mining"
 hackme.exe
 set EC=%ERRORLEVEL%
 if not %EC%==0 (
