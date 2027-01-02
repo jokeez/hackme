@@ -118,6 +118,14 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_order", err.Error(), nil)
 		return
 	}
+	clientCampaignID, idErr := poolOrderClientCampaignID(order.CampaignID)
+	if idErr != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_campaign_id", idErr.Error(), nil)
+		return
+	}
+	if clientCampaignID != "" {
+		order.CampaignID = clientCampaignID
+	}
 	orderJSON, _ := json.Marshal(order)
 	base := strings.TrimRight(strings.TrimSpace(a.canonicalChainBaseURL()), "/")
 	if base == "" {
@@ -128,7 +136,18 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	localOwner := strings.TrimSpace(a.signer.Address())
+	if clientCampaignID != "" {
+		if a.replayExistingPoolOrder(w, ctx, base, localOwner, clientCampaignID, orderJSON) {
+			return
+		}
+	}
 	if camp, txHash, storedOrder, found := a.inFlightPoolOrder(ctx, localOwner); found {
+		if clientCampaignID != "" && camp != clientCampaignID {
+			writeAPIError(w, http.StatusConflict, "pool_order_in_flight",
+				"a paid pool order is still being claimed; retry that order instead of paying again",
+				map[string]any{"campaign_id": camp, "tx_hash": txHash})
+			return
+		}
 		if !bytes.Equal(bytes.TrimSpace(storedOrder), bytes.TrimSpace(orderJSON)) {
 			writeAPIError(w, http.StatusConflict, "pool_order_in_flight",
 				"a paid pool order is still being claimed; retry that order instead of paying again",
@@ -167,7 +186,10 @@ func (a *app) handleOrdersPoolOrder(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"price_hmc": chain.UnitsToHMC(price), "on_chain_hmc": chain.UnitsToHMC(bal), "address": from})
 		return
 	}
-	campaignID := "campaign-pool-" + time.Now().UTC().Format("20060102t150405") + fmt.Sprintf("%06d", time.Now().Nanosecond()/1000)
+	campaignID := clientCampaignID
+	if campaignID == "" {
+		campaignID = "campaign-pool-" + time.Now().UTC().Format("20060102t150405") + fmt.Sprintf("%06d", time.Now().Nanosecond()/1000)
+	}
 
 	// Record the intent, including the payer nonce and campaign-scoped memo, before
 	// submitting payment. A crash after submit then resumes this campaign instead of
@@ -1046,4 +1068,78 @@ func (a *app) holdPoolMirrorSync(campaignID string, d time.Duration) {
 		a.poolMirrorSyncAt = map[string]int64{}
 	}
 	a.poolMirrorSyncAt[campaignID] = time.Now().Add(d).Unix()
+}
+
+func poolOrderClientCampaignID(raw string) (string, error) {
+	id := strings.TrimSpace(strings.ToLower(raw))
+	if id == "" {
+		return "", nil
+	}
+	if cleanFuzzID(id, "campaign") != id || len(id) > 96 {
+		return "", fmt.Errorf("campaign_id must be lowercase [a-z0-9-]")
+	}
+	return id, nil
+}
+
+// replayExistingPoolOrder resumes or returns a client-stable pool order so a
+// retry with the same campaign_id does not mint campaign-pool-* and pay again.
+func (a *app) replayExistingPoolOrder(w http.ResponseWriter, ctx context.Context, base, owner, campaignID string, orderJSON []byte) bool {
+	if a == nil || a.db == nil || campaignID == "" {
+		return false
+	}
+	var status, ownerRef, cfgRaw, sumRaw string
+	err := a.db.QueryRowContext(ctx, `SELECT status, COALESCE(owner_ref,''), COALESCE(config_json,'{}'), COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).
+		Scan(&status, &ownerRef, &cfgRaw, &sumRaw)
+	if err != nil {
+		return false
+	}
+	if strings.TrimSpace(ownerRef) != "" && strings.TrimSpace(ownerRef) != strings.TrimSpace(owner) {
+		writeAPIError(w, http.StatusConflict, "campaign_id_taken", "campaign_id is already bound to another owner", map[string]any{"campaign_id": campaignID})
+		return true
+	}
+	cfg := parseMapJSON(cfgRaw)
+	if truthy(cfg["pool_claim_pending"]) {
+		stored := []byte(toString(cfg["pool_claim_order"]))
+		if len(stored) == 0 {
+			stored = orderJSON
+		}
+		txHash := strings.TrimSpace(toString(cfg["funding_tx_hash"]))
+		if txHash == "" {
+			from := a.poolOrderConcreteFrom(ctx, campaignID)
+			var order ordersPoolOrder
+			_ = json.Unmarshal(stored, &order)
+			built, berr := ciBuildAuditRequest(order.ciDigRequest, ciPolicy{AllowDeep: true, AllowPool: true})
+			if berr != nil {
+				writeAPIError(w, http.StatusConflict, "pool_order_in_flight", "stored pool order cannot be resumed", map[string]any{"campaign_id": campaignID})
+				return true
+			}
+			paid, payErr := a.payOrRecoverPoolOrder(ctx, base, campaignID, from, stored, built)
+			if payErr != nil {
+				writeAPIError(w, http.StatusBadGateway, "payment_submit_failed", payErr.Error(), map[string]any{"campaign_id": campaignID})
+				return true
+			}
+			txHash = paid
+		}
+		a.finishPaidPoolOrder(w, ctx, base, campaignID, txHash, stored)
+		return true
+	}
+	sum := parseMapJSON(sumRaw)
+	txHash := strings.TrimSpace(toString(cfg["funding_tx_hash"]))
+	out := map[string]any{
+		"ok":              true,
+		"idempotent":      true,
+		"campaign_id":     campaignID,
+		"funding_tx_hash": txHash,
+		"status":          status,
+		"execution":       "pool",
+		"payment":         toString(sum["payment"]),
+		"report_url":      strings.TrimRight(base, "/") + "/api/fuzz/campaigns/" + campaignID + "/report.html",
+		"gate_url":        strings.TrimRight(base, "/") + "/api/fuzz/campaigns/" + campaignID + "/gate?max_critical=0&max_high=0",
+		"pulse_url":       strings.TrimRight(base, "/") + "/api/fuzz/campaigns/" + campaignID + "/pulse",
+	}
+	if tok := a.loadHubPoolReportToken(campaignID); tok != "" {
+		out["customer_report_token"] = tok
+	}
+	writeJSON(w, out)
+	return true
 }
