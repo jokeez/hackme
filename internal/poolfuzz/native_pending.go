@@ -52,6 +52,16 @@ func (s *Service) reconcileCampaignNativePending(ctx context.Context, campaignID
 	}
 	campStatus = strings.ToLower(strings.TrimSpace(campStatus))
 	cfg := parseConfigJSON(cfgJSON)
+	if campStatus == "cancelled" {
+		// Cancel stops native repro. Leftover pending/running queue rows and
+		// native_pending stamps are no longer a bounty gate, and they must not
+		// keep unused escrow locked after the customer cancels.
+		_, err := s.DB.ExecContext(ctx,
+			`UPDATE fuzz_work_items SET settle_finding_status=''
+			 WHERE campaign_id=? AND settle_finding_status='native_pending'`,
+			campaignID)
+		return err
+	}
 
 	var paidFinding int
 	_ = s.DB.QueryRowContext(ctx,
