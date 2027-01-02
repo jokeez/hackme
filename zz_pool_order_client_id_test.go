@@ -27,14 +27,21 @@ func TestPoolOrderRetryKeepsClientStableID(t *testing.T) {
 	t.Setenv("HACKME_ADMIN_TOKEN", tok)
 	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
 	now := time.Now().Unix()
+	storedOrder := marshalMapJSON(map[string]any{
+		"dig_package": "scan", "title": "cli-dig", "campaign_id": "dig-cli-fixed1",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+	})
 	cfg := marshalMapJSON(map[string]any{
 		"orders_pool_mirror": true,
 		"pool_distributed":   true,
 		"funding_tx_hash":    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"pool_claim_order":   storedOrder,
+		"dig_package":        "scan",
+		"budget_hmc":         1.0,
 	})
 	_, err := a.db.Exec(`INSERT INTO fuzz_campaigns
 		(id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
-		VALUES (?, 'property', 'running', 'cli-dig', '', ?, '', '', 256, 0, ?, '{"payment":"paid on chain to the hub escrow"}', '', 0, ?, ?, 0)`,
+		VALUES (?, 'property', 'running', 'cli-dig', '', ?, '', '', 64, 900, ?, '{"payment":"paid on chain to the hub escrow"}', '', 0, ?, ?, 0)`,
 		"dig-cli-fixed1", a.signer.Address(), cfg, now, now)
 	if err != nil {
 		t.Fatal(err)

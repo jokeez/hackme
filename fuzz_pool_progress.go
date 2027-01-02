@@ -502,13 +502,13 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 			nextStatus = remoteStatus
 		case "planned":
 			// Coordinator planned is pre-launch staging. Keep the escrow hold.
-		case "completed", "cancelled":
+		case "completed", "cancelled", "failed":
 			nextStatus = remoteStatus
 		}
 	}
 	if budgetRuns > 0 && rc.RunsDone >= budgetRuns && rc.WorkLeased == 0 {
 		nextStatus = "completed"
-	} else if remoteStatus == "completed" || remoteStatus == "cancelled" {
+	} else if remoteStatus == "completed" || remoteStatus == "cancelled" || remoteStatus == "failed" {
 		nextStatus = remoteStatus
 	}
 	if nextStatus == "completed" && rc.WorkLeased > 0 && remoteStatus != "cancelled" {
@@ -523,7 +523,7 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 		changed = true
 	}
 	fleetActive := rc.RunsDone > 0 || rc.WorkLeased > 0 || rc.WorkPending > 0 ||
-		remoteStatus == "running" || remoteStatus == "completed" || remoteStatus == "cancelled"
+		remoteStatus == "running" || remoteStatus == "completed" || remoteStatus == "cancelled" || remoteStatus == "failed"
 	if fleetActive {
 		summary["pool_workers"] = true
 		summary["heartbeat_at"] = now
@@ -538,12 +538,12 @@ func (a *app) applyPoolCampaignProgressFromCoordinator(ctx context.Context, camp
 		return nil
 	}
 	completedAt := int64(0)
-	if nextStatus == "completed" || nextStatus == "cancelled" {
+	if nextStatus == "completed" || nextStatus == "cancelled" || nextStatus == "failed" {
 		completedAt = now
 	}
 	_, err = a.db.ExecContext(ctx,
 		`UPDATE fuzz_campaigns
-		 SET status=?, summary_json=?, completed_at=CASE WHEN ? IN ('completed','cancelled') AND completed_at=0 THEN ? ELSE completed_at END
+		 SET status=?, summary_json=?, completed_at=CASE WHEN ? IN ('completed','cancelled','failed') AND completed_at=0 THEN ? ELSE completed_at END
 		 WHERE id=?`,
 		nextStatus, marshalMapJSON(summary), nextStatus, completedAt, campaignID)
 	if err != nil {

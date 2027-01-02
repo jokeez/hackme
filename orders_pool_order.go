@@ -1021,7 +1021,8 @@ func (a *app) finishPoolOrderClaim(ctx context.Context, campaignID string, res m
 	}
 	cfg, sum := parseMapJSON(cfgRaw), parseMapJSON(sumRaw)
 	delete(cfg, "pool_claim_pending")
-	delete(cfg, "pool_claim_order")
+	// Keep pool_claim_order so a later retry with the same campaign_id can
+	// compare the request fingerprint against the original paid body.
 	sum["pool_register_status"] = "ok"
 	reportHash := ""
 	if tok, ok := res["customer_report_token"].(string); ok {
@@ -1050,7 +1051,6 @@ func (a *app) markPoolOrderClaimFailed(ctx context.Context, campaignID string, c
 	}
 	cfg, sum := parseMapJSON(cfgRaw), parseMapJSON(sumRaw)
 	delete(cfg, "pool_claim_pending")
-	delete(cfg, "pool_claim_order")
 	sum["pool_register_status"] = "refused"
 	sum["pool_register_error"] = logsafe.Err(cause)
 	sum["payment"] = "the hub did not create this order; it refunds the payment on chain"
@@ -1087,9 +1087,10 @@ func (a *app) replayExistingPoolOrder(w http.ResponseWriter, ctx context.Context
 	if a == nil || a.db == nil || campaignID == "" {
 		return false
 	}
-	var status, ownerRef, cfgRaw, sumRaw string
-	err := a.db.QueryRowContext(ctx, `SELECT status, COALESCE(owner_ref,''), COALESCE(config_json,'{}'), COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).
-		Scan(&status, &ownerRef, &cfgRaw, &sumRaw)
+	var status, ownerRef, title, targetRef, campaignType, cfgRaw, sumRaw string
+	var budgetRuns, budgetSeconds int
+	err := a.db.QueryRowContext(ctx, `SELECT status, COALESCE(owner_ref,''), COALESCE(title,''), COALESCE(target_ref,''), COALESCE(campaign_type,''), COALESCE(budget_runs,0), COALESCE(budget_seconds,0), COALESCE(config_json,'{}'), COALESCE(summary_json,'{}') FROM fuzz_campaigns WHERE id=?`, campaignID).
+		Scan(&status, &ownerRef, &title, &targetRef, &campaignType, &budgetRuns, &budgetSeconds, &cfgRaw, &sumRaw)
 	if err != nil {
 		return false
 	}
@@ -1098,6 +1099,12 @@ func (a *app) replayExistingPoolOrder(w http.ResponseWriter, ctx context.Context
 		return true
 	}
 	cfg := parseMapJSON(cfgRaw)
+	if !poolOrderReplayFingerprintMatch(owner, campaignID, campaignType, title, targetRef, budgetRuns, budgetSeconds, cfg, orderJSON) {
+		writeAPIError(w, http.StatusConflict, "idempotency_conflict",
+			"campaign_id is already bound to a different pool order",
+			map[string]any{"campaign_id": campaignID})
+		return true
+	}
 	if truthy(cfg["pool_claim_pending"]) {
 		stored := []byte(toString(cfg["pool_claim_order"]))
 		if len(stored) == 0 {
@@ -1142,4 +1149,148 @@ func (a *app) replayExistingPoolOrder(w http.ResponseWriter, ctx context.Context
 	}
 	writeJSON(w, out)
 	return true
+}
+
+// poolOrderFingerprint is the order-defining identity of a paid pool Dig.
+// Retries with the same campaign_id must match this, or the node refuses.
+type poolOrderFingerprint struct {
+	Payer         string
+	CampaignID    string
+	Kind          string
+	Package       string
+	GuardPack     string
+	Preset        string
+	Title         string
+	Label         string
+	Wasm          string
+	Target        string
+	BudgetHMC     string
+	BudgetRuns    int
+	BudgetSeconds int
+	Seeds         string
+	complete      bool
+}
+
+func poolOrderBudgetKey(hmc float64) string {
+	return fmt.Sprintf("%.8f", hmc)
+}
+
+func poolOrderFingerprintFromRequest(owner, campaignID string, orderJSON []byte) (poolOrderFingerprint, bool) {
+	var order ordersPoolOrder
+	if err := json.Unmarshal(orderJSON, &order); err != nil {
+		return poolOrderFingerprint{}, false
+	}
+	audit, err := ciBuildAuditRequest(order.ciDigRequest, ciPolicy{AllowDeep: true, AllowPool: true})
+	if err != nil {
+		return poolOrderFingerprint{}, false
+	}
+	id := strings.TrimSpace(campaignID)
+	if id == "" {
+		id = strings.TrimSpace(strings.ToLower(order.CampaignID))
+	}
+	seeds, _ := json.Marshal(order.SeedByteCorpus)
+	return poolOrderFingerprint{
+		Payer:         strings.TrimSpace(owner),
+		CampaignID:    id,
+		Kind:          "property",
+		Package:       strings.TrimSpace(strings.ToLower(audit.DigPackage)),
+		GuardPack:     strings.TrimSpace(audit.GuardPack),
+		Preset:        strings.TrimSpace(audit.DigPreset),
+		Title:         strings.TrimSpace(audit.Title),
+		Label:         strings.TrimSpace(order.Label),
+		Wasm:          strings.TrimSpace(strings.ToLower(audit.WasmCheckHex)),
+		BudgetHMC:     poolOrderBudgetKey(audit.BudgetHMC),
+		BudgetRuns:    audit.BudgetRuns,
+		BudgetSeconds: audit.BudgetSeconds,
+		Seeds:         string(seeds),
+		complete:      true,
+	}, true
+}
+
+func poolOrderFingerprintFromStored(owner, campaignID, campaignType, title, targetRef string, budgetRuns, budgetSeconds int, cfg map[string]any) poolOrderFingerprint {
+	stored := poolOrderFingerprint{
+		Payer:         strings.TrimSpace(owner),
+		CampaignID:    strings.TrimSpace(campaignID),
+		Kind:          strings.TrimSpace(strings.ToLower(campaignType)),
+		Title:         strings.TrimSpace(title),
+		Target:        strings.TrimSpace(targetRef),
+		BudgetRuns:    budgetRuns,
+		BudgetSeconds: budgetSeconds,
+	}
+	if cfg != nil {
+		stored.Package = strings.TrimSpace(strings.ToLower(toString(cfg["dig_package"])))
+		stored.GuardPack = strings.TrimSpace(toString(cfg["guard_pack"]))
+		if hmc := cfg["budget_hmc"]; hmc != nil && strings.TrimSpace(toString(hmc)) != "" {
+			stored.BudgetHMC = poolOrderBudgetKey(asFloat64(hmc))
+		}
+		if raw := strings.TrimSpace(toString(cfg["pool_claim_order"])); raw != "" {
+			if fp, ok := poolOrderFingerprintFromRequest(owner, campaignID, []byte(raw)); ok {
+				fp.Target = stored.Target
+				if fp.Kind == "" {
+					fp.Kind = stored.Kind
+				}
+				return fp
+			}
+		}
+	}
+	if stored.Kind == "" {
+		stored.Kind = "property"
+	}
+	return stored
+}
+
+func poolOrderFingerprintsMatch(stored, incoming poolOrderFingerprint) bool {
+	if stored.Payer != "" && incoming.Payer != "" && stored.Payer != incoming.Payer {
+		return false
+	}
+	if stored.CampaignID != "" && incoming.CampaignID != "" && stored.CampaignID != incoming.CampaignID {
+		return false
+	}
+	if stored.complete {
+		return stored.Kind == incoming.Kind &&
+			stored.Package == incoming.Package &&
+			stored.GuardPack == incoming.GuardPack &&
+			stored.Preset == incoming.Preset &&
+			stored.Title == incoming.Title &&
+			stored.Label == incoming.Label &&
+			stored.Wasm == incoming.Wasm &&
+			stored.BudgetHMC == incoming.BudgetHMC &&
+			stored.BudgetRuns == incoming.BudgetRuns &&
+			stored.BudgetSeconds == incoming.BudgetSeconds &&
+			stored.Seeds == incoming.Seeds
+	}
+	if stored.Kind != "" && incoming.Kind != "" && stored.Kind != incoming.Kind {
+		return false
+	}
+	if stored.Package != "" && stored.Package != incoming.Package {
+		return false
+	}
+	if stored.GuardPack != "" && stored.GuardPack != incoming.GuardPack {
+		return false
+	}
+	if stored.Title != "" && stored.Title != incoming.Title {
+		return false
+	}
+	if stored.Target != "" && incoming.Target != "" && stored.Target != incoming.Target {
+		return false
+	}
+	if stored.BudgetHMC != "" && stored.BudgetHMC != incoming.BudgetHMC {
+		return false
+	}
+	if stored.BudgetRuns > 0 && incoming.BudgetRuns > 0 && stored.BudgetRuns != incoming.BudgetRuns {
+		return false
+	}
+	if stored.BudgetSeconds > 0 && incoming.BudgetSeconds > 0 && stored.BudgetSeconds != incoming.BudgetSeconds {
+		return false
+	}
+	return true
+}
+
+func poolOrderReplayFingerprintMatch(owner, campaignID, campaignType, title, targetRef string, budgetRuns, budgetSeconds int, cfg map[string]any, orderJSON []byte) bool {
+	incoming, ok := poolOrderFingerprintFromRequest(owner, campaignID, orderJSON)
+	if !ok {
+		return false
+	}
+	stored := poolOrderFingerprintFromStored(owner, campaignID, campaignType, title, targetRef, budgetRuns, budgetSeconds, cfg)
+	return poolOrderFingerprintsMatch(stored, incoming)
 }

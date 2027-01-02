@@ -461,7 +461,7 @@ func (a *app) loadHubPoolReportToken(campaignID string) string {
 
 func hubPoolMirrorLiveStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "planned", "running", "paused", "completed", "cancelled":
+	case "planned", "running", "paused", "completed", "cancelled", "failed":
 		return true
 	default:
 		return false
@@ -499,7 +499,7 @@ func (a *app) applyHubPoolMirrorStatus(ctx context.Context, campaignID, next str
 		next = escrowV2CampaignPending
 	}
 	switch next {
-	case escrowV2CampaignPending, "planned", "running", "paused", "completed", "cancelled":
+	case escrowV2CampaignPending, "planned", "running", "paused", "completed", "cancelled", "failed":
 	default:
 		return nil
 	}
@@ -520,18 +520,18 @@ func (a *app) applyHubPoolMirrorStatus(ctx context.Context, campaignID, next str
 	}
 	now := time.Now().Unix()
 	started := int64(0)
-	if next == "running" || next == "paused" || next == "completed" {
+	if next == "running" || next == "paused" || next == "completed" || next == "failed" {
 		started = now
 	}
 	completed := int64(0)
-	if next == "completed" || next == "cancelled" {
+	if next == "completed" || next == "cancelled" || next == "failed" {
 		completed = now
 	}
 	_, err := a.db.ExecContext(ctx,
 		`UPDATE fuzz_campaigns
 		 SET status=?,
 		     started_at=CASE WHEN ? > 0 AND started_at=0 THEN ? ELSE started_at END,
-		     completed_at=CASE WHEN ? IN ('completed','cancelled') AND completed_at=0 THEN ? ELSE completed_at END
+		     completed_at=CASE WHEN ? IN ('completed','cancelled','failed') AND completed_at=0 THEN ? ELSE completed_at END
 		 WHERE id=? AND lower(status)=?`,
 		next, started, started, next, completed, campaignID, cur)
 	return err
