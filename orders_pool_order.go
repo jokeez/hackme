@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"hackme/internal/chain"
+	"hackme/internal/fuzzingcli"
 	"hackme/internal/logsafe"
 	"hackme/internal/netutil"
 	"hackme/internal/poolsync"
@@ -1390,6 +1391,7 @@ func poolOrderFingerprintFromStored(owner, campaignID, campaignType, title, targ
 		Target:     strings.TrimSpace(targetRef),
 	}
 	if cfg == nil {
+		poolOrderApplyLegacyCreationDefaults(&stored)
 		return stored
 	}
 	if v, ok := cfg["order_kind"]; ok && strings.TrimSpace(toString(v)) != "" {
@@ -1437,7 +1439,70 @@ func poolOrderFingerprintFromStored(owner, campaignID, campaignType, title, targ
 		stored.BudgetRuns = budgetRuns
 		stored.BudgetSeconds = budgetSeconds
 	}
+	poolOrderApplyLegacyCreationDefaults(&stored)
 	return stored
+}
+
+// poolOrderApplyLegacyCreationDefaults fills absent wasm/preset/label/seeds on a
+// row that never stored pool_order_fp. Missing values become the documented
+// creation default for that kind/package. If a default cannot be determined,
+// the corresponding has* flag stays false so replay fails closed.
+func poolOrderApplyLegacyCreationDefaults(stored *poolOrderFingerprint) {
+	if stored == nil || stored.complete {
+		return
+	}
+	if !stored.hasPackage {
+		if stored.Kind == "" || stored.Kind == "property" {
+			stored.Package = "scan"
+			stored.hasPackage = true
+		}
+	}
+	if !stored.hasPreset {
+		stored.Preset = ""
+		stored.hasPreset = true
+	}
+	if !stored.hasLabel {
+		stored.Label = ""
+		stored.hasLabel = true
+	}
+	if !stored.hasSeeds {
+		stored.Seeds = "[]"
+		stored.hasSeeds = true
+	}
+	if !stored.hasGuard {
+		stored.GuardPack = ""
+		stored.hasGuard = true
+	}
+	if !stored.hasWasm {
+		if wasm, ok := poolOrderDefaultCreationWasm(stored.Package, stored.Preset, stored.GuardPack); ok {
+			stored.Wasm = wasm
+			stored.hasWasm = true
+		}
+	}
+}
+
+// poolOrderDefaultCreationWasm is the shipped guard a Dig uses when the client
+// omitted wasm_check_hex: scan_smoke / overflow_smoke for Scan, or the stored
+// preset/pack when those are known. Audit and Deep have no single default wasm.
+func poolOrderDefaultCreationWasm(pkg, preset, guard string) (string, bool) {
+	preset = strings.TrimSpace(preset)
+	guard = strings.TrimSpace(guard)
+	pkg = strings.TrimSpace(strings.ToLower(pkg))
+	if preset == "" && guard == "" {
+		if pkg != "scan" {
+			return "", false
+		}
+		preset = "scan_smoke"
+	}
+	_, wasm, _, err := fuzzingcli.ResolveDigGuardWasm(fuzzingcli.DiscoverRepoRoot(), preset, guard)
+	if err != nil {
+		return "", false
+	}
+	wasm = strings.TrimSpace(strings.ToLower(wasm))
+	if wasm == "" {
+		return "", false
+	}
+	return wasm, true
 }
 
 func poolOrderFingerprintsMatch(stored, incoming poolOrderFingerprint) bool {
@@ -1503,5 +1568,9 @@ func poolOrderReplayFingerprintMatch(owner, campaignID, campaignType, title, tar
 		return false
 	}
 	stored := poolOrderFingerprintFromStored(owner, campaignID, campaignType, title, targetRef, budgetRuns, budgetSeconds, cfg)
+	if !stored.complete && !stored.hasWasm {
+		// Original wasm could not be recovered from the row or from a documented default.
+		return false
+	}
 	return poolOrderFingerprintsMatch(stored, incoming)
 }

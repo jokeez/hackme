@@ -10,8 +10,33 @@ import (
 	"testing"
 	"time"
 
+	"hackme/internal/fuzzingcli"
 	"hackme/internal/sandbox"
 )
+
+func poolOrderTestDefaultScanWasm(t *testing.T) string {
+	t.Helper()
+	_, wasm, _, err := fuzzingcli.ResolveDigGuardWasm(fuzzingcli.DiscoverRepoRoot(), "scan_smoke", "")
+	if err != nil || strings.TrimSpace(wasm) == "" {
+		t.Fatalf("scan_smoke default wasm: %v", err)
+	}
+	return strings.ToLower(strings.TrimSpace(wasm))
+}
+
+func insertLegacyPoolOrderNoFingerprint(t *testing.T, a *app, id, title string) {
+	t.Helper()
+	now := time.Now().Unix()
+	cfg := marshalMapJSON(map[string]any{
+		"hub_pool": true, "pool_distributed": true, "auto_runner": "0",
+	})
+	_, err := a.db.Exec(`INSERT INTO fuzz_campaigns
+		(id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		VALUES (?, 'property', 'completed', ?, '', ?, '', '', 64, 3600, ?, '{}', '', 0, ?, ?, 0)`,
+		id, title, a.signer.Address(), cfg, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func poolOrderAdminPOST(t *testing.T, a *app, tok string, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
@@ -273,7 +298,7 @@ func TestPoolOrderLegacySameParamsIgnoresRuntimeBudgets(t *testing.T) {
 	}
 	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
 		"dig_package": "scan", "title": "audit-1795000658634", "campaign_id": "campaign-audit-legacy-budget",
-		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+		"wasm_check_hex": poolOrderTestDefaultScanWasm(t),
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("legacy same-params HTTP %d: %s", rec.Code, rec.Body.String())
@@ -319,6 +344,105 @@ func TestPoolOrderPersistsFingerprintAtCreation(t *testing.T) {
 	}
 	if stringsTrim(toString(cfg["wasm_check_hex"])) != sandbox.MinimalGateWasmHex {
 		t.Fatalf("wasm_check_hex not persisted: %v", cfg["wasm_check_hex"])
+	}
+}
+
+func TestPoolOrderLegacyAbsentWasmDifferentConflict(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	insertLegacyPoolOrderNoFingerprint(t, a, "campaign-audit-legacy-wasm", "audit-legacy-wasm")
+	var beforeCfg string
+	if err := db.QueryRow(`SELECT config_json FROM fuzz_campaigns WHERE id=?`, "campaign-audit-legacy-wasm").Scan(&beforeCfg); err != nil {
+		t.Fatal(err)
+	}
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "audit-legacy-wasm", "campaign_id": "campaign-audit-legacy-wasm",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("legacy different wasm HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["code"] != "idempotency_conflict" {
+		t.Fatalf("want idempotency_conflict, got %v", got)
+	}
+	var afterCfg string
+	if err := db.QueryRow(`SELECT config_json FROM fuzz_campaigns WHERE id=?`, "campaign-audit-legacy-wasm").Scan(&afterCfg); err != nil {
+		t.Fatal(err)
+	}
+	if afterCfg != beforeCfg {
+		t.Fatal("legacy wasm conflict mutated the row")
+	}
+}
+
+func TestPoolOrderLegacyAbsentLabelAddedConflict(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	insertLegacyPoolOrderNoFingerprint(t, a, "campaign-audit-legacy-label", "audit-legacy-label")
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "audit-legacy-label", "campaign_id": "campaign-audit-legacy-label",
+		"wasm_check_hex": poolOrderTestDefaultScanWasm(t), "label": "added-label",
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("legacy added label HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["code"] != "idempotency_conflict" {
+		t.Fatalf("want idempotency_conflict, got %v", got)
+	}
+}
+
+func TestPoolOrderLegacyAbsentSeedsAddedConflict(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	insertLegacyPoolOrderNoFingerprint(t, a, "campaign-audit-legacy-seeds", "audit-legacy-seeds")
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "audit-legacy-seeds", "campaign_id": "campaign-audit-legacy-seeds",
+		"wasm_check_hex": poolOrderTestDefaultScanWasm(t), "seed_byte_corpus": []string{"00"},
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("legacy added seeds HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["code"] != "idempotency_conflict" {
+		t.Fatalf("want idempotency_conflict, got %v", got)
+	}
+}
+
+func TestPoolOrderLegacyAbsentFieldsDefaultsReplay(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	insertLegacyPoolOrderNoFingerprint(t, a, "campaign-audit-legacy-defaults", "audit-legacy-defaults")
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "audit-legacy-defaults", "campaign_id": "campaign-audit-legacy-defaults",
+		"wasm_check_hex": poolOrderTestDefaultScanWasm(t),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("legacy defaults HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["idempotent"] != true {
+		t.Fatalf("legacy defaults must replay: %v", got)
 	}
 }
 
