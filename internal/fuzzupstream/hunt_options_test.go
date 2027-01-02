@@ -94,3 +94,15 @@ func TestRunHuntRequireIsolateWithoutRunner(t *testing.T) {
 		t.Fatalf("want isolate runner required, got %v", err)
 	}
 }
+
+func TestHuntParentWallOutlastsTargets(t *testing.T) {
+	for _, c := range []struct {
+		limit, n int
+		share    bool
+		sum      int
+	}{{300, 2, false, 600}, {300, 1, false, 300}, {0, 2, false, 1200}, {300, 3, true, 300}, {60, 4, true, 120}} {
+		if got := huntParentWallSec(c.limit, c.n, c.share); got <= c.sum {
+			t.Errorf("huntParentWallSec(%d, %d, %v) = %d, want > %d", c.limit, c.n, c.share, got, c.sum)
+		}
+	}
+}

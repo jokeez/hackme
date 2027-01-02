@@ -49,6 +49,36 @@ func ShareWallFromEnv() bool {
 	}
 }
 
+// huntParentSlackSec covers build lookups, corpus loading and the last in-flight
+// exec of each target. Without it the parent deadline fired during the final
+// target's exec, and fail-closed Hunt counted that as an infra error.
+const huntParentSlackSec = 60
+
+// huntParentWallSec bounds the whole run so each target ends on its own deadline.
+func huntParentWallSec(limitSec, targets int, shareWall bool) int {
+	if limitSec <= 0 {
+		limitSec = 600
+	}
+	if targets < 1 {
+		targets = 1
+	}
+	total := limitSec * targets
+	if shareWall && targets > 1 {
+		per := limitSec / targets
+		if per < 30 {
+			per = 30
+		}
+		total = per * targets
+		if total < limitSec {
+			total = limitSec
+		}
+	}
+	if total < limitSec {
+		total = limitSec
+	}
+	return total + huntParentSlackSec*targets
+}
+
 // RunHunt builds and fuzzes OSS targets; writes per-target + rollup JSON.
 func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err error) {
 	if opts.RepoRoot == "" {
@@ -87,17 +117,7 @@ func RunHunt(ctx context.Context, opts HuntOptions) (rollup *RollupReport, err e
 	seeds := seedsFromManifest(manifest)
 
 	shareWall := opts.ShareWall || ShareWallFromEnv()
-	parentSec := opts.TimeLimitSec
-	if parentSec <= 0 {
-		parentSec = 600
-	}
-	if !shareWall && len(targets) > 1 {
-		// Each target gets a full wall; parent must cover the sum (+slack).
-		parentSec = opts.TimeLimitSec * len(targets)
-		if parentSec < opts.TimeLimitSec {
-			parentSec = opts.TimeLimitSec
-		}
-	}
+	parentSec := huntParentWallSec(opts.TimeLimitSec, len(targets), shareWall)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(parentSec)*time.Second)
 	defer cancel()
 
