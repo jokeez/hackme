@@ -4,6 +4,8 @@ HackMe **B2B security fuzz** live pool Dig/Hunt create requires `Idempotency-Key
 
 **Customer entry:** live hub dashboard / catalog Hunt · **Site guide:** [fuzz-guide.html](https://hackme.tech/fuzz-guide.html) · **HTTP tables:** [API.md](API.md) (Fuzz Campaigns)
 
+**Pay path:** dashboard Dig Start and `hackme-fuzzing hunt create` debit Orders prepaid. CLI `wizard --where pool` (audit/deep default) pays the hub on chain via `/api/orders/pool-order`; unused escrow refunds on chain. Local `--where local` is free on this machine.
+
 ---
 
 ## 1) Product SKUs (Scan · Dig)

@@ -138,7 +138,13 @@ func TestDashboardCustomerCancelAndListHonesty(t *testing.T) {
 	if strings.Contains(fuzzTab, "} else {\n\t\t\t\t\t\tawait refreshFuzzCustomerCampaigns();") {
 		t.Fatal("customer campaign list must refresh even when the desktop admin token is present")
 	}
-	if !strings.Contains(html, "escrow_close_pending") || !strings.Contains(html, "hub_pool_close_failed") {
+	if !strings.Contains(html, "escrow_close_pending") {
 		t.Fatal("customer cancel must treat escrow close-pending as an accepted cancel")
+	}
+	if strings.Contains(html, "hub_pool_close_failed") && strings.Contains(html, "String((j && j.code) || '') === 'hub_pool_close_failed'") {
+		t.Fatal("customer cancel must not treat hub_pool_close_failed as success")
+	}
+	if !strings.Contains(html, "Refund is not claimed until escrow closes") {
+		t.Fatal("customer cancel must not claim a refund before escrow closes")
 	}
 }
