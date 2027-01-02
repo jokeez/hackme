@@ -842,6 +842,15 @@ func (a *app) savePoolOrderMirror(ctx context.Context, campaignID string, audit 
 		"funding_tx_hash":    txHash,
 		"funding_nonce":      nonce,
 	}
+	if fp, ok := poolOrderFingerprintFromRequest(strings.TrimSpace(a.signer.Address()), campaignID, orderJSON); ok {
+		cfg["pool_order_fp"] = poolOrderFingerprintMap(fp)
+		cfg["wasm_check_hex"] = fp.Wasm
+		cfg["dig_preset"] = fp.Preset
+		cfg["order_label"] = fp.Label
+		cfg["seed_byte_corpus"] = poolOrderSeedsList(fp.Seeds)
+		cfg["order_kind"] = fp.Kind
+		cfg["order_target"] = fp.Target
+	}
 	if existingFrom := strings.TrimSpace(toString(a.poolOrderConfig(ctx, campaignID)["funding_from"])); existingFrom != "" {
 		cfg["funding_from"] = existingFrom
 	}
@@ -1021,8 +1030,8 @@ func (a *app) finishPoolOrderClaim(ctx context.Context, campaignID string, res m
 	}
 	cfg, sum := parseMapJSON(cfgRaw), parseMapJSON(sumRaw)
 	delete(cfg, "pool_claim_pending")
-	// Keep pool_claim_order so a later retry with the same campaign_id can
-	// compare the request fingerprint against the original paid body.
+	// Keep pool_claim_order and pool_order_fp so a later retry with the same
+	// campaign_id can compare the full request fingerprint.
 	sum["pool_register_status"] = "ok"
 	reportHash := ""
 	if tok, ok := res["customer_report_token"].(string); ok {
@@ -1169,10 +1178,142 @@ type poolOrderFingerprint struct {
 	BudgetSeconds int
 	Seeds         string
 	complete      bool
+	hasWasm       bool
+	hasPreset     bool
+	hasLabel      bool
+	hasSeeds      bool
+	hasPackage    bool
+	hasGuard      bool
+	hasBudgetHMC  bool
 }
 
 func poolOrderBudgetKey(hmc float64) string {
 	return fmt.Sprintf("%.8f", hmc)
+}
+
+func poolOrderSeedsKey(seeds []string) string {
+	if len(seeds) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(seeds)
+	return string(b)
+}
+
+func poolOrderSeedsList(key string) []string {
+	if strings.TrimSpace(key) == "" || key == "[]" || key == "null" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(key), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func poolOrderNormalizeSeedsValue(v any) (string, bool) {
+	if v == nil {
+		return "[]", true
+	}
+	switch x := v.(type) {
+	case []string:
+		return poolOrderSeedsKey(x), true
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, item := range x {
+			out = append(out, strings.TrimSpace(toString(item)))
+		}
+		return poolOrderSeedsKey(out), true
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" || s == "null" {
+			return "[]", true
+		}
+		var parsed []string
+		if err := json.Unmarshal([]byte(s), &parsed); err == nil {
+			return poolOrderSeedsKey(parsed), true
+		}
+		return "", false
+	default:
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return "", false
+		}
+		if string(raw) == "null" {
+			return "[]", true
+		}
+		var parsed []string
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			return "", false
+		}
+		return poolOrderSeedsKey(parsed), true
+	}
+}
+
+func poolOrderKindForCampaign(campaignType string) string {
+	kind := strings.TrimSpace(strings.ToLower(campaignType))
+	if kind == "" {
+		return "property"
+	}
+	return kind
+}
+
+func poolOrderFingerprintMap(fp poolOrderFingerprint) map[string]any {
+	return map[string]any{
+		"payer":          fp.Payer,
+		"campaign_id":    fp.CampaignID,
+		"kind":           fp.Kind,
+		"package":        fp.Package,
+		"guard_pack":     fp.GuardPack,
+		"preset":         fp.Preset,
+		"title":          fp.Title,
+		"label":          fp.Label,
+		"wasm":           fp.Wasm,
+		"target":         fp.Target,
+		"budget_hmc":     fp.BudgetHMC,
+		"budget_runs":    fp.BudgetRuns,
+		"budget_seconds": fp.BudgetSeconds,
+		"seeds":          fp.Seeds,
+	}
+}
+
+func poolOrderFingerprintFromMap(raw any) (poolOrderFingerprint, bool) {
+	m, ok := raw.(map[string]any)
+	if !ok || m == nil {
+		return poolOrderFingerprint{}, false
+	}
+	seeds, _ := poolOrderNormalizeSeedsValue(m["seeds"])
+	fp := poolOrderFingerprint{
+		Payer:         strings.TrimSpace(toString(m["payer"])),
+		CampaignID:    strings.TrimSpace(toString(m["campaign_id"])),
+		Kind:          poolOrderKindForCampaign(toString(m["kind"])),
+		Package:       strings.TrimSpace(strings.ToLower(toString(m["package"]))),
+		GuardPack:     strings.TrimSpace(toString(m["guard_pack"])),
+		Preset:        strings.TrimSpace(toString(m["preset"])),
+		Title:         strings.TrimSpace(toString(m["title"])),
+		Label:         strings.TrimSpace(toString(m["label"])),
+		Wasm:          strings.TrimSpace(strings.ToLower(toString(m["wasm"]))),
+		Target:        strings.TrimSpace(toString(m["target"])),
+		BudgetHMC:     strings.TrimSpace(toString(m["budget_hmc"])),
+		BudgetRuns:    intFromAny(m["budget_runs"]),
+		BudgetSeconds: intFromAny(m["budget_seconds"]),
+		Seeds:         seeds,
+		complete:      true,
+		hasWasm:       true,
+		hasPreset:     true,
+		hasLabel:      true,
+		hasSeeds:      true,
+		hasPackage:    true,
+		hasGuard:      true,
+		hasBudgetHMC:  true,
+	}
+	if rawHMC := m["budget_hmc"]; rawHMC != nil && strings.TrimSpace(toString(rawHMC)) != "" {
+		if s, ok := rawHMC.(string); ok && strings.Contains(s, ".") {
+			fp.BudgetHMC = strings.TrimSpace(s)
+		} else {
+			fp.BudgetHMC = poolOrderBudgetKey(asFloat64(rawHMC))
+		}
+	}
+	return fp, fp.CampaignID != "" || fp.Title != "" || fp.Package != ""
 }
 
 func poolOrderFingerprintFromRequest(owner, campaignID string, orderJSON []byte) (poolOrderFingerprint, bool) {
@@ -1188,53 +1329,113 @@ func poolOrderFingerprintFromRequest(owner, campaignID string, orderJSON []byte)
 	if id == "" {
 		id = strings.TrimSpace(strings.ToLower(order.CampaignID))
 	}
-	seeds, _ := json.Marshal(order.SeedByteCorpus)
+	label := strings.TrimSpace(order.Label)
 	return poolOrderFingerprint{
 		Payer:         strings.TrimSpace(owner),
 		CampaignID:    id,
-		Kind:          "property",
+		Kind:          "property", // pool-order always creates a property Dig campaign
 		Package:       strings.TrimSpace(strings.ToLower(audit.DigPackage)),
 		GuardPack:     strings.TrimSpace(audit.GuardPack),
 		Preset:        strings.TrimSpace(audit.DigPreset),
 		Title:         strings.TrimSpace(audit.Title),
-		Label:         strings.TrimSpace(order.Label),
+		Label:         label,
 		Wasm:          strings.TrimSpace(strings.ToLower(audit.WasmCheckHex)),
+		Target:        "",
 		BudgetHMC:     poolOrderBudgetKey(audit.BudgetHMC),
 		BudgetRuns:    audit.BudgetRuns,
 		BudgetSeconds: audit.BudgetSeconds,
-		Seeds:         string(seeds),
+		Seeds:         poolOrderSeedsKey(order.SeedByteCorpus),
 		complete:      true,
+		hasWasm:       true,
+		hasPreset:     true,
+		hasLabel:      true,
+		hasSeeds:      true,
+		hasPackage:    true,
+		hasGuard:      true,
+		hasBudgetHMC:  true,
 	}, true
 }
 
 func poolOrderFingerprintFromStored(owner, campaignID, campaignType, title, targetRef string, budgetRuns, budgetSeconds int, cfg map[string]any) poolOrderFingerprint {
-	stored := poolOrderFingerprint{
-		Payer:         strings.TrimSpace(owner),
-		CampaignID:    strings.TrimSpace(campaignID),
-		Kind:          strings.TrimSpace(strings.ToLower(campaignType)),
-		Title:         strings.TrimSpace(title),
-		Target:        strings.TrimSpace(targetRef),
-		BudgetRuns:    budgetRuns,
-		BudgetSeconds: budgetSeconds,
-	}
 	if cfg != nil {
-		stored.Package = strings.TrimSpace(strings.ToLower(toString(cfg["dig_package"])))
-		stored.GuardPack = strings.TrimSpace(toString(cfg["guard_pack"]))
-		if hmc := cfg["budget_hmc"]; hmc != nil && strings.TrimSpace(toString(hmc)) != "" {
-			stored.BudgetHMC = poolOrderBudgetKey(asFloat64(hmc))
+		if fp, ok := poolOrderFingerprintFromMap(cfg["pool_order_fp"]); ok {
+			if fp.Kind == "" {
+				fp.Kind = poolOrderKindForCampaign(campaignType)
+			}
+			if strings.TrimSpace(fp.Target) == "" {
+				fp.Target = strings.TrimSpace(targetRef)
+			}
+			if fp.Payer == "" {
+				fp.Payer = strings.TrimSpace(owner)
+			}
+			if fp.CampaignID == "" {
+				fp.CampaignID = strings.TrimSpace(campaignID)
+			}
+			fp.complete = true
+			return fp
 		}
 		if raw := strings.TrimSpace(toString(cfg["pool_claim_order"])); raw != "" {
 			if fp, ok := poolOrderFingerprintFromRequest(owner, campaignID, []byte(raw)); ok {
-				fp.Target = stored.Target
-				if fp.Kind == "" {
-					fp.Kind = stored.Kind
-				}
+				fp.Kind = poolOrderKindForCampaign(campaignType)
+				fp.Target = strings.TrimSpace(targetRef)
 				return fp
 			}
 		}
 	}
-	if stored.Kind == "" {
-		stored.Kind = "property"
+	stored := poolOrderFingerprint{
+		Payer:      strings.TrimSpace(owner),
+		CampaignID: strings.TrimSpace(campaignID),
+		Kind:       poolOrderKindForCampaign(campaignType),
+		Title:      strings.TrimSpace(title),
+		Target:     strings.TrimSpace(targetRef),
+	}
+	if cfg == nil {
+		return stored
+	}
+	if v, ok := cfg["order_kind"]; ok && strings.TrimSpace(toString(v)) != "" {
+		stored.Kind = poolOrderKindForCampaign(toString(v))
+	}
+	if v, ok := cfg["order_target"]; ok {
+		stored.Target = strings.TrimSpace(toString(v))
+	} else if stored.Target == "" {
+		stored.Target = strings.TrimSpace(targetRef)
+	}
+	if v, ok := cfg["dig_package"]; ok && strings.TrimSpace(toString(v)) != "" {
+		stored.Package = strings.TrimSpace(strings.ToLower(toString(v)))
+		stored.hasPackage = true
+	}
+	if v, ok := cfg["guard_pack"]; ok && strings.TrimSpace(toString(v)) != "" {
+		stored.GuardPack = strings.TrimSpace(toString(v))
+		stored.hasGuard = true
+	}
+	if v, ok := cfg["wasm_check_hex"]; ok && strings.TrimSpace(toString(v)) != "" {
+		stored.Wasm = strings.TrimSpace(strings.ToLower(toString(v)))
+		stored.hasWasm = true
+	}
+	if v, ok := cfg["dig_preset"]; ok && strings.TrimSpace(toString(v)) != "" {
+		stored.Preset = strings.TrimSpace(toString(v))
+		stored.hasPreset = true
+	}
+	if v, ok := cfg["order_label"]; ok {
+		stored.Label = strings.TrimSpace(toString(v))
+		stored.hasLabel = true
+	} else if v, ok := cfg["label"]; ok {
+		stored.Label = strings.TrimSpace(toString(v))
+		stored.hasLabel = true
+	}
+	if v, ok := cfg["seed_byte_corpus"]; ok {
+		if seeds, ok := poolOrderNormalizeSeedsValue(v); ok {
+			stored.Seeds = seeds
+			stored.hasSeeds = true
+		}
+	}
+	if hmc, ok := cfg["budget_hmc"]; ok && strings.TrimSpace(toString(hmc)) != "" {
+		stored.BudgetHMC = poolOrderBudgetKey(asFloat64(hmc))
+		stored.hasBudgetHMC = true
+		// Pool-order creation writes the normalized package budgets with budget_hmc.
+		// Runtime campaign budgets on legacy rows are not the original client order.
+		stored.BudgetRuns = budgetRuns
+		stored.BudgetSeconds = budgetSeconds
 	}
 	return stored
 }
@@ -1246,12 +1447,19 @@ func poolOrderFingerprintsMatch(stored, incoming poolOrderFingerprint) bool {
 	if stored.CampaignID != "" && incoming.CampaignID != "" && stored.CampaignID != incoming.CampaignID {
 		return false
 	}
+	if stored.Kind != "" && incoming.Kind != "" && stored.Kind != incoming.Kind {
+		return false
+	}
+	if stored.Title != "" && stored.Title != incoming.Title {
+		return false
+	}
+	if stored.Target != incoming.Target {
+		return false
+	}
 	if stored.complete {
-		return stored.Kind == incoming.Kind &&
-			stored.Package == incoming.Package &&
+		return stored.Package == incoming.Package &&
 			stored.GuardPack == incoming.GuardPack &&
 			stored.Preset == incoming.Preset &&
-			stored.Title == incoming.Title &&
 			stored.Label == incoming.Label &&
 			stored.Wasm == incoming.Wasm &&
 			stored.BudgetHMC == incoming.BudgetHMC &&
@@ -1259,28 +1467,31 @@ func poolOrderFingerprintsMatch(stored, incoming poolOrderFingerprint) bool {
 			stored.BudgetSeconds == incoming.BudgetSeconds &&
 			stored.Seeds == incoming.Seeds
 	}
-	if stored.Kind != "" && incoming.Kind != "" && stored.Kind != incoming.Kind {
+	if stored.hasPackage && stored.Package != incoming.Package {
 		return false
 	}
-	if stored.Package != "" && stored.Package != incoming.Package {
+	if stored.hasGuard && stored.GuardPack != incoming.GuardPack {
 		return false
 	}
-	if stored.GuardPack != "" && stored.GuardPack != incoming.GuardPack {
+	if stored.hasPreset && stored.Preset != incoming.Preset {
 		return false
 	}
-	if stored.Title != "" && stored.Title != incoming.Title {
+	if stored.hasLabel && stored.Label != incoming.Label {
 		return false
 	}
-	if stored.Target != "" && incoming.Target != "" && stored.Target != incoming.Target {
+	if stored.hasWasm && stored.Wasm != incoming.Wasm {
 		return false
 	}
-	if stored.BudgetHMC != "" && stored.BudgetHMC != incoming.BudgetHMC {
+	if stored.hasSeeds && stored.Seeds != incoming.Seeds {
 		return false
 	}
-	if stored.BudgetRuns > 0 && incoming.BudgetRuns > 0 && stored.BudgetRuns != incoming.BudgetRuns {
+	if stored.hasBudgetHMC && stored.BudgetHMC != incoming.BudgetHMC {
 		return false
 	}
-	if stored.BudgetSeconds > 0 && incoming.BudgetSeconds > 0 && stored.BudgetSeconds != incoming.BudgetSeconds {
+	if stored.hasBudgetHMC && stored.BudgetRuns > 0 && incoming.BudgetRuns > 0 && stored.BudgetRuns != incoming.BudgetRuns {
+		return false
+	}
+	if stored.hasBudgetHMC && stored.BudgetSeconds > 0 && incoming.BudgetSeconds > 0 && stored.BudgetSeconds != incoming.BudgetSeconds {
 		return false
 	}
 	return true
