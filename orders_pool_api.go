@@ -117,7 +117,15 @@ func (a *app) handleOrdersPoolPrepaidStatus(w http.ResponseWriter, r *http.Reque
 		writeAPIError(w, http.StatusInternalServerError, "prepaid_status_failed", err.Error(), nil)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "owner_ref": owner, "spendable_hmc": hmc})
+	lockedHMC, lockedUnits, lockErr := a.chain.OrdersEscrowLockedHMCForPayer(r.Context(), owner)
+	if lockErr != nil {
+		writeAPIError(w, http.StatusInternalServerError, "escrow_locked_failed", lockErr.Error(), nil)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"ok": true, "owner_ref": owner, "spendable_hmc": hmc,
+		"escrow_locked_hmc": lockedHMC, "escrow_locked_units": lockedUnits,
+	})
 }
 
 func (a *app) handleOrdersPoolFundConfirm(w http.ResponseWriter, r *http.Request) {
