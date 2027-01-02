@@ -4734,8 +4734,9 @@ func (a *app) handleTransferByHash(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleTransferByNonce lists the transfers that used (from, nonce) on this node's chain view
-// (GET /api/tx/by-nonce?from=HMC-…&nonce=N). Public read like /api/tx/{hash}; the worker
-// settler uses it to resolve payout intents stranded without a tx_hash.
+// (GET /api/tx/by-nonce?from=HMC-…&nonce=N). Hub loopback and the worker settler use it to
+// resolve payout intents stranded without a tx_hash. Public nginx deny-by-defaults /api/ and
+// does not publish this path; desktop clients must not depend on it through hackme.tech.
 func (a *app) handleTransferByNonce(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
