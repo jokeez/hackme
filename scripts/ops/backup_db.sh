@@ -58,6 +58,9 @@ snapshot_mb() {
     sz=$((sz - page * free / 1048576))
     (( sz < 0 )) && sz=0
   fi
+  if [[ -s "$db-wal" ]]; then
+    sz=$((sz + $(du -Pm "$db-wal" | awk '{print $1}')))
+  fi
   echo $((sz + 1))
 }
 
@@ -118,8 +121,21 @@ trap '' PIPE
 PART="$tmp_dir/archive.part"
 coproc ARCHIVER {
   exec python3 -I -c '
-import sys, tarfile
-out, root = sys.argv[1], sys.argv[2]
+import os, shutil, sys, tarfile
+out, root, floor = sys.argv[1], sys.argv[2], int(sys.argv[3]) << 20
+
+class Guard:
+    # The preflight archive size is an estimate, so enforce a floor while writing.
+    def __init__(self, f):
+        self.f, self.n = f, 0
+    def read(self, size):
+        self.n += size
+        if self.n >= 64 << 20:
+            self.n = 0
+            if shutil.disk_usage(root).free < floor:
+                sys.exit("free space fell below the reserve while writing the archive")
+        return self.f.read(size)
+
 done = False
 with tarfile.open(out, "w:gz", compresslevel=6, format=tarfile.GNU_FORMAT) as tar:
     tar.add(root, arcname=".", recursive=False)
@@ -128,10 +144,12 @@ with tarfile.open(out, "w:gz", compresslevel=6, format=tarfile.GNU_FORMAT) as ta
         if name == "/":
             done = True
             break
-        tar.add(root + "/" + name, arcname="./" + name, recursive=False)
+        info = tar.gettarinfo(root + "/" + name, arcname="./" + name)
+        with open(root + "/" + name, "rb") as f:
+            tar.addfile(info, Guard(f))
         print("ok", flush=True)
 sys.exit(0 if done else 1)
-' "$PART" "$tmp_dir"
+' "$PART" "$tmp_dir" "$((MIN_FREE_MB / 2))"
 }
 writer_pid="$ARCHIVER_PID"
 exec {arch_in}>&"${ARCHIVER[1]}" {arch_out}<&"${ARCHIVER[0]}"
