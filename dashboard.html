@@ -17428,7 +17428,12 @@
 							body: JSON.stringify({ status: 'cancelled' }),
 						});
 						const j = await r.json().catch(() => ({}));
-						if (!r.ok) {
+						const closePending = !r.ok && (
+							String((j && j.code) || '') === 'escrow_close_pending' ||
+							String((j && j.code) || '') === 'hub_pool_close_failed' ||
+							/escrow is still locked/i.test(String((j && (j.error || j.message)) || ''))
+						);
+						if (!r.ok && !closePending) {
 							if (hint) hint.textContent = 'Cancel failed: ' + String((j && (j.message || j.error || j.code)) || ('HTTP ' + r.status));
 							return;
 						}
@@ -18382,10 +18387,9 @@
 						await ensureFuzzAdminToken();
 						await refreshFuzzCampaigns();
 						if (selectedFuzzCampaignId) await refreshFuzzSelectionDetail();
-					} else {
-						await refreshFuzzCustomerCampaigns();
-						if (selectedFuzzCustomerCampaignId) await refreshFuzzCustomerSelectionDetail();
 					}
+					await refreshFuzzCustomerCampaigns();
+					if (selectedFuzzCustomerCampaignId) await refreshFuzzCustomerSelectionDetail();
 				})();
 			}
 			if (name === 'hardware') {

@@ -1001,8 +1001,21 @@ func (a *app) finishPoolOrderClaim(ctx context.Context, campaignID string, res m
 	delete(cfg, "pool_claim_pending")
 	delete(cfg, "pool_claim_order")
 	sum["pool_register_status"] = "ok"
-	if tok, ok := res["customer_report_token"].(string); ok && len(tok) > 6 {
-		sum["hub_report_token_hint"] = tok[:6] + "…" // never the full token at rest
+	reportHash := ""
+	if tok, ok := res["customer_report_token"].(string); ok {
+		tok = strings.TrimSpace(tok)
+		if tok != "" {
+			reportHash = reportTokenHash(tok)
+			a.persistHubPoolReportToken(campaignID, tok)
+			if len(tok) > 6 {
+				sum["hub_report_token_hint"] = tok[:6] + "…" // never the full token at rest
+			}
+		}
+	}
+	if reportHash != "" {
+		_, _ = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='running', config_json=?, summary_json=?, report_token_hash=?, report_token_issued_at=? WHERE id=? AND status IN ('planned','running')`,
+			marshalMapJSON(cfg), marshalMapJSON(sum), reportHash, time.Now().Unix(), campaignID)
+		return
 	}
 	_, _ = a.db.ExecContext(ctx, `UPDATE fuzz_campaigns SET status='running', config_json=?, summary_json=? WHERE id=? AND status IN ('planned','running')`,
 		marshalMapJSON(cfg), marshalMapJSON(sum), campaignID)
