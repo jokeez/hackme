@@ -128,7 +128,8 @@ func usage() {
   Primary deliverable: CI gate pass/fail (not finding spam)
 
 Env: HACKME_FUZZING_BASE, HACKME_DEVELOPER_TOKEN, HACKME_REPORT_TOKEN
-Campaign admin: HACKME_ADMIN_TOKEN (create/status/wizard on local node)
+Campaign admin: HACKME_ADMIN_TOKEN or token file (create/status/wizard on local node).
+GET /api/desktop/local-auth no longer returns admin_token to CLI clients.
 Public report base: HACKME_PUBLIC_REPORT_BASE (default https://hackme.tech)
 Config: %s
 `, fuzzingcli.TokenConfigPath())
@@ -240,12 +241,72 @@ func adminToken() string {
 	if t := strings.TrimSpace(os.Getenv("HACKME_ADMIN_TOKEN")); t != "" {
 		return t
 	}
+	if cliBase == "" || fuzzingcli.IsLoopbackBase(cliBase) {
+		if t := readAdminTokenFile(); t != "" {
+			return t
+		}
+	}
 	// The Orders launcher keeps the local node's admin token in env.orders (mode 600, same
 	// user). Use it only for that node's own address, so the CLI works out of the box without
 	// handing the token to any other base.
 	env := readOrdersEnv()
 	if t := env["HACKME_ADMIN_TOKEN"]; t != "" && cliBase != "" && sameLoopbackBase(cliBase, ordersEnvBase("")) {
 		return t
+	}
+	if t := readDesktopEnvAdminToken(); t != "" {
+		return t
+	}
+	return ""
+}
+
+func readAdminTokenFile() string {
+	candidates := []string{
+		strings.TrimSpace(os.Getenv("HACKME_ADMIN_TOKEN_FILE")),
+		filepath.Join(".secrets", "hackme_admin_token"),
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		candidates = append(candidates, filepath.Join(dir, "hackme", "admin.token"))
+	}
+	if data := strings.TrimSpace(os.Getenv("HACKME_DATA_DIR")); data != "" {
+		candidates = append(candidates, filepath.Join(data, "admin.token"))
+	}
+	for _, p := range candidates {
+		if p == "" {
+			continue
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		if t := strings.TrimSpace(string(b)); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func readDesktopEnvAdminToken() string {
+	if cliBase == "" || !fuzzingcli.IsLoopbackBase(cliBase) {
+		return ""
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	for _, name := range []string{"env", "env.orders"} {
+		p := filepath.Join(dir, "hackme", name)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "HACKME_ADMIN_TOKEN=") {
+				if t := strings.TrimSpace(strings.TrimPrefix(line, "HACKME_ADMIN_TOKEN=")); t != "" {
+					return t
+				}
+			}
+		}
 	}
 	return ""
 }

@@ -18,6 +18,18 @@ ACK = RUN / "zk-ack"
 INIT_DONE = RUN / "init-done"
 TOKEN = RUN / "gate.token"
 DASH = "http://127.0.0.1:8080/"
+DATA_DIR = Path(os.environ.get("HACKME_DATA_DIR") or "/var/lib/hackme/node")
+BOOT_FILE = DATA_DIR / "desktop_bootstrap.secret"
+
+
+def dashboard_url() -> str:
+    try:
+        boot = BOOT_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        boot = ""
+    if boot and all(c in "0123456789abcdefABCDEF" for c in boot) and len(boot) >= 32:
+        return DASH + "#hm_boot=" + boot
+    return DASH
 
 
 def node_ready() -> bool:
@@ -116,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
             ACK.write_text("1\n", encoding="utf-8")
             os.chmod(ACK, 0o600)
             self.send_response(302)
-            self.send_header("Location", DASH)
+            self.send_header("Location", dashboard_url())
             self.end_headers()
             return
         query = parse_qs(urlparse(self.path).query)
@@ -149,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
 """))
             return
         self.send_response(302)
-        self.send_header("Location", DASH)
+        self.send_header("Location", dashboard_url())
         self.end_headers()
 
 

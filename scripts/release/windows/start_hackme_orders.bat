@@ -221,7 +221,7 @@ echo.
 echo Launching hackme.exe ...
 
 rem Open browser after bind (same pattern as Miner -- no nested cmd /c log redirect)
-start "hackme-orders-browser" cmd /c "timeout /t 4 /nobreak >nul && (if exist "!HACKME_DATA_DIR!\desktop_bootstrap.secret" (for /f \"usebackq delims=\" %%S in ("!HACKME_DATA_DIR!\desktop_bootstrap.secret") do start http://127.0.0.1:8080/?hm_boot=%%S#orders) else start http://127.0.0.1:8080/#orders)"
+start "hackme-orders-browser" cmd /c "timeout /t 4 /nobreak >nul && call \"%~dp0desktop_open_dashboard.bat\" %BASE_URL% \"!HACKME_DATA_DIR!\" #orders"
 
 cd /d "%APP_DIR%"
 hackme.exe

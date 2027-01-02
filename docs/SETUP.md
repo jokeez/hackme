@@ -16,7 +16,9 @@ Official coordinator: `https://hackme.tech/pool/coordinator`
 | **Windows** | Start menu → **HackMe Miner** (`start_hackme_miner.bat`) |
 | **HackMe OS (USB)** | Boot — auto wallet + mining (no config) |
 
-After start, open **http://127.0.0.1:8080/#ecosystem** — **Workers** tab shows your row with **GH/s from the coordinator** (same source as the public pool UI).
+After start, open the dashboard **from the launcher** (app menu **HackMe**, `hackme_desktop_launch.sh`, or `start_hackme_miner.sh`). The launcher reads `data/desktop_bootstrap.secret` (`0600`) and opens the dashboard with a one-time `hm_boot` secret; the page exchanges it for a session cookie and strips the secret from the URL. A bookmark to `http://127.0.0.1:8080/#ecosystem` loads the UI but mutating actions stay locked. **Workers** tab shows your row with **GH/s from the coordinator** (same source as the public pool UI).
+
+CLI tools do not get a token from `GET /api/desktop/local-auth`. Set `HACKME_ADMIN_TOKEN` or point at a token file.
 
 Verify locally:
 

@@ -82,7 +82,7 @@ Spec: [HUNT_ECONOMICS.md](HUNT_ECONOMICS.md) · engines: [HUNT_COVERAGE_ENGINES.
 **Hunt sanitizer profile (default):** `asan+ubsan+lsan` — LSan via `ASAN_OPTIONS=detect_leaks=1` (disable with `hunt_detect_leaks: false` or env `HACKME_HUNT_DETECT_LEAKS=0`). UBSan/LSan findings use `sanitizer_informational` with explicit subtypes (`shift-overflow`, `null-deref`, `direct-leak`, …) in report hygiene section — not bounty-eligible.
 
 ```bash
-export HACKME_ADMIN_TOKEN=…   # local node
+export HACKME_ADMIN_TOKEN=…   # local node; GET /api/desktop/local-auth no longer returns this to CLI
 hackme-fuzzing wizard --pack filter_utf8 --package audit --title "FluxTap preflight"
 hackme-fuzzing wizard --wasm ./guard.wasm --package deep --public-proof
 hackme-fuzzing packs   # list ready packs
