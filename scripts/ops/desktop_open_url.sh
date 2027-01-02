@@ -50,7 +50,7 @@ hackme_desktop_listen_pid() {
 hackme_desktop_data_dir_from_pid() {
   local pid="$1" data="" cwd=""
   [[ -n "$pid" && -r "/proc/$pid/environ" ]] || return 1
-  data="$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | awk -F= '/^HACKME_DATA_DIR=/{print substr($0,16); exit}')"
+  data="$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | awk -F= '/^HACKME_DATA_DIR=/{print substr($0, index($0, "=") + 1); exit}')"
   if [[ -n "$data" ]]; then
     printf '%s' "$data"
     return 0

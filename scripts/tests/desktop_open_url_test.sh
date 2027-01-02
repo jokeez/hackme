@@ -19,6 +19,10 @@ url="$(hackme_desktop_open_url "http://127.0.0.1:18099" "$DATA" "#ecosystem")"
 [[ "$url" == *"#ecosystem&hm_boot=${SECRET_HEX}" ]] || fail "expected hash bootstrap URL"
 [[ "$url" != *"hm_boot="* || "$url" == *"#"* ]] || fail "bootstrap must be in the fragment"
 
+# Running-node discovery must not keep the '=' from HACKME_DATA_DIR=.
+parsed="$(printf 'HACKME_DATA_DIR=%s\n' "$DATA" | awk -F= '/^HACKME_DATA_DIR=/{print substr($0, index($0, "=") + 1); exit}')"
+[[ "$parsed" == "$DATA" ]] || fail "HACKME_DATA_DIR parse kept '='"
+
 # Helper stdout of open_url contains the secret; callers must not echo it.
 # Confirm find + read work and a world-readable file is ignored.
 chmod 644 "$DATA/desktop_bootstrap.secret"
