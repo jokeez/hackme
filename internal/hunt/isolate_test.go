@@ -66,6 +66,77 @@ func TestWrapBubblewrapNeverBindsPrefixRoot(t *testing.T) {
 	}
 }
 
+func TestWrapBubblewrapRebindsCorpusAfterBinDirRO(t *testing.T) {
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "asanlab")
+	corpus := filepath.Join(tmp, "corpus")
+	if err := os.MkdirAll(corpus, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	argv, ok := wrapBubblewrap(bin, []string{corpus}, corpus, []string{corpus}, nil)
+	if !ok {
+		t.Skip("bwrap not on PATH")
+	}
+	lastRO, lastRW := -1, -1
+	for i := 0; i+2 < len(argv); i++ {
+		switch argv[i] {
+		case "--ro-bind":
+			if filepath.Clean(argv[i+1]) == filepath.Clean(tmp) {
+				lastRO = i
+			}
+		case "--bind":
+			if filepath.Clean(argv[i+1]) == filepath.Clean(corpus) {
+				lastRW = i
+			}
+		}
+	}
+	if lastRO < 0 {
+		t.Fatalf("expected RO bind of harness parent %s in %v", tmp, argv)
+	}
+	if lastRW < 0 {
+		t.Fatalf("expected RW bind of corpus %s in %v", corpus, argv)
+	}
+	if lastRW < lastRO {
+		t.Fatalf("corpus RW bind must follow harness-dir RO bind so crash artifacts stay writable: lastRO=%d lastRW=%d argv=%v", lastRO, lastRW, argv)
+	}
+}
+
+func TestRunIsolatedWritesCorpusBesideHarness(t *testing.T) {
+	if !BubblewrapAvailable() || !BubblewrapWorking() {
+		t.Skip("bwrap cage unavailable")
+	}
+	tmp := t.TempDir()
+	corpus := filepath.Join(tmp, "corpus")
+	if err := os.MkdirAll(filepath.Join(corpus, ".hunt-run", "crashes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(tmp, "writer")
+	script := "#!/bin/sh\necho crash > .hunt-run/crashes/crash-probe\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HACKME_HUNT_ISOLATE_REQUIRE", "1")
+	t.Setenv("HACKME_HUNT_ISOLATE_STRICT", "1")
+	if err := RunIsolated(context.Background(), IsolateOpts{
+		Bin:       bin,
+		Dir:       corpus,
+		ExtraBind: []string{corpus},
+		Wall:      5 * time.Second,
+	}); err != nil {
+		t.Fatalf("isolated writer: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(corpus, ".hunt-run", "crashes", "crash-probe"))
+	if err != nil {
+		t.Fatalf("corpus write beside harness did not land on the host: %v", err)
+	}
+	if strings.TrimSpace(string(got)) != "crash" {
+		t.Fatalf("corpus write = %q", got)
+	}
+}
+
 func TestAllowBareTriesBwrapFirst(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "bwrap-used")
