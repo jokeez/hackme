@@ -73,6 +73,7 @@ type ordersPoolEscrowRequest struct {
 type ordersPoolOrder struct {
 	ciDigRequest
 	SeedByteCorpus []string `json:"seed_byte_corpus"`
+	CampaignID     string   `json:"campaign_id,omitempty"`
 }
 
 // ordersPoolEscrowSigningBytes is what the customer signs: binds campaign, funding tx, owner,
