@@ -625,6 +625,11 @@ func (a *app) postHubPoolCampaignAction(ctx context.Context, action, campaignID 
 	var parsed map[string]any
 	_ = json.Unmarshal(raw, &parsed)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Hub cancel/finalize marks the campaign terminal, then returns 409 while
+		// unused escrow is still closing. That is an accepted close, not a failure.
+		if hubPoolCloseAcceptedPending(resp.StatusCode, parsed) {
+			return parsed, nil
+		}
 		msg := strings.TrimSpace(string(raw))
 		if parsed != nil {
 			if e, ok := parsed["error"].(string); ok && e != "" {
@@ -637,6 +642,19 @@ func (a *app) postHubPoolCampaignAction(ctx context.Context, action, campaignID 
 		return parsed, fmt.Errorf("%s", msg)
 	}
 	return parsed, nil
+}
+
+func hubPoolCloseAcceptedPending(statusCode int, parsed map[string]any) bool {
+	if statusCode != http.StatusConflict || parsed == nil {
+		return false
+	}
+	code, _ := parsed["code"].(string)
+	if !strings.EqualFold(strings.TrimSpace(code), "escrow_close_pending") {
+		return false
+	}
+	st, _ := parsed["status"].(string)
+	st = strings.ToLower(strings.TrimSpace(st))
+	return st == "cancelled" || st == "completed"
 }
 
 // cancelHubPoolCampaign asks the hub to stop miners and refund unused escrow to prepaid.

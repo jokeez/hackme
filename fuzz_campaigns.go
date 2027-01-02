@@ -419,6 +419,12 @@ func (a *app) requireFuzzReportAccess(w http.ResponseWriter, r *http.Request, ca
 	}
 	tokenHash = strings.TrimSpace(strings.ToLower(tokenHash))
 	if tokenHash == "" {
+		// Paid pool-order mirrors used to leave the local hash empty. The hub
+		// still owns the payer token, so a presented token may be proxied.
+		if hubProxied && strings.TrimSpace(extractReportToken(r)) != "" {
+			a.auditFuzzReportAccess(r.Context(), campaignID, "customer", accessKind, r)
+			return true
+		}
 		// Legacy campaigns without a hash used to answer report_token_required,
 		// which distinguished them from missing ids and hashed campaigns.
 		writeAPIError(w, http.StatusUnauthorized, "report_token_invalid", "invalid report token", nil)
