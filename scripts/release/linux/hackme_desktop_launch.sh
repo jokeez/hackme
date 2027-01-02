@@ -94,7 +94,21 @@ ensure_env() {
     public_base="$HACKME_PICK_PUBLIC_BASE"
   fi
 
-  # Always rewrite a clean desktop env into the user config (never into /opt/hackme).
+  # Keep an existing user env. --open must not rewrite unrelated settings.
+  if [[ -f "$ENV_FILE" ]]; then
+    if ! grep -qE '^HACKME_ADMIN_TOKEN=.' "$ENV_FILE" 2>/dev/null; then
+      printf 'HACKME_ADMIN_TOKEN=%s\n' "$admin" >>"$ENV_FILE"
+    fi
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
+    chmod 700 "$DATA_DIR" 2>/dev/null || true
+    for f in "${DATA_DIR}/node_ed25519.seed" "${DATA_DIR}/miner_submit_ed25519_seed.hex"; do
+      [[ -f "$f" ]] || continue
+      chmod 600 "$f" 2>/dev/null || true
+    done
+    return 0
+  fi
+
+  # First launch only: write a clean desktop env into the user config (never into /opt/hackme).
   cat >"$ENV_FILE" <<EOF
 HACKME_BIND_ADDR=127.0.0.1:8080
 HACKME_ADMIN_TOKEN=${admin}

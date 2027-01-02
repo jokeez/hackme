@@ -12,6 +12,7 @@ if "%DATA%"=="" set "DATA=%CD%\data"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$base=$env:BASE; $data=$env:DATA; $hash=$env:HASH; if (-not $hash) { $hash='' };" ^
+  "Get-ChildItem -LiteralPath $env:TEMP -Filter 'hackme-boot*.html' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddSeconds(-15) } | Remove-Item -Force -ErrorAction SilentlyContinue;" ^
   "$cands=@(); if ($data) { $cands += (Join-Path $data 'desktop_bootstrap.secret') };" ^
   "if ($env:HACKME_DATA_DIR) { $cands += (Join-Path $env:HACKME_DATA_DIR 'desktop_bootstrap.secret') };" ^
   "$cands += (Join-Path (Get-Location) 'data\desktop_bootstrap.secret');" ^
@@ -24,6 +25,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $html='<!doctype html><meta charset=\"utf-8\"><title>HackMe</title><script>(function(){var dest=' + ($dest | ConvertTo-Json) + ';var frag=' + ($frag | ConvertTo-Json) + ';var boot=' + ($boot | ConvertTo-Json) + ';if(boot){frag=(frag===\"#\"?\"#hm_boot=\"+boot:frag+\"&hm_boot=\"+boot);}location.replace(dest+frag);})();</script>';" ^
   "  Set-Content -LiteralPath $tramp -Value $html -Encoding UTF8;" ^
   "  Start-Process $tramp;" ^
+  "  Start-Sleep -Seconds 2;" ^
+  "  Remove-Item -LiteralPath $tramp -Force -ErrorAction SilentlyContinue;" ^
   "} else { if ($hash) { Start-Process ($base.TrimEnd('/') + '/' + $hash) } else { Start-Process ($base.TrimEnd('/') + '/') } }"
 
 endlocal
