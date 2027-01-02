@@ -12,7 +12,7 @@
 #      DEPLOY_REF must be on origin/main unless ALLOW_UNPUSHED=1.
 #   2. rsync WITHOUT --delete: server-only files (scripts/local/ops, extra bin/*) survive.
 #      RSYNC_DELETE=1 opts back into mirror-delete (dangerous: the source is a clean tree).
-#   3. Snapshot the live binaries to releases/<stamp>/ before syncing (keeps 5).
+#   3. Snapshot the live binaries to releases/<stamp>/ before syncing (keeps 5 timestamped snapshots).
 #   4. deploy_remote_activate.sh restarts services, then requires +GATE_MIN_BLOCKS blocks within
 #      GATE_BLOCK_SEC; otherwise restores the snapshot binaries and exits 6 (ROLLED BACK).
 #
@@ -205,8 +205,10 @@ for b in hackme-node coordinator minersign bin/workersettle bin/workersettlectl 
   [[ -f "$d/$b" ]] && cp -a "$d/$b" "$snap/$b"
 done
 [[ -f "$d/DEPLOYED" ]] && cp -a "$d/DEPLOYED" "$snap/DEPLOYED"
-# keep the newest 5 snapshots
-ls -1d "$d"/releases/*/ 2>/dev/null | sort | head -n -5 | xargs -r rm -rf
+# Keep the newest 5 timestamped rollback snapshots (YYYYMMDDTHHMMSSZ).
+# overlay-* and pr* dirs are operator leftovers; listing every releases/*/
+# directory used to fill the keep-5 window and delete the timestamped snapshots.
+ls -1d "$d"/releases/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z/ 2>/dev/null | sort | head -n -5 | xargs -r rm -rf
 echo "[deploy-hackme-node] snapshot: $(ls "$snap" "$snap/bin" | tr '\n' ' ')"
 SNAP_EOF
 
