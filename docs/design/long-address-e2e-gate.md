@@ -8,7 +8,9 @@ gate. The 2027-01-02 funded pass re-proved the live orders/pool script, wallet
 Fund Orders from a long-only account, and the funded exchange circle. A later
 2027-01-02 desktop pool-order pass paid from a long-only account after the
 client stopped depending on public `/api/tx/by-nonce`. Hub claim still failed,
-so a running campaign cancel was not observed. The published `0.1.1` wallet
+so a running campaign cancel was not observed. A later 2027-01-02 re-test
+after #408 claimed a long-only pool order, started the campaign, and refunded
+hub-admin cancel to the exact long account. The published `0.1.1` wallet
 fetched the live long challenge over HTTP/1.1 and signed it. Escrow/orders v2
 kind activation stays a separate stage. Open-v2 height `645000` is live.
 Close/settle/reopen v2 is live from height `655311`. This gate is not a claim
@@ -233,6 +235,41 @@ Progress:
   leftover long funds to treasury. Short and long test balances ended at 0.
   Hub admin cancel of a running pool-order campaign was not exercised because
   claim never created the campaign. Long-address E2E is not complete.
+- **Live desktop pool-order re-test (2027-01-02, after #408):** tested client
+  `origin/main` `1bbd49a31b30febd20f8f81802b06793622e866e`. Live hub `0.1.1`
+  commit `1bbd49a31b30` after the #408 deploy; rollback snapshot
+  `/opt/hackme/releases/20270102T101529Z`. The earlier identity conflict was
+  the hub long debit account versus the short wallet identity check, and the
+  later `insufficient_on_chain` path used the local Orders 15 HMC auto-fund
+  minimum on a chain-funded pool order. Treasury start `2923447700832` units,
+  end `2923419710532` units. All payouts were from
+  `HMC-719006d93916ad52`. Top-up
+  `61250989d370d023cec67c5b18a798cc4448d9e50998e2ef344021d88868b5ef` credited
+  long `HMC-db5dc86b74116a25262ac5ff7c0ee0e80dcf062095116e3b9f360d28f83bd4ae`
+  with 1.05 HMC and left short `HMC-db5dc86b74116a25` at 0. Desktop
+  `POST /api/orders/pool-order` paid
+  `660357973fb68d301a723af64c704bbe7eda7a533246b76b3067c9fdb3814d6a` from that
+  long account to hub long
+  `HMC-dfc143732a1fc3bcd5baf2055ca6ef14788f8efaa017832978f95a203d0880f6`.
+  Hub claim created `campaign-pool-20270102t101817379761` with owner_ref set
+  to the exact long account. Escrow debit was the hub long account. The
+  campaign reached `running` and then `completed` before hub-admin cancel
+  could be issued. Close refund
+  `469cdb405c8532d9ebbbe11346a4a3e8f3f00d726658db1473e54611fdbb8dd9` returned
+  0.72 HMC to the exact long account. A second top-up
+  `e4cde27a2d9b2466b08329830429a1d26f241e9d0d301eb93d33aa0cd0a49860` credited
+  0.30 HMC to the same long account. Second desktop pool-order paid
+  `eaa1c20df7c2769f351cc5fb71d8c9a3ed43064f7bdab5e1669d799c124544f9`. Hub
+  claim created `campaign-pool-20270102t102255797132`. After escrow open the
+  campaign was `awaiting_launch`; hub admin cancel then closed escrow with
+  0 runs done. Cancel refund
+  `589d3f82f199127a2fb517fb87e048b73638b70624a61630997ea9c1c7e33824` returned
+  0.90 HMC to the exact long account. Sweep
+  `e98d9b098b335ba1b4ae00ebbdb6a1d566212a3e20f1cfefbc3e6341144f1ac7` returned
+  leftover long funds to treasury. Short and long test balances ended at 0.
+  Still open: published wallet release re-check; worker default address form
+  (`HACKME_MINER_ADDRESS_FORM=long` is still opt-in); desk SPA Connect was
+  not re-driven in this pass. Long-address E2E is not complete.
 
 ## Why this was a separate gate
 
@@ -272,9 +309,11 @@ orders/pool script, wallet Fund Orders from a long-only account, hub-side
 cancel refund of prepaid Dig, and the funded exchange circle. The later
 2027-01-02 desktop pool-order pass paid from a long-only account without
 opening public `/api/tx/by-nonce`. Hub claim still failed, and a running
-campaign cancel/refund was not observed. Keep the required stage list above
-as the regression bar if address handling changes again. Long-address E2E is
-not complete. This is not a claim that escrow v2 is complete.
+campaign cancel/refund was not observed. The later 2027-01-02 re-test after
+#408 claimed that long-only payment, started the campaign, and refunded
+hub-admin cancel to the exact long account. Keep the required stage list
+above as the regression bar if address handling changes again. Long-address
+E2E is not complete. This is not a claim that escrow v2 is complete.
 
 ## Product preference
 
