@@ -129,6 +129,53 @@ hackme_desktop_open_url() {
   fi
 }
 
+hackme_desktop_trampoline_dirs() {
+  local dir
+  for dir in "${TMPDIR:-}" /tmp "/tmp/user/$(id -u)" "${XDG_RUNTIME_DIR:-}"; do
+    [[ -n "$dir" && -d "$dir" ]] || continue
+    printf '%s\n' "$dir"
+  done
+}
+
+hackme_desktop_remove_trampoline() {
+  local f="$1"
+  [[ -n "$f" && -f "$f" ]] || return 0
+  rm -f "$f" 2>/dev/null || true
+}
+
+# Drop leftover 0600 trampolines from earlier launches. App-menu process groups
+# often kill a plain `(sleep; rm)` child before it runs.
+hackme_desktop_sweep_trampolines() {
+  local dir f owner mode mtime now age
+  now="$(date +%s)"
+  while IFS= read -r dir; do
+    [[ -n "$dir" && -d "$dir" && -r "$dir" ]] || continue
+    for f in "$dir"/hackme-boot*.html "$dir"/hackme-boot-*.html; do
+      [[ -f "$f" ]] || continue
+      owner="$(stat -c '%u' "$f" 2>/dev/null || true)"
+      [[ -z "$owner" || "$owner" == "$(id -u)" ]] || continue
+      mode="$(stat -c '%a' "$f" 2>/dev/null || true)"
+      [[ "$mode" == "600" || "$mode" == "400" || "$mode" == "0600" || "$mode" == "0400" ]] || continue
+      mtime="$(stat -c '%Y' "$f" 2>/dev/null || echo 0)"
+      age=$((now - mtime))
+      [[ "$age" -ge 15 ]] || continue
+      rm -f "$f" 2>/dev/null || true
+    done
+  done < <(hackme_desktop_trampoline_dirs | awk 'NF && !seen[$0]++')
+}
+
+hackme_desktop_schedule_trampoline_cleanup() {
+  local tramp="$1" hold="${HACKME_TRAMPOLINE_HOLD_SEC:-8}"
+  [[ -n "$tramp" ]] || return 0
+  # Detach from the launcher process group so .desktop / app-menu teardown
+  # cannot skip deletion. The helper also deletes after a short hold.
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -f sh -c 'sleep "$1"; rm -f "$2"' _ "$hold" "$tramp" >/dev/null 2>&1 || true
+  else
+    nohup sh -c 'sleep "$1"; rm -f "$2"' _ "$hold" "$tramp" >/dev/null 2>&1 &
+  fi
+}
+
 hackme_desktop_write_trampoline() {
   local dest_base="$1" boot="$2" hash="$3" tmp
   tmp="$(mktemp "${TMPDIR:-/tmp}/hackme-boot.XXXXXX.html")"
@@ -167,7 +214,8 @@ hackme_desktop_open_browser() {
   local base="${1:-http://127.0.0.1:8080}"
   local data="${2:-}"
   local hash="${3:-}"
-  local f="" boot="" tramp="" target=""
+  local f="" boot="" tramp="" target="" hold=""
+  hackme_desktop_sweep_trampolines
   if f="$(hackme_desktop_wait_secret_file "$base" "$data")"; then
     boot="$(hackme_desktop_read_secret "$f" || true)"
   fi
@@ -177,6 +225,9 @@ hackme_desktop_open_browser() {
   else
     target="$(hackme_desktop_open_url "$base" "$data" "$hash")"
   fi
+  if [[ -n "$tramp" ]]; then
+    hackme_desktop_schedule_trampoline_cleanup "$tramp"
+  fi
   if command -v xdg-open >/dev/null 2>&1; then
     xdg-open "$target" >/dev/null 2>&1 || /usr/bin/xdg-open "$target" >/dev/null 2>&1 || true
   elif command -v gio >/dev/null 2>&1; then
@@ -185,6 +236,10 @@ hackme_desktop_open_browser() {
     echo "Open the dashboard from this launcher so it receives a local session." >&2
   fi
   if [[ -n "$tramp" ]]; then
-    (sleep 8; rm -f "$tramp") >/dev/null 2>&1 &
+    # Give the browser time to read the 0600 file, then delete it even if the
+    # detached cleaner is skipped. Hold is short so app-menu launch still returns.
+    hold="${HACKME_TRAMPOLINE_HOLD_SEC:-2}"
+    sleep "$hold"
+    hackme_desktop_remove_trampoline "$tramp"
   fi
 }
