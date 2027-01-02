@@ -6172,8 +6172,45 @@
 			if (warn) warn.classList.add('hidden');
 		}
 		let desktopLocalAuthMissing = false;
+		function desktopBootstrapFromLocation() {
+			try {
+				const u = new URL(location.href);
+				const q = String(u.searchParams.get('hm_boot') || '').trim();
+				if (q) return q;
+				const m = String(location.hash || '').match(/(?:^|[&#?])hm_boot=([0-9a-fA-F]+)/);
+				return m ? m[1] : '';
+			} catch (_) {
+				return '';
+			}
+		}
+		function stripDesktopBootstrapFromLocation() {
+			try {
+				const u = new URL(location.href);
+				u.searchParams.delete('hm_boot');
+				let hash = String(u.hash || '');
+				hash = hash.replace(/[?&#]hm_boot=[0-9a-fA-F]+/g, '');
+				if (hash === '#') hash = '';
+				const search = u.searchParams.toString();
+				history.replaceState(null, '', u.pathname + (search ? '?' + search : '') + hash);
+			} catch (_) {}
+		}
+		async function exchangeDesktopBootstrapIfPresent() {
+			const boot = desktopBootstrapFromLocation();
+			if (!boot) return;
+			try {
+				await fetch('/api/desktop/session', {
+					method: 'POST',
+					cache: 'no-store',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ bootstrap: boot }),
+				});
+			} catch (_) {}
+			stripDesktopBootstrapFromLocation();
+		}
 		async function syncDesktopAdminTokenFromNode() {
 			showAdminTokenExposeWarn();
+			await exchangeDesktopBootstrapIfPresent();
 			let got = false;
 			try {
 				const emb = typeof window.__HACKME_EMBEDDED_ADMIN_TOKEN__ === 'string'
@@ -6193,7 +6230,7 @@
 				// local-auth hands the token only to a same-origin browser document (Origin + Referer).
 				// POST because browsers omit Origin on same-origin GET; referrerPolicy because the
 				// page is served with Referrer-Policy: no-referrer (Origin would be "null", no Referer).
-				const r = desktopLocalAuthMissing ? null : await fetch('/api/desktop/local-auth', { method: 'POST', cache: 'no-store', referrerPolicy: 'same-origin' });
+				const r = desktopLocalAuthMissing ? null : await fetch('/api/desktop/local-auth', { method: 'POST', cache: 'no-store', credentials: 'same-origin', referrerPolicy: 'same-origin' });
 				if (r && r.status === 404) desktopLocalAuthMissing = true;
 				if (r && r.ok) {
 					const j = await r.json();

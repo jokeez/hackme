@@ -66,27 +66,25 @@ func requireAdminAuthStrict(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// desktopLoopbackAdminOK is true for same-machine desktop dashboard traffic.
-// Used so Start Worker / Mining / Fund Orders keep working after restart even if
-// the browser still holds a stale sessionStorage token (common after env repair).
-//
-// When HACKME_ADMIN_TOKEN is set, empty-Origin curl is NOT enough: any local
-// process could otherwise stop/start the pool worker or Fund Orders without the
-// secret (operator-panel HTTP gap). Require a browser same-origin document
-// (Origin + Referer + Sec-Fetch-Site=same-origin), matching local-auth.
+// desktopLoopbackAdminOK is true for same-machine desktop dashboard traffic that
+// holds the HttpOnly session cookie issued after the launcher bootstrap exchange.
+// Forged Origin / Referer / Sec-Fetch-Site headers are not enough.
 // CLI/scripts must send the admin token header.
 func desktopLoopbackAdminOK(r *http.Request) bool {
 	if !envBool("HACKME_DESKTOP_MODE", false) || !requestFromLoopback(r) || !requestHostIsLoopbackLiteral(r) {
 		return false
 	}
-	// Token set or unset: money/worker actions need browser same-origin document markers.
-	// Empty-Origin curl must not inherit desktopLoopbackAdminOK (sibling of Fund Orders fix).
+	if !desktopSessionOK(r) {
+		return false
+	}
+	// Cookie + same-origin document markers: SameSite=Strict still treats other
+	// loopback ports as same-site, so Origin/Referer remain a CSRF backstop.
 	return desktopLocalAuthBrowserDocumentOK(r)
 }
 
-// requireAdminAuthOrDesktopLoopback accepts a valid admin token OR trusted desktop loopback.
+// requireAdminAuthOrDesktopLoopback accepts a valid admin token OR a desktop session cookie.
 // When HACKME_ADMIN_TOKEN is unset it never fail-opens for remote clients (audit C-money):
-// only loopback Host + Origin gates pass (beginner solo / desktop).
+// only loopback Host + desktop session pass.
 func requireAdminAuthOrDesktopLoopback(w http.ResponseWriter, r *http.Request) bool {
 	expected := adminTokenFromEnv()
 	if expected != "" {
@@ -100,9 +98,9 @@ func requireAdminAuthOrDesktopLoopback(w http.ResponseWriter, r *http.Request) b
 		http.Error(w, "admin authentication required", http.StatusUnauthorized)
 		return false
 	}
-	// Token unset: still require browser same-origin document markers. Empty-Origin curl
-	// must not reach Fund Orders / worker start (incomplete 2982f51 — fimasw 2026-11-16).
-	if requestFromLoopback(r) && requestHostIsLoopbackLiteral(r) && desktopLocalAuthBrowserDocumentOK(r) {
+	// Token unset: still require the desktop session cookie. Empty-Origin curl
+	// and forged browser headers must not reach Fund Orders / worker start.
+	if requestFromLoopback(r) && requestHostIsLoopbackLiteral(r) && desktopLoopbackAdminOK(r) {
 		return true
 	}
 	return requireAdminAuthStrict(w, r)
@@ -339,9 +337,10 @@ func desktopAdminTokenEmbedScript(r *http.Request) string {
 // only (desktop mode). Token return is fail-closed:
 //   - HACKME_DESKTOP_EXPOSE_ADMIN_TOKEN=1, or
 //   - Unix-socket peer, or
-//   - browser document context: Origin + Referer both loopback same-origin
-//     (Sec-Fetch-Site alone is spoofable — curl with a forged header gets nothing).
+//   - a live desktop session cookie (launcher bootstrap exchange) plus
+//     Origin + Referer loopback same-origin.
 //
+// Forged Sec-Fetch-Site / Origin / Referer without the cookie get nothing.
 // EXPOSE also gates HTML embed + the optional UI note. CLI must use EXPOSE=1 or a token file.
 func handleDesktopLocalAuth(w http.ResponseWriter, r *http.Request) {
 	// The dashboard asks with POST: browsers send Origin on same-origin POST but not on GET,
@@ -366,14 +365,14 @@ func handleDesktopLocalAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	tok := adminTokenFromEnv()
 	expose := envBool("HACKME_DESKTOP_EXPOSE_ADMIN_TOKEN", false)
-	allowToken := expose || requestViaUnixSocket(r) || desktopLocalAuthBrowserDocumentOK(r)
+	allowToken := expose || requestViaUnixSocket(r) || (desktopSessionOK(r) && desktopLocalAuthBrowserDocumentOK(r))
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	out := map[string]any{
 		"ok":                     true,
 		"admin_token_configured": tok != "",
 		"desktop_mode":           true,
 		"exposed":                expose,
-		"hint":                   "admin_token returned when HACKME_DESKTOP_EXPOSE_ADMIN_TOKEN=1, Unix-socket, or browser Origin+Referer loopback same-origin; Sec-Fetch-Site alone is not enough; rotate token on shared machines",
+		"hint":                   "admin_token returned when HACKME_DESKTOP_EXPOSE_ADMIN_TOKEN=1, Unix-socket, or a desktop session cookie from the launcher bootstrap; forged Origin/Referer/Sec-Fetch-Site are not enough; rotate token on shared machines",
 	}
 	if tok != "" && allowToken {
 		out["admin_token"] = tok

@@ -104,7 +104,7 @@ echo.
 echo Keep this window open while mining.
 echo.
 
-start "hackme-browser" cmd /c "timeout /t 3 /nobreak >nul && start http://127.0.0.1:8080/#ecosystem"
+start "hackme-browser" cmd /c "timeout /t 3 /nobreak >nul && (if exist data\desktop_bootstrap.secret (for /f \"usebackq delims=\" %%S in (data\desktop_bootstrap.secret) do start http://127.0.0.1:8080/?hm_boot=%%S#ecosystem) else start http://127.0.0.1:8080/#ecosystem)"
 
 rem Hidden watchdog (no blank "hackme-watchdog" console). Falls back to minimized+log redirect.
 rem Use start /D for Program Files / LocalAppData paths with spaces (\" is not valid cmd escaping).

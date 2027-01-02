@@ -32,6 +32,7 @@ cuda-keyring*.deb
 *.seed.hex
 *.seed.backup*
 **/node_ed25519.seed*
+**/desktop_bootstrap.secret
 **/miner_submit_ed25519_seed.hex
 **/hackme_treasury_ed25519_seed.hex*
 .env
