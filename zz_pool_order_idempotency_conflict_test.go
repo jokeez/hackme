@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,4 +157,171 @@ func TestPoolOrderInFlightDifferentParamsConflict(t *testing.T) {
 	if !truthy(cfg["pool_claim_pending"]) {
 		t.Fatal("in-flight conflict cleared pool_claim_pending")
 	}
+}
+
+func TestPoolOrderLegacyWasmConflictWithoutClaimOrder(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	now := time.Now().Unix()
+	cfg := marshalMapJSON(map[string]any{
+		"orders_pool_mirror": true,
+		"pool_distributed":   true,
+		"dig_package":        "scan",
+		"wasm_check_hex":     sandbox.MinimalGateWasmHex,
+		"budget_hmc":         1.0,
+	})
+	_, err := db.Exec(`INSERT INTO fuzz_campaigns
+		(id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		VALUES (?, 'property', 'running', 'cli-dig', '', ?, '', '', 64, 900, ?, '{"payment":"paid on chain to the hub escrow"}', '', 0, ?, ?, 0)`,
+		"dig-cli-legacy-wasm", a.signer.Address(), cfg, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherWasm := "0061736d0100000001060160017e017f0302010007090105636865636b00000a0601040041000b"
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "cli-dig", "campaign_id": "dig-cli-legacy-wasm",
+		"wasm_check_hex": otherWasm,
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("legacy wasm mismatch HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["code"] != "idempotency_conflict" {
+		t.Fatalf("want idempotency_conflict, got %v", got)
+	}
+}
+
+func TestPoolOrderEmptySeedsMatchOmitted(t *testing.T) {
+	a, _ := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	stored := marshalMapJSON(map[string]any{
+		"dig_package": "scan", "title": "cli-dig", "campaign_id": "dig-cli-seeds1",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+	})
+	insertSettledPoolOrder(t, a, "dig-cli-seeds1", "cli-dig", "scan", stored, false)
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "cli-dig", "campaign_id": "dig-cli-seeds1",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex, "seed_byte_corpus": []string{},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty seeds retry HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["idempotent"] != true {
+		t.Fatalf("empty seeds must replay: %v", got)
+	}
+}
+
+func TestPoolOrderKindAndTargetFingerprint(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	now := time.Now().Unix()
+	stored := marshalMapJSON(map[string]any{
+		"dig_package": "scan", "title": "cli-dig", "campaign_id": "dig-cli-kind1",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+	})
+	cfg := marshalMapJSON(map[string]any{
+		"orders_pool_mirror": true,
+		"pool_distributed":   true,
+		"pool_claim_order":   stored,
+		"dig_package":        "scan",
+		"budget_hmc":         1.0,
+	})
+	_, err := db.Exec(`INSERT INTO fuzz_campaigns
+		(id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		VALUES (?, 'hunt', 'running', 'cli-dig', '', ?, '', 'jsmn', 64, 900, ?, '{"payment":"paid on chain to the hub escrow"}', '', 0, ?, ?, 0)`,
+		"dig-cli-kind1", a.signer.Address(), cfg, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "cli-dig", "campaign_id": "dig-cli-kind1",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("kind/target mismatch HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPoolOrderLegacySameParamsIgnoresRuntimeBudgets(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	tok := "pool-order-id-admin"
+	t.Setenv("HACKME_ADMIN_TOKEN", tok)
+	t.Setenv("HACKME_CANONICAL_CHAIN_URL", "http://127.0.0.1:9")
+	now := time.Now().Unix()
+	cfg := marshalMapJSON(map[string]any{
+		"hub_pool": true, "pool_distributed": true, "auto_runner": "0",
+	})
+	_, err := db.Exec(`INSERT INTO fuzz_campaigns
+		(id, campaign_type, status, title, description, owner_ref, task_id, target_ref, budget_runs, budget_seconds, config_json, summary_json, report_token_hash, report_token_issued_at, created_at, started_at, completed_at)
+		VALUES (?, 'property', 'completed', 'audit-1795000658634', '', ?, '', '', 64, 3600, ?, '{}', '', 0, ?, ?, 0)`,
+		"campaign-audit-legacy-budget", a.signer.Address(), cfg, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := poolOrderAdminPOST(t, a, tok, map[string]any{
+		"dig_package": "scan", "title": "audit-1795000658634", "campaign_id": "campaign-audit-legacy-budget",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("legacy same-params HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["idempotent"] != true {
+		t.Fatalf("legacy same-params must replay: %v", got)
+	}
+}
+
+func TestPoolOrderPersistsFingerprintAtCreation(t *testing.T) {
+	a, db := newWalletTestApp(t)
+	orderJSON, _ := json.Marshal(map[string]any{
+		"dig_package": "scan", "title": "cli-dig", "campaign_id": "dig-cli-persist1",
+		"wasm_check_hex": sandbox.MinimalGateWasmHex,
+	})
+	audit, err := ciBuildAuditRequest(ciDigRequest{
+		DigPackage: "scan", Title: "cli-dig", WasmCheckHex: sandbox.MinimalGateWasmHex,
+	}, ciPolicy{AllowDeep: true, AllowPool: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.savePoolOrderMirror(context.Background(), "dig-cli-persist1", audit, "", 1, orderJSON); err != nil {
+		t.Fatal(err)
+	}
+	var cfgRaw string
+	if err := db.QueryRow(`SELECT config_json FROM fuzz_campaigns WHERE id=?`, "dig-cli-persist1").Scan(&cfgRaw); err != nil {
+		t.Fatal(err)
+	}
+	cfg := parseMapJSON(cfgRaw)
+	fp, ok := poolOrderFingerprintFromMap(cfg["pool_order_fp"])
+	if !ok {
+		t.Fatalf("missing pool_order_fp: %v", cfg)
+	}
+	if fp.Wasm != sandbox.MinimalGateWasmHex || fp.Package != "scan" || fp.Title != "cli-dig" || fp.Kind != "property" {
+		t.Fatalf("persisted fingerprint: %+v", fp)
+	}
+	if fp.Seeds != "[]" {
+		t.Fatalf("omitted seeds persisted as %q", fp.Seeds)
+	}
+	if stringsTrim(toString(cfg["wasm_check_hex"])) != sandbox.MinimalGateWasmHex {
+		t.Fatalf("wasm_check_hex not persisted: %v", cfg["wasm_check_hex"])
+	}
+}
+
+func stringsTrim(s string) string {
+	return strings.TrimSpace(strings.ToLower(s))
 }
